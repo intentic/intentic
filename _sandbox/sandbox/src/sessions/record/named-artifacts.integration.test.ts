@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
@@ -95,7 +95,6 @@ describe("over the conversations' records", () => {
         historyRoot = join(base, "history");
         workspaceRoot = join(base, "work");
     });
-    afterEach(() => rm(base, { recursive: true, force: true }));
 
     const put = async (path: string): Promise<void> => {
         const file = join(workspaceRoot, FOLDER, path);

@@ -2,9 +2,8 @@ import { cp, lstat, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { statePath } from "../state-paths.js";
 import { FROZEN, thawClaudeSession } from "./session-freeze.js";
-import { jailStoreDir, SESSION_STATE, type StoreOwner } from "./session-store.js";
+import { jailStoreDir, SESSION_STATE, sharedClaudeStore, type StoreOwner } from "./session-store.js";
 
 /* A CONVERSATION'S SESSIONS FOLLOW IT INTO THE JAIL AND OUT AGAIN (2026-11-04). While conversations can be private, every
    turn runs in the jail (conversations/worktrees/turn-sandbox.ts WholeJail), and the shared session store, which holds
@@ -19,8 +18,6 @@ export type JailStoreOwner = StoreOwner & { readonly sessionId?: string | undefi
 
 // A session id is the CLI's own UUID; anything else is refused rather than joined into a path.
 const SESSION_ID = /^[\w-]+$/u;
-
-const sharedStore = (workspaceRoot: string): string => statePath(workspaceRoot, ".intentic/records/sessions/claude/");
 
 const exists = async (path: string): Promise<boolean> => (await stat(path).catch(undefinedIfMissing)) !== undefined;
 
@@ -58,7 +55,7 @@ export const enterJailStore = async (workspaceRoot: string, historyRoot: string,
     if (!movable(owner) || (await exists(store))) {
         return store;
     }
-    const shared = sharedStore(workspaceRoot);
+    const shared = sharedClaudeStore(workspaceRoot);
     const staging = `${store}.part`;
     await rm(staging, { recursive: true, force: true });
     for (const name of SESSION_STATE) {
@@ -87,7 +84,11 @@ export const leaveJailStore = async (workspaceRoot: string, historyRoot: string,
     if (!(await exists(store))) {
         return;
     }
-    const shared = sharedStore(workspaceRoot);
+    const shared = sharedClaudeStore(workspaceRoot);
+    // The session as the jail left it wins over a copy still shared, which a crash on the way in or out leaves behind.
+    if (owner.sessionId !== undefined) {
+        await Promise.all((await sessionPaths(store, owner.sessionId)).map((rel) => rm(join(shared, rel), { recursive: true, force: true })));
+    }
     for (const name of SESSION_STATE) {
         if (await exists(join(store, name))) {
             // Never over a file another conversation keeps there: only names no session owns (a plan) could meet one.

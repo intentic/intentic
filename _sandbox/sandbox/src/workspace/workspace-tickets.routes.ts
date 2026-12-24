@@ -1,4 +1,5 @@
 import { workspaceContract } from "@intentic/sandbox-contract/contracts/workspace.contract";
+import { pathExists } from "@intentic/base/fs";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
@@ -8,7 +9,6 @@ import {
     type DownloadPlan,
     downloadBinding,
     nameSelection,
-    pathExists,
 } from "./files/download/workspace-download.js";
 import { previewAddress, previewBinding, previewPlan, previewTicketTtl } from "./files/workspace-preview.js";
 import { workspaceRootFor } from "./layout/workspace-scope.js";

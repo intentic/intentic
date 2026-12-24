@@ -31,8 +31,8 @@ const NEARBY_SCAN = 500;
 const MAX_FOLDER_DROPS = 6;
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf(`/`) + 1);
-const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf(`/`)));
-const endsWithPath = (path: string, tail: string): boolean => path === tail || path.endsWith(`/${tail}`);
+export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf(`/`)));
+export const endsWithPath = (path: string, tail: string): boolean => path === tail || path.endsWith(`/${tail}`);
 
 // The name before its last extension and the extension, lower-cased; a dotfile is all stem.
 const splitName = (name: string): { readonly stem: string; readonly ext: string } => {

@@ -8,17 +8,8 @@ import { CLOSURE_FILE, closureUnchanged, recordClosure } from "./freeze-closure.
 // A freeze skipped here is one that never loads a document module, so everything it would have read has to be in the
 // digest: a module's bytes, the installed versions, a release a shape could be dated by. A miss would leave a stored
 // shape unrecorded, which no later check knows to look for.
-
-const dirs: string[] = [];
-afterEach(async () => {
-    for (const dir of dirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
-});
-
 const setup = async (): Promise<{ repo: string; pkg: string; write: (path: string, text: string) => Promise<void> }> => {
     const repo = await mkdtemp(join(tmpdir(), "intentic-freeze-closure-"));
-    dirs.push(repo);
     const write = async (path: string, text: string): Promise<void> => {
         await mkdir(dirname(join(repo, path)), { recursive: true });
         await writeFile(join(repo, path), text);

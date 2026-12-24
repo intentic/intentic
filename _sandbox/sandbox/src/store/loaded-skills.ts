@@ -106,9 +106,6 @@ export const skillCatalogNoteOf = (
     ].join("\n");
 };
 
-export const loadedSkillCatalogNote = async (localRoot: string, agentRoot: string): Promise<string | undefined> =>
-    skillCatalogNoteOf(await loadedSkillCatalog(localRoot, agentRoot));
-
 // One pass: Claude's view of the canonical tree converged (the main tree's own, so the owner's entries move in), then
 // the excludes that keep what the daemon generates out of git.
 const converge = async (root: string): Promise<void> => {
@@ -165,7 +162,7 @@ export const stampSkill = (text: string, writer: SkillWriter): string => {
 };
 
 // Writes one loaded skill stamped with its writer, then converges its loader projection; a runtime without a loader
-// reads the canonical set via `loadedSkillCatalogNote` on its next conversation. A file that already says it is left
+// reads the canonical set via `loadedSkillCatalog` on its next conversation. A file that already says it is left
 // alone: every boot asks this of the skills it bakes, and a rewrite would tell each watcher of the folder it changed.
 export const writeLoadedSkill = async (files: SkillFiles, root: string, name: string, text: string, writer: SkillWriter): Promise<void> => {
     const file = loadedSkillFile(root, name);

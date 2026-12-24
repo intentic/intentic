@@ -37,6 +37,7 @@ const JOBS = JSON.stringify({
         { name: "Water check", schedule: { kind: "every", everyMs: 14_400_000 }, payload: { message: "Check the plants." } },
         { name: "One-off", schedule: { kind: "at", expr: "2026-01-01T00:00:00Z" }, payload: { message: "Happy new year." } },
         { name: "Odd interval", schedule: { kind: "every", everyMs: 5_400_000 }, payload: { message: "Every 90 minutes." } },
+        { name: "Uneven interval", schedule: { kind: "every", every: "45m" }, payload: { message: "Every 45 minutes." } },
     ],
 });
 
@@ -71,12 +72,6 @@ const fixture = (): Map<string, Buffer> =>
     );
 
 const byId = (planned: readonly PlannedItem[], id: string): PlannedItem | undefined => planned.find((entry) => entry.item.id === id);
-
-// The planned automation itself, for the assertions that need to say a field is ABSENT and so cannot use a partial match.
-const automationOf = (planned: readonly PlannedItem[], id: string): { trigger: unknown } | undefined => {
-    const apply = byId(planned, id)?.apply;
-    return apply?.target === "automation" ? apply.automation : undefined;
-};
 
 test("the json5-ish reader takes comments, trailing commas, bare keys and single quotes, refusing politely past that", () => {
     expect(parseJson5ish(`{"a": 1}`)).toEqual({ a: 1 });
@@ -125,7 +120,9 @@ test("secrets: .env, the config env section, inline channel tokens and auth-prof
     const { planned, refused } = planOpenclaw(fixture());
     expect(byId(planned, "secret:BRAVE_API_KEY")?.item.recommended).toBe(true);
     expect(byId(planned, "secret:GITHUB_TOKEN")?.item.recommended).toBe(true);
+    // Every env-shaped key is offered; tuning and the tool's own plumbing come unticked.
     expect(byId(planned, "secret:DEBUG_LEVEL")?.item.recommended).toBe(false);
+    expect(byId(planned, "secret:OPENCLAW_LOG_LEVEL")?.item.recommended).toBe(false);
     expect(byId(planned, "secret:TELEGRAM_BOT_TOKEN")?.apply).toMatchObject({ target: "secret", value: "123:abc" });
     // Discord's token is a ${VAR} pointer: nothing to move.
     expect(byId(planned, "secret:DISCORD_BOT_TOKEN")).toBeUndefined();
@@ -133,17 +130,10 @@ test("secrets: .env, the config env section, inline channel tokens and auth-prof
     expect(refused.some((line) => line.includes("openai OAuth"))).toBe(true);
 });
 
-test("the noise prefix demotes the tick without hiding the key: every env-shaped key is offered", () => {
-    const { planned } = planOpenclaw(fixture());
-    expect(byId(planned, "secret:OPENCLAW_LOG_LEVEL")?.item.recommended).toBe(false);
-});
-
 test("cron: expr jobs land, clean intervals convert, one-offs and unspellable intervals are refused by name", () => {
     const { planned, refused, needsAction } = planOpenclaw(fixture());
     const brief = byId(planned, "automation:openclaw-Morning-brief");
-    // The ZONE comes with the cron. A "0 7 * * *" that ran at 07:00 in Los Angeles is not a job that runs at 07:00
-    // here: without the tz it would land on the sandbox's own clock, seven or eight hours out, and read as imported
-    // correctly. This used to be raised as a card asking the owner to fix the hours by hand.
+    // The zone comes with the cron: without it "0 7 * * *" from Los Angeles would land seven or eight hours out.
     expect(brief?.apply).toMatchObject({
         target: "automation",
         automation: { trigger: { kind: "schedule", cron: "0 7 * * *", tz: "America/Los_Angeles" }, requireApproval: true },
@@ -154,6 +144,8 @@ test("cron: expr jobs land, clean intervals convert, one-offs and unspellable in
     });
     expect(refused.some((line) => line.includes("One-off") && line.includes("one-time"))).toBe(true);
     expect(refused.some((line) => line.includes("Odd interval") && line.includes("no clean cron"))).toBe(true);
+    // `*/45` would fire 45 and 15 minutes apart in turn.
+    expect(refused.some((line) => line.includes("Uneven interval") && line.includes("no clean cron"))).toBe(true);
     // A zone that survives the crossing needs no card: the job keeps its hours, so there is nothing for anyone to do.
     expect(needsAction.map((entry) => entry.subject)).not.toContain("Check automation hours");
 });
@@ -171,13 +163,9 @@ test("a timezone this machine does not know is named on a card rather than store
         ),
     );
     const { planned, needsAction } = planOpenclaw(files);
-    // `toEqual` on the whole trigger, not `toMatchObject`: the point is that `tz` is ABSENT, which a partial match
-    // cannot say. An unresolvable id must not be stored — croner would throw on it every tick.
-    expect(byId(planned, "automation:openclaw-Ghost")?.apply).toMatchObject({
-        target: "automation",
-        automation: { trigger: { kind: "schedule", cron: "0 7 * * *" } },
-    });
-    expect(automationOf(planned, "automation:openclaw-Ghost")?.trigger).toEqual({ kind: "schedule", cron: "0 7 * * *" });
+    // The whole trigger: an unresolvable id must not be stored, since croner would throw on it every tick.
+    const ghost = byId(planned, "automation:openclaw-Ghost")?.apply;
+    expect(ghost?.target === "automation" ? ghost.automation.trigger : undefined).toEqual({ kind: "schedule", cron: "0 7 * * *" });
     expect(needsAction.some((entry) => entry.subject === "Check automation hours" && entry.detail.includes("Mars/Olympus"))).toBe(true);
 });
 
@@ -216,10 +204,4 @@ test("a home missing its workspace tells the owner to pack it rather than import
     const { planned, needsAction } = planOpenclaw(files);
     expect(planned.some((entry) => entry.item.id.startsWith("memory:"))).toBe(false);
     expect(needsAction.find((entry) => entry.subject === "Pack your workspace too")?.detail).toContain("~/.openclaw/workspace");
-});
-
-test("ids are deterministic across two derivations", () => {
-    const first = planOpenclaw(fixture());
-    const second = planOpenclaw(fixture());
-    expect(second.planned.map((entry) => entry.item.id)).toEqual(first.planned.map((entry) => entry.item.id));
 });

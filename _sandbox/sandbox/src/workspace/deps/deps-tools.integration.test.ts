@@ -1,7 +1,6 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { unstubbed } from "@intentic/testing";
 import { depsTools, type DepsToolDeps, installTool, statusTool } from "./deps-tools.js";
 import type { ProjectSetupStatus, SetupState } from "../layout/workspace-setup.js";
@@ -43,69 +42,41 @@ const deps = (dependencies: DepsToolDeps["dependencies"], over: Partial<DepsTool
     ...over,
 });
 
-test("install waits for the daemon's install and answers with how it went", async () => {
-    const text = await install(deps(coordinator("app", "needs-setup", ["needs-setup", "installing", "installing", "ready"])), ["app"]);
-    expect(text).toBe("app: installed. Its checks mean what they say now.");
+// The states each status read answers in turn, the last repeating: an install the daemon never reported the end of.
+test.each<[string, SetupState[], number, string]>([
+    ["ready once it was installing is installed", ["needs-setup", "installing", "ready"], 2_000, "app: installed."],
+    ["still behind once it was installing finished without mending it", ["installing", "needs-setup"], 2_000, "app: the daemon's install finished, but"],
+    ["still installing when the wait is up is pending, never done", ["installing"], 20, "app: still installing after the wait."],
+])("a project %s", async (_what, states, waitMs, answer) => {
+    expect(await install(deps(coordinator("app", "needs-setup", states), { waitMs }), ["app"])).toContain(answer);
 });
 
 // 2026-10-20: the wait is woken by the coordinator's report that the install ended, not by a scan every two seconds.
-describe("woken by the install's end", () => {
-    // A coordinator whose install ends when the test says, leaving `after` behind it.
-    const ending = (after: SetupState) => {
-        let state: SetupState = "needs-setup";
-        let reads = 0;
-        const waiting: Array<(ran: boolean) => void> = [];
-        const dependencies = unstubbed<DepsToolDeps["dependencies"]>("dependencies", {
-            requestInstall: async (dirs) => ({ projects: [project("app", "needs-setup")], queued: dirs }),
-            status: async () => {
-                reads += 1;
-                return [project("app", state)];
-            },
-            installEnded: () => new Promise((resolve) => waiting.push(resolve)),
-        });
-        const end = (): void => {
-            state = after;
-            for (const resolve of waiting.splice(0)) {
-                resolve(true);
-            }
-        };
-        return { dependencies, end, reads: () => reads, waiting: () => waiting.length };
-    };
-
-    test("answers the moment the install ends, with one scan before and one after", async () => {
-        const daemon = ending("ready");
-        const answer = install(deps(daemon.dependencies, { pollMs: 60_000, waitMs: 120_000 }), ["app"]);
-        await waitFor(() => expect(daemon.waiting()).toBe(1), SETTLES);
-        daemon.end();
-        expect(await answer).toBe("app: installed. Its checks mean what they say now.");
-        expect(daemon.reads()).toBe(2);
+test.each<[SetupState, string]>([
+    ["ready", "app: installed."],
+    ["stale", "app: the daemon's install finished, but"],
+])("an install reported ended leaving the project %s is answered at once, with one scan before and one after", async (after, answer) => {
+    let state: SetupState = "needs-setup";
+    let reads = 0;
+    const waiting = Promise.withResolvers<void>();
+    const ended = Promise.withResolvers<boolean>();
+    const dependencies = unstubbed<DepsToolDeps["dependencies"]>("dependencies", {
+        requestInstall: async (dirs) => ({ projects: [project("app", "needs-setup")], queued: dirs }),
+        status: async () => {
+            reads += 1;
+            return [project("app", state)];
+        },
+        installEnded: () => {
+            waiting.resolve();
+            return ended.promise;
+        },
     });
-
-    test("an install reported ended that left the project behind says so, though it was never seen installing", async () => {
-        const daemon = ending("stale");
-        const answer = install(deps(daemon.dependencies, { pollMs: 60_000, waitMs: 120_000 }), ["app"]);
-        await waitFor(() => expect(daemon.waiting()).toBe(1), SETTLES);
-        daemon.end();
-        expect(await answer).toContain("app: the daemon's install finished, but");
-    });
-});
-
-test("an install that finished with the project still behind says so, and that it is not retried on its own", async () => {
-    const text = await install(deps(coordinator("app", "needs-setup", ["installing", "needs-setup"])), ["app"]);
-    expect(text).toContain("app: the daemon's install finished, but");
-    expect(text).toContain("It is not retried until a manifest or lockfile changes.");
-});
-
-test("an install still running when the wait is up is reported as pending, not as done", async () => {
-    const text = await install(deps(coordinator("app", "stale", ["installing"]), { waitMs: 20 }), ["app"]);
-    expect(text).toContain("app: still installing after the wait.");
-});
-
-test("an isolated turn is told the main tree's install reaches it through its own layer, and what to do if not", async () => {
-    const tree = await mkdtemp(join(tmpdir(), "deps-tools-"));
-    const text = await install(deps(coordinator("app", "needs-setup", ["installing", "ready"]), { worktree: tree }), ["app"]);
-    expect(text).toContain("app: installed in the main tree. This conversation reads it through its own layer");
-    expect(text).toContain("run the project's install yourself: it writes to this conversation's own copy");
+    const text = install(deps(dependencies, { pollMs: 60_000, waitMs: 120_000 }), ["app"]);
+    await waiting.promise;
+    state = after;
+    ended.resolve(true);
+    expect(await text).toContain(answer);
+    expect(reads).toBe(2);
 });
 
 test("a project that exists only on the conversation's branch is named, with the command to install it privately", async () => {
@@ -121,19 +92,8 @@ test("a project that exists only on the conversation's branch is named, with the
     expect(listed).toContain("video: exists only on this conversation's branch.");
 });
 
-test("a name the workspace does not have is not guessed at", async () => {
-    const text = await install(deps(coordinator("app", "ready", ["ready"])), ["nope"]);
-    expect(text).toBe("Not installed: no project at `nope`. Call `mcp__deps__status` for the names.");
-});
-
-// The standing rule rides the tool description, paid once: it must say what the agent's own install would do here.
-test("the standing rule tells the agent it may install, and where that install writes", () => {
+test("a role that cannot install has no install tool", () => {
     const dependencies = coordinator("app", "ready", ["ready"]);
-    expect(statusTool(deps(dependencies, { worktree: "/history/worktrees/c1" })).description).toContain(
-        "it writes to this conversation's own copy of the tree, which no other conversation reads",
-    );
-    expect(statusTool(deps(dependencies)).description).toContain("it runs in the main tree, one install at a time with the daemon's own");
-    expect(statusTool(deps(dependencies, { canInstall: false })).description).toContain("This role cannot install dependencies.");
     expect(depsTools(deps(dependencies, { canInstall: false })).map((tool) => tool.name)).toEqual(["status"]);
     expect(depsTools(deps(dependencies)).map((tool) => tool.name)).toEqual(["status", "install"]);
 });

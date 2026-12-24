@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Context } from "hono";
 import { isInside } from "@intentic/base/contained";
 import { undefinedIfMissing } from "@intentic/base/errors";
+import { pathExists } from "@intentic/base/fs";
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { PREVIEW_GUIDE_SCRIPT } from "@intentic/sandbox-contract/text/preview-guide";
 import { intoHead } from "@intentic/sandbox-contract/text/pages";
@@ -64,19 +65,13 @@ const planOfPreviewBinding = (binding: string | undefined): PreviewPlan | undefi
 
 export const previewTicketTtl = (plan: PreviewPlan): number => (plan.source === undefined ? PREVIEW_TICKET_TTL_MS : UNSAVED_TICKET_TTL_MS);
 
-const exists = (path: string): Promise<boolean> =>
-    stat(path).then(
-        () => true,
-        () => false,
-    );
-
 // A path's segments under the ticket, each escaped once, so a space or a `#` in a file's name stays part of it.
 const encodePath = (path: string): string => path.split(sep).join("/").split("/").map(encodeURIComponent).join("/");
 
 // The page's own repository: the nearest folder at or above it, up to the scope's root, that holds a `.git`.
 const repositoryOf = async (dir: string, scope: string): Promise<string> => {
     for (let at = dir; ; at = dirname(at)) {
-        if (await exists(join(at, ".git"))) {
+        if (await pathExists(join(at, ".git"))) {
             return at;
         }
         if (at === scope || !isInside(scope, at) || dirname(at) === at) {
@@ -109,12 +104,12 @@ const rootAbsoluteRefs = (html: string): string[] => {
 // The folder a page's root-absolute addresses were written against: of the page's own folder and each one above it
 // within `root`, the one where most of them exist, the nearest on a tie; the page's folder when none name anything.
 // A built site (`dist/index.html` naming `/assets/app.js`) reads from `dist`, as `npx serve dist` would serve it.
-export const siteRootOf = async (html: string, entryDir: string, root: string): Promise<string> => {
+const siteRootOf = async (html: string, entryDir: string, root: string): Promise<string> => {
     const refs = rootAbsoluteRefs(html);
     let best = { dir: entryDir, hits: 0 };
     if (refs.length > 0) {
         for (let at = entryDir; ; at = dirname(at)) {
-            const found = await Promise.all(refs.map((ref) => exists(join(at, ref))));
+            const found = await Promise.all(refs.map((ref) => pathExists(join(at, ref))));
             const hits = found.filter(Boolean).length;
             if (hits > best.hits) {
                 best = { dir: at, hits };
@@ -152,7 +147,7 @@ export const previewAddress = (ticket: string, plan: PreviewPlan) => ({
 
 // Whether an address under the ticket may be served, by its segments alone: no climbing, no `.git`, and no hidden
 // segment except those on the way to the page itself (a page inside `.vitepress/dist` reads its own folder).
-export const servableSegments = (segments: readonly string[], entrySegments: readonly string[]): boolean => {
+const servableSegments = (segments: readonly string[], entrySegments: readonly string[]): boolean => {
     let shared = 0;
     while (shared < segments.length && shared < entrySegments.length && segments[shared] === entrySegments[shared]) {
         shared += 1;
@@ -166,7 +161,7 @@ export const servableSegments = (segments: readonly string[], entrySegments: rea
 // Whether a repository other than the page's sits between the served folder and the file.
 const insideNestedRepository = async (root: string, file: string): Promise<boolean> => {
     for (let at = dirname(file); at !== root && isInside(root, at); at = dirname(at)) {
-        if (await exists(join(at, `.git`))) {
+        if (await pathExists(join(at, `.git`))) {
             return true;
         }
     }
@@ -223,7 +218,7 @@ const baseHeaders = () => ({
 });
 
 // A root-absolute address rewritten under the site's root on the ticket, in markup, inline styles and stylesheets.
-export const rewriteRootAbsolute = (text: string, prefix: string): string =>
+const rewriteRootAbsolute = (text: string, prefix: string): string =>
     text
         .replace(/(\s(?:src|href|poster|data|action|formaction|background|xlink:href)\s*=\s*)(["']?)\/(?![/\\])/gi, `$1$2${prefix}`)
         .replace(
@@ -298,7 +293,8 @@ const locate = async (
     return opens && !(await insideNestedRepository(plan.root, file)) ? { file } : undefined;
 };
 
-const heldTag = (c: Context<AppEnv>, tag: string): boolean => (c.req.header(`if-none-match`) ?? ``).split(`,`).some((held) => held.trim() === tag);
+// Whether the request already holds the bytes this tag names (If-None-Match), so a 304 answers it.
+export const heldTag = (c: Context<AppEnv>, tag: string): boolean => (c.req.header(`if-none-match`) ?? ``).split(`,`).some((held) => held.trim() === tag);
 
 // A page or a stylesheet, its root-absolute addresses moved under the ticket and a page's guide put in. Read byte for
 // byte as latin1, so a page in any encoding comes back with its bytes as they were; every rewrite here is ASCII.
@@ -353,14 +349,10 @@ interface Prefixes {
     readonly site: string;
 }
 
-export interface PreviewServeDeps {
-    readonly mediaTickets: Pick<MediaTickets, "bound">;
-}
-
 // The plan a ticket was minted with, parsed once per ticket: a page asks for dozens of files, and a plan can carry the
 // page's whole text. The ticket is asked first every time, so one revoked or expired serves nothing however recently
 // parsed.
-const planCache = (tickets: PreviewServeDeps["mediaTickets"]) => {
+const planCache = (tickets: Pick<MediaTickets, "bound">) => {
     const plans = new Map<string, PreviewPlan>();
     return (ticket: string): PreviewPlan | undefined => {
         const binding = tickets.bound(ticket);
@@ -380,8 +372,8 @@ const planCache = (tickets: PreviewServeDeps["mediaTickets"]) => {
 };
 
 // GET /workspace/preview/{ticket}/*: the page, and every file of its repository it asks for.
-export const createPreviewRoute = (deps: PreviewServeDeps) => {
-    const planFor = planCache(deps.mediaTickets);
+export const createPreviewRoute = (mediaTickets: Pick<MediaTickets, "bound">) => {
+    const planFor = planCache(mediaTickets);
     return async (c: Context<AppEnv>): Promise<Response> => {
         const ticket = c.req.param(`ticket`) ?? ``;
         const plan = planFor(ticket);

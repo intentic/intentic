@@ -262,7 +262,7 @@ const ledgerEntry = <D extends AnyDocument<"entries", false>>(spec: D, line: str
 
 // A ledger whose last line a crash cut short has no newline after it, and the next line appended would be glued onto the
 // fragment and lost with it. So the first append a process makes to a ledger ends that line first; checked once per
-// path, since every line appended after it ends itself. Read and written only inside the path's queue, so two first
+// path until an append fails, since every line appended whole ends itself. Read and written only inside the path's queue, so two first
 // appends cannot both add a newline.
 const tailsMended = new Set<string>();
 
@@ -338,12 +338,12 @@ export const lineLog = (path: string, { cap }: LedgerOptions): LineLog => ({
         queueOnFile(path, async () => {
             await mkdir(dirname(path), { recursive: true });
             const key = resolve(path);
-            if (!tailsMended.has(key)) {
-                // Marked only once it held: a check that failed is made again by the next append.
+            // Marked only while the last append held: one cut short (a full disk) may have left a torn line of its own.
+            if (!tailsMended.delete(key)) {
                 await mendTail(path);
-                tailsMended.add(key);
             }
             await appendFile(path, `${line}\n`);
+            tailsMended.add(key);
             return { pruned: cap !== "never" && (await pruneOver(path, cap)) };
         }),
 });

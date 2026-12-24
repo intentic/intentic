@@ -1,14 +1,9 @@
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
-import type {
-    WorkspaceLink,
-    WorkspaceTree,
-    WorkspaceTreeDelta,
-    WorkspaceTreeEntry,
-} from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import type { WorkspaceTree, WorkspaceTreeDelta } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { createIgnoreScope, type IgnoreScope, type PassMatchers, passMatchers } from "@intentic/workspace-ignore";
-import { byKind, type Entry, fileFacts, followEntries } from "./dir-reads.js";
+import { byKind, type Entry, followEntries, readDirents, type TreeDraft, treeDraft } from "./dir-reads.js";
 import { descendable, MAX_ENTRIES } from "./workspace-tree.js";
 import { realPathOf } from "./workspace-files-paths.js";
 
@@ -18,7 +13,7 @@ import { realPathOf } from "./workspace-files-paths.js";
 
 // Past this many entries no further directory is listed, which leaves it unopened as the walk's budget does; it bounds
 // the memory held, not a response.
-export const MODEL_MAX_ENTRIES = 200_000;
+const MODEL_MAX_ENTRIES = 200_000;
 
 // One entry of a listing, with what the walk decides about it: whether its name is ignored, and whether it is opened.
 // `real` is kept for a link alone; anything else is its listing's real path joined with its name (realOf). path.join
@@ -84,16 +79,7 @@ const within = (path: string, dir: string): boolean => dir === "" || path === di
 
 const depthOf = (path: string): number => (path === "" ? 0 : path.split("/").length);
 
-const shallow = (node: Node): WorkspaceTreeEntry => ({
-    name: node.name,
-    path: node.path,
-    type: node.isDir ? "dir" : "file",
-    ...fileFacts(node),
-    ...(node.ignored ? { ignored: true } : {}),
-    ...(node.link === undefined ? {} : { link: node.link }),
-});
-
-const entriesOf = (listing: Listing): WorkspaceTreeEntry[] => (listing.nodes ?? []).map(shallow);
+const shallow = (node: Node): TreeDraft => treeDraft(node, node.path, node.ignored);
 
 // Whether two listings show the same entries; the ignore state is compared through what it decided. Re-listing keeps
 // unchanged nodes by identity, so a file event need not allocate and compare every untouched sibling.
@@ -156,13 +142,13 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
     // One directory as the walk lists it: its own .gitignore layered on first, then every entry followed and sorted.
     // `prior` is what the last listing of this directory held, whose nodes a rebuild keeps where nothing moved.
     const list = async (abs: string, real: string, rel: string, parentScope: IgnoreScope, prior?: Listing): Promise<Listing> => {
-        const scope = await parentScope.descend(abs, rel);
-        // allow(silent-catch): a directory that cannot be read lists as unknown, which is not empty.
-        const dirents = await readdir(abs, { withFileTypes: true }).catch(() => undefined);
-        if (dirents === undefined) {
-            return { abs, real, scope, nodes: undefined };
+        const read = await readDirents(abs);
+        if (read === undefined) {
+            // A directory that cannot be read, or whose rules cannot, lists as unknown, which is not empty.
+            return { abs, real, scope: parentScope, nodes: undefined };
         }
-        const entries = await followEntries(abs, real, realRoot, dirents);
+        const scope = parentScope.layer(rel, read.gitignore);
+        const entries = await followEntries(abs, real, realRoot, read.dirents);
         const nodes = keptNodes(entries.map((entry) => nodeOf(entry, rel, real, scope)), prior);
         return prior === undefined ? { abs, real, scope, nodes } : { abs: prior.abs, real: prior.real === real ? prior.real : real, scope, nodes };
     };
@@ -213,9 +199,14 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
         if (old === undefined) {
             return;
         }
+        if (old.nodes === undefined) {
+            // What was unknown is read whole again, its rules first.
+            await relistSubtree(dir, changed);
+            return;
+        }
         // allow(silent-catch): a directory that cannot be read becomes unknown, which is not empty.
         const dirents = await readdir(old.abs, { withFileTypes: true }).catch(() => undefined);
-        const kept = new Map((old.nodes ?? []).map((node) => [node.name, node]));
+        const kept = new Map(old.nodes.map((node) => [node.name, node]));
         const fresh = (dirents ?? []).filter((dirent) => names.has(dirent.name) || !kept.has(dirent.name));
         const followed = new Map((await followEntries(old.abs, old.real, realRoot, fresh)).map((entry) => [entry.name, entry]));
         const nodes =
@@ -228,13 +219,13 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
                       })
                       .sort(byKind);
         const listing: Listing = { ...old, nodes };
-        held += (nodes?.length ?? 0) - (old.nodes?.length ?? 0);
+        held += (nodes?.length ?? 0) - old.nodes.length;
         listings.set(dir, listing);
         if (!sameEntries(old, listing)) {
             changed.set(dir, listing);
         }
         const opened = new Set((nodes ?? []).filter((node) => node.opened).map((node) => node.path));
-        for (const node of old.nodes ?? []) {
+        for (const node of old.nodes) {
             if (node.opened && !opened.has(node.path)) {
                 forget(node.path);
             }
@@ -313,7 +304,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
         const after = barrenDirs();
         const dirs = [...changed]
             .sort(([left], [right]) => depthOf(left) - depthOf(right) || left.localeCompare(right))
-            .map(([path, listing]) => ({ path, entries: entriesOf(listing) }));
+            .map(([path, listing]) => ({ path, entries: (listing.nodes ?? []).map(shallow) }));
         const moved = before.length !== after.length || before.some((path, index) => path !== after[index]);
         return { from, generation, dirs, ...(moved ? { barren: after } : {}) };
     };
@@ -381,20 +372,10 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
     // The walk's own breadth-first cut over what is held: a folder that won't fit the remaining budget stays unopened
     // whole, and only the root counts what it drops.
     const view = (): WorkspaceTree => {
-        type Draft = {
-            name: string;
-            path: string;
-            type: "file" | "dir";
-            size?: number;
-            mtime?: number;
-            ignored?: boolean;
-            link?: WorkspaceLink;
-            children?: Draft[];
-        };
         let budget = MAX_ENTRIES;
-        const tree: Draft[] = [];
+        const tree: TreeDraft[] = [];
         let hidden = 0;
-        let level: { readonly dir: string; readonly owner?: Draft }[] = [{ dir: "" }];
+        let level: { readonly dir: string; readonly owner?: TreeDraft }[] = [{ dir: "" }];
         while (level.length > 0 && budget > 0) {
             const next: (typeof level)[number][] = [];
             for (const job of level) {
@@ -414,20 +395,13 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
                 if (job.owner !== undefined && listing.nodes.length > budget) {
                     continue;
                 }
-                const children: Draft[] = [];
+                const children: TreeDraft[] = [];
                 for (const node of listing.nodes) {
                     if (budget <= 0) {
                         break;
                     }
                     budget -= 1;
-                    const entry: Draft = {
-                        name: node.name,
-                        path: node.path,
-                        type: node.isDir ? "dir" : "file",
-                        ...fileFacts(node),
-                        ...(node.ignored ? { ignored: true } : {}),
-                        ...(node.link === undefined ? {} : { link: node.link }),
-                    };
+                    const entry = shallow(node);
                     children.push(entry);
                     if (node.opened) {
                         next.push({ dir: node.path, owner: entry });

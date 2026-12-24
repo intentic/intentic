@@ -6,17 +6,11 @@ import { createTreeHeal } from "./tree-heal.js";
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-test("an idle tree is never listed again", async () => {
+test("an idle tree is never listed; activity lists it once, that long after the first move, however many moves follow", async () => {
     let rebuilds = 0;
     const heal = createTreeHeal(() => (rebuilds += 1), 600_000);
     await advanceTimersByTimeAsync(24 * 60 * 60_000);
     expect(rebuilds).toBe(0);
-    heal.stop();
-});
-
-test("activity lists it once, that long after the first move, however many moves follow", async () => {
-    let rebuilds = 0;
-    const heal = createTreeHeal(() => (rebuilds += 1), 600_000);
     heal.active();
     await advanceTimersByTimeAsync(300_000);
     heal.active();

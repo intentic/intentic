@@ -7,6 +7,7 @@ import sharp, { type ResizeOptions } from "sharp";
 import type { PictureEdge } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { opt } from "../../opt.js";
 import { statePath } from "../../state-paths.js";
+import { pool } from "./dir-reads.js";
 import { isVideo, videoPoster } from "./media/workspace-video.js";
 
 // A picture re-encoded for the way it is drawn, rather than moved as the file it is. Reading originals moved a gigabyte
@@ -16,7 +17,7 @@ import { isVideo, videoPoster } from "./media/workspace-video.js";
 // How a picture is drawn: `tile` whole inside a folder tile, `strip` as the top of the page in a chat strip's 16:10 box,
 // `view` at its own size in the viewer and a tool card, and `e<edge>` whole inside a square of that edge, for a reader
 // drawing it at whatever size its box is (PICTURE_EDGES). `gallery` is what a gallery row asked for before the edges.
-export type Rendition = "tile" | "gallery" | "strip" | "view" | `e${PictureEdge}`;
+type Rendition = "tile" | "gallery" | "strip" | "view" | `e${PictureEdge}`;
 
 export type PictureType = "image/webp" | "image/avif";
 
@@ -87,36 +88,12 @@ const keyOf = (target: string, size: number, mtimeMs: number, rendition: Renditi
 // Renders in flight, keyed by cache file, so a screenful of tiles landing on one picture decodes it once.
 const rendering = new SingleFlight<string, Buffer | undefined>();
 
-// At most `count` of a kind of work at once. A released slot passes straight to the longest waiter, so `busy` never
-// drops while anyone is queued for it.
-const slots = (count: number) => {
-    let busy = 0;
-    const queued: (() => void)[] = [];
-    return async <T>(work: () => Promise<T>): Promise<T> => {
-        if (busy < count) {
-            busy += 1;
-        } else {
-            await new Promise<void>((resolve) => queued.push(resolve));
-        }
-        try {
-            return await work();
-        } finally {
-            const next = queued.shift();
-            if (next === undefined) {
-                busy -= 1;
-            } else {
-                next();
-            }
-        }
-    };
-};
-
 // Renders running at once. Each holds one of libuv's four threads for its whole decode and encode, and those threads
 // serve every file read the daemon makes, so an unbounded burst of pictures stalls unrelated requests behind it.
-const inSlot = slots(2);
+const inSlot = pool(2);
 // Videos having their frame cut at once: each is an ffmpeg process decoding a moment of 1080p, which a folder of
 // recordings scrolled through would otherwise start by the dozen. Apart from the pictures', so they never wait on it.
-const inVideoSlot = slots(2);
+const inVideoSlot = pool(2);
 
 // Renders since the last count. The check is deliberately rare: counting the directory is the only cost this cache has
 // that scales with what is in it.
@@ -215,7 +192,7 @@ const render = async (target: string, file: string, rendition: Rendition, type: 
     return bytes;
 };
 
-export interface WorkspaceThumbnail {
+interface WorkspaceThumbnail {
     readonly bytes: Buffer;
     readonly type: PictureType;
     // The version this was rendered from, so a reload answers 304 instead of moving the bytes again.

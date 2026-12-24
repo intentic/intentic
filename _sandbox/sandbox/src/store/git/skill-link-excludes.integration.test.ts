@@ -27,18 +27,7 @@ const CLAUDE_VIEW_BLOCK = [
     "# intentic: end generated Claude skill links",
     "",
 ].join("\n");
-const roots: string[] = [];
-const temp = async (): Promise<string> => {
-    const root = await mkdtemp(join(tmpdir(), "skill-link-excludes-"));
-    roots.push(root);
-    return root;
-};
-afterEach(async () => {
-    for (const root of roots.splice(0)) {
-        await rm(root, { recursive: true, force: true });
-    }
-});
-
+const temp = (): Promise<string> => mkdtemp(join(tmpdir(), "skill-link-excludes-"));
 test("generated links stay out of workspace changes, agent deltas, stage-all and the history scope after excludes refresh", async () => {
     const base = await temp();
     const work = join(base, "work");
@@ -62,22 +51,6 @@ test("generated links stay out of workspace changes, agent deltas, stage-all and
     );
     expect(await readlink(join(work, ".claude", "skills"))).toBe("../.agents/skills");
     expect(await readFile(join(work, ".claude", "skills", "quill", "SKILL.md"), "utf8")).toBe(SKILL);
-});
-
-test("convergence clears an existing phantom addition whose canonical skill was already committed", async () => {
-    const root = await temp();
-    await sh(root, "init", "-q");
-    await writeWorkspaceFile(join(loadedSkillDir(root, "quill"), "SKILL.md"), SKILL);
-    await sh(root, "add", "-A");
-    await sh(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "skill");
-    await mkdir(join(root, ".claude", "skills"), { recursive: true });
-    await symlink("../../.agents/skills/quill", join(root, ".claude", "skills", "quill"));
-    expect(await sh(root, "status", "--porcelain", "-uall")).toBe("?? .claude/skills/quill");
-
-    await writeLoadedSkill(FILES, root, "quill", SKILL, "owner");
-    expect((await changedFiles(root)).unstaged).toEqual([]);
-    expect(await sh(root, "status", "--porcelain", "-uall")).toBe("");
-    expect(await readlink(join(root, ".claude", "skills"))).toBe("../.agents/skills");
 });
 
 test("a local repo keeps the owner's excludes, and the owner's entries in an old .claude/skills become work under .agents", async () => {

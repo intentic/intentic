@@ -100,10 +100,9 @@ export const createWorkspaceTrash = (trashDir: string): WorkspaceTrash => {
             throw new TrashMissError(`no trashed entry "${id}"`);
         }
         const slot = join(trashDir, id);
-        const origin = await readFile(join(slot, ORIGIN), "utf8").then(
-            (text) => JSON.parse(text) as Origin,
-            () => undefined,
-        );
+        const origin = await readFile(join(slot, ORIGIN), "utf8")
+            .then((text) => JSON.parse(text) as Origin)
+            .catch(() => undefined);
         const held = join(slot, ENTRY);
         const entry = await lstat(held).catch(undefinedIfMissing);
         if (origin === undefined || entry === undefined) {

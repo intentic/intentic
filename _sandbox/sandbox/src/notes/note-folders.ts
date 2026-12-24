@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { cachedEnabledExtensions } from "../capabilities/contributions.js";
 import type { ExtensionHost } from "../capabilities/extension-inventory/installed-extensions.js";
@@ -51,7 +50,3 @@ export const noteFolders = async (deps: NoteFoldersDeps): Promise<NoteFolder[]> 
 
 /** The folders alone, for a reader that only asks whether a file is a note. */
 export const noteFolderNames = async (deps: NoteFoldersDeps): Promise<string[]> => (await noteFolders(deps)).map(({ folder }) => folder);
-
-export const inFolder = (folder: string, path: string): boolean => path.startsWith(`${folder}/`);
-
-export const noteFolderPath = (root: string, folder: string): string => join(root, folder);

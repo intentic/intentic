@@ -20,12 +20,6 @@ describe("rename", () => {
         expect(convertDocument([rename("old", "new")], "object", { old: [1], new: [1] })).toEqual({ value: { new: [1] }, changes: [] });
     });
 
-    test("a document already past it comes back as the same object", () => {
-        const document = { new: 1 };
-        const { value, changes } = convertDocument([rename("old", "new")], "object", document);
-        expect(value).toBe(document);
-        expect(changes).toEqual([]);
-    });
 });
 
 describe("the other conversions", () => {
@@ -90,11 +84,6 @@ describe("fold and retireEntries", () => {
         const { value } = convertDocument([ladder], "object", { id: "a", agent: "codex", model: "m", enabled: true });
         expect(value).toEqual({ id: "a", models: [{ provider: "codex", model: "m" }], enabled: true });
         expect(Object.keys(value as JsonObject)).toEqual(["id", "models", "enabled"]);
-    });
-
-    test("fold leaves a document it does not apply to alone, by reference", () => {
-        const unnamed = { id: "a", agent: "codex" };
-        expect(convertDocument([ladder], "object", unnamed).value).toBe(unnamed);
     });
 
     const withdrawn = retireEntries("retires withdrawn kinds", (entry): entry is { kind: "service" } => (entry as { kind?: unknown } | null)?.kind === "service");

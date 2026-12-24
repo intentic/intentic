@@ -62,6 +62,8 @@ const fixture = (): Map<string, Buffer> =>
 
 const byId = (planned: readonly PlannedItem[], id: string): PlannedItem | undefined => planned.find((entry) => entry.item.id === id);
 
+const ids = (planned: readonly PlannedItem[]): string[] => planned.map((entry) => entry.item.id);
+
 test("detect answers for a hermes home and not for a random tree", () => {
     expect(detectHermes(fixture())).toBe(true);
     expect(detectHermes(new Map([["config.yaml", Buffer.from("x: 1")]]))).toBe(false);
@@ -82,10 +84,10 @@ test("skills: flattened, baked names renamed, descriptions defaulted", () => {
     const { planned } = planHermes(fixture());
     expect(byId(planned, "skill:weather")?.apply).toMatchObject({ target: "skill", skill: { name: "weather", description: "Fetch the forecast." } });
     // Nested skill keeps its own directory's name, as Hermes' own migrations flatten.
-    expect(planned.map((entry) => entry.item.id)).toContain("skill:nested");
+    expect(ids(planned)).toContain("skill:nested");
     // `lsp` is a baked tool here: the import must not claim its switch.
     expect(byId(planned, "skill:lsp")).toBeUndefined();
-    expect(planned.map((entry) => entry.item.id)).toContain("skill:lsp-imported");
+    expect(ids(planned)).toContain("skill:lsp-imported");
 });
 
 test("secrets: every .env key is offered, only credential-shaped ones recommended, auth.json api_key joins", () => {
@@ -131,7 +133,7 @@ test("cron: valid jobs from config.yaml and cron/ become held-for-approval autom
         target: "automation",
         automation: { trigger: { kind: "schedule", cron: "0 9 * * *" }, requireApproval: true, enabled: true },
     });
-    expect(planned.map((entry) => entry.item.id)).toContain("automation:hermes-water-plants");
+    expect(ids(planned)).toContain("automation:hermes-water-plants");
     expect(refused.some((line) => line.includes("daily digest"))).toBe(false);
     expect(refused.some((line) => line.includes("broken"))).toBe(true);
 });
@@ -146,18 +148,26 @@ test("the known-not-to-move list: enabled channels, the model to pick, fallback 
     expect(refused.some((line) => line.includes("fallback_providers"))).toBe(true);
 });
 
-test("loose root notes ride to imports/hermes/, and ids are deterministic across two derivations", () => {
-    const first = planHermes(fixture());
-    expect(byId(first.planned, "file:NOTES.md")?.apply).toMatchObject({ target: "file", files: [{ relPath: "imports/hermes/NOTES.md" }] });
-    const second = planHermes(fixture());
-    expect(second.planned.map((entry) => entry.item.id)).toEqual(first.planned.map((entry) => entry.item.id));
+test("loose root notes ride to imports/hermes/, and what became memory does not ride twice", () => {
+    const { planned } = planHermes(fixture());
+    expect(byId(planned, "file:NOTES.md")?.apply).toMatchObject({ target: "file", files: [{ relPath: "imports/hermes/NOTES.md" }] });
+    expect(ids(planned).filter((id) => id.startsWith("file:"))).toEqual(["file:NOTES.md"]);
+});
+
+// Names an id cannot spell all come out as the prefix alone, so a home with dozens of them asks for dozens of numbers.
+test("jobs whose names share one id are numbered apart, however many there are", () => {
+    const files = fixture();
+    files.set("cron/jobs.json", Buffer.from(JSON.stringify(Array.from({ length: 40 }, () => ({ name: "提醒", cron: "0 9 * * *", message: "Hi." })))));
+    const numbered = ids(planHermes(files).planned).filter((id) => /^automation:hermes(-\d+)?$/.test(id));
+    expect(new Set(numbered).size).toBe(40);
+    expect(numbered.slice(0, 3)).toEqual(["automation:hermes", "automation:hermes-2", "automation:hermes-3"]);
 });
 
 test("a home with an unreadable config still plans the files, refusing the config by name", () => {
     const files = fixture();
     files.set("config.yaml", Buffer.from("model: [unclosed"));
     const { planned, refused } = planHermes(files);
-    expect(planned.map((entry) => entry.item.id)).toContain("memory:soul");
-    expect(planned.map((entry) => entry.item.id)).toContain("skill:weather");
+    expect(ids(planned)).toContain("memory:soul");
+    expect(ids(planned)).toContain("skill:weather");
     expect(refused.some((line) => line.includes("not readable as YAML"))).toBe(true);
 });

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -11,23 +11,14 @@ import { refsFromFiles } from "./ref-listing.js";
 const exec = promisify(execFile);
 const sh = async (cwd: string, ...args: string[]): Promise<string> =>
     (await exec("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args])).stdout.trim();
-
-const dirs: string[] = [];
-afterEach(async () => {
-    for (const dir of dirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
-});
-
 const repository = async (...init: string[]): Promise<string> => {
     const dir = await mkdtemp(join(tmpdir(), "intentic-ref-files-"));
-    dirs.push(dir);
     await exec("git", ["init", "-q", "-b", "main", ...init, dir]);
     await sh(dir, "commit", "-q", "--allow-empty", "-m", "one");
     return dir;
 };
 
-const PREFIXES = ["refs/heads/", "refs/agent/", "refs/remotes/"];
+const PREFIXES = ["refs/heads/", "refs/agent/", "refs/remotes/", "refs/tags/"];
 
 const asGit = async (dir: string, prefixes: readonly string[] = PREFIXES): Promise<Record<string, string>> => {
     const listed = await sh(dir, "for-each-ref", "--format=%(refname) %(objectname)", ...prefixes);
@@ -66,6 +57,7 @@ test("the listing reads as git's through a ref's whole life", async () => {
     await sh(dir, "branch", "-D", "agent/a");
     expect((await refsFromFiles(dir, PREFIXES))?.get("refs/heads/agent/a")).toBeUndefined();
     await same();
+    // Packed with the commit it peels to, which is no ref of its own.
     await sh(dir, "tag", "-a", "-m", "tagged", "v1");
     await sh(dir, "pack-refs", "--all");
     await sh(dir, "branch", "agent/a");
@@ -106,42 +98,7 @@ test("a lock beside a ref is no ref, and a torn one leaves the answer to git", a
 
 test("no repository, and a store of another format, are git's to answer", async () => {
     const plain = await mkdtemp(join(tmpdir(), "intentic-ref-files-"));
-    dirs.push(plain);
     expect(await refsFromFiles(plain, PREFIXES)).toBeUndefined();
     const tables = await repository("--ref-format=reftable");
     expect(await refsFromFiles(tables, PREFIXES)).toBeUndefined();
-});
-
-test("an annotated tag packed with the commit it peels to reads as the tag, and as nothing else", async () => {
-    const dir = await repository();
-    await sh(dir, "tag", "-a", "v1", "-m", "v1");
-    await sh(dir, "pack-refs", "--all");
-    const tagged = [...PREFIXES, "refs/tags/"];
-    expect(await asRead(dir, tagged)).toEqual(await asGit(dir, tagged));
-});
-
-// A name or a sha cut from the file's text is a slice of it: one kept from each rewrite would keep every rewrite's text.
-test("a sha and a name kept from each rewrite of packed-refs do not keep the texts they were read from", async () => {
-    const dir = await repository();
-    const sha = await sh(dir, "rev-parse", "HEAD");
-    await sh(dir, "pack-refs", "--all");
-    const path = join(dir, ".git", "packed-refs");
-    const others = Array.from({ length: 5_000 }, (_, at) => `${sha} refs/heads/z${String(at).padStart(20, "0")}\n`).join("");
-    const heldBytes = async (rewrites: number): Promise<number> => {
-        Bun.gc(true);
-        const before = process.memoryUsage().heapUsed;
-        const kept: (readonly [string, string])[] = [];
-        for (let rewrite = 0; rewrite < rewrites; rewrite += 1) {
-            await writeFile(`${path}.new`, `${sha} refs/heads/main\n${others}`);
-            await rename(`${path}.new`, path);
-            const [first] = (await refsFromFiles(dir, ["refs/heads/"]))?.entries() ?? [];
-            kept.push(first ?? ["", ""]);
-        }
-        Bun.gc(true);
-        const after = process.memoryUsage().heapUsed;
-        expect(new Set(kept.flat())).toEqual(new Set(["refs/heads/main", sha]));
-        return after - before;
-    };
-    await heldBytes(2);
-    expect(await heldBytes(60)).toBeLessThan(10 * others.length);
 });

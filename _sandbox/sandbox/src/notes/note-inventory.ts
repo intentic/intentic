@@ -4,7 +4,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { isMissing, undefinedIfMissing } from "@intentic/base/errors";
 import type { NotesFolder, NoteSummary } from "@intentic/sandbox-contract/schemas/notes";
 import { opt } from "../opt.js";
-import { type NoteFolder, noteFolderPath, noteFolders, type NoteFoldersDeps } from "./note-folders.js";
+import { type NoteFolder, noteFolders, type NoteFoldersDeps } from "./note-folders.js";
 import { noteHeader } from "./note-header.js";
 import { daysLeft, describesFolder, keepDaysFor } from "./note-life.js";
 import { lastWanted, type NoteLedger, readNoteLedger } from "./note-uses.js";
@@ -57,7 +57,7 @@ interface NoteFile {
 }
 
 const filesOf = async (root: string, folder: string): Promise<NoteFile[]> => {
-    const paths = (await markdownIn(noteFolderPath(root, folder), folder)).toSorted().slice(0, NOTES_READ);
+    const paths = (await markdownIn(join(root, folder), folder)).toSorted().slice(0, NOTES_READ);
     const files = await Promise.all(
         paths.map(async (path): Promise<NoteFile | undefined> => {
             const abs = join(root, path);

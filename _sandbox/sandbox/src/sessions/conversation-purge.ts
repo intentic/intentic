@@ -5,7 +5,7 @@ import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog"
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import { FROZEN } from "./session-freeze.js";
-import { claudeStoreOf } from "./session-store.js";
+import { sharedClaudeStore } from "./session-store.js";
 import type { FileTranscriptRecord } from "./transcript-record.js";
 import { statePath } from "../state-paths.js";
 import { conversationsRoot } from "../store/conversation-units.js";
@@ -18,13 +18,9 @@ import { backupFile } from "./record/record-convert.js";
 // The folder a conversation's pages are filed in; a turn with no conversation files its pages together.
 export const folderOf = (conversationId: string | undefined): string => (conversationId === undefined ? "loose" : conversationId.replace(/[^A-Za-z0-9_-]/g, "_"));
 
-// Every conversation's pages, for the purge that removes one.
-const pagesFolder = (workspaceRoot: string, conversationId: string): string =>
-    statePath(workspaceRoot, ".intentic/records/artifacts/", "pages", folderOf(conversationId));
-
 // Removes a conversation's pages with it.
 export const purgePages = (workspaceRoot: string, conversationId: string): Promise<void> =>
-    rm(pagesFolder(workspaceRoot, conversationId), { recursive: true, force: true });
+    rm(statePath(workspaceRoot, ".intentic/records/artifacts/", "pages", folderOf(conversationId)), { recursive: true, force: true });
 
 // `areas` decides where the session state lives, so a purge that cannot read it leaves the fenced copy behind.
 export type PurgeConversation = Pick<PersistedAgent, "id" | "profile" | "sessionId" | "identity">;
@@ -107,29 +103,24 @@ export const purgeConversationState = async (
 ): Promise<void> => {
     const orphaned = await orphanedAttachments(historyRoot, stored, removed);
     const retainedSessions = new Set(retained.flatMap((entry) => (entry.sessionId === undefined ? [] : [entry.sessionId])));
+    const sessionsOn = (runtime: string, entries: readonly PurgeConversation[]): string[] => [
+        ...new Set(
+            entries.flatMap(({ sessionId, profile }) =>
+                sessionId !== undefined && !retainedSessions.has(sessionId) && capabilitiesOf(profile.provider, profile.harness).runtime === runtime ? [sessionId] : [],
+            ),
+        ),
+    ];
     // A fenced conversation keeps its store in its own unit, which goes whole with it; only the shared store is reached
     // into, session by session.
-    const claudeSessions = removed.flatMap((entry) =>
-        entry.sessionId !== undefined &&
-        entry.identity.areas === undefined &&
-        !retainedSessions.has(entry.sessionId) &&
-        capabilitiesOf(entry.profile.provider, entry.profile.harness).runtime === "claude-code"
-            ? [entry.sessionId]
-            : [],
-    );
-    const codexThreads = removed.flatMap((entry) =>
-        entry.sessionId !== undefined && capabilitiesOf(entry.profile.provider, entry.profile.harness).runtime === "codex" && !retainedSessions.has(entry.sessionId)
-            ? [entry.sessionId]
-            : [],
-    );
+    const claudeSessions = sessionsOn("claude-code", removed.filter((entry) => entry.identity.areas === undefined));
     await Promise.all([
         // The copy the record-format migration kept of the transcript it converted (record-convert.ts).
         ...removed.map((entry) => rm(backupFile(historyRoot, entry.id), { force: true })),
-        ...(removeCodexRollout === undefined ? [] : codexThreads.map((threadId) => removeCodexRollout(threadId))),
+        ...(removeCodexRollout === undefined ? [] : sessionsOn("codex", removed).map(removeCodexRollout)),
         ...[...orphaned].map((id) =>
             rm(statePath(workspaceRoot, ".intentic/records/artifacts/", "attachments", id), { recursive: true, force: true }),
         ),
-        ...[...new Set(claudeSessions)].map((sessionId) => purgeClaudeSession(claudeStoreOf(workspaceRoot, historyRoot, undefined), sessionId)),
+        ...claudeSessions.map((sessionId) => purgeClaudeSession(sharedClaudeStore(workspaceRoot), sessionId)),
         // The pages a conversation showed are its own record, and go with it.
         ...removed.map((entry) => purgePages(workspaceRoot, entry.id)),
     ]);

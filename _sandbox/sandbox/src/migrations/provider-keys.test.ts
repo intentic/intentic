@@ -1,16 +1,6 @@
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { machine, type MachineTree } from "./host-machine.testing.js";
-import {
-    applyProviderKeys,
-    endpointId,
-    endpointOf,
-    keyId,
-    keyRows,
-    keysInFiles,
-    listProviderKeys,
-    type ProviderKeyDeps,
-    readKeyFiles,
-} from "./provider-keys.js";
+import { applyProviderKeys, keysInFiles, listProviderKeys, type ProviderKeyDeps, readKeyFiles } from "./provider-keys.js";
 
 /* The model API keys a computer already holds, read off it and offered as endpoints: keys only, never a login. */
 
@@ -71,46 +61,6 @@ test("a ChatGPT-only Codex login, an unreadable file and an empty home hold no k
     expect(keysInFiles(new Map())).toEqual([]);
 });
 
-test("rows: one per distinct key, named by its provider, never carrying the key", () => {
-    const found = keysInFiles(files(HOME)).map((key) => ({ host: "laptop", key }));
-    const held: Capability[] = [
-        { id: "groq", kind: "endpoint", config: { baseUrl: "https://api.groq.com/openai/v1", protocol: "openai", apiKey: "test-groq-key-00000011" } },
-    ];
-    const rows = keyRows(found, held);
-    expect(rows.map((row) => [row.provider, row.label, row.source, row.hint, row.applicable, row.added])).toEqual([
-        ["anthropic", "Anthropic", "hermes", "0001", true, false],
-        ["openrouter", "OpenRouter", "hermes", "0002", true, false],
-        ["deepseek", "DeepSeek", "hermes", "0007", true, false],
-        // OpenClaw files Gemini under Google; the row uses this sandbox's name for it.
-        ["gemini", "Gemini", "openclaw", "0008", true, false],
-        ["groq", "Groq", "opencode", "0011", true, true],
-        // A provider with no known address is reported in the source's own words, and not offered.
-        ["some-gateway", "some-gateway", "opencode", "0014", false, false],
-        ["gemini", "Gemini", "gemini", "-015", true, false],
-        ["openai", "OpenAI", "codex", "0016", true, false],
-    ]);
-    expect(rows.every((row) => row.host === "laptop")).toBe(true);
-    expect(JSON.stringify(rows)).not.toContain("test-anthropic-key");
-    expect(rows[0]?.id).toBe(keyId("test-anthropic-key-0001"));
-    expect(rows[0]?.id).toMatch(/^key-[0-9a-f]{16}$/);
-});
-
-test("a known provider becomes the vendor's own endpoint; ids number past the ones taken", () => {
-    expect(endpointOf({ provider: "anthropic", source: "hermes", key: "test-anthropic-key-0001" })).toEqual({
-        baseUrl: "https://api.anthropic.com",
-        protocol: "anthropic",
-        apiKey: "test-anthropic-key-0001",
-    });
-    expect(endpointOf({ provider: "google", source: "openclaw", key: "test-gemini-key-000008" })).toEqual({
-        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-        protocol: "openai",
-        apiKey: "test-gemini-key-000008",
-    });
-    expect(endpointOf({ provider: "some-gateway", source: "opencode", key: "test-gateway-key-00014" })).toBeUndefined();
-    expect(endpointId("openai", new Set())).toBe("openai");
-    expect(endpointId("openai", new Set(["openai", "openai-2"]))).toBe("openai-3");
-});
-
 test("the device read asks for the fixed files and each OpenClaw agent's, and nothing else", async () => {
     const tree = {
         "/home/me": null,
@@ -168,14 +118,32 @@ const keyDeps = (tree: MachineTree, capabilities: Capability[] = [], refuse?: st
     return { deps, added, settled: () => settles };
 };
 
-const TREE = {
+const FOLDERS = [".openclaw", ".openclaw/agents", ".openclaw/agents/main", ".openclaw/agents/main/agent"];
+const TREE: MachineTree = {
     "/home/me": null,
-    "/home/me/.hermes/.env": HOME[".hermes/.env"],
-    "/home/me/.local/share/opencode/auth.json": HOME[".local/share/opencode/auth.json"],
-} satisfies MachineTree;
+    ...Object.fromEntries(FOLDERS.map((path) => [`/home/me/${path}`, null])),
+    ...Object.fromEntries(Object.entries(HOME).map(([path, text]) => [`/home/me/${path}`, text])),
+};
 
-test("no connected device is an empty list, not an error", async () => {
+test("rows: one per distinct key, named by its provider, never carrying the key; no device is no rows", async () => {
     expect(await listProviderKeys(keyDeps({}).deps)).toEqual([]);
+    const held: Capability[] = [
+        { id: "groq", kind: "endpoint", config: { baseUrl: "https://api.groq.com/openai/v1", protocol: "openai", apiKey: "test-groq-key-00000011" } },
+    ];
+    const rows = await listProviderKeys(keyDeps(TREE, held).deps);
+    expect(rows.map((row) => [row.provider, row.label, row.source, row.hint, row.applicable, row.added])).toEqual([
+        ["anthropic", "Anthropic", "hermes", "0001", true, false],
+        ["openrouter", "OpenRouter", "hermes", "0002", true, false],
+        ["deepseek", "DeepSeek", "hermes", "0007", true, false],
+        // OpenClaw files Gemini under Google; the row uses this sandbox's name for it.
+        ["gemini", "Gemini", "openclaw", "0008", true, false],
+        ["groq", "Groq", "opencode", "0011", true, true],
+        // A provider with no known address is reported in the source's own words, and not offered.
+        ["some-gateway", "some-gateway", "opencode", "0014", false, false],
+        ["gemini", "Gemini", "gemini", "-015", true, false],
+        ["openai", "OpenAI", "codex", "0016", true, false],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("-key-");
 });
 
 test("adding keys makes endpoints, read off the device again, and settles once", async () => {

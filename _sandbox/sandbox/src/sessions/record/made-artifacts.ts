@@ -29,7 +29,10 @@ const MAX_LOOKED_AT = 5_000;
 const MAX_MADE = 60;
 
 // A path as it stands in a command or its output, starting only where a word does.
+// So a long word with no slash in it (base64) is read once.
 const PATH_WORD = /(?<![\w.@+~/-])[\w.@+~-]*(?:\/[\w.@+~-]+)+/g;
+/** Every path a text spells, a sentence's closing dots left off. */
+export const pathWords = (text: string): string[] => [...text.matchAll(PATH_WORD)].map(([word]) => word.replace(/\.+$/, ""));
 // The folder on its own (`cd …/records/artifacts`, `A=…/records/artifacts/`): what follows is spelled from it.
 const FOLDER_ALONE = /records\/artifacts\/?(?![\w/.-])/;
 const FROM_VARIABLE = /\$\{?\w+\}?\/([\w.@+~/-]+)/g;
@@ -47,8 +50,8 @@ const folderOf = (path: string): string => (path.includes("/") ? dirname(path) :
 const isWithin = (path: string, folder: string): boolean => path.startsWith(`${folder}/`);
 
 const spelledIn = (text: string): string[] =>
-    [...text.matchAll(PATH_WORD)].flatMap(([word]) => {
-        const path = artifactPathOf(word.replace(/\.+$/, ""));
+    pathWords(text).flatMap((word) => {
+        const path = artifactPathOf(word);
         return path === undefined ? [] : [path.slice(ARTIFACTS_DIR.length)];
     });
 

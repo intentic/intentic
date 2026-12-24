@@ -7,9 +7,10 @@ import { isNewer } from "@intentic/sandbox-contract/state/versions";
 // automations, bundles, ledgers and usage files still have frozen shapes that today's histories bring forward. Do not
 // raise this until `_tools/checks/state-floor.mjs --floor=<release>` is clean and the release notes say how an older
 // sandbox must be updated through an intermediate release.
+/** @public Read by the state-floor check (_tools/checks/state-floor.mjs), from this file's text. */
 export const OLDEST_CONVERTED_STATE = "1.188.0";
 
-export const stateFloorTag = (): string => `v${OLDEST_CONVERTED_STATE}`;
+const stateFloorTag = (): string => `v${OLDEST_CONVERTED_STATE}`;
 
 // A document can declare a narrower horizon of its own (an interchange format with an explicit version, for example).
 // The global state floor is the baseline for every ordinary stored document; the later of the two is what the generated

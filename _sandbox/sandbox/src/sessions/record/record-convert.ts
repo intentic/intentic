@@ -1,20 +1,17 @@
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { constants, zstdCompressSync } from "node:zlib";
 import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { openLog, readFrame, writeLog } from "./record-log.js";
 import { keptLine } from "./record-rows.js";
-import { writeDurable } from "./record-io.js";
+import { compressed, writeDurable } from "./record-io.js";
 
 // Turning a plain JSONL record into the log (record-log.ts): the one conversion this format asks of records written
 // before it, run once per record by the migration (record-migration.ts) and by the record itself when it must change
 // one the migration has not reached. The original is kept, compressed, where the backups of the history volume go.
 
-export const backupsRoot = (historyRoot: string): string => join(historyRoot, "backups", "transcripts");
-
 // Where one conversation's original record is kept once converted; `zstdcat` reads it back byte for byte.
-export const backupFile = (historyRoot: string, conversationId: string): string => join(backupsRoot(historyRoot), `${conversationId}.jsonl.zst`);
+export const backupFile = (historyRoot: string, conversationId: string): string => join(historyRoot, "backups", "transcripts", `${conversationId}.jsonl.zst`);
 
 // Frames for a record's lines: a new one at each opening user row, so a converted record reads turn by turn.
 export const framesByTurn = (lines: readonly string[]): string[][] => {
@@ -47,15 +44,10 @@ export const keptLines = async (lines: readonly string[], put: PutBlob): Promise
     );
 
 export interface Converted {
-    readonly rows: number;
     // What the legacy record was when read: the conversion stands only for that record.
     readonly size: number;
     readonly mtimeMs: number;
 }
-
-// Writes `bytes` zstd-compressed to `path`, durable before this resolves, never leaving a half-written file there.
-const writeCompressed = (path: string, bytes: Buffer): Promise<void> =>
-    writeDurable(path, [zstdCompressSync(bytes, { params: { [constants.ZSTD_c_compressionLevel]: 6, [constants.ZSTD_c_checksumFlag]: 1 } })]);
 
 export interface Conversion {
     readonly historyRoot: string;
@@ -91,6 +83,6 @@ export const convertLegacy = async ({ historyRoot, conversationId, legacy, targe
         await rm(target, { force: true });
         throw new Error("the converted record did not read back as written");
     }
-    await writeCompressed(backupFile(historyRoot, conversationId), raw);
-    return { rows: kept.length, size: before.size, mtimeMs: before.mtimeMs };
+    await writeDurable(backupFile(historyRoot, conversationId), [compressed(raw)]);
+    return { size: before.size, mtimeMs: before.mtimeMs };
 };

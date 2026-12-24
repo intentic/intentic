@@ -9,23 +9,18 @@ import { clearManifestProblems, recordedProblems, recordManifestProblems } from 
 
 // The clock as the memo module loaded it; a test moves the memo's clock past the racy window from it.
 const realNow = Date.now;
-const dirs: string[] = [];
 const tempFile = async (name = "state.json"): Promise<string> => {
     const dir = await mkdtemp(join(tmpdir(), "intentic-file-memo-"));
-    dirs.push(dir);
     return join(dir, name);
 };
 // Every read from here on looks at the file long after its last change, so a memo made by one settles at once.
 const lookLate = (): void => {
     memoClock.now = () => realNow() + 10 * RACY_MS;
 };
-afterEach(async () => {
+afterEach(() => {
     memoClock.now = realNow;
     jest.restoreAllMocks();
     clearManifestProblems();
-    for (const dir of dirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
 });
 
 const Numbers = z.array(z.number());

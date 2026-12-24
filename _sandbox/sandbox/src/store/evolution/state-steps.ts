@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { STATE_DIR } from "@intentic/constants";
 import type { DocumentRoot } from "./documents.js";
 
 // Conversions that are not a rewrite of one document's fields: a file split in two, a directory of ledgers folded into
@@ -44,3 +46,23 @@ export interface StructuralStep {
 // Typing only: a step registers nothing by being defined. The boot step and the pre-flight read every step from
 // state-registry.ts, which the shape generator writes from every `export const name = defineStep(…)` in the source.
 export const defineStep = (step: StructuralStep): StructuralStep => step;
+
+// The plan of a step that deletes files nothing reads any more, those still there: `path` under its root
+// ("state" is the workspace's state directory), one ending in "/" meaning every file directly in that folder, which goes
+// with its last file. A retired file is spelled here rather
+// than through state-paths.ts or a document, which list only what the daemon still keeps.
+export const deletes =
+    (files: readonly { readonly root: DocumentRoot | "state"; readonly path: string }[], change: (count: number) => string): StructuralStep["plan"] =>
+    async ({ roots, kind, list }) => {
+        const left: string[] = [];
+        for (const { root, path } of files) {
+            const at = root === "state" ? join(roots.workspace, STATE_DIR, path) : join(roots[root], path);
+            const doomed = !path.endsWith("/") ? [at] : (await kind(at)) === "directory" ? (await list(at)).map((name) => join(at, name)) : [];
+            for (const file of doomed) {
+                if ((await kind(file)) === "file") {
+                    left.push(file);
+                }
+            }
+        }
+        return left.length === 0 ? undefined : { changes: [change(left.length)], writes: new Map(left.map((file) => [file, undefined])) };
+    };

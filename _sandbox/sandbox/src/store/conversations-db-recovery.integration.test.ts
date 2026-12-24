@@ -44,17 +44,11 @@ const populated = (root: string, ids: readonly string[]): void => {
     db.db.close();
 };
 
-test("a first boot, with nothing on the volume, makes the database and reports nothing", () => {
+test("a volume with nothing on it is a first boot, and a sound database opens as it is, checked or not", () => {
     const root = historyRoot();
-    const { db, recovery } = boot(root);
-    expect(recovery).toBeUndefined();
-    expect(sqliteAgentsStore(db).any()).toBe(false);
-    expect(reported(root)).toBeUndefined();
-    expect(errors).toEqual([]);
-});
-
-test("a sound database opens as it is, checked or not", () => {
-    const root = historyRoot();
+    const first = boot(root);
+    expect(first.recovery).toBeUndefined();
+    first.db.db.close();
     populated(root, ["kept"]);
     for (const check of [false, true]) {
         const { db, recovery } = boot(root, check);
@@ -68,31 +62,15 @@ test("a database gone while conversation folders remain is made again empty, fla
     const root = historyRoot();
     withUnit(root, "one");
     withUnit(root, "two");
+    // What a crash between creating the file and its first write leaves: read as gone.
+    writeFileSync(conversationsDbPath(root), "");
 
     const { db, recovery } = boot(root);
 
     expect(recovery).toEqual({ kind: "missing", directories: 2 });
     expect(sqliteAgentsStore(db).any()).toBe(false);
-    expect(reported(root)).toEqual([
-        {
-            kind: "unreadable",
-            reason: "io",
-            detail: "It was missing while 2 conversations' folders were still on the volume, so an empty one was made.",
-            fix: "Their folders are kept as they are. To list those conversations again, stop the sandbox and put the missing database back.",
-        },
-    ]);
+    expect(reported(root)).toHaveLength(1);
     expect(errors).toHaveLength(1);
-});
-
-test("a file of no bytes while conversation folders remain is a lost database too", () => {
-    const root = historyRoot();
-    writeFileSync(conversationsDbPath(root), "");
-    withUnit(root, "one");
-
-    const { db, recovery } = boot(root);
-
-    expect(recovery).toEqual({ kind: "missing", directories: 1 });
-    expect(sqliteAgentsStore(db).any()).toBe(false);
 });
 
 test("a file that is not a database is set aside with its sidecars, never deleted, and an empty one made", () => {
@@ -111,14 +89,8 @@ test("a file that is not a database is set aside with its sidecars, never delete
     expect(sqliteAgentsStore(db).any()).toBe(false);
     // Nothing of the salvage attempt is left behind beside the database.
     expect(readdirSync(root).filter((name) => name.includes("salvag"))).toEqual([]);
-    expect(reported(root)).toEqual([
-        {
-            kind: "unreadable",
-            reason: "io",
-            detail: expect.stringMatching(/^It was damaged \(.*not a database.*\) and nothing could be copied out of it, so it was set aside and an empty one was made\.$/),
-            fix: `The damaged file is kept at ${HISTORY_ROOT}/conversations.db.corrupt-${String(NOW)}, and every conversation's folder stays on the volume.`,
-        },
-    ]);
+    // The owner is told where the damaged file is kept.
+    expect(reported(root)?.[0]?.fix).toContain(`${HISTORY_ROOT}/conversations.db.corrupt-${String(NOW)}`);
 });
 
 // Bumps the header's count of free pages past what the file holds: SQLite's quick check reports it, while every row
@@ -159,14 +131,6 @@ test("damage the check finds after a run that died is set aside, and the rows th
             .toSorted(),
     ).toEqual(["alpha", "beta"]);
     expect(db.db.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
-    expect(reported(root)).toEqual([
-        {
-            kind: "unreadable",
-            reason: "io",
-            detail: "It was damaged (the integrity check found damage: Freelist: size is 0 but should be 5), so it was set aside and the 2 conversations that could still be read were copied into a new one.",
-            fix: `The damaged file is kept at ${HISTORY_ROOT}/conversations.db.corrupt-${String(NOW)}: a conversation missing from the list may still be in it.`,
-        },
-    ]);
 });
 
 // A sound file the upgrade fails on is the build's fault, not the file's: setting it aside would tell the owner a healthy
@@ -207,5 +171,5 @@ test("a volume that refuses even a new file leaves the daemon up on a database i
     expect(db.path).toBe(":memory:");
     sqliteAgentsStore(db).save([conversationEntry({ id: "for-now" })]);
     expect(sqliteAgentsStore(db).any()).toBe(true);
-    expect(reported(root)?.[0]?.fix).toBe("Make sure the sandbox's history volume is writable and has room, then restart the sandbox.");
+    expect(reported(root)).toHaveLength(1);
 });

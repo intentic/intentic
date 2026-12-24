@@ -1,8 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import type { WorkspaceSearchGroup } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
+import { diskTree } from "./disk-tree.testing.js";
 import { createTextSearch, type TextQuery } from "./text-search.js";
 
 // The box's text search with a real rg: an answer that found nothing says what one of the box's switches would have
@@ -10,19 +8,10 @@ import { createTextSearch, type TextQuery } from "./text-search.js";
 
 let root: string;
 
-const put = async (path: string, content: string): Promise<void> => {
-    await mkdir(dirname(join(root, path)), { recursive: true });
-    await writeFile(join(root, path), content);
-};
-
 beforeAll(async () => {
-    root = await mkdtemp(join(tmpdir(), "box-probes-"));
+    root = await diskTree({ ".gitignore": "dist/\n", "src/widget.ts": "export const FooBar = 1;\n", "dist/bundle.js": "var onlyBuilt = 1;\n" });
     execFileSync("git", ["init", "-q", root]);
-    await put(".gitignore", "dist/\n");
-    await put("src/widget.ts", "export const FooBar = 1;\n");
-    await put("dist/bundle.js", "var onlyBuilt = 1;\n");
 });
-afterAll(() => rm(root, { recursive: true, force: true }));
 
 const query = (text: string, more: Partial<TextQuery> = {}): TextQuery => ({
     root,

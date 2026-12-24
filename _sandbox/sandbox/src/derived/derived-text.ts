@@ -6,8 +6,7 @@ import { detectFormat } from "@intentic/fileq/formats";
 import { parseSidecarFront, sha256OfFile, sidecarBody, sidecarPathFor } from "@intentic/fileq/sidecar";
 import type { WorkspaceDerived } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { readWorkspaceFileWindow } from "../workspace/files/workspace-files.js";
-import { defaultExec, DERIVE_TIMEOUT_MS, FILEQ_MAX_BUFFER, isMissingBinary, runFailure, stdoutOf, withFileqSlot, type ExecFn } from "./fileq.js";
-import { parseJsonOr } from "@intentic/base/json";
+import { defaultExec, DERIVE_TIMEOUT_MS, FILEQ_MAX_BUFFER, isMissingBinary, lastAnswer, NO_FILEQ, runFailure, stdoutOf, withFileqSlot, type ExecFn } from "./fileq.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
 
 // Reading a file's rendered text for a person rather than an agent: the same markdown `fileq read` serves from its cache,
@@ -86,20 +85,6 @@ const readText = async (root: string, relPath: string, reading: boolean, reason?
 export const readDerivedText = (root: string, relPath: string): Promise<WorkspaceDerived> =>
     readText(root, relPath, inFlight.joined(flightKey(root, relPath)) !== undefined);
 
-// `fileq derive --json` prints one outcome object per line; with one file asked for, the last line is its verdict.
-const skipReason = (stdout: string): string | undefined => {
-    const last = stdout
-        .trim()
-        .split("\n")
-        .findLast((line) => line.startsWith("{"));
-    if (last === undefined) {
-        return undefined;
-    }
-    const outcome = parseJsonOr(last, undefined) as { reason?: unknown } | null | undefined;
-    const reason = outcome?.reason;
-    return typeof reason === "string" ? reason : undefined;
-};
-
 const deriveOnce = async (root: string, relPath: string, exec: ExecFn): Promise<WorkspaceDerived> => {
     try {
         await withFileqSlot(() => exec("fileq", ["derive", "--json", relPath], { timeout: DERIVE_TIMEOUT_MS, maxBuffer: FILEQ_MAX_BUFFER }));
@@ -111,11 +96,12 @@ const deriveOnce = async (root: string, relPath: string, exec: ExecFn): Promise<
                 path: relPath,
                 derivable: false,
                 state: "broken",
-                reason: "this sandbox has no fileq binary, so nothing can be rendered as text here",
+                reason: NO_FILEQ,
             };
         }
         // Exit 1 is fileq's "nothing derivable here", and the line it printed says which of its reasons applied.
-        return await readText(root, relPath, false, runFailure(error) ?? skipReason(stdoutOf(error)));
+        const { reason } = lastAnswer(stdoutOf(error));
+        return await readText(root, relPath, false, runFailure(error) ?? (typeof reason === "string" ? reason : undefined));
     }
     return await readText(root, relPath, false);
 };

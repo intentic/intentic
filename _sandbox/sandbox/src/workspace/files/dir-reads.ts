@@ -3,9 +3,9 @@ import { realpathSync } from "node:fs";
 import { readdir, readFile, readlink, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { mapPool } from "@intentic/base/async";
-import { isMissing } from "@intentic/base/errors";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { held } from "@intentic/base/held";
-import type { WorkspaceLink } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import type { WorkspaceLink, WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { compareListed } from "@intentic/sandbox-contract/schemas/workspace/name-order";
 import { compileGitignore, type Matchers, walkMatchers } from "@intentic/workspace-ignore";
 import { isUnder, realPathOf } from "./workspace-files-paths.js";
@@ -90,18 +90,31 @@ const followEntry = async (dirent: Dirent, dirAbs: string, realDir: string, real
     };
 };
 
-// What a listing says of a file beyond its name: its size and when it last changed, each only where the stat read it.
-// One place for both, so every listing of the tree (the walk, the lazy one, the resident model) carries the same two.
-export type FileFacts = { -readonly [Key in `size` | `mtime`]?: Entry[Key] };
-export const fileFacts = (entry: Pick<Entry, `size` | `mtime`>): FileFacts => {
-    const facts: FileFacts = {};
+// One entry as the /workspace/tree wire shape draws it, built mutably so a walk can fill `children` in once it lists them.
+export type TreeDraft = Pick<WorkspaceTreeEntry, "name" | "path" | "type"> & {
+    size?: number;
+    mtime?: number;
+    ignored?: boolean;
+    link?: WorkspaceLink;
+    children?: TreeDraft[];
+};
+
+// One place for it, so every listing of the tree (the walk, the lazy one, the resident model) says the same of an entry.
+export const treeDraft = (entry: Omit<Entry, "real">, path: string, ignored: boolean): TreeDraft => {
+    const draft: TreeDraft = { name: entry.name, path, type: entry.isDir ? "dir" : "file" };
     if (entry.size !== undefined) {
-        facts.size = entry.size;
+        draft.size = entry.size;
     }
     if (entry.mtime !== undefined) {
-        facts.mtime = entry.mtime;
+        draft.mtime = entry.mtime;
     }
-    return facts;
+    if (ignored) {
+        draft.ignored = true;
+    }
+    if (entry.link !== undefined) {
+        draft.link = entry.link;
+    }
+    return draft;
 };
 
 // Dirs before files, then natural name order (name-order.ts), on the followed kind.
@@ -122,26 +135,25 @@ export const followEntries = async (dirAbs: string, realDir: string, realRoot: s
     return out.sort(byKind);
 };
 
-// A .gitignore that is there but cannot be read leaves the folder's rules unknown, so the whole read is unknown: listed
-// without them, what it ignores would show as tracked and be offered for deletion.
-const UNREADABLE = Symbol(`unreadable .gitignore`);
-const gitignoreOf = (abs: string, dirents: readonly Dirent[]): Promise<string | undefined | typeof UNREADABLE> =>
-    dirents.some((dirent) => dirent.name === ".gitignore" && !dirent.isDirectory())
-        ? readFile(join(abs, ".gitignore"), "utf8").then(
-              (text) => text,
-              (error: unknown) => (isMissing(error) ? undefined : UNREADABLE),
-          )
-        : Promise.resolve(undefined);
+// A directory's entries and its .gitignore's text; undefined when either cannot be read. A .gitignore that is there but
+// unreadable leaves the folder's rules unknown, so the whole read is unknown: listed without them, what it ignores would
+// show as tracked and be offered for deletion.
+export const readDirents = async (abs: string): Promise<{ readonly dirents: readonly Dirent[]; readonly gitignore: string | undefined } | undefined> => {
+    try {
+        const dirents = await readdir(abs, { withFileTypes: true });
+        const ruled = dirents.some((dirent) => dirent.name === ".gitignore" && !dirent.isDirectory());
+        return { dirents, gitignore: ruled ? await readFile(join(abs, ".gitignore"), "utf8").catch(undefinedIfMissing) : undefined };
+    } catch {
+        return undefined;
+    }
+};
 
 const readListing = async (abs: string, real: string, realRoot: string): Promise<DirListing | undefined> => {
-    const dirents = await readdir(abs, { withFileTypes: true }).catch(() => undefined);
-    if (dirents === undefined) {
+    const read = await readDirents(abs);
+    if (read === undefined) {
         return undefined;
     }
-    const gitignore = await gitignoreOf(abs, dirents);
-    if (gitignore === UNREADABLE) {
-        return undefined;
-    }
+    const { dirents, gitignore } = read;
     let followed: Promise<Entry[]> | undefined;
     return {
         size: dirents.length,
@@ -154,20 +166,17 @@ const readListing = async (abs: string, real: string, realRoot: string): Promise
 };
 
 const readNames = async (abs: string): Promise<DirNames | undefined> => {
-    const dirents = await readdir(abs, { withFileTypes: true }).catch(() => undefined);
-    if (dirents === undefined) {
+    const read = await readDirents(abs);
+    if (read === undefined) {
         return undefined;
     }
-    const gitignore = await gitignoreOf(abs, dirents);
-    if (gitignore === UNREADABLE) {
-        return undefined;
-    }
+    const { dirents, gitignore } = read;
     const dirs = dirents.filter((dirent) => dirent.isDirectory()).map((dirent) => dirent.name);
     return { dirs, others: dirents.length - dirs.length, gitignore };
 };
 
 // Runs at most `size` tasks at once, the rest queued in arrival order; a finishing task hands its slot to the next.
-const pool = (size: number): (<T>(task: () => Promise<T>) => Promise<T>) => {
+export const pool = (size: number): (<T>(task: () => Promise<T>) => Promise<T>) => {
     let running = 0;
     const waiting: (() => void)[] = [];
     return async (task) => {

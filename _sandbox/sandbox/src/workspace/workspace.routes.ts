@@ -97,9 +97,16 @@ export const createWorkspaceRoutes = (services: Services) => {
     const scope = services.workspaceScope;
     // Each conversation's change list, held briefly so a hover's peek and the click after it ask git once.
     const overlays = createCheckoutOverlays({ changesOf: cumulativeChanges(services), logger: services.logger });
-    // A git dir an earlier folder of this name left on /history: trashed when nothing leads to it any more (a clone
-    // would refuse it, an init would adopt its history), a refusal naming the checkout that still uses it otherwise.
-    const freeGitDirName = async (name: string): Promise<void> => {
+    // Refuses a name a new repository cannot take. A git dir an earlier folder of this name left on /history is trashed
+    // when nothing leads to it any more (a clone would refuse it, an init would adopt its history), and refuses the name,
+    // naming the checkout that still uses it, otherwise.
+    const freeRepoName = async (name: string): Promise<void> => {
+        if (!isValidRepoName(name)) {
+            throw new ORPCError("BAD_REQUEST", { message: "invalid or reserved repo name" });
+        }
+        if (existsSync(join(services.workspace.root, name))) {
+            throw new ORPCError("CONFLICT", { message: `"${name}" already exists in the workspace` });
+        }
         const deps = { workspaceRoot: services.workspace.root, historyRoot: services.config.historyRoot, logger: services.logger };
         const user = await freeGitDirFor(deps, await discoverRepos(services.workspace.root), name);
         if (user !== undefined) {
@@ -330,13 +337,7 @@ export const createWorkspaceRoutes = (services: Services) => {
             };
         }),
         addRepo: i.addRepo.handler(async ({ input }) => {
-            if (!isValidRepoName(input.name)) {
-                throw new ORPCError("BAD_REQUEST", { message: "invalid or reserved repo name" });
-            }
-            if (existsSync(join(services.workspace.root, input.name))) {
-                throw new ORPCError("CONFLICT", { message: `"${input.name}" already exists in the workspace` });
-            }
-            await freeGitDirName(input.name);
+            await freeRepoName(input.name);
             await services.git.clone(services.workspace.root, input.name, input.cloneUrl, {
                 ...(input.branch !== undefined ? { branch: input.branch } : {}),
                 separateGitDir: repoGitDir(services.config.historyRoot, input.name),
@@ -351,14 +352,8 @@ export const createWorkspaceRoutes = (services: Services) => {
         // names it, and one commit so agents have a main line to branch from (a worktree is cut from HEAD). Root's
         // excludes converge at once, so the new folder is never swept into the workspace's own scope.
         createRepo: i.createRepo.handler(async ({ input }) => {
-            if (!isValidRepoName(input.name)) {
-                throw new ORPCError("BAD_REQUEST", { message: "invalid or reserved repo name" });
-            }
+            await freeRepoName(input.name);
             const dir = join(services.workspace.root, input.name);
-            if (existsSync(dir)) {
-                throw new ORPCError("CONFLICT", { message: `"${input.name}" already exists in the workspace` });
-            }
-            await freeGitDirName(input.name);
             await mkdir(dir, { recursive: true });
             await services.git.init(dir, repoGitDir(services.config.historyRoot, input.name));
             await writeFile(join(dir, "README.md"), `# ${input.name}\n`);

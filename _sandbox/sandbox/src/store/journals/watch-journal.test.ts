@@ -27,9 +27,6 @@ const entryOf = (over: Partial<JournalledWatch> = {}): JournalledWatch => ({
 
 test("a watch round-trips verbatim, is filed under its own id, and drops independently", async () => {
     const { journal } = registered("conv-1", "conv-2");
-    // The overwhelmingly common boot: nothing was ever armed.
-    expect(await journal.list()).toEqual([]);
-
     const firing = entryOf({
         firing: { outcome: "met", check: { exitCode: 0, output: "success" } },
         placement: { worktree: "/wt/conv-1", fenced: true },
@@ -40,19 +37,14 @@ test("a watch round-trips verbatim, is filed under its own id, and drops indepen
     // Verbatim: a restore re-arms from exactly these fields, so a lossy round-trip changes what it watches.
     expect(await journal.list()).toEqual([firing, signalled]);
 
+    // Re-recorded, it is replaced rather than left twice.
+    await journal.record({ ...signalled, note: "again" });
     await journal.drop("watch-1");
-    expect((await journal.list()).map((entry) => entry.id)).toEqual(["watch-2"]);
+    expect(await journal.list()).toEqual([{ ...signalled, note: "again" }]);
     // Dropping twice is a no-op: the watch ended and a boot pass already took it, or it never existed.
     await journal.drop("watch-1");
     await journal.drop("watch-404");
     expect((await journal.list()).map((entry) => entry.id)).toEqual(["watch-2"]);
-});
-
-test("re-recording the same id replaces it rather than leaving two", async () => {
-    const { journal } = registered("conv-1");
-    await journal.record(entryOf({ note: "first" }));
-    await journal.record(entryOf({ note: "second" }));
-    expect(await journal.list()).toEqual([entryOf({ note: "second" })]);
 });
 
 // A row that will not parse is skipped, never deleted: it may be a watch this build merely cannot read.

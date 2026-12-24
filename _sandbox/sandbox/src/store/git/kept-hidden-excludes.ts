@@ -12,20 +12,28 @@ import { textFile } from "../plain-files/text-file.js";
 
 const START = "# intentic: kept hidden after a land changed the ignore rules that hid them";
 const END = "# intentic: end kept hidden";
-const BLOCK = new RegExp(`^${START}\\n[\\s\\S]*?^${END}\\n?`, "m");
 
-// The block as it stands in `content`, markers included; empty when there is none.
-export const keptHiddenBlock = (content: string): string => BLOCK.exec(content)?.[0] ?? "";
-
-// `content` with its block made exactly `block`, the rest of the file as it was.
-const withKeptHiddenBlock = (content: string, block: string): string => {
-    const bare = content.replace(BLOCK, "");
-    return `${bare}${bare === "" || bare.endsWith("\n") || block === "" ? "" : "\n"}${block}`;
+// A block of patterns this daemon keeps inside an exclude file that is the owner's otherwise, between two marker lines.
+export const markedBlock = (start: string, end: string) => {
+    const pattern = new RegExp(`^${start}\\n[\\s\\S]*?^${end}\\n?`, "m");
+    return {
+        // The block as it stands in `content`, markers included; empty when there is none.
+        in: (content: string): string => pattern.exec(content)?.[0] ?? "",
+        of: (patterns: readonly string[]): string => (patterns.length === 0 ? "" : `${start}\n${patterns.join("\n")}\n${end}\n`),
+        // The file's block made exactly `block`, the rest of it as it was.
+        write: (path: string, block: string): Promise<unknown> =>
+            textFile(path).update((current) => {
+                const bare = current.replace(pattern, "");
+                const next = `${bare}${bare === "" || bare.endsWith("\n") || block === "" ? "" : "\n"}${block}`;
+                return next === current ? undefined : next;
+            }),
+    };
 };
 
-const patternsOf = (block: string): string[] => block.split("\n").filter((line) => line !== "" && !line.startsWith("#"));
+const KEPT_HIDDEN = markedBlock(START, END);
+export const keptHiddenBlock = KEPT_HIDDEN.in;
 
-const blockOf = (patterns: readonly string[]): string => (patterns.length === 0 ? "" : `${START}\n${patterns.join("\n")}\n${END}\n`);
+const patternsOf = (block: string): string[] => block.split("\n").filter((line) => line !== "" && !line.startsWith("#"));
 
 // A gitignore line matching exactly `path` (worktree-relative) and nothing else: anchored, every wildcard and escape
 // character escaped, trailing spaces kept. A name with a line break cannot be written as a pattern. Also how the
@@ -58,17 +66,10 @@ export const keepHidden = async (checkout: string, patterns: readonly string[]):
     const wanted = [...new Set([...patternsOf(keptHiddenBlock(current)), ...patterns])];
     const present = await Promise.all(wanted.map(async (pattern) => (await lstat(join(checkout, pathOf(pattern))).catch(undefinedIfMissing)) !== undefined));
     const kept = wanted.filter((_, index) => present[index] === true);
-    await textFile(exclude).update((latest) => {
-        const next = withKeptHiddenBlock(latest, blockOf(kept));
-        return next === latest ? undefined : next;
-    });
+    await KEPT_HIDDEN.write(exclude, KEPT_HIDDEN.of(kept));
 };
 
 // Carries the block of `from` (a repository's exclude) onto `to` (its history scope's), leaving the rest of `to` alone.
 export const mirrorKeptHidden = async (from: string, to: string): Promise<void> => {
-    const block = keptHiddenBlock(await textFile(from).read());
-    await textFile(to).update((current) => {
-        const next = withKeptHiddenBlock(current, block);
-        return next === current ? undefined : next;
-    });
+    await KEPT_HIDDEN.write(to, keptHiddenBlock(await textFile(from).read()));
 };

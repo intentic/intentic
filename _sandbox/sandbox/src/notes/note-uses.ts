@@ -5,7 +5,7 @@ import { DAY_MS } from "../system/chore-clock.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
-import { inFolder, type NoteFolder, noteFolders, type NoteFoldersDeps } from "./note-folders.js";
+import { type NoteFolder, noteFolders, type NoteFoldersDeps } from "./note-folders.js";
 import type { NoteTouch } from "./note-touches.js";
 
 /* WHICH CONVERSATIONS OPENED WHICH NOTE (historyRoot/note-uses.json), and on which days any agent worked: what the notes
@@ -106,7 +106,7 @@ export const notesTouched = (folders: readonly NoteFolder[], touches: readonly N
     const opened = new Set<string>();
     const written = new Set<string>();
     for (const { path, how, printedBy } of touches) {
-        const home = folders.find(({ folder }) => inFolder(folder, path));
+        const home = folders.find(({ folder }) => path.startsWith(`${folder}/`));
         if (home === undefined) {
             continue;
         }

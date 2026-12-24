@@ -108,7 +108,7 @@ export const openRunLog = (
         }
         const file = await open(path, opened ? "a" : "w");
         try {
-            await file.write(text);
+            await file.writeFile(text);
             await file.datasync();
         } finally {
             await file.close();

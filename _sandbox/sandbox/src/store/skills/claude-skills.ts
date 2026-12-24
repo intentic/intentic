@@ -34,7 +34,7 @@ const isCanonicalLink = async (path: string): Promise<boolean> =>
     ((await readlink(path).catch(undefinedIfMissing)) ?? "").split(/[\\/]/).includes(".agents");
 
 // EEXIST is a concurrent pass getting there first.
-const link = async (target: string, path: string): Promise<void> => {
+export const linkIfAbsent = async (target: string, path: string): Promise<void> => {
     try {
         await symlink(target, path);
     } catch (failure) {
@@ -57,7 +57,7 @@ export const convergeClaudeSkills = async (root: string, scope: ClaudeSkillsScop
     if (found === undefined) {
         if ((await lstat(canonical).catch(undefinedIfMissing))?.isDirectory() === true) {
             await mkdir(dirname(dir), { recursive: true });
-            await link(CLAUDE_SKILLS_TARGET, dir);
+            await linkIfAbsent(CLAUDE_SKILLS_TARGET, dir);
         }
         return;
     }
@@ -90,7 +90,7 @@ export const convergeClaudeSkills = async (root: string, scope: ClaudeSkillsScop
             }
             throw failure;
         }
-        await link(CLAUDE_SKILLS_TARGET, dir);
+        await linkIfAbsent(CLAUDE_SKILLS_TARGET, dir);
         return;
     }
     // Listed after the moves, so a folder just moved is linked too. Only a missing tree lists empty: the sweep below
@@ -98,7 +98,7 @@ export const convergeClaudeSkills = async (root: string, scope: ClaudeSkillsScop
     const names = await skillFolderNames(canonical, "throw");
     const present = new Set([...ours, ...kept]);
     for (const name of names.filter((candidate) => !present.has(candidate))) {
-        await link(perSkillTarget(name), join(dir, name));
+        await linkIfAbsent(perSkillTarget(name), join(dir, name));
     }
     const live = new Set(names);
     const stale = ours.filter((name) => !live.has(name) && removable(name));

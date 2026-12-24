@@ -33,6 +33,9 @@ const artifactAt = async (workspaceRoot: string, path: string, entry = false): P
 // artifacts folder: as spelled, and by the real path of the deepest folder of it that exists already, so neither `..` nor
 // a link creates a folder outside it. False when it would not.
 const artifactDirMade = async (workspaceRoot: string, path: string): Promise<boolean> => {
+    if (!path.startsWith(ARTIFACTS_DIR)) {
+        return false;
+    }
     const artifacts = join(workspaceRoot, ARTIFACTS_DIR);
     const spelled = resolveWithin(artifacts, path.slice(ARTIFACTS_DIR.length));
     if (spelled === undefined) {
@@ -190,9 +193,6 @@ export const artifactPart = async (
     workspaceRoot: string,
     path: string,
 ): Promise<{ readonly real: string; readonly keep: () => Promise<string | undefined>; readonly discard: () => Promise<void> } | undefined> => {
-    if (!path.startsWith(ARTIFACTS_DIR)) {
-        return undefined;
-    }
     if (!(await artifactDirMade(workspaceRoot, path))) {
         return undefined;
     }
@@ -246,9 +246,6 @@ const underFreeName = async (workspaceRoot: string, path: string, digest: string
 // on their own, so `after.png` can be two pictures), in which case the first numbered name that is free or already
 // holds these very bytes. Undefined for a path outside the artifacts folder. A file already here is never rewritten.
 export const keepArtifactCopy = async (workspaceRoot: string, path: string, bytes: Uint8Array): Promise<string | undefined> => {
-    if (!path.startsWith(ARTIFACTS_DIR)) {
-        return undefined;
-    }
     if (!(await artifactDirMade(workspaceRoot, path))) {
         return undefined;
     }

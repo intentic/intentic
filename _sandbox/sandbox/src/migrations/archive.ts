@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { buffer } from "node:stream/consumers";
 import { createGunzip } from "node:zlib";
 import { extract, type Header } from "tar-stream";
 import { ArrivalFormatError } from "../arrival-error.js";
@@ -24,14 +25,6 @@ const MAX_FILES = 5000;
 // Backslashes are a Windows packer's separators here; memberPath refuses an absolute path or a `..` escape attempt,
 // which keeps the skip list honest.
 const normalize = (name: string): string | undefined => memberPath(name.replaceAll("\\", "/"));
-
-const readEntry = (source: Readable): Promise<Buffer> =>
-    new Promise((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        source.on("data", (chunk: Buffer) => chunks.push(chunk));
-        source.on("end", () => resolve(Buffer.concat(chunks)));
-        source.on("error", reject);
-    });
 
 export const readForeignArchive = async (body: ReadableStream<Uint8Array>, limit: number): Promise<ForeignArchive> => {
     const ex = extract();
@@ -59,7 +52,7 @@ export const readForeignArchive = async (body: ReadableStream<Uint8Array>, limit
         if (files.size >= MAX_FILES) {
             throw new MigrationFormatError(`the archive holds more than ${MAX_FILES} files: pack just the tool's home directory`);
         }
-        const content = await readEntry(stream);
+        const content = await buffer(stream);
         remaining -= content.byteLength;
         if (remaining < 0) {
             throw new MigrationFormatError("the archive is too large: pack just the tool's home directory, without sessions or logs");

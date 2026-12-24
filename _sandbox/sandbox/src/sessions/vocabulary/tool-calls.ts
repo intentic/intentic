@@ -13,7 +13,7 @@ export { diffContent, TOOL_INPUT_CHARS, toolDescription, toolInput } from "@inte
 
 // Flattens a tool_result block's content (string or array of text/other blocks) to plain text; non-text blocks
 // summarize by type. Shared by the live stream and session restore so a replayed card matches the original.
-export const resultText = (content: unknown): string => {
+const flattened = (content: unknown, other: (type: string) => string): string => {
     if (typeof content === "string") {
         return content;
     }
@@ -23,10 +23,11 @@ export const resultText = (content: unknown): string => {
     return content
         .map((block) => {
             const b = block as { type?: string; text?: string };
-            return b.type === "text" && typeof b.text === "string" ? b.text : `[${b.type ?? "block"}]`;
+            return b.type === "text" && typeof b.text === "string" ? b.text : other(b.type ?? "block");
         })
         .join("");
 };
+export const resultText = (content: unknown): string => flattened(content, (type) => `[${type}]`);
 
 // A call as its native stream named it, which is what a finished answer is read against.
 export interface CalledTool {
@@ -39,17 +40,6 @@ const isScreenshotCall = (name: string): boolean => name.endsWith(`__${SCREENSHO
 
 // The two calls whose answer can be a picture, so a stream remembers only those inputs until their result.
 export const mayShowPicture = (name: string): boolean => name === "Read" || isScreenshotCall(name);
-
-// Words only: once the picture itself is carried, an `[image]` placeholder stands in for nothing.
-const wordsOf = (content: unknown): string =>
-    Array.isArray(content)
-        ? content
-              .map((block) => {
-                  const b = block as { type?: string; text?: string };
-                  return b.type === "text" && typeof b.text === "string" ? b.text : "";
-              })
-              .join("")
-        : resultText(content);
 
 // The file a successful answer shows, as a workspace path: a screenshot names the file it wrote, and a Read that
 // answered with an image block read the file it was given.
@@ -71,10 +61,10 @@ export const resultContent = (content: unknown, cwd: string, outputDir: string |
     if (picture === undefined) {
         return [{ type: "text", text: resultText(content) }];
     }
-    const words = wordsOf(content);
+    // Words only: once the picture itself is carried, an `[image]` placeholder stands in for nothing.
+    const words = flattened(content, () => "");
     return words === "" ? [picture] : [{ type: "text", text: words }, picture];
 };
-
 
 // Normalizes a tool path onto the workspace-root-relative, forward-slash route space; undefined if it escapes the
 // workspace. Relative inputs are cwd-relative, which is already the route space.

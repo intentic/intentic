@@ -283,11 +283,9 @@ export const sqliteTurnJournal = (conversations: ConversationsDb): TurnJournal =
             lane = excluded.lane, thread = excluded.thread, session_id = excluded.session_id
     `);
     const deleteFire = db.prepare("DELETE FROM fire_journal_by_conversation WHERE conversation_id = ?");
-    const admissions = (): JournalledFire[] => {
-        // SAFETY: this query selects the NOT NULL TEXT entry column; its contents are validated below.
-        const admissionRows = selectAdmissions.all() as { entry: string }[];
-        return admissionRows.map((row) => JournalledFireSchema.parse(JSON.parse(row.entry)));
-    };
+    const admissions = (): JournalledFire[] =>
+        // SAFETY: this query selects the NOT NULL TEXT entry column; its contents are validated here.
+        (selectAdmissions.all() as { entry: string }[]).flatMap((row) => JournalledFireSchema.safeParse(JSON.parse(row.entry)).data ?? []);
     return {
         list: async () => [
             ...(selectTurns.all() as unknown as TurnRow[]).flatMap(turnOf),

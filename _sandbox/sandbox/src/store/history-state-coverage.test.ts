@@ -1,10 +1,8 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { packageRoot } from "@intentic/constants/node";
 import { stateFileFor } from "@intentic/sandbox-contract/state/state-portability";
 import { stateDocuments } from "../bootstrap/state-registry.js";
 import { HISTORY_DOCUMENT_FILES } from "./evolution/history-documents.generated.js";
 import { HISTORY_FILES_WITHOUT_DOCUMENT, HISTORY_STATE_FILES } from "./evolution/history-state.js";
+import { covers, shippedSources } from "./shipped-sources.testing.js";
 
 // Same guard as workspace-state-coverage but for /history. A stored document declares its own portability on its
 // definition, and the generated table is held here to what the loaded documents say; every other path the daemon source
@@ -12,22 +10,6 @@ import { HISTORY_FILES_WITHOUT_DOCUMENT, HISTORY_STATE_FILES } from "./evolution
 
 // Matched by expression, not string, so a `join(someOtherRoot, …)` call is excluded by construction.
 const ROOT_EXPRESSIONS = new Set(["historyRoot", "config.historyRoot"]);
-
-const SOURCE_ROOT = join(packageRoot(import.meta.url), "src");
-
-const sourceFiles = async (dir: string): Promise<string[]> => {
-    const entries = await readdir(dir, { withFileTypes: true });
-    const found = await Promise.all(
-        entries.map(async (entry) => {
-            const path = join(dir, entry.name);
-            if (entry.isDirectory()) {
-                return sourceFiles(path);
-            }
-            return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path] : [];
-        }),
-    );
-    return found.flat();
-};
 
 // Matches `join(<root>, "a", "b")`; the lookahead lets a computed final segment still contribute its literal prefix.
 const HISTORY_JOIN = /join\(\s*([A-Za-z_.]+)\s*,\s*((?:"[^"]+"\s*,\s*)*"[^"]+"\s*)(?=[,)])/g;
@@ -55,10 +37,8 @@ test("a history document inside a directory the hand-kept list claims declares t
 });
 
 const declaredPaths = async (): Promise<{ path: string; source: string }[]> => {
-    const files = await sourceFiles(SOURCE_ROOT);
     const found: { path: string; source: string }[] = [];
-    for (const file of files) {
-        const text = await readFile(file, "utf8");
+    for (const { module, text } of await shippedSources()) {
         for (const match of text.matchAll(HISTORY_JOIN)) {
             const [, rootExpression = "", rest = ""] = match;
             if (!ROOT_EXPRESSIONS.has(rootExpression)) {
@@ -68,13 +48,11 @@ const declaredPaths = async (): Promise<{ path: string; source: string }[]> => {
             if (segments.length === 0) {
                 continue;
             }
-            found.push({ path: segments.join("/"), source: file.slice(SOURCE_ROOT.length + 1) });
+            found.push({ path: segments.join("/"), source: module });
         }
     }
     return found;
 };
-
-const covers = (path: string, entry: string): boolean => path === entry || path.startsWith(entry) || `${path}/` === entry;
 
 test("every /history path the daemon builds outside a document is declared in HISTORY_FILES_WITHOUT_DOCUMENT", async () => {
     const used = await declaredPaths();

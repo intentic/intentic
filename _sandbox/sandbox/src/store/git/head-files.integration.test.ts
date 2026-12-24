@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { appendFileSync, mkdtempSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultGit } from "@intentic/base/git";
@@ -13,7 +13,6 @@ const git = (cwd: string, ...args: string[]): string =>
     execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" }).trim();
 
 const root = mkdtempSync(join(tmpdir(), "head-files-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const repo = join(root, "repo");
 git(root, "init", "-q", repo);

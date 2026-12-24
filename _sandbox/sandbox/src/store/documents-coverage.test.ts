@@ -1,33 +1,12 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
-import { packageRoot } from "@intentic/constants/node";
 import { stateDocuments } from "../bootstrap/state-registry.js";
 import { documentKey } from "./evolution/documents.js";
+import { shippedSources } from "./shipped-sources.testing.js";
 
 // Every file a store keeps is a document: opened through the spec that describes it (store/open-document.ts), so its
 // schema is the one its reads run, its conversions run on every read, its shape is frozen, and the contract's
 // state-file tables say whether it travels. What would open a file no spec describes is fenced here by name.
 
-const SOURCE = join(packageRoot(import.meta.url), "src");
-
-const sourceFiles = async (dir: string): Promise<string[]> => {
-    const entries = await readdir(dir, { withFileTypes: true });
-    const nested = await Promise.all(
-        entries.map(async (entry) => {
-            const path = join(dir, entry.name);
-            if (entry.isDirectory()) {
-                return entry.name === "generated" ? [] : sourceFiles(path);
-            }
-            return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") && !entry.name.endsWith(".testing.ts") ? [path] : [];
-        }),
-    );
-    return nested.flat();
-};
-
-// Off the assertion clock: every shipped module, by its path under src/.
-const modules = await Promise.all(
-    (await sourceFiles(SOURCE)).map(async (file) => ({ module: relative(SOURCE, file).split("\\").join("/"), text: await readFile(file, "utf8") })),
-);
+const modules = await shippedSources();
 const calling = (pattern: RegExp): string[] =>
     modules
         .filter(({ text }) => pattern.test(text))

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { pinDefault, rename, retype } from "../evolution/conversions.js";
 import { defineDocument } from "../evolution/documents.js";
 import { absentKeys } from "../evolution/absent-keys.js";
-import { type Defaults, describeUnpinned, freezeDefaults, unpinnedDefaults } from "./default-releases.js";
+import { type Defaults, freezeDefaults, unpinnedDefaults } from "./default-releases.js";
 import type { Release } from "./shape-releases.js";
 
 // The defaults record and the check read from it, on documents made up here: what a file that never wrote a key reads
@@ -72,14 +72,12 @@ describe("freezing the record", () => {
 describe("the check", () => {
     const flipped = defineDocument({ path: PATH, schema: z.object({ strict: z.boolean().default(true) }) });
 
-    test("a default flipped from its released value with no conversion is named, with the old and new value and the fix", () => {
+    test("a default flipped from its released value with no conversion is named, with the old and new value", () => {
         const found = unpinnedDefaults([flipped], released(false));
         expect(found).toEqual([{ document: KEY, key: "strict", was: false, since: "v1.300.0", now: true }]);
-        const message = found.map(describeUnpinned).join("\n");
-        expect(message).toContain(`${KEY}: "strict" reads false → true`);
-        expect(message).toContain('Add pinDefault("strict", false) to that document\'s `history`');
-        expect(message).toContain("a sandbox that never wrote this file is not covered by one");
-        expect(message).toContain("src/settings/earlier-defaults-step.ts");
+        // One taken away from a key still in the schema, the same.
+        const optional = defineDocument({ path: PATH, schema: z.object({ strict: z.boolean().optional() }) });
+        expect(unpinnedDefaults([optional], released(false)).map(({ key }) => key)).toEqual(["strict"]);
     });
 
     test("the same flip with pinDefault keeping the old value passes, and one keeping another value is still named", () => {
@@ -104,10 +102,5 @@ describe("the check", () => {
     test("a document of choices flips a default freely", () => {
         const choices = defineDocument({ path: PATH, schema: z.object({ strict: z.boolean().default(true) }), sparse: true });
         expect(unpinnedDefaults([choices], released(false))).toEqual([]);
-    });
-
-    test("a default taken away from a key still in the schema is named", () => {
-        const optional = defineDocument({ path: PATH, schema: z.object({ strict: z.boolean().optional() }) });
-        expect(unpinnedDefaults([optional], released(false)).map(describeUnpinned)[0]).toContain('"strict" reads false → nothing (no default)');
     });
 });

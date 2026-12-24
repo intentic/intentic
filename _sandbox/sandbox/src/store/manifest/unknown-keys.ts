@@ -29,7 +29,7 @@ const distance = (a: string, b: string, budget: number): number => {
 
 // Nearest known key to `stray`, or undefined if none is close. Budget scales with length (a third, floored at one)
 // since a wrong guess costs more than no guess, and the same edit count means different things at different lengths.
-export const nearestKey = (stray: string, known: readonly string[]): string | undefined => {
+const nearestKey = (stray: string, known: readonly string[]): string | undefined => {
     const budget = Math.max(1, Math.floor(stray.length / 3));
     let best: { key: string; score: number } | undefined;
     for (const key of known) {
@@ -44,18 +44,7 @@ export const nearestKey = (stray: string, known: readonly string[]): string | un
 // Every key in a raw object the schema doesn't declare, each with a nearest-match guess; `known` is the schema's own
 // key list, not a hand-copied one. A non-object value reports nothing: that's the wrong shape entirely, not a stray
 // key.
-// Parse function for a `z.object` manifest: validates against the schema and reports any undeclared key. Restricted to
-// object schemas since a `z.record` manifest has no fixed keys to be unknown against.
-export const objectParse =
-    <S extends z.ZodObject>(schema: S) =>
-    (raw: unknown, report: (problem: ManifestProblem) => void): z.infer<S> | undefined => {
-        for (const problem of unknownKeyProblems(raw, Object.keys(schema.shape))) {
-            report(problem);
-        }
-        return schema.safeParse(raw).data;
-    };
-
-export const unknownKeyProblems = (raw: unknown, known: readonly string[]): ManifestProblem[] => {
+const unknownKeyProblems = (raw: unknown, known: readonly string[]): ManifestProblem[] => {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
         return [];
     }
@@ -70,3 +59,14 @@ export const unknownKeyProblems = (raw: unknown, known: readonly string[]): Mani
     }
     return problems;
 };
+
+// Parse function for a `z.object` manifest: validates against the schema and reports any undeclared key. Restricted to
+// object schemas since a `z.record` manifest has no fixed keys to be unknown against.
+export const objectParse =
+    <S extends z.ZodObject>(schema: S) =>
+    (raw: unknown, report: (problem: ManifestProblem) => void): z.infer<S> | undefined => {
+        for (const problem of unknownKeyProblems(raw, Object.keys(schema.shape))) {
+            report(problem);
+        }
+        return schema.safeParse(raw).data;
+    };

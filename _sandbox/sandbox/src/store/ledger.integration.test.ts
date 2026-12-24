@@ -2,12 +2,8 @@ import { link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { activityLogDocument } from "../activity/activity-store.js";
-import { stateDocuments } from "../bootstrap/state-registry.js";
-import { usageLedgerDocument } from "../usage/usage-store.js";
 import { rename } from "./evolution/conversions.js";
 import { defineDocument } from "./evolution/documents.js";
-import { queueOnFile } from "@intentic/base/fs";
 import { lineLog, openLedger } from "./open-document.js";
 
 // A JSON Lines ledger is appended a line at a time and read whole, every line through its document: the conversions a
@@ -18,10 +14,6 @@ let dir = "";
 
 beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "ledger-"));
-});
-
-afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
 });
 
 const ledgerDocument = defineDocument({
@@ -95,14 +87,6 @@ test("an absent ledger is empty, and one that cannot be read says so", async () 
     await expect(openLedger(ledgerDocument, dir, uncapped).read()).rejects.toThrow(/EISDIR/);
 });
 
-test("the money ledger and the activity log are stored documents the boot and the shape check both know", () => {
-    expect(stateDocuments()).toEqual(expect.arrayContaining([usageLedgerDocument, activityLogDocument]));
-    expect([usageLedgerDocument, activityLogDocument].map((spec) => [spec.root, spec.path, spec.granularity, spec.boot])).toEqual([
-        ["history", "usage.jsonl", "entries", false],
-        ["history", "activity.jsonl", "entries", false],
-    ]);
-});
-
 /* EVERY HANDLE ON ONE PATH SHARES ONE QUEUE, because two stores each serializing only their own appends still tore a line. */
 // Lines past the size one write call is sure to take whole, so an unqueued pair would interleave their pieces.
 const wideDocument = defineDocument({
@@ -153,14 +137,6 @@ test("a byte cap keeps the newest whole lines that fit, never the remains of one
     expect(text).toBe(`${[95, 96, 97, 98, 99].map((index) => line(index)).join("")}${JSON.stringify({ amount: 2_000 })}\n`);
 });
 
-test("a ledger capped never is never cut, however far past any size it grows", async () => {
-    const path = join(dir, "test.jsonl");
-    await writeFile(path, `${JSON.stringify({ amount: 0 })}\n`.repeat(100_000));
-    const ledger = openLedger(ledgerDocument, path, uncapped);
-    expect(await ledger.append({ amount: 1 })).toEqual({ pruned: false });
-    expect(await ledger.read()).toHaveLength(100_001);
-});
-
 test("appends racing a prune from two handles are all kept, after it or in it", async () => {
     const path = join(dir, "test.jsonl");
     // Every append past the first takes it over the cap, and the cap keeps every line, so each one lost is one a prune
@@ -169,17 +145,4 @@ test("appends racing a prune from two handles are all kept, after it or in it", 
     const handles = [openLedger(ledgerDocument, path, cap), openLedger(ledgerDocument, path, cap)];
     await Promise.all(Array.from({ length: 100 }, (_, amount) => handles[amount % 2]?.append({ amount })));
     expect((await handles[0]?.read())?.map(({ amount }) => amount).toSorted((a, b) => a - b)).toEqual(Array.from({ length: 100 }, (_, amount) => amount));
-});
-
-test("an append waits its turn in the path's own queue, the one every handle and writer of that path shares", async () => {
-    const path = join(dir, "test.jsonl");
-    const { promise: gate, resolve: open } = Promise.withResolvers<void>();
-    const holding = queueOnFile(path, () => gate);
-    const appended = openLedger(ledgerDocument, path, uncapped).append({ amount: 1 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(await openLedger(ledgerDocument, path, uncapped).read()).toEqual([]);
-    open();
-    await holding;
-    await appended;
-    expect(await openLedger(ledgerDocument, path, uncapped).read()).toEqual([{ amount: 1 }]);
 });

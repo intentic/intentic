@@ -41,7 +41,6 @@ const stampAnchors = (messages: readonly TranscriptRow[], anchors: ReadonlyMap<n
 export const agentTranscript = async (deps: AgentTranscriptDeps, agent: TranscriptAgent): Promise<TranscriptRow[]> =>
     stampAnchors(await deps.record.read(agent.id), await deps.turnCheckpoints.all(agent.id), 0);
 
-
 // One page of a conversation, for a reopening tab: the most recent turns and where they sit, so the chat can page back
 // for the rest. The only read on the click path, and the only one bounded in bytes.
 // `fit` last: it is what makes this a page rather than a read, so a caller's window cannot opt out of it.
@@ -68,44 +67,30 @@ export const toolIn = (tools: readonly TranscriptTool[], id: string): Transcript
     return undefined;
 };
 
+// One tool card whole, its calls under it and its result, for a caller that already holds the rows; the newest row first.
 // Structure kept, text capped at every depth (fitNestedTool): an opened card draws the whole subtree, and the pane's own
 // cap applies to each of those cards exactly as it does to a top-level one.
-// Same lookup as `agentToolChildren`, for a caller that already holds the whole record in memory.
-export const toolChildrenOf = (rows: readonly TranscriptRow[], toolId: string): TranscriptTool[] => {
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-        const found = toolIn(rows[index]?.tools ?? [], toolId);
-        if (found !== undefined) {
-            return (found.children ?? []).map(fitNestedTool);
-        }
-    }
-    return [];
-};
-
-// Same lookup as `agentToolCard`, for a caller that already holds the whole record in memory.
 export const toolCardOf = (rows: readonly TranscriptRow[], toolId: string): TranscriptTool | undefined => {
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-        const found = toolIn(rows[index]?.tools ?? [], toolId);
-        if (found !== undefined) {
-            return fitNestedTool(found);
-        }
-    }
-    return undefined;
-};
-
-// One tool card whole, its calls under it and its result: what a delegation's card holds of the subagent it started,
-// read back out of the record for a subagent whose own transcript is read from there.
-export const agentToolCard = async (deps: AgentTranscriptDeps, agent: TranscriptAgent, toolId: string): Promise<TranscriptTool | undefined> => {
-    const found = await deps.record.findBack(agent.id, (row) => toolIn(row.tools ?? [], toolId) !== undefined);
-    const card = found === undefined ? undefined : toolIn(found.tools ?? [], toolId);
+    const card = toolIn(rows.toReversed().flatMap((row) => row.tools ?? []), toolId);
     return card === undefined ? undefined : fitNestedTool(card);
 };
 
+export const toolChildrenOf = (rows: readonly TranscriptRow[], toolId: string): TranscriptTool[] => toolCardOf(rows, toolId)?.children ?? [];
+
+const rowHolding = async (deps: AgentTranscriptDeps, agent: TranscriptAgent, toolId: string): Promise<TranscriptRow[]> => {
+    const found = await deps.record.findBack(agent.id, (row) => toolIn(row.tools ?? [], toolId) !== undefined);
+    return found === undefined ? [] : [found];
+};
+
+// What a delegation's card holds of the subagent it started, read back out of the record for a subagent whose own
+// transcript is read from there.
+export const agentToolCard = async (deps: AgentTranscriptDeps, agent: TranscriptAgent, toolId: string): Promise<TranscriptTool | undefined> =>
+    toolCardOf(await rowHolding(deps, agent, toolId), toolId);
+
 // The calls under one tool card, for a delegation the page left counted. Read back out of the record, not the subagent
 // registry: that is an in-memory map swept on a schedule, so it answers nothing for a conversation archived weeks ago.
-export const agentToolChildren = async (deps: AgentTranscriptDeps, agent: TranscriptAgent, toolId: string): Promise<TranscriptTool[]> => {
-    const found = await deps.record.findBack(agent.id, (row) => toolIn(row.tools ?? [], toolId) !== undefined);
-    return found === undefined ? [] : toolChildrenOf([found], toolId);
-};
+export const agentToolChildren = async (deps: AgentTranscriptDeps, agent: TranscriptAgent, toolId: string): Promise<TranscriptTool[]> =>
+    toolChildrenOf(await rowHolding(deps, agent, toolId), toolId);
 
 // What a conversation said, for the search index (backfill and rewind, never a live query). Reads the whole record, not
 // a window, and skips agentTranscript to avoid stamping every row with a checkpoint search never uses.

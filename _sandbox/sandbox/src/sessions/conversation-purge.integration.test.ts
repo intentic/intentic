@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
@@ -10,11 +10,10 @@ import { backupFile } from "./record/record-convert.js";
 import { claudeStoreOf } from "./session-store.js";
 import { fileTranscriptRecord, transcriptFile } from "./transcript-record.js";
 
-const roots: string[] = [];
-
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const places = async (): Promise<{ readonly root: string; readonly workspace: string; readonly history: string }> => {
+    const root = await mkdtemp(join(tmpdir(), "conversation-purge-"));
+    return { root, workspace: join(root, "work"), history: join(root, "history") };
+};
 
 const conversation = (id: string, sessionId: string, areas?: string[]): PurgeConversation =>
     conversationEntry({ id, sessionId, ...(areas === undefined ? {} : { identity: { areas } }) });
@@ -22,12 +21,9 @@ const conversation = (id: string, sessionId: string, areas?: string[]): PurgeCon
 const writeTranscript = (history: string, id: string, rows: readonly TranscriptRow[]): Promise<void> => fileTranscriptRecord(history).append(id, rows);
 
 test("purge removes unshared attachments and the shared store's Claude session sidecars, reading each unit's transcript", async () => {
-    const root = await mkdtemp(join(tmpdir(), "conversation-purge-"));
-    roots.push(root);
-    const workspace = join(root, "work");
-    const history = join(root, "history");
-    const projects = join(workspace, `${STATE_DIR}`, "records", "sessions", "claude", "projects", "-work");
-    const attachments = join(workspace, `${STATE_DIR}`, "records", "artifacts", "attachments");
+    const { workspace, history } = await places();
+    const projects = join(workspace, STATE_DIR, "records", "sessions", "claude", "projects", "-work");
+    const attachments = join(workspace, STATE_DIR, "records", "artifacts", "attachments");
     await Promise.all([
         mkdir(join(projects, "removed-session"), { recursive: true }),
         mkdir(join(projects, "kept-session"), { recursive: true }),
@@ -59,10 +55,7 @@ test("purge removes unshared attachments and the shared store's Claude session s
 });
 
 test("a fenced conversation's session files are its unit's to take: the shared store is never reached into for it", async () => {
-    const root = await mkdtemp(join(tmpdir(), "conversation-purge-"));
-    roots.push(root);
-    const workspace = join(root, "work");
-    const history = join(root, "history");
+    const { workspace, history } = await places();
     // Where a fenced conversation's transcripts actually are: its own store in its unit. The shared store holds a file
     // under the same session id that belongs to nobody fenced, and must survive.
     const mine = claudeStoreOf(workspace, history, { id: "removed", identity: { areas: ["finance"] } });
@@ -80,11 +73,8 @@ test("a fenced conversation's session files are its unit's to take: the shared s
 });
 
 test("a retained transcript that cannot be read stops the purge before any upload it might name is removed", async () => {
-    const root = await mkdtemp(join(tmpdir(), "conversation-purge-"));
-    roots.push(root);
-    const workspace = join(root, "work");
-    const history = join(root, "history");
-    const attachments = join(workspace, `${STATE_DIR}`, "records", "artifacts", "attachments");
+    const { workspace, history } = await places();
+    const attachments = join(workspace, STATE_DIR, "records", "artifacts", "attachments");
     await mkdir(join(attachments, "shared"), { recursive: true });
     await writeFile(join(attachments, "shared", "b.png"), "kept");
     await writeTranscript(history, "removed", [{ role: "user", text: "y", attachments: [`${STATE_DIR}/records/artifacts/attachments/shared/b.png`] }]);
@@ -93,18 +83,13 @@ test("a retained transcript that cannot be read stops the purge before any uploa
 
     await expect(
         purgeConversationState(workspace, history, fileTranscriptRecord(history).stored, [conversation("removed", "removed-session")], [conversation("kept", "kept-session")]),
-    ).rejects.toThrow(
-        /EISDIR/,
-    );
+    ).rejects.toThrow(/EISDIR/);
 
     expect(await readFile(join(attachments, "shared", "b.png"), "utf8")).toBe("kept");
 });
 
 test("a removed conversation that names no upload leaves every other transcript unread", async () => {
-    const root = await mkdtemp(join(tmpdir(), "conversation-purge-"));
-    roots.push(root);
-    const workspace = join(root, "work");
-    const history = join(root, "history");
+    const { workspace, history } = await places();
     await writeTranscript(history, "removed", [{ role: "user", text: "no uploads here" }]);
     // Reading it would throw EISDIR (the test above): the purge passing says it was never read.
     await mkdir(transcriptFile(history, "kept"), { recursive: true });
@@ -115,10 +100,7 @@ test("a removed conversation that names no upload leaves every other transcript 
 });
 
 test("purge also takes the transcript backup, Claude's per-session todos and environment, and a Codex thread's rollout", async () => {
-    const root = await mkdtemp(join(tmpdir(), "conversation-purge-"));
-    roots.push(root);
-    const workspace = join(root, "work");
-    const history = join(root, "history");
+    const { root, workspace, history } = await places();
     const store = claudeStoreOf(workspace, history, undefined);
     const codexHome = join(root, "codex");
     const rollouts = join(codexHome, "sessions", "2026", "01", "02");

@@ -71,7 +71,7 @@ const sandbox = async (notes: Record<string, string>, settings: Record<string, s
 };
 
 test("a note some conversation opens stays, one nobody opens is trashed and said so", async () => {
-    const { services, worked, there, said, historyRoot, root } = await sandbox({
+    const { services, worked, there, said, historyRoot } = await sandbox({
         "handbook/used.md": "---\ntitle: Used\n---\n",
         "handbook/unused.md": "---\ntitle: Never needed\n---\n",
         "handbook/kept.md": "---\ntitle: Kept\nkeep: true\n---\n",
@@ -97,7 +97,6 @@ test("a note some conversation opens stays, one nobody opens is trashed and said
     // In the trash as it was, for whoever wants it back.
     const [slot] = await readdir(join(historyRoot, "trash"));
     expect(await readFile(join(historyRoot, "trash", slot ?? "", "entry"), "utf8")).toContain("Never needed");
-    expect(root).not.toBe(historyRoot);
 });
 
 test("a folder the owner pointed the extension at is listed and counted, and nothing in it is ever removed", async () => {

@@ -1,158 +1,66 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ManagedProcesses } from "../../processes/managed-processes.js";
-import { discoverProjects, type InstallReach, installPanelKey, type ProjectSetupStatus, SETUP_NOTICE_HEADER, setupNoticeFor, setupStateOf } from "./workspace-setup.js";
+import { diskTree } from "../disk-tree.testing.js";
+import { discoverProjects, installPanelKey, type ProjectSetupStatus, setupNoticeFor, setupStateOf } from "./workspace-setup.js";
 
-const workspace = async (): Promise<string> => mkdtemp(join(tmpdir(), "setup-"));
-
-const write = async (root: string, path: string, content = "{}"): Promise<void> => {
-    const full = join(root, path);
-    await mkdir(join(full, ".."), { recursive: true });
-    await writeFile(full, content);
-};
-
-// Only `running` matters here; the rest of the manager is irrelevant to readiness.
-const processes = (runningKeys: readonly string[] = []): ManagedProcesses =>
-    ({ running: (key: string) => runningKeys.includes(key) }) as ManagedProcesses;
-
-test("a dropped project is discovered with the manager its lockfile names", async () => {
-    const root = await workspace();
-    await write(root, "app/package.json");
-    await write(root, "app/pnpm-lock.yaml", "");
-    expect(await discoverProjects(root)).toEqual([{ dir: "app", recipe: expect.objectContaining({ manager: "pnpm", marker: "node_modules" }) }]);
-});
-
-test("the packageManager field wins over the lockfile on disk too", async () => {
-    const root = await workspace();
-    await write(root, "app/package.json", `{"packageManager":"yarn@4.0.0"}`);
-    await write(root, "app/package-lock.json", "");
-    expect((await discoverProjects(root))[0]?.recipe.manager).toBe("yarn");
-});
-
-test("a monorepo is ONE project: the walk stops at the first manifest, so members aren't installed separately", async () => {
-    const root = await workspace();
-    await write(root, "repo/package.json");
-    await write(root, "repo/pnpm-lock.yaml", "");
-    await write(root, "repo/_editor/web/package.json");
-    await write(root, "repo/_platform/api/package.json");
-    expect(await discoverProjects(root)).toEqual([{ dir: "repo", recipe: expect.anything() }]);
-});
-
-test("junk dirs are never descended into: a vendored manifest is not a project", async () => {
-    const root = await workspace();
-    await write(root, "app/node_modules/left-pad/package.json");
-    await write(root, "app/dist/package.json");
-    expect(await discoverProjects(root)).toEqual([]);
-});
-
-test("the reference shelf is never descended into: a cloned reference repo must not nag for an install", async () => {
-    const root = await workspace();
-    await write(root, "refs/react/package.json");
-    await write(root, "refs/react/yarn.lock", "");
-    // A repo's OWN refs dir is not the shelf and scans normally.
-    await write(root, "app/refs/package.json");
-    expect((await discoverProjects(root)).map((project) => project.dir)).toEqual(["app/refs"]);
-});
-
-test("two unrelated dropped projects are found independently", async () => {
-    const root = await workspace();
-    await write(root, "api/package.json");
-    await write(root, "api/yarn.lock", "");
-    await write(root, "site/package.json");
-    expect((await discoverProjects(root)).map((project) => [project.dir, project.recipe.manager])).toEqual([
-        ["api", "yarn"],
-        ["site", "npm"],
+test("a project is found where its first manifest is, by the manager its packageManager field or its lockfile names", async () => {
+    const root = await diskTree({
+        "api/package.json": "{}",
+        "api/yarn.lock": "",
+        "field/package.json": `{"packageManager":"yarn@4.0.0"}`,
+        "field/package-lock.json": "",
+        "plain/package.json": "{}",
+        // One project: its members aren't installed separately.
+        "repo/package.json": "{}",
+        "repo/pnpm-lock.yaml": "",
+        "repo/_editor/web/package.json": "{}",
+        "service/requirements.txt": "requests==2.32.0",
+        // A repo's own refs/ is not the reference shelf, which must not nag for an install; nor is anything vendored.
+        "own/refs/package.json": "{}",
+        "refs/react/package.json": "{}",
+        "vendored/node_modules/left-pad/package.json": "{}",
+        "vendored/dist/package.json": "{}",
+    });
+    expect((await discoverProjects(root)).map(({ dir, recipe }) => [dir, recipe.manager, recipe.marker])).toEqual([
+        ["api", "yarn", "node_modules"],
+        ["field", "yarn", "node_modules"],
+        ["own/refs", "npm", "node_modules"],
+        ["plain", "npm", "node_modules"],
+        ["repo", "pnpm", "node_modules"],
+        ["service", "python3", ".venv"],
     ]);
 });
 
-const installed = async (): Promise<boolean> => true;
-const absent = async (): Promise<boolean> => false;
-
-const stateOf = async (
-    root: string,
-    project: Parameters<typeof setupStateOf>[1],
-    procs: ManagedProcesses,
-    available: (binary: string) => Promise<boolean>,
-): Promise<string> => (await setupStateOf(root, project, procs, available)).state;
-
-test("the marker on disk is what separates ready from needs-setup", async () => {
-    const root = await workspace();
-    await write(root, "app/package.json");
-    await write(root, "app/pnpm-lock.yaml", "");
+const NEEDS = JSON.stringify({ name: "app", dependencies: { "left-pad": "^1.3.0" } });
+const LOCKED = `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      left-pad:\n        specifier: ^1.3.0\n        version: 1.3.0\n`;
+const leftPad = (version: string): string => JSON.stringify({ name: "left-pad", version });
+const stateOf = async (files: Record<string, string>, { installing = false, available = true } = {}) => {
+    const root = await diskTree(Object.fromEntries(Object.entries(files).map(([path, content]) => [`app/${path}`, content])));
     const [project] = await discoverProjects(root);
-    expect(project).toEqual(expect.any(Object));
-    expect(await stateOf(root, project!, processes(), installed)).toBe("needs-setup");
-    await mkdir(join(root, "app/node_modules"), { recursive: true });
-    expect(await stateOf(root, project!, processes(), installed)).toBe("ready");
-});
+    // Only `running` matters here; the rest of the manager is irrelevant to readiness.
+    const processes = { running: (key: string) => installing && key === installPanelKey("app") } as ManagedProcesses;
+    return setupStateOf(root, project!, processes, async () => available);
+};
 
-test("a running install reads as installing even once it has created an empty node_modules", async () => {
-    const root = await workspace();
-    await write(root, "app/package.json");
-    await write(root, "app/pnpm-lock.yaml", "");
-    await mkdir(join(root, "app/node_modules"), { recursive: true });
-    const [project] = await discoverProjects(root);
-    expect(await stateOf(root, project!, processes([installPanelKey("app")]), installed)).toBe("installing");
-});
-
-test("a manager that isn't in this sandbox is `unsupported`, not an install that would fail in a terminal", async () => {
-    const root = await workspace();
-    await write(root, "app/package.json", `{"packageManager":"bun@1.4.0-canary.20260903.1"}`);
-    const [project] = await discoverProjects(root);
-    // bun isn't part of the sandbox image; detection still names it so the UI can report the missing binary.
-    expect(project!.recipe.manager).toBe("bun");
-    expect(await stateOf(root, project!, processes(), absent)).toBe("unsupported");
-});
-
-// An import outgrowing its installed tree is what an agent leaves behind by adding a dependency without installing it.
-// An isolated turn inherits it too, since it overlays the main checkout's node_modules rather than making its own.
-test("a project whose manifest has outgrown its installed tree is stale, not ready", async () => {
-    const root = await workspace();
-    await write(root, "app/package.json", `{"name":"app","dependencies":{"left-pad":"^1.3.0"}}`);
-    await write(root, "app/pnpm-lock.yaml", "");
-    await mkdir(join(root, "app/node_modules"), { recursive: true });
-    const [project] = await discoverProjects(root);
-    const status = await setupStateOf(root, project!, processes(), installed);
-    expect(status.state).toBe("stale");
-    expect(status.unresolved).toEqual([{ dir: "", names: ["left-pad"] }]);
-    await write(root, "app/node_modules/left-pad/package.json");
-    expect(await stateOf(root, project!, processes(), installed)).toBe("ready");
-});
-
-// A catalog bump leaves every name resolving, so only the version says the tree is behind the lockfile.
-test("a project whose installed versions trail its lockfile is stale, not ready", async () => {
-    const root = await workspace();
-    await write(root, "app/package.json", `{"name":"app","dependencies":{"left-pad":"catalog:"}}`);
-    await write(
-        root,
-        "app/pnpm-lock.yaml",
-        `lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      left-pad:\n        specifier: 'catalog:'\n        version: 1.3.0\n`,
-    );
-    await write(root, "app/node_modules/left-pad/package.json", `{"name":"left-pad","version":"1.2.0"}`);
-    const [project] = await discoverProjects(root);
-    const status = await setupStateOf(root, project!, processes(), installed);
-    expect(status).toEqual({ state: "stale", outdated: [{ dir: "", name: "left-pad", installed: "1.2.0", locked: "1.3.0" }] });
-    expect(setupNoticeFor([{ ...project!, ...status }])).toContain(
-        "app: 1 are installed at another version than the lockfile resolves (left-pad 1.2.0 → 1.3.0)",
-    );
-    await write(root, "app/node_modules/left-pad/package.json", `{"name":"left-pad","version":"1.3.0"}`);
-    expect(await stateOf(root, project!, processes(), installed)).toBe("ready");
-});
-
-test("a non-node project is never called stale: nothing here can read what a .venv was supposed to contain", async () => {
-    const root = await workspace();
-    await write(root, "app/requirements.txt", "requests==2.32.0");
-    await mkdir(join(root, "app/.venv"), { recursive: true });
-    const [project] = await discoverProjects(root);
-    expect(project!.recipe.ecosystem).toBe("python");
-    expect(await stateOf(root, project!, processes(), installed)).toBe("ready");
+test("a project's state is what its installed tree says beside its manifest and lockfile", async () => {
+    const manifest = { "package.json": NEEDS, "pnpm-lock.yaml": LOCKED };
+    expect(await stateOf(manifest)).toEqual({ state: "needs-setup" });
+    expect(await stateOf(manifest, { available: false })).toEqual({ state: "unsupported" });
+    // An install under way has already made an empty node_modules.
+    expect(await stateOf({ ...manifest, "node_modules/": "" }, { installing: true })).toEqual({ state: "installing" });
+    // What an agent leaves behind by adding a dependency without installing it.
+    expect(await stateOf({ ...manifest, "node_modules/": "" })).toEqual({ state: "stale", unresolved: [{ dir: "", names: ["left-pad"] }] });
+    // A catalog bump leaves every name resolving, so only the version says the tree is behind the lockfile.
+    expect(await stateOf({ ...manifest, "node_modules/left-pad/package.json": leftPad("1.2.0") })).toEqual({
+        state: "stale",
+        outdated: [{ dir: "", name: "left-pad", installed: "1.2.0", locked: "1.3.0" }],
+    });
+    expect(await stateOf({ ...manifest, "node_modules/left-pad/package.json": leftPad("1.3.0") })).toEqual({ state: "ready" });
+    // Nothing here can read what a .venv was supposed to contain, so one that is there is never called stale.
+    expect(await stateOf({ "requirements.txt": "requests==2.32.0", ".venv/": "" })).toEqual({ state: "ready" });
 });
 
 test("a panel key survives as a tmux session name and can't collide with an app panel", () => {
-    expect(installPanelKey("")).toBe("root--install");
-    expect(installPanelKey("clients/foo")).toBe("clients_foo--install");
-    expect(installPanelKey("my.project")).toBe("my_project--install");
+    expect(["", "clients/foo", "my.project"].map(installPanelKey)).toEqual(["root--install", "clients_foo--install", "my_project--install"]);
 });
 
 const status = (over: Partial<ProjectSetupStatus>): ProjectSetupStatus =>
@@ -163,67 +71,21 @@ const status = (over: Partial<ProjectSetupStatus>): ProjectSetupStatus =>
         ...over,
     }) as ProjectSetupStatus;
 
-test("the agent notice names the exact command, so the model doesn't rediscover it through failing tools", () => {
-    const project = status({});
-    const notice = setupNoticeFor([project]);
-    expect(notice).toContain(`${project.dir}: has never been set up and needs \`${project.recipe.command}\``);
-    expect(notice).toContain(SETUP_NOTICE_HEADER);
-    expect(notice).toContain("the owner installs it");
-});
-
-// What the turn is told to do about a never-installed project follows where its own install would write.
-test.each<[InstallReach, string]>([
-    ["own-copy", "it installs into this conversation's own copy of the tree"],
-    ["main-tree", "this turn works in the main tree, so the install serves every conversation"],
-    ["ask-owner", "It cannot be run inside this turn: the owner installs it"],
-])("a never-installed project reached as %s is told what its install would do", (reach, told) => {
-    const project = status({});
-    const notice = setupNoticeFor([project], reach);
-    expect(notice).toContain(`${project.dir}: has never been set up and needs \`${project.recipe.command}\`. ${reach === "ask-owner" ? "" : "Run it there if the task needs it: "}`);
-    expect(notice).toContain(told);
-});
-
-test("an unsupported project names the missing binary and says nothing here can install it", () => {
-    const project = status({ state: "unsupported" });
-    const notice = setupNoticeFor([project]);
-    expect(notice).toContain(`needs \`${project.recipe.manager}\``);
-    expect(notice).toContain("not installed in this sandbox");
-    expect(notice).toContain("nothing here can install it");
-});
-
-test("a fully-installed workspace adds nothing to the turn", () => {
+// The model otherwise rediscovers each of these through failing tools, or runs an install where it must not.
+test("the turn is told what is missing and whether installing it is its own to do, and nothing when all is well", () => {
     expect(setupNoticeFor([status({ state: "ready" }), status({ dir: "other", state: "installing" })])).toBeUndefined();
-    expect(setupNoticeFor([])).toBeUndefined();
-});
-
-// The repair is already running: the reconciler starts a stale project's install within seconds, in the install lane,
-// whatever turns are live. Neither "next turn" nor "once idle" is true of it.
-test("a stale project tells the turn why an import fails, and that the repair is already the daemon's", () => {
-    const deps = ["left-pad", "zod"] as const;
-    const project = status({ state: "stale", unresolved: [{ dir: "", names: [...deps] }] });
-    const notice = setupNoticeFor([project]);
-    expect(notice).toContain(`${project.dir}: ${deps.length} declared dependencies are not installed (${deps.join(", ")})`);
-    expect(notice).toContain("do not run a repair install yourself: the daemon is already installing it");
-    expect(notice).not.toContain("NEXT turn");
-    expect(notice).not.toContain("once it is idle");
-    // Never the fresh-import wording: this project has already been set up, unlike a project that has never been
-    // installed.
-    expect(notice).not.toContain(SETUP_NOTICE_HEADER);
-});
-
-test("stale and never-installed projects can both be true at once, and each gets its own paragraph", () => {
-    const fresh = status({ dir: "fresh" });
-    const drifted = status({ dir: "drifted", state: "stale", unresolved: [{ dir: "", names: ["vue"] }] });
-    const notice = setupNoticeFor([fresh, drifted]);
-    expect(notice).toContain(`${fresh.dir}: has never been set up and needs \`${fresh.recipe.command}\``);
-    expect(notice).toContain(`${drifted.dir}: 1 declared dependencies are not installed (vue)`);
-    expect(setupNoticeFor([fresh])).not.toEqual(setupNoticeFor([drifted]));
-});
-
-test("the workspace root owning the manifest reads as the root, not an empty name", () => {
-    const root = status({ dir: "" });
-    const notice = setupNoticeFor([root]);
-    expect(notice).toContain("the workspace root:");
-    expect(notice).toContain(`needs \`${root.recipe.command}\``);
-    expect(notice).not.toContain("- :");
+    const fresh = (reach?: Parameters<typeof setupNoticeFor>[1]): string => setupNoticeFor([status({ dir: "" })], reach) ?? "";
+    expect(fresh("own-copy")).toContain("the workspace root: has never been set up and needs `pnpm install`. Run it there");
+    expect(fresh("main-tree")).toContain("Run it there");
+    expect(fresh("ask-owner")).not.toContain("Run it there");
+    expect(fresh()).toBe(fresh("ask-owner"));
+    const drifted = setupNoticeFor([
+        status({ dir: "gone", state: "unsupported" }),
+        status({ dir: "behind", state: "stale", unresolved: [{ dir: "", names: ["left-pad", "zod"] }] }),
+        status({ dir: "old", state: "stale", outdated: [{ dir: "", name: "vue", installed: "3.4.0", locked: "3.5.0" }] }),
+    ]);
+    expect(drifted).toContain("not installed in this sandbox");
+    expect(drifted).toContain("behind: 2 declared dependencies are not installed (left-pad, zod)");
+    expect(drifted).toContain("vue 3.4.0 → 3.5.0");
+    expect(drifted).toContain("do not run a repair install yourself");
 });

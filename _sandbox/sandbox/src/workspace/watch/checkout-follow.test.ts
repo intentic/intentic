@@ -38,28 +38,16 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-test("a followed folder is watched for one lease, and let go when nobody renews it", () => {
-    const { follow, live } = setup();
+test("a followed folder is watched once for a lease, whoever asks and renews, and let go when nobody does", () => {
+    const { follow, live, started } = setup();
     expect(follow.follow("c-1", ROOT, ["docs"])).toBe(1000);
-    expect([...live.keys()]).toEqual([`${ROOT}/docs`]);
-    jest.advanceTimersByTime(999);
-    expect(follow.watched()).toBe(1);
-    jest.advanceTimersByTime(1);
-    expect(follow.watched()).toBe(0);
-    expect(live.size).toBe(0);
-});
-
-test("a renewal extends the lease rather than starting a second watch", () => {
-    const { follow, started } = setup();
-    follow.follow("c-1", ROOT, ["docs"]);
     jest.advanceTimersByTime(800);
-    // A second reader of the same folder, or the first renewing: the same one watch, held for another lease.
     follow.follow("c-1", ROOT, ["docs", "docs"]);
-    jest.advanceTimersByTime(800);
-    expect(follow.watched()).toBe(1);
+    jest.advanceTimersByTime(999);
+    expect([...live.keys()]).toEqual([`${ROOT}/docs`]);
     expect(started).toEqual([`${ROOT}/docs`]);
-    jest.advanceTimersByTime(200);
-    expect(follow.watched()).toBe(0);
+    jest.advanceTimersByTime(1);
+    expect([follow.watched(), live.size]).toEqual([0, 0]);
 });
 
 test("changes inside one window go out as one frame per conversation, each path once", () => {
@@ -79,21 +67,14 @@ test("changes inside one window go out as one frame per conversation, each path 
     ]);
 });
 
-test("a nameless change stands for its folder, and the checkout's own root names nothing", () => {
+test("a nameless change stands for its folder, the root's names nothing, and what the shared watcher skips is not told either", () => {
     const { follow, live, frames } = setup();
     follow.follow("c-1", ROOT, ["docs", ""]);
     live.get(`${ROOT}/docs`)?.changed(undefined);
     live.get(ROOT)?.changed(undefined);
+    live.get(ROOT)?.changed("node_modules");
     jest.advanceTimersByTime(100);
     expect(frames).toEqual([{ agent: "c-1", paths: ["docs"] }]);
-});
-
-test("what the shared watcher never tells is not told from a checkout either", () => {
-    const { follow, live, frames } = setup();
-    follow.follow("c-1", ROOT, ["app"]);
-    live.get(`${ROOT}/app`)?.changed("node_modules");
-    jest.advanceTimersByTime(100);
-    expect(frames).toEqual([]);
 });
 
 test("past the cap a new folder is refused, and the ones already watched keep their watch", () => {

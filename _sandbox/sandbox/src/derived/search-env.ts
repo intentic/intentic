@@ -8,7 +8,7 @@ import { onPath } from "../image/on-path.js";
 // Claude Code's Grep tool runs its own embedded ripgrep with `--no-config` (checked in 0.3.296), so it would skip
 // documents whatever this says; USE_BUILTIN_RIPGREP=0 hands it the image's `rg` instead, which reads the config.
 
-export const DOCUMENT_RIPGREP_CONFIG = "/etc/fileq/ripgreprc";
+const DOCUMENT_RIPGREP_CONFIG = "/etc/fileq/ripgreprc";
 
 const exists = (path: string): Promise<boolean> => access(path).then(
     () => true,
@@ -16,11 +16,11 @@ const exists = (path: string): Promise<boolean> => access(path).then(
 );
 
 /** The variables, or none: setting off, no baked config (a dev checkout), or an owner who set their own config. */
-export const documentSearchEnv = async (enabled: boolean, configPath: string = DOCUMENT_RIPGREP_CONFIG): Promise<Record<string, string>> => {
+export const documentSearchEnv = async (enabled: boolean): Promise<Record<string, string>> => {
     const owners = process.env["RIPGREP_CONFIG_PATH"];
-    if (!enabled || (owners !== undefined && owners !== "") || !(await exists(configPath))) {
+    if (!enabled || (owners !== undefined && owners !== "") || !(await exists(DOCUMENT_RIPGREP_CONFIG))) {
         return {};
     }
-    const config = { RIPGREP_CONFIG_PATH: configPath };
+    const config = { RIPGREP_CONFIG_PATH: DOCUMENT_RIPGREP_CONFIG };
     return (await onPath("rg")) ? { ...config, USE_BUILTIN_RIPGREP: "0" } : config;
 };

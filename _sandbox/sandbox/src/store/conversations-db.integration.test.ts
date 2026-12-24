@@ -10,23 +10,14 @@ import { CONVERSATIONS_STEPS, conversationsDbPath, openConversationsDb } from ".
 
 const historyRoot = (): string => mkdtempSync(join(tmpdir(), "conversations-db-"));
 
-test("what one connection wrote is what the next process opens: a restart loses nothing committed", () => {
-    const root = historyRoot();
-    const before = openConversationsDb(conversationsDbPath(root));
-    const entry = isolatedAgent([{ repo: "root", base: "a" }], { id: "kept" });
-    sqliteAgentsStore(before).save([entry]);
-
-    const after = openConversationsDb(conversationsDbPath(root));
-    expect(sqliteAgentsStore(after).load()).toEqual([entry]);
-    // Write-ahead logged, so a reader never waits on a writer.
-    expect(after.db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
-});
-
 test("a snapshot carries every row, and adopting it replaces a conversation of the same id whole", async () => {
     const source = openConversationsDb(conversationsDbPath(historyRoot()));
     const moved = isolatedAgent([{ repo: "root", base: "new" }], { id: "moved" });
     sqliteAgentsStore(source).save([moved, conversationEntry({ id: "only-there" })]);
     await sqliteTurnCheckpoints(source).record("moved", 2, { kind: "tree", snapshot: "s-2" });
+    const queued = (id: string) => ({ kind: "automation" as const, id, automationId: "nightly", conversationId: `a-${id}`, startedAt: 1, attempts: 0 });
+    await sqliteTurnJournal(source).recordFire(queued("there-1"));
+    await sqliteTurnJournal(source).recordFire(queued("there-2"));
     const scratch = mkdtempSync(join(tmpdir(), "conversations-snapshot-"));
     const snapshot = join(scratch, "snapshot.db");
     source.snapshot(snapshot);
@@ -44,6 +35,7 @@ test("a snapshot carries every row, and adopting it replaces a conversation of t
         conversationEntry({ id: "only-here" }),
     ]);
     await sqliteTurnCheckpoints(target).record("moved", 9, { kind: "tree", snapshot: "s-9" });
+    await sqliteTurnJournal(target).recordFire(queued("here"));
     expect(target.adopt(snapshot)).toEqual(["moved", "only-there"]);
 
     expect(
@@ -55,6 +47,8 @@ test("a snapshot carries every row, and adopting it replaces a conversation of t
     expect(targetAgents.load().find((entry) => entry.id === "moved")).toEqual(moved);
     // The replaced conversation's own rows went with it: only what arrived for it is left.
     expect(await sqliteTurnCheckpoints(target).all("moved")).toEqual(new Map([[2, { kind: "tree", snapshot: "s-2" }]]));
+    // Fires waiting on both sides all still wait, what arrived behind what was here.
+    expect((await sqliteTurnJournal(target).list()).map((entry) => "id" in entry && entry.id)).toEqual(["here", "there-1", "there-2"]);
     // One file, standalone: the snapshot needs no WAL beside it to be whole.
     expect(readdirSync(scratch)).toEqual(["snapshot.db"]);
 });

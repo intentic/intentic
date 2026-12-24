@@ -1,23 +1,14 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { jsonEntries } from "../json-file.js";
 import { countResume, keyedEntries } from "./keyed-entries.js";
-
-const dirs: string[] = [];
-afterEach(async () => {
-    for (const dir of dirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
-});
-
 const RunSchema = z.object({ runId: z.string(), state: z.string(), resumed: z.number() });
 type Run = z.infer<typeof RunSchema>;
 
 const ledger = async () => {
     const dir = await mkdtemp(join(tmpdir(), "intentic-keyed-entries-"));
-    dirs.push(dir);
     const path = join(dir, "runs.json");
     const file = jsonEntries<Run>(path, { entry: (raw) => RunSchema.safeParse(raw).data, idKeys: ["runId"] });
     return { path, file, runs: keyedEntries(file, "runId") };

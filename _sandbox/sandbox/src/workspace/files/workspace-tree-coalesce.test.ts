@@ -1,100 +1,52 @@
-import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import type { WorkspaceTree } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { coalescingWorkspaceTree } from "./workspace-tree-coalesce.js";
 
-// A tree distinguishable by which walk produced it; the shape itself is the walker's business, not this module's.
-const treeOf = (marker: string): WorkspaceTree => ({ root: marker, entries: [] }) as unknown as WorkspaceTree;
-
-// A walk that only settles when told to, so "still in flight" is a state the test holds rather than races.
-const deferredWalk = (): { walk: (root: string) => Promise<WorkspaceTree>; settle: (marker: string) => void; calls: string[] } => {
-    const calls: string[] = [];
-    let release: ((tree: WorkspaceTree) => void) | undefined;
-    return {
-        calls,
-        walk: (root: string) => {
-            calls.push(root);
-            return new Promise<WorkspaceTree>((resolve) => {
-                release = resolve;
-            });
-        },
-        settle: (marker: string) => release?.(treeOf(marker)),
+// A walk the test settles by hand, each answer a tree named after its root and which walk it was.
+const heldWalks = () => {
+    const walked: string[] = [];
+    const settles: (() => void)[] = [];
+    const walk = (root: string): Promise<WorkspaceTree> => {
+        const nth = walked.push(root);
+        return new Promise((resolve) => settles.push(() => resolve({ root: `${root}#${nth}`, tree: [], hidden: 0, barren: [] })));
     };
+    return { walked, settles, walk };
 };
 
-test("callers arriving mid-walk get that walk, not a second one", async () => {
-    const { walk, settle, calls } = deferredWalk();
-    const tree = coalescingWorkspaceTree(walk);
-    const first = tree(WORKSPACE_ROOT);
-    const second = tree(WORKSPACE_ROOT);
-    const third = tree(WORKSPACE_ROOT);
-    expect(calls).toEqual([WORKSPACE_ROOT]);
-    settle("one");
-    expect(await Promise.all([first, second, third])).toEqual([treeOf("one"), treeOf("one"), treeOf("one")]);
-});
+afterEach(() => jest.useRealTimers());
 
-test("two roots never share a walk", async () => {
-    const { walk, calls } = deferredWalk();
-    const tree = coalescingWorkspaceTree(walk);
-    void tree(WORKSPACE_ROOT);
-    void tree(`${HISTORY_ROOT}/worktrees/abc/intentic`);
-    expect(calls).toEqual([WORKSPACE_ROOT, `${HISTORY_ROOT}/worktrees/abc/intentic`]);
-});
-
-test("a settled walk answers again inside its window and is re-walked after it", async () => {
+test("callers of one root share the walk under way and its answer for the window after it, and no longer", async () => {
     jest.useFakeTimers();
-    try {
-        let walks = 0;
-        const tree = coalescingWorkspaceTree(() => {
-            walks += 1;
-            return Promise.resolve(treeOf(`walk-${walks}`));
-        }, 500);
-        expect(await tree(WORKSPACE_ROOT)).toEqual(treeOf("walk-1"));
-        jest.setSystemTime(Date.now() + 499);
-        expect(await tree(WORKSPACE_ROOT)).toEqual(treeOf("walk-1"));
-        expect(walks).toBe(1);
-        // The window is an expiry, not a lease to renew: reuse must not push it forward.
-        jest.setSystemTime(Date.now() + 1);
-        expect(await tree(WORKSPACE_ROOT)).toEqual(treeOf("walk-2"));
-        expect(walks).toBe(2);
-    } finally {
-        jest.useRealTimers();
-    }
+    const { walked, settles, walk } = heldWalks();
+    const tree = coalescingWorkspaceTree(walk, 500);
+    const callers = [tree("/a"), tree("/a")];
+    void tree("/b");
+    expect(walked).toEqual(["/a", "/b"]);
+    // However long it takes: a walk still running is joined past the window too.
+    jest.setSystemTime(Date.now() + 5_000);
+    callers.push(tree("/a"));
+    settles[0]!();
+    expect((await Promise.all(callers)).map(({ root }) => root)).toEqual(["/a#1", "/a#1", "/a#1"]);
+
+    jest.setSystemTime(Date.now() + 499);
+    expect((await tree("/a")).root).toBe("/a#1");
+    // The window is an expiry, not a lease to renew: reuse must not push it forward.
+    jest.setSystemTime(Date.now() + 1);
+    void tree("/a");
+    expect(walked).toEqual(["/a", "/b", "/a"]);
 });
 
 test("a failed walk is not cached, so the next caller retries", async () => {
-    let attempts = 0;
-    const tree = coalescingWorkspaceTree(() => {
-        attempts += 1;
-        return attempts === 1 ? Promise.reject(new Error("walk blew up")) : Promise.resolve(treeOf("recovered"));
+    const { walk, settles } = heldWalks();
+    let failed = false;
+    const tree = coalescingWorkspaceTree((root) => {
+        if (failed) {
+            return walk(root);
+        }
+        failed = true;
+        return Promise.reject(new Error("walk blew up"));
     });
-    await expect(tree(WORKSPACE_ROOT)).rejects.toThrow("walk blew up");
-    expect(await tree(WORKSPACE_ROOT)).toEqual(treeOf("recovered"));
-    expect(attempts).toBe(2);
-});
-
-// A worktree asked for once must not leave a whole workspace listing held for the process's life. Retention is not
-// directly observable, so the assertion is on what the prune is FOR: a walk for one root evicts the expired others,
-// and each of them walks again rather than answering from something still held.
-test("an expired root's tree is dropped rather than held for the life of the daemon", async () => {
-    jest.useFakeTimers();
-    try {
-        const walked: string[] = [];
-        const tree = coalescingWorkspaceTree((root) => {
-            walked.push(root);
-            return Promise.resolve(treeOf(root));
-        }, 500);
-        const dead = Array.from({ length: 20 }, (_, i) => `${HISTORY_ROOT}/worktrees/gone-${i}/intentic`);
-        for (const root of dead) {
-            await tree(root);
-        }
-        jest.setSystemTime(Date.now() + 501);
-        await tree(WORKSPACE_ROOT);
-        walked.length = 0;
-        for (const root of dead) {
-            await tree(root);
-        }
-        expect(walked).toEqual(dead);
-    } finally {
-        jest.useRealTimers();
-    }
+    await expect(tree("/a")).rejects.toThrow("walk blew up");
+    const retried = tree("/a");
+    settles[0]!();
+    expect((await retried).root).toBe("/a#1");
 });

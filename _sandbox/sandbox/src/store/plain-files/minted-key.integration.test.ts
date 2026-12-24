@@ -1,16 +1,9 @@
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadOrMintKey } from "./minted-key.js";
-
-const dirs: string[] = [];
-afterEach(async () => {
-    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
 const keyPath = async (): Promise<string> => {
     const dir = await mkdtemp(join(tmpdir(), "intentic-minted-key-"));
-    dirs.push(dir);
     return join(dir, "nested", "signing.key");
 };
 

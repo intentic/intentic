@@ -1,5 +1,11 @@
 import { dirname } from "node:path";
+import { constants, zstdCompressSync } from "node:zlib";
 import { syncDirectories, writeChunksAtomic } from "@intentic/base/fs";
+
+// The balance zstd's docs recommend for text: most of the ratio of higher levels at a fraction of their time. The
+// checksum makes a torn file fail its reading rather than come back short.
+export const ZSTD_PARAMS = { [constants.ZSTD_c_compressionLevel]: 6, [constants.ZSTD_c_checksumFlag]: 1 };
+export const compressed = (bytes: Buffer): Buffer => zstdCompressSync(bytes, { params: ZSTD_PARAMS });
 
 // A successful write may consume only part of its buffer. Never acknowledge a frame or blob until every byte landed.
 interface Writer {

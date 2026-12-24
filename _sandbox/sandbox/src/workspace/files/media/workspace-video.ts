@@ -33,28 +33,22 @@ const FRAME_TIMEOUT_MS = 15_000;
 // ffprobe's JSON for one stream and the container is a few hundred bytes; a bound, not a budget.
 const CAPTURE_BYTES = 64 * 1024;
 
+// One ffmpeg, ffprobe or magick command line, run to its end or its deadline.
+export const mediaTool = (argv: readonly string[], timeoutMs: number) =>
+    runCheck({ argv, timeoutMs, workload: { class: "command" }, kind: "media-probe", captureBytes: CAPTURE_BYTES });
+
 let present: Promise<boolean> | undefined;
 
 /** Whether ffmpeg and ffprobe both run here; asked once, since installing them rebuilds the sandbox and restarts this. */
 export const videoToolsPresent = (): Promise<boolean> => {
     present ??= (async () => {
-        const answers = await Promise.all(
-            ["ffmpeg", "ffprobe"].map((tool) =>
-                runCheck({
-                    argv: [tool, "-hide_banner", "-version"],
-                    timeoutMs: PROBE_TIMEOUT_MS,
-                    workload: { class: "command" },
-                    kind: "media-probe",
-                    captureBytes: CAPTURE_BYTES,
-                }),
-            ),
-        );
+        const answers = await Promise.all(["ffmpeg", "ffprobe"].map((tool) => mediaTool([tool, "-hide_banner", "-version"], PROBE_TIMEOUT_MS)));
         return answers.every((ran) => ran.exitCode === 0);
     })();
     return present;
 };
 
-export interface VideoFacts {
+interface VideoFacts {
     // The box it plays in, turned the way a phone's rotation tag says to show it.
     readonly width: number;
     readonly height: number;
@@ -103,24 +97,8 @@ export const parseVideoFacts = (json: string): VideoFacts | undefined => {
 
 /** The first video stream's box and the container's length; undefined when ffprobe cannot read the file. */
 export const videoFacts = async (target: string): Promise<VideoFacts | undefined> => {
-    const ran = await runCheck({
-        argv: [
-            "ffprobe",
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "stream=width,height:stream_tags=rotate:stream_side_data=rotation:format=duration",
-            "-of",
-            "json",
-            target,
-        ],
-        timeoutMs: PROBE_TIMEOUT_MS,
-        workload: { class: "command" },
-        kind: "media-probe",
-        captureBytes: CAPTURE_BYTES,
-    });
+    const entries = "stream=width,height:stream_tags=rotate:stream_side_data=rotation:format=duration";
+    const ran = await mediaTool(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json", target], PROBE_TIMEOUT_MS);
     return ran.exitCode === 0 ? parseVideoFacts(ran.stdout) : undefined;
 };
 
@@ -138,33 +116,10 @@ const FRAME_BOX = 2048;
 const frameAt = async (target: string, at: number, scratch: string): Promise<Buffer | undefined> => {
     const out = join(scratch, `frame-${randomBytes(6).toString("hex")}.png`);
     try {
-        const ran = await runCheck({
-            argv: [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-nostdin",
-                "-y",
-                // Before the input, so ffmpeg seeks the container rather than decoding its way there.
-                "-ss",
-                at.toFixed(3),
-                "-i",
-                target,
-                "-an",
-                "-sn",
-                "-frames:v",
-                "1",
-                "-vf",
-                `scale=${FRAME_BOX}:${FRAME_BOX}:force_original_aspect_ratio=decrease`,
-                "-c:v",
-                "png",
-                out,
-            ],
-            timeoutMs: FRAME_TIMEOUT_MS,
-            workload: { class: "command" },
-            kind: "media-probe",
-            captureBytes: CAPTURE_BYTES,
-        });
+        const box = `scale=${FRAME_BOX}:${FRAME_BOX}:force_original_aspect_ratio=decrease`;
+        // `-ss` before the input, so ffmpeg seeks the container rather than decoding its way there.
+        const seek = ["-ss", at.toFixed(3), "-i", target];
+        const ran = await mediaTool(["ffmpeg", "-v", "error", "-nostdin", "-y", ...seek, "-an", "-sn", "-frames:v", "1", "-vf", box, "-c:v", "png", out], FRAME_TIMEOUT_MS);
         if (ran.exitCode !== 0) {
             return undefined;
         }

@@ -41,6 +41,8 @@ describe("a run's log", () => {
         await log.flush();
         expect((await readRunLog(dir, run.id))?.rows).toEqual([...run.rows]);
         await log.close(true);
+        // The record took the turn, so the log is gone.
+        expect(await readdir(dir)).toEqual([]);
     });
 
     // A streaming command would otherwise write its whole output again on every flush.
@@ -106,14 +108,6 @@ describe("a run's log", () => {
         await removeRunLog(dir, "run-2");
         expect(await readRunLog(dir, "run-1")).toEqual(head);
         await removeRunLog(dir, "run-1");
-        expect(await readdir(dir)).toEqual([]);
-    });
-
-    it("goes once the record takes the turn", async () => {
-        const dir = await unit();
-        const { run, log } = loggedRun(dir);
-        run.push({ kind: "delta", text: "done" });
-        await log.close(true);
         expect(await readdir(dir)).toEqual([]);
     });
 

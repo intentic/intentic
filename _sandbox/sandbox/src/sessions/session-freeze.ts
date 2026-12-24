@@ -4,10 +4,11 @@ import { chown, link, lstat, open, readdir, rm, utimes } from "node:fs/promises"
 import { dirname, join } from "node:path";
 import { Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { constants, createZstdCompress, createZstdDecompress } from "node:zlib";
+import { createZstdCompress, createZstdDecompress } from "node:zlib";
 import { keyedLock } from "@intentic/base/async";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { stagingOf, syncDirectory } from "@intentic/base/fs";
+import { ZSTD_PARAMS } from "./record/record-io.js";
 
 /* A CLAUDE SESSION KEPT COMPRESSED WHILE NOBODY RESUMES IT, AND WHOLE AGAIN BEFORE ANYONE READS IT (2026-11-12). The
    cold-session sweep (cold-sessions.ts) replaces a session's transcript `projects/<project>/<id>.jsonl`, and its
@@ -23,10 +24,6 @@ export const FROZEN = ".zst";
 
 // A session id is the CLI's own UUID; anything else is refused rather than joined into a path.
 const SESSION_ID = /^[\w-]+$/u;
-
-// The level the conversations' own records use for text (record-log.ts); the checksum makes a torn file fail its thaw
-// rather than come back short.
-const ZSTD_PARAMS = { [constants.ZSTD_c_compressionLevel]: 6, [constants.ZSTD_c_checksumFlag]: 1 };
 
 // One per session id, whatever store holds it: ids are the CLI's UUIDs, and a store reached by two spellings (the home
 // link, the state path) is still one session.
@@ -98,20 +95,9 @@ const hashing = () => {
 
 // What a compressed file decompresses to, hashed a chunk at a time: a transcript can run to hundreds of megabytes.
 const digestOfFrozen = async (path: string): Promise<Digest> => {
-    const hash = createHash("sha256");
-    let bytes = 0;
-    await pipeline(
-        createReadStream(path),
-        createZstdDecompress(),
-        new Writable({
-            write(chunk: Buffer, _encoding, done) {
-                hash.update(chunk);
-                bytes += chunk.length;
-                done();
-            },
-        }),
-    );
-    return { bytes, sha256: hash.digest("hex") };
+    const read = hashing();
+    await pipeline(createReadStream(path), createZstdDecompress(), read.stream, new Writable({ write: (_chunk, _encoding, done) => done() }));
+    return read.digest();
 };
 
 // The same file, untouched since `seen`: one write, one replace or one touch moves at least one of these.

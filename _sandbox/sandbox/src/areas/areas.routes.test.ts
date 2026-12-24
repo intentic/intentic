@@ -4,6 +4,8 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
 import type { OrpcContext } from "../app-env.js";
+import type { Caller } from "../auth/auth.js";
+import { proven } from "../harness/route-client.testing.js";
 import type { Services } from "../composition.js";
 import { createAuthConnections } from "../auth/connections.js";
 import { createMediaTickets } from "../auth/tokens/media-tickets.js";
@@ -39,22 +41,29 @@ const routes = () => {
     return { areas: createAreasRoutes(services), revoked, services };
 };
 
-test("moving an area's folders closes its holders' streams, and nobody else's", async () => {
+test("moving an area's folders closes its holders' streams and ends their tickets, and nobody else's", async () => {
     const { areas, revoked, services } = routes();
+    const holder = services.mediaTickets.mint("support/clip.mp4", undefined, "fay@example.com").ticket;
+    const other = services.mediaTickets.mint("support/clip.mp4", undefined, "vic@example.com").ticket;
     const ticket = services.wsTickets.mint({ email: "fay@example.com", tier: "collaborator" });
     await call(areas.save, { id: "support", label: "Support", folders: ["support", "faq"] }, { context: asOwner });
     expect(revoked).toEqual(["fay@example.com"]);
     // A ticket minted under the old folders opens nothing either.
     expect(services.wsTickets.redeem(ticket)).toBeUndefined();
-});
-
-test("moving an area's folders ends its holders' media tickets, and nobody else's", async () => {
-    const { areas, services } = routes();
-    const holder = services.mediaTickets.mint("support/clip.mp4", undefined, "fay@example.com").ticket;
-    const other = services.mediaTickets.mint("support/clip.mp4", undefined, "vic@example.com").ticket;
-    await call(areas.save, { id: "support", label: "Support", folders: ["faq"] }, { context: asOwner });
     expect(services.mediaTickets.bound(holder)).toBeUndefined();
     expect(services.mediaTickets.bound(other)).toBe("support/clip.mp4");
+});
+
+test("someone given People & access changes any area but one they are kept to, and nobody without it changes any", async () => {
+    const { areas, services } = routes();
+    const saveAs = (identity: Pick<Caller, "manages" | "areas">) =>
+        call(areas.save, { id: "support", folders: ["support", "finance"] }, { context: { ...asOwner, identity: { ...proven("fay@example.com", "collaborator"), ...identity } } });
+    await expect(saveAs({})).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(saveAs({ manages: ["people"], areas: ["support"] })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await services.areas.get("support")).toMatchObject({ folders: ["support"] });
+    await expect(saveAs({ manages: ["people"], areas: ["kb"] })).resolves.toMatchObject({ ok: true });
+    // Held by fay: deleting it would leave her a fence that admits nothing.
+    await expect(call(areas.remove, { id: "support" }, { context: asOwner })).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
 test("a relabel moves no folder and closes nothing", async () => {
@@ -101,12 +110,5 @@ describe("a save made from the revision the list gave", () => {
         expect(stale).toMatchObject({ status: 409, data: { reason: "stale" } });
         expect(staleRefusal(AreaConflictSchema).parse(stale).data.current).toBeUndefined();
         expect(await services.areas.list()).toEqual([]);
-    });
-
-    test("naming none writes the area whole over whatever it holds, as a save always did", async () => {
-        const { areas } = routes();
-        await call(areas.save, { id: "support", label: "Support", folders: ["support", "kb"] }, { context: asOwner });
-        await call(areas.save, { id: "support", label: "Help", folders: ["support"] }, { context: asOwner });
-        expect(await listed(areas)).toMatchObject({ label: "Help", folders: ["support"] });
     });
 });

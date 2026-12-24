@@ -1,21 +1,11 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { MARKER_MAX_BYTES, readJsonMarker, readJsonMarkerSync } from "./json-marker.js";
 
 const Marker = z.object({ state: z.enum(["running", "exited"]), pid: z.number() });
-
-const roots: string[] = [];
-const scratch = async (): Promise<string> => {
-    const root = await mkdtemp(join(tmpdir(), "json-marker-"));
-    roots.push(root);
-    return root;
-};
-
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const scratch = (): Promise<string> => mkdtemp(join(tmpdir(), "json-marker-"));
 
 // Both twins answer every case alike; each case runs through both.
 const twins = [
@@ -24,10 +14,14 @@ const twins = [
 ] as const;
 
 describe.each(twins)("%s", (_name, read) => {
-    test("a marker that holds its shape reads as its parsed value", async () => {
+    test.each([
+        ["its shape", JSON.stringify({ state: "exited", pid: 7, extra: true }), { state: "exited", pid: 7 }],
+        ["a torn write", '{"state":"runn', undefined],
+        ["JSON its schema refuses", JSON.stringify({ state: "sleeping", pid: 7 }), undefined],
+    ])("a marker holding %s", async (_holding, content, answer) => {
         const path = join(await scratch(), "marker.json");
-        await writeFile(path, JSON.stringify({ state: "exited", pid: 7, extra: true }));
-        expect(await read(path, Marker)).toEqual({ state: "exited", pid: 7 });
+        await writeFile(path, content);
+        expect(await read(path, Marker)).toEqual(answer);
     });
 
     test("a missing file, and a directory where the file belongs, read as undefined", async () => {
@@ -35,18 +29,6 @@ describe.each(twins)("%s", (_name, read) => {
         expect(await read(join(root, "absent.json"), Marker)).toBeUndefined();
         await mkdir(join(root, "dir.json"));
         expect(await read(join(root, "dir.json"), Marker)).toBeUndefined();
-    });
-
-    test("text that is not JSON, a torn write included, reads as undefined", async () => {
-        const path = join(await scratch(), "marker.json");
-        await writeFile(path, '{"state":"runn');
-        expect(await read(path, Marker)).toBeUndefined();
-    });
-
-    test("JSON that fails the schema reads as undefined", async () => {
-        const path = join(await scratch(), "marker.json");
-        await writeFile(path, JSON.stringify({ state: "sleeping", pid: 7 }));
-        expect(await read(path, Marker)).toBeUndefined();
     });
 
     test("a file past the cap reads as undefined, one exactly at it is parsed", async () => {

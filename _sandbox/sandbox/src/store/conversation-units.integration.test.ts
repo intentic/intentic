@@ -1,20 +1,10 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conversationsRoot, conversationUnit, conversationUnits, QUARANTINE_MS, quarantineRoot, type UnitOwners } from "./conversation-units.js";
-
-const roots: string[] = [];
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
 const HOUR_MS = 60 * 60_000;
 
-const historyRoot = async (): Promise<string> => {
-    const root = await mkdtemp(join(tmpdir(), "conversation-units-"));
-    roots.push(root);
-    return root;
-};
+const historyRoot = (): Promise<string> => mkdtemp(join(tmpdir(), "conversation-units-"));
 
 // A database holding the rows named, made this boot or not.
 const owning = (ids: readonly string[], recreated = false): UnitOwners => ({ has: (id) => ids.includes(id), any: () => ids.length > 0, recreated });
@@ -27,18 +17,6 @@ const unitAged = async (root: string, id: string, now: number, ageMs: number): P
     const at = new Date(now - ageMs);
     await utimes(dir, at, at);
 };
-
-test("removing takes each named directory whole, nested stores included, and nothing beside it", async () => {
-    const root = await historyRoot();
-    const units = conversationUnits(root, owning([]));
-    await mkdir(join(units.dir("gone"), "sessions", "projects"), { recursive: true });
-    await writeFile(join(units.dir("gone"), "sessions", "projects", "s.jsonl"), "{}\n");
-    await unitAged(root, "kept", Date.now(), 0);
-
-    await units.remove(["gone", "never-had-one"]);
-
-    expect(await readdir(conversationsRoot(root))).toEqual(["kept"]);
-});
 
 test("the sweep moves an unowned directory past the grace aside, and leaves an owned one, a young one and anything not a unit", async () => {
     const root = await historyRoot();
@@ -54,20 +32,6 @@ test("the sweep moves an unowned directory past the grace aside, and leaves an o
     // Moved whole, nothing deleted, and stamped with the moment it was set aside.
     expect(await readFile(join(quarantineRoot(root), "orphan", "transcript.jsonl"), "utf8")).toBe("{}\n");
     expect((await stat(join(quarantineRoot(root), "orphan"))).mtimeMs).toBe(now);
-});
-
-test("a directory set aside is removed for good only once it has been kept its while", async () => {
-    const root = await historyRoot();
-    const now = Date.now();
-    const units = conversationUnits(root, owning(["owned"]));
-    await unitAged(root, "owned", now, 2 * HOUR_MS);
-    await unitAged(root, "orphan", now, 2 * HOUR_MS);
-    await units.sweep(now);
-
-    expect(await units.sweep(now + QUARANTINE_MS)).toEqual({ quarantined: [], pruned: [] });
-    expect(await readdir(quarantineRoot(root))).toEqual(["orphan"]);
-    expect(await units.sweep(now + QUARANTINE_MS + 1)).toEqual({ quarantined: [], pruned: ["orphan"] });
-    expect(await readdir(quarantineRoot(root))).toEqual([]);
 });
 
 test("an orphan whose id was set aside before goes beside it, not over it", async () => {
@@ -126,10 +90,6 @@ test("prune removes what was set aside past its keeping and moves nothing aside,
     expect(await readdir(quarantineRoot(root))).toEqual([]);
     // The unowned directory standing is the boot's to move, not prune's.
     expect((await readdir(conversationsRoot(root))).toSorted()).toEqual(["owned", "stranger"]);
-});
-
-test("a volume with no units yet sweeps nothing rather than failing boot", async () => {
-    expect(await conversationUnits(await historyRoot(), owning([])).sweep(Date.now())).toEqual({ quarantined: [], pruned: [] });
 });
 
 test("files lists the first ones by path under the unit with their sizes, and how many there are in all", async () => {

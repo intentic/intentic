@@ -14,14 +14,13 @@ import { appendLog, current, type FrameLines, frameOfRow, type LogIndex, openLog
 import { blobNamesIn, callsOf, keptLine, previewOf, wholeOf } from "./record/record-rows.js";
 import {
     forwardIn,
-    legacyPageRows,
-    logPositioned,
+    linePositioned,
     memoryPositioned,
-    NO_POSITIONS,
     pageIn,
     type Positioned,
     rowOf,
     rowsAt,
+    type StoredReader,
     type TranscriptForward,
     type TranscriptForwardWindow,
     type TranscriptPage,
@@ -46,10 +45,8 @@ export const transcriptFile = (historyRoot: string, conversationId: string): str
 export const legacyTranscriptFile = (historyRoot: string, conversationId: string): string =>
     join(conversationUnit(historyRoot, conversationId), "transcript.jsonl");
 
-// Ids are filename-safe by construction; a name that fails validation is never trusted into a path.
-
 export interface TranscriptRecord {
-    // Copies another record's first `keep` rows to start a branch; a `wx` write, a no-op if the file already exists.
+    // Copies another record's first `keep` rows to start a branch; a no-op once the branch has a record.
     readonly fork: (conversationId: string, source: string, keep: number) => Promise<void>;
     // Appends one settled turn, creating the record on the first call.
     readonly append: (conversationId: string, messages: readonly TranscriptRow[]) => Promise<void>;
@@ -90,7 +87,6 @@ const legacyLines = async (path: string): Promise<string[] | undefined> => {
     return raw === undefined ? undefined : raw.split("\n").filter((line) => line.length > 0);
 };
 
-
 // A record not yet converted reads as its legacy lines, whole; every read converts nothing.
 const legacyReader =
     (historyRoot: string) =>
@@ -121,7 +117,6 @@ const INDEXES_KEPT = 256;
 // How long a blob nothing names outlives its last naming: far above the time another process's append takes to land,
 // the only write this record's own pins cannot see.
 export const BLOB_GRACE_MS = 10 * 60_000;
-
 
 export interface FileTranscriptRecord extends TranscriptRecord {
     // Puts a log the migration wrote at `prepared` in place of the conversation's legacy record, if that record is
@@ -191,6 +186,10 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
             return held;
         }
         const read = await readFrame(path, at);
+        // The record changed while this read it: what it holds may be the frame a rewind has since cut short.
+        if (indexes.get(path) !== index) {
+            return read;
+        }
         // Another reader may have decoded it meanwhile: its bytes are counted once.
         framesBytes += read.bytes - (frames.get(key)?.bytes ?? 0);
         frames.set(key, read);
@@ -276,18 +275,34 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
             }),
         );
 
-    // The record's positions as a page reads them, none when there is no record. Row positions, the same ones `count`
-    // and `truncate` use, so `from` addresses the message a rewind would.
-    const positioned = async (conversationId: string): Promise<Positioned> => {
+    const legacyRead = legacyReader(historyRoot);
+
+    // The record's lines, in whichever format it is kept; undefined when there is none, or the id is no conversation's:
+    // a name that fails validation is never trusted into a path.
+    interface Held {
+        readonly length: number;
+        readonly line: (at: number) => Promise<string>;
+        readonly all: () => Promise<readonly string[]>;
+    }
+    const held = async (conversationId: string): Promise<Held | undefined> => {
         if (!isConversationId(conversationId)) {
-            return NO_POSITIONS;
+            return undefined;
         }
         const legacy = await legacyRead(conversationId);
         if (legacy !== undefined) {
-            return memoryPositioned(await legacyPageRows(legacy));
+            return { length: legacy.length, line: async (at) => legacy[at] ?? "", all: async () => legacy };
         }
         const path = transcriptFile(historyRoot, conversationId);
-        return logPositioned(await indexed(path), (index, at) => lineAt(path, index, at));
+        const index = await indexed(path);
+        return index === undefined ? undefined : { length: index.rows, line: (at) => lineAt(path, index, at), all: () => allLines(path, index) };
+    };
+    const rowsRead = async (conversationId: string, read: StoredReader): Promise<TranscriptRow[]> => rowsAt((await (await held(conversationId))?.all()) ?? [], read);
+
+    // The record's positions as a page reads them, none when there is no record. Row positions, the same ones `count`
+    // and `truncate` use, so `from` addresses the message a rewind would.
+    const positioned = async (conversationId: string): Promise<Positioned> => {
+        const record = await held(conversationId);
+        return record === undefined ? memoryPositioned([]) : linePositioned(record.length, record.line);
     };
 
     // Every line of the log at `path`, read past the frame cache, which a scan of every record would only empty.
@@ -300,8 +315,6 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
         }
         return lines;
     };
-
-    const legacyRead = legacyReader(historyRoot);
 
     // Every write since the logs were read is named, and every write in flight pinned, so what the scan missed is
     // exactly what nothing will name; a plain record names no blob. A record the orphan sweep set aside names its blobs
@@ -374,58 +387,23 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
                 remember(path, await appendLog(path, index, kept));
             });
         },
-        read: async (conversationId) => {
-            if (!isConversationId(conversationId)) {
-                return [];
-            }
-            const legacy = await legacyRead(conversationId);
-            if (legacy !== undefined) {
-                return rowsAt(legacy, (parsed) => parsed);
-            }
-            const path = transcriptFile(historyRoot, conversationId);
-            const index = await indexed(path);
-            return index === undefined ? [] : rowsAt(await allLines(path, index), whole);
-        },
-        rows: async (conversationId) => {
-            if (!isConversationId(conversationId)) {
-                return [];
-            }
-            const legacy = await legacyRead(conversationId);
-            if (legacy !== undefined) {
-                return rowsAt(legacy, previewOf);
-            }
-            const path = transcriptFile(historyRoot, conversationId);
-            const index = await indexed(path);
-            return index === undefined ? [] : rowsAt(await allLines(path, index), previewOf);
-        },
+        read: (conversationId) => rowsRead(conversationId, whole),
+        rows: (conversationId) => rowsRead(conversationId, previewOf),
         window: async (conversationId, window) => pageIn(await positioned(conversationId), window),
         // No record is an empty one: a reader at 0 has all of it.
         forward: async (conversationId, window) => forwardIn(await positioned(conversationId), window),
         findBack: async (conversationId, match) => {
-            if (!isConversationId(conversationId)) {
-                return undefined;
-            }
-            const legacy = await legacyRead(conversationId);
-            const path = transcriptFile(historyRoot, conversationId);
-            const index = legacy === undefined ? await indexed(path) : undefined;
-            const count = legacy?.length ?? index?.rows ?? 0;
-            for (let at = count - 1; at >= 0; at -= 1) {
+            const record = await held(conversationId);
+            for (let at = (record?.length ?? 0) - 1; at >= 0; at -= 1) {
                 // newest first, and the first hit ends the search.
-                const line = legacy === undefined ? await lineAt(path, index!, at) : (legacy[at] ?? "");
-                const found = (await rowOf(line, calls)).map((row) => withRowId(row, at)).find(match);
+                const found = (await rowOf((await record?.line(at)) ?? "", calls)).map((row) => withRowId(row, at)).find(match);
                 if (found !== undefined) {
                     return found;
                 }
             }
             return undefined;
         },
-        count: async (conversationId) => {
-            if (!isConversationId(conversationId)) {
-                return 0;
-            }
-            const legacy = await legacyRead(conversationId);
-            return legacy?.length ?? (await indexed(transcriptFile(historyRoot, conversationId)))?.rows ?? 0;
-        },
+        count: async (conversationId) => (await held(conversationId))?.length ?? 0,
         size: recordSize(historyRoot),
         stored: async (conversationId) => {
             if (!isConversationId(conversationId)) {

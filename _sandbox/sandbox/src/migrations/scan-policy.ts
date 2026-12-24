@@ -3,7 +3,7 @@
 // `sessions/` and `logs/` are transcripts never imported; never holding them is safer than refusing them later.
 
 // Directory segments never worth holding, wherever they sit in the tree.
-export const SKIPPED_SEGMENTS = new Set([
+const SKIPPED_SEGMENTS = new Set([
     "sessions",
     "logs",
     "plugins",
@@ -20,7 +20,7 @@ export const SKIPPED_SEGMENTS = new Set([
 ]);
 
 // File suffixes that mark machine state, not setup: databases and their journals.
-export const SKIPPED_SUFFIXES = [".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".pyc"];
+const SKIPPED_SUFFIXES = [".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm", ".pyc"];
 
 // A file this large is not configuration; memory files, skills and configs run kilobytes, not megabytes.
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;

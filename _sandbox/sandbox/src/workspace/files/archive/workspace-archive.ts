@@ -1,6 +1,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Readable } from "node:stream";
+import { errnoCode } from "@intentic/base/errors";
 import { extract, type Header } from "tar-stream";
 import { drain, extractAll, memberPath } from "../../../store/tar-extract.js";
 import { resolveWorkspacePath } from "../workspace-files-paths.js";
@@ -65,7 +66,7 @@ export const extractTarToWorkspace = async (root: string, body: ReadableStream<U
         try {
             await mkdir(dirname(target), { recursive: true });
         } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
+            const code = errnoCode(error);
             if (code !== "ENOTDIR" && code !== "EEXIST") {
                 throw error;
             }

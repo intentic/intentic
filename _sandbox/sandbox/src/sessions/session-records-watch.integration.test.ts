@@ -1,21 +1,9 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import { atMostEvery, watchSessionRecords } from "./session-records-watch.js";
-
-const roots: string[] = [];
-afterEach(async () => {
-    for (const root of roots.splice(0)) {
-        await rm(root, { recursive: true, force: true });
-    }
-});
-
-const temp = async (): Promise<string> => {
-    const root = await mkdtemp(join(tmpdir(), "session-records-"));
-    roots.push(root);
-    return root;
-};
+const temp = (): Promise<string> => mkdtemp(join(tmpdir(), "session-records-"));
 
 // Writes to `file` until the watch has heard one: it is armed a beat after it is made (it lists the folders first), and
 // a folder made after it is watched once its parent's event is heard.
@@ -27,31 +15,16 @@ const heardWriting = async (file: string, heard: () => number): Promise<void> =>
     }, SETTLES);
 };
 
-test("a record written or grown in any project's folder is heard, a project made after the watch began included", async () => {
-    const projects = join(await temp(), "projects");
-    await mkdir(join(projects, "-work"), { recursive: true });
-    await writeFile(join(projects, "-work", "a.jsonl"), "{}\n");
-    let heard = 0;
-    const stop = watchSessionRecords(projects, () => (heard += 1));
-    try {
-        await heardWriting(join(projects, "-work", "a.jsonl"), () => heard);
-        await mkdir(join(projects, "-history-worktrees-x"));
-        await heardWriting(join(projects, "-history-worktrees-x", "b.jsonl"), () => heard);
-        expect(heard).toBeGreaterThan(1);
-    } finally {
-        stop();
-    }
-});
-
-test("a projects folder no session has made yet is waited for, and its records heard once it is", async () => {
-    const config = join(await temp(), ".claude");
-    const projects = join(config, "projects");
+test("a record written in any project's folder is heard, the projects folder and a project in it made only after the watch began", async () => {
+    const projects = join(await temp(), ".claude", "projects");
     let heard = 0;
     const stop = watchSessionRecords(projects, () => (heard += 1));
     try {
         await mkdir(join(projects, "-work"), { recursive: true });
         await heardWriting(join(projects, "-work", "a.jsonl"), () => heard);
-        expect(heard).toBeGreaterThan(0);
+        await mkdir(join(projects, "-history-worktrees-x"));
+        await heardWriting(join(projects, "-history-worktrees-x", "b.jsonl"), () => heard);
+        expect(heard).toBeGreaterThan(1);
     } finally {
         stop();
     }

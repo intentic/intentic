@@ -4,6 +4,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { renameOver, stagingOf, syncDirectories } from "@intentic/base/fs";
 import { z } from "zod";
 import { stateRelPath } from "../../state-paths.js";
+import { isJsonObject } from "./conversions.js";
 import type { DocumentRoot } from "./documents.js";
 import { asideOf, writeJsonFile } from "../json-file.js";
 import { parseJsonOr } from "@intentic/base/json";
@@ -75,18 +76,12 @@ export const readJournal = async (historyRoot: string, logger?: JournalLogger): 
     if (text === undefined) {
         return emptyJournal();
     }
-    let raw: unknown;
-    try {
-        raw = JSON.parse(text);
-    } catch {
-        // allow(silent-catch): not JSON is reported just below, with a file that is JSON but not a journal
-        raw = undefined;
-    }
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    const raw = objectIn(text);
+    if (raw === undefined) {
         logger?.warn({ path }, "state: the conversion journal is not one this build can read; it is set aside on the next write, its pre-images left where they are");
         return { ...emptyJournal(), damaged: true };
     }
-    const { episodes: rawEpisodes, moved: rawMoved, ...keys } = raw as Record<string, unknown>;
+    const { episodes: rawEpisodes, moved: rawMoved, ...keys } = raw;
     const episodes: Episode[] = [];
     const unread: unknown[] = [];
     for (const [index, candidate] of (Array.isArray(rawEpisodes) ? rawEpisodes : []).entries()) {
@@ -112,20 +107,21 @@ export const readJournal = async (historyRoot: string, logger?: JournalLogger): 
     return { episodes, moved: moved.data ?? {}, kept: { episodes: unread, keys } };
 };
 
-const isJournalObject = async (path: string): Promise<boolean> => {
-    const text = await readFile(path, "utf8").catch(undefinedIfMissing);
-    if (text === undefined) {
-        return true;
-    }
-    // Not JSON is exactly the damaged file this asks about; the answer is the report.
+// The object a journal's text holds; undefined for anything else, not JSON included.
+const objectIn = (text: string): Record<string, unknown> | undefined => {
     const raw: unknown = parseJsonOr(text, undefined);
-    return typeof raw === "object" && raw !== null && !Array.isArray(raw);
+    return isJsonObject(raw) ? raw : undefined;
+};
+
+const standsDamaged = async (path: string): Promise<boolean> => {
+    const text = await readFile(path, "utf8").catch(undefinedIfMissing);
+    return text !== undefined && objectIn(text) === undefined;
 };
 
 export const writeJournal = async (historyRoot: string, journal: Journal): Promise<void> => {
     const path = journalPath(historyRoot);
     // Only while the file is still what could not be read: a journal already written over it is this build's own.
-    if (journal.damaged === true && !(await isJournalObject(path))) {
+    if (journal.damaged === true && (await standsDamaged(path))) {
         await rename(path, await asideOf(path)).catch(undefinedIfMissing);
     }
     const { episodes, moved, kept } = journal;

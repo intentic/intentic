@@ -1,4 +1,3 @@
-import { parseEnv } from "node:util";
 import { asZone } from "@intentic/sandbox-contract/time/zone";
 import { z } from "zod";
 import {
@@ -7,12 +6,17 @@ import {
     asString,
     automationPlanner,
     clipped,
+    cronFileJobs,
+    entriesByName,
+    envName,
     type Files,
     idPool,
+    planLooseNotes,
     planMcpEntry,
     planSkillFiles,
     type PlannedItem,
     PROVIDER_HINTS,
+    readEnv,
     secretPlanner,
     type SourcePlan,
     text,
@@ -69,13 +73,12 @@ const holdsLogin = (profile: AuthProfile): boolean =>
 export const openclawProfileKeys = (raw: string): { readonly keys: readonly ProfileKey[]; readonly oauth: readonly string[] } | undefined => {
     const json = parseJsonOr(raw, undefined);
     if (json === undefined) {
-        // Not JSON is the answer itself, which the plan words as a refused line.
         return undefined;
     }
     const file: z.infer<typeof ProfilesSchema> = ProfilesSchema.safeParse(json).data ?? {};
     const keys: ProfileKey[] = [];
     const oauth: string[] = [];
-    for (const [name, entry] of Object.entries(ProfilesSchema.safeParse(file["profiles"]).data ?? file).toSorted(([left], [right]) => left.localeCompare(right))) {
+    for (const [name, entry] of entriesByName(ProfilesSchema.safeParse(file["profiles"]).data ?? file)) {
         const profile = AuthProfileSchema.safeParse(entry).data;
         const key = profile === undefined ? undefined : profileKey(profile);
         if (key !== undefined) {
@@ -92,14 +95,6 @@ export const detectOpenclaw = (files: Files): boolean =>
     files.has("openclaw.json") &&
     (files.has(".env") || [...files.keys()].some((path) => path.startsWith(WS) || path.startsWith("cron/") || path.startsWith("skills/")));
 
-// A source zone this machine's ICU cannot resolve, collected so the arrival card can name it. A zone it CAN resolve
-// needs no note: it rides along on the automation, and the job keeps the hours it ran at.
-const noteUnknownZone = (seen: Set<string>, tz: string | undefined): void => {
-    if (tz !== undefined && asZone(tz) === undefined) {
-        seen.add(tz);
-    }
-};
-
 // "30m" / "2h" / "1d" → ms. Undefined for anything else, the caller words the fallback.
 const durationMs = (raw: string): number | undefined => {
     const match = raw.match(/^(\d+)\s*(s|m|h|d)$/);
@@ -110,23 +105,25 @@ const durationMs = (raw: string): number | undefined => {
     return Number(match[1]) * scale;
 };
 
-// Converts ms to a cron line only where cron expresses it; refuses instead of approximating an odd interval.
-const everyCron = (ms: number): string | undefined => {
-    if (ms < 60_000 || ms % 60_000 !== 0) {
+// An interval, in ms or as "30m", as a cron line only where cron expresses it; refuses instead of approximating an odd one.
+const everyCron = (every: unknown): string | undefined => {
+    const ms = typeof every === "number" ? every : durationMs(asString(every) ?? "");
+    if (ms === undefined || ms < 60_000 || ms % 60_000 !== 0) {
         return undefined;
     }
     const minutes = ms / 60_000;
     if (minutes < 60) {
-        return `*/${minutes} * * * *`;
+        // Only a divisor of the hour repeats evenly: `*/45` fires at :00 and :45, not every 45 minutes.
+        return 60 % minutes !== 0 ? undefined : `*/${minutes} * * * *`;
     }
     if (minutes % 60 !== 0) {
         return undefined;
     }
     const hours = minutes / 60;
-    if (hours < 24) {
-        return `0 */${hours} * * *`;
+    if (hours === 24) {
+        return `0 0 * * *`;
     }
-    return hours === 24 ? `0 0 * * *` : undefined;
+    return 24 % hours === 0 ? `0 */${hours} * * *` : undefined;
 };
 
 export const planOpenclaw = (files: Files): SourcePlan => {
@@ -222,30 +219,25 @@ export const planOpenclaw = (files: Files): SourcePlan => {
 
     // Secrets come from .env, the config's env section, inline channel tokens, and auth-profile API keys.
     const secrets = secretPlanner(planned, refused, ["OPENCLAW_"]);
-    const envRaw = text(files, ".env");
-    if (envRaw !== undefined) {
-        for (const [key, value] of Object.entries({ ...parseEnv(envRaw) } as Record<string, string>).toSorted(([left], [right]) =>
-            left.localeCompare(right),
-        )) {
-            secrets.plan(key, value, ".env");
-        }
+    for (const [key, value] of entriesByName(readEnv(files))) {
+        secrets.plan(key, String(value), ".env");
     }
     const envSection = asRecord(config["env"]) ?? {};
-    for (const [key, value] of Object.entries(asRecord(envSection["vars"]) ?? envSection).toSorted(([left], [right]) => left.localeCompare(right))) {
+    for (const [key, value] of entriesByName(asRecord(envSection["vars"]) ?? envSection)) {
         const literal = asString(value);
         if (literal !== undefined) {
             secrets.plan(key, literal, "openclaw.json env");
         }
     }
     const CHANNEL_TOKEN_KEYS = ["botToken", "token", "appToken", "authToken", "signingSecret"] as const;
-    const channels = asRecord(config["channels"]) ?? {};
-    for (const [channel, entry] of Object.entries(channels).toSorted(([left], [right]) => left.localeCompare(right))) {
+    const channels = entriesByName(config["channels"]);
+    for (const [channel, entry] of channels) {
         const record = asRecord(entry);
         for (const key of CHANNEL_TOKEN_KEYS) {
             const value = asString(record?.[key]);
             if (value !== undefined) {
                 secrets.plan(
-                    `${channel.toUpperCase().replaceAll(/[^A-Z0-9]+/g, "_")}_${key.replaceAll(/([A-Z])/g, "_$1").toUpperCase()}`,
+                    `${envName(channel)}_${key.replaceAll(/([A-Z])/g, "_$1").toUpperCase()}`,
                     value,
                     `openclaw.json channels.${channel}`,
                 );
@@ -259,7 +251,7 @@ export const planOpenclaw = (files: Files): SourcePlan => {
             continue;
         }
         for (const entry of profiles.keys) {
-            secrets.plan(`${entry.profile.toUpperCase().replaceAll(/[^A-Z0-9]+/g, "_")}_API_KEY`, entry.key, path);
+            secrets.plan(`${envName(entry.profile)}_API_KEY`, entry.key, path);
         }
         for (const profile of profiles.oauth) {
             refused.push(`${path}: ${profile} OAuth tokens (bound to that install, sign in fresh here)`);
@@ -268,9 +260,7 @@ export const planOpenclaw = (files: Files): SourcePlan => {
 
     const capabilityId = idPool();
     const mcpSection = asRecord(config["mcp"]) ?? {};
-    for (const [name, entry] of Object.entries(asRecord(mcpSection["servers"]) ?? mcpSection).toSorted(([left], [right]) =>
-        left.localeCompare(right),
-    )) {
+    for (const [name, entry] of entriesByName(asRecord(mcpSection["servers"]) ?? mcpSection)) {
         const server = asRecord(entry);
         if (server !== undefined) {
             planMcpEntry(name, server, `openclaw.json: mcp.${name}`, capabilityId, { planned, refused, needsAction });
@@ -280,50 +270,31 @@ export const planOpenclaw = (files: Files): SourcePlan => {
     // Cron jobs, plus the heartbeat file as one more scheduled prompt.
     const planCron = automationPlanner("openclaw", planned, refused);
     const unknownZones = new Set<string>();
-    for (const path of [...files.keys()].filter((candidate) => candidate.startsWith("cron/") && candidate.endsWith(".json")).toSorted()) {
-        const parsed = ((): unknown => {
-            try {
-                return JSON.parse(text(files, path) ?? "");
-            } catch {
-                refused.push(`${path} (not readable as JSON)`);
-                return undefined;
-            }
-        })();
-        const jobs = asArray(parsed) ?? asArray(asRecord(parsed)?.["jobs"]) ?? (asRecord(parsed) === undefined ? [] : [parsed]);
-        for (const [index, job] of jobs.entries()) {
-            const record = asRecord(job);
-            if (record === undefined) {
-                continue;
-            }
-            const jobName = asString(record["name"]) ?? asString(record["id"]) ?? `job-${index + 1}`;
-            const schedule = asRecord(record["schedule"]);
-            const prompt = asString(asRecord(record["payload"])?.["message"]) ?? asString(record["message"]) ?? asString(record["prompt"]);
-            if (schedule === undefined || prompt === undefined) {
-                continue;
-            }
-            const kind = asString(schedule["kind"]);
-            if (kind === "at") {
-                refused.push(`${path}: "${jobName}" (a one-time job, recreate it here if it is still wanted)`);
-                continue;
-            }
-            const cron = ((): string | undefined => {
-                if (kind === "every") {
-                    const ms = typeof schedule["everyMs"] === "number" ? schedule["everyMs"] : durationMs(asString(schedule["every"]) ?? "");
-                    return ms === undefined ? undefined : everyCron(ms);
-                }
-                return asString(schedule["expr"]) ?? asString(schedule["cron"]);
-            })();
-            if (cron === undefined) {
-                refused.push(`${path}: "${jobName}" (its interval has no clean cron spelling, recreate it by hand)`);
-                continue;
-            }
-            // Carried through rather than noted for the owner to reapply by hand: an automation stores the zone its
-            // cron is meant in, so a job that ran at 09:00 in Tokyo still runs at 09:00 in Tokyo here. Only an id ICU
-            // cannot resolve is worth raising, and that one is raised by name.
-            const tz = asString(schedule["tz"]);
-            noteUnknownZone(unknownZones, tz);
-            planCron(jobName, record, path, { cron, prompt, ...(tz === undefined ? {} : { tz }) });
+    for (const { path, index, job } of cronFileJobs(files, refused)) {
+        const jobName = asString(job["name"]) ?? asString(job["id"]) ?? `job-${index + 1}`;
+        const schedule = asRecord(job["schedule"]);
+        const prompt = asString(asRecord(job["payload"])?.["message"]) ?? asString(job["message"]) ?? asString(job["prompt"]);
+        if (schedule === undefined || prompt === undefined) {
+            continue;
         }
+        const kind = asString(schedule["kind"]);
+        if (kind === "at") {
+            refused.push(`${path}: "${jobName}" (a one-time job, recreate it here if it is still wanted)`);
+            continue;
+        }
+        const cron = kind === "every" ? everyCron(schedule["everyMs"] ?? schedule["every"]) : (asString(schedule["expr"]) ?? asString(schedule["cron"]));
+        if (cron === undefined) {
+            refused.push(`${path}: "${jobName}" (its interval has no clean cron spelling, recreate it by hand)`);
+            continue;
+        }
+        // Carried through rather than noted for the owner to reapply by hand: an automation stores the zone its
+        // cron is meant in, so a job that ran at 09:00 in Tokyo still runs at 09:00 in Tokyo here. Only an id ICU
+        // cannot resolve is worth raising, and that one is raised by name.
+        const tz = asString(schedule["tz"]);
+        if (tz !== undefined && asZone(tz) === undefined) {
+            unknownZones.add(tz);
+        }
+        planCron(jobName, job, path, { cron, prompt, ...(tz === undefined ? {} : { tz }) });
     }
     if (unknownZones.size > 0) {
         needsAction.push({
@@ -333,40 +304,20 @@ export const planOpenclaw = (files: Files): SourcePlan => {
     }
     const heartbeat = text(files, `${WS}HEARTBEAT.md`);
     if (heartbeat !== undefined && heartbeat.trim() !== "") {
-        const every = asString(asRecord(defaults["heartbeat"])?.["every"]);
-        const ms = every === undefined ? undefined : durationMs(every);
-        const cron = (ms === undefined ? undefined : everyCron(ms)) ?? "0 * * * *";
+        const cron = everyCron(asString(asRecord(defaults["heartbeat"])?.["every"])) ?? "0 * * * *";
         planCron("heartbeat", { name: "heartbeat" }, `${WS}HEARTBEAT.md`, { cron, prompt: heartbeat.trim() });
     }
 
-    // Loose workspace notes land under imports/; BOOTSTRAP.md is skipped as a one-time ritual.
-    const HANDLED = new Set(["SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md", "AGENTS.md", "HEARTBEAT.md", "BOOTSTRAP.md"]);
-    for (const path of [...files.keys()]
-        .filter((candidate) => candidate.startsWith(WS) && candidate.endsWith(".md") && !candidate.slice(WS.length).includes("/"))
-        .toSorted()) {
-        const name = path.slice(WS.length);
-        const content = files.get(path);
-        if (HANDLED.has(name) || content === undefined || content.toString("utf8").trim() === "") {
-            continue;
-        }
-        planned.push({
-            item: {
-                id: `file:${name}`,
-                group: "files",
-                label: `Note, ${name}`,
-                detail: `Lands in imports/openclaw/${name}.`,
-                recommended: true,
-                secrets: [],
-            },
-            apply: { target: "file", files: [{ relPath: `imports/openclaw/${name}`, content }] },
-        });
-    }
+    // BOOTSTRAP.md is skipped as a one-time ritual.
+    planned.push(
+        ...planLooseNotes(files, WS, "openclaw", ["SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md", "AGENTS.md", "HEARTBEAT.md", "BOOTSTRAP.md"]),
+    );
 
-    for (const [channel, entry] of Object.entries(channels).toSorted(([left], [right]) => left.localeCompare(right))) {
+    for (const [channel, entry] of channels) {
         if (asRecord(entry)?.["enabled"] !== true) {
             continue;
         }
-        const tokenKey = `${channel.toUpperCase().replaceAll(/[^A-Z0-9]+/g, "_")}_BOT_TOKEN`;
+        const tokenKey = `${envName(channel)}_BOT_TOKEN`;
         needsAction.push({
             subject: `Reconnect ${channel}`,
             detail:

@@ -1,5 +1,5 @@
 import type { Dirent, Stats } from "node:fs";
-import { access, lstat, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { isControlPlanePath, isUnder } from "../workspace-files-paths.js";
@@ -27,7 +27,7 @@ export interface DownloadPlan {
 const WORTH_DEFLATING = 128;
 
 // Stored as is when deflating would save nothing: a tiny file, or one already compressed (sandbox-contract formats/packed-formats.ts).
-export const methodFor = (name: string, size: number): 0 | 8 => (size < WORTH_DEFLATING || isPackedName(name) ? 0 : 8);
+const methodFor = (name: string, size: number): 0 | 8 => (size < WORTH_DEFLATING || isPackedName(name) ? 0 : 8);
 
 // Stats run this many at a time: a folder of 100k files is walked in well under a second without flooding libuv.
 const STAT_BATCH = 64;
@@ -159,9 +159,3 @@ export const planOfBinding = (binding: string | undefined): DownloadPlan | undef
     }
     return JSON.parse(binding.slice(BINDING_PREFIX.length)) as DownloadPlan;
 };
-
-export const pathExists = (path: string): Promise<boolean> =>
-    access(path).then(
-        () => true,
-        () => false,
-    );

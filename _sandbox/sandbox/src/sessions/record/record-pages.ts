@@ -1,7 +1,6 @@
 import { type TranscriptRow, TranscriptRowSchema } from "@intentic/sandbox-contract/events/transcript";
 import { positionRowId } from "@intentic/sandbox-contract/ids/row-ids";
 import { parseJsonOr } from "@intentic/base/json";
-import type { LogIndex } from "./record-log.js";
 import { previewOf } from "./record-rows.js";
 
 // HOW A RECORD IS READ A PAGE AT A TIME (transcript-record.ts): back from a position in user turns, or forward from a
@@ -85,10 +84,6 @@ export const withRowId = (row: TranscriptRow, position: number): TranscriptRow =
 // Every line at its position, each row named.
 export const rowsAt = async (lines: readonly string[], read: StoredReader): Promise<TranscriptRow[]> =>
     (await Promise.all(lines.map(async (line, position) => (await rowOf(line, read)).map((row) => withRowId(row, position))))).flat();
-
-// A legacy record as a page reads it, a line that does not parse kept as an empty notice so positions hold.
-export const legacyPageRows = async (legacy: readonly string[]): Promise<TranscriptRow[]> =>
-    (await Promise.all(legacy.map((line) => rowOf(line, previewOf)))).map((parsed) => parsed[0] ?? { role: "notice" as const, text: "" });
 
 // Clamps a cursor to a valid end position: past the end clamps to the end, below zero to zero, fractional floors,
 // absent means the end.
@@ -217,12 +212,11 @@ const storedTaken = async (line: string, fit: TranscriptWindow["fit"]): Promise<
     return { rows: fitted, bytes: servedSize(fitted) };
 };
 
-// A record that is not there: every page of it empty.
-export const NO_POSITIONS: Positioned = memoryPositioned([]);
-
-// A log's positions, each read through `lineIn` (the record's frame cache); none when there is no log.
-export const logPositioned = (index: LogIndex | undefined, lineIn: (index: LogIndex, at: number) => Promise<string>): Positioned =>
-    index === undefined ? NO_POSITIONS : { length: index.rows, taken: (fit) => async (at) => storedTaken(await lineIn(index, at), fit) };
+// A stored record's positions, each line read as the page reaches it.
+export const linePositioned = (length: number, line: (at: number) => Promise<string>): Positioned => ({
+    length,
+    taken: (fit) => async (at) => storedTaken(await line(at), fit),
+});
 
 export const forwardIn = (at: Positioned, window: TranscriptForwardWindow): Promise<TranscriptForward | undefined> =>
     scanForward(at.taken(window.fit), at.length, window);

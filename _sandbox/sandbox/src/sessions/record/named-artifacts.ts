@@ -11,7 +11,7 @@ import { z } from "zod";
 import { opt } from "../../opt.js";
 import { cacheFile } from "../../store/open-document.js";
 import type { TranscriptRecord } from "../transcript-record.js";
-import { madeArtifacts } from "./made-artifacts.js";
+import { madeArtifacts, pathWords } from "./made-artifacts.js";
 
 // WHICH ARTIFACT A MESSAGE NAMES (2026-12-23). An agent leaves its report in the artifacts folder and names it the way
 // it has been working with it: by a path from that folder (`blood-port/cut-over.md`), or by the bare name. No file
@@ -33,10 +33,6 @@ const MAX_PLACES = 60;
 const MAX_MENTIONS = 200;
 // Of one string in a row, how much is read for paths: a tool's whole output can be megabytes of data.
 const MAX_STRING = 200_000;
-
-// A path as it stands in a command, a tool's input or its output. Starts only where a word does, so a long word with no
-// slash in it (base64) is read once.
-const PATH_WORD = /(?<![\w.@+~/-])[\w.@+~-]*(?:\/[\w.@+~-]+)+/g;
 
 const endsWithPath = (path: string, tail: string): boolean => path === tail || path.endsWith(`/${tail}`);
 
@@ -68,7 +64,7 @@ const placesOf = (artifact: string): string[] => {
 
 const readRow = (row: TranscriptRow): RowPaths => {
     const { artifacts: _known, ...said } = row;
-    const words = [...strings(said)].flatMap((text) => [...text.matchAll(PATH_WORD)].map(([word]) => word.replace(/\.+$/, ""))).toReversed();
+    const words = [...strings(said)].flatMap(pathWords).toReversed();
     const places = new Set<string>();
     for (const word of words) {
         const artifact = artifactPathOf(word);

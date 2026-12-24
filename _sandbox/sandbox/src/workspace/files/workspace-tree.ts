@@ -1,14 +1,9 @@
 import { readdir } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
-import type {
-    WorkspaceChildren,
-    WorkspaceLink,
-    WorkspaceTree,
-    WorkspaceTreeEntry,
-} from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import type { WorkspaceChildren, WorkspaceTree } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { createIgnoreScope, type IgnoreScope, NO_IGNORES, toRelPath } from "@intentic/workspace-ignore";
-import { type DirReads, type Entry, fileFacts, followEntries, freshDirReads } from "./dir-reads.js";
+import { type DirReads, type Entry, followEntries, freshDirReads, type TreeDraft, treeDraft } from "./dir-reads.js";
 import { scanBarrenDirs } from "./empty-dirs.js";
 import { realPathOf, realWithin, resolveWithin } from "./workspace-files-paths.js";
 
@@ -44,17 +39,6 @@ export const walkWorkspaceTree = async (root: string, options?: { maxEntries?: n
     const realRoot = await realPathOf(base);
     let budget = options?.maxEntries ?? MAX_ENTRIES;
 
-    // Built mutably (children filled in once its level lists); returned as the readonly WorkspaceTree shape.
-    type Draft = {
-        name: string;
-        path: string;
-        type: "file" | "dir";
-        size?: number;
-        mtime?: number;
-        ignored?: boolean;
-        link?: WorkspaceLink;
-        children?: Draft[];
-    };
     // One dir still to list; parentScope is the container's ignore state, owner the draft entry this fills (absent for
     // root).
     // real is where this directory actually is, compared against a link's target by the cycle guard.
@@ -63,10 +47,10 @@ export const walkWorkspaceTree = async (root: string, options?: { maxEntries?: n
         real: string;
         rel: string;
         parentScope: IgnoreScope;
-        owner?: Draft;
+        owner?: TreeDraft;
     };
 
-    const tree: Draft[] = [];
+    const tree: TreeDraft[] = [];
     let rootHidden = 0;
     let level: Job[] = [{ abs: base, real: realRoot, rel: "", parentScope: createIgnoreScope(reads.matchers) }];
 
@@ -91,7 +75,7 @@ export const walkWorkspaceTree = async (root: string, options?: { maxEntries?: n
             // Layers this directory's own .gitignore before its entries are tested.
             const scope = job.parentScope.layer(job.rel, listing.gitignore);
 
-            const children: Draft[] = [];
+            const children: TreeDraft[] = [];
             for (const entry of listable) {
                 if (budget <= 0) {
                     break;
@@ -100,23 +84,11 @@ export const walkWorkspaceTree = async (root: string, options?: { maxEntries?: n
                 const abs = join(job.abs, entry.name);
                 const path = toRelPath(base, abs);
                 const ignored = scope.isIgnored(entry.name, path, entry.isDir);
-                const link = entry.link === undefined ? {} : { link: entry.link };
-                if (!entry.isDir) {
-                    children.push({
-                        name: entry.name,
-                        path,
-                        type: "file",
-                        ...fileFacts(entry),
-                        ...(ignored ? { ignored: true } : {}),
-                        ...link,
-                    });
-                    continue;
-                }
-                const draft: Draft = { name: entry.name, path, type: "dir", ...(ignored ? { ignored: true } : {}), ...link };
+                const draft = treeDraft(entry, path, ignored);
                 children.push(draft);
                 // Not queued for the next level: ignored dirs, locked paths, and non-descendable links (cycle or
                 // outside).
-                if (!ignored && !isLockedWorkspacePath(path) && descendable(entry, job.real)) {
+                if (entry.isDir && !ignored && !isLockedWorkspacePath(path) && descendable(entry, job.real)) {
                     next.push({ abs, real: entry.real, rel: path, parentScope: scope, owner: draft });
                 }
             }
@@ -189,7 +161,7 @@ export const listWorkspaceChildren = async (
     const realRoot = await realPathOf(base);
     const depth = options?.depth ?? 1;
     let budget = options?.maxEntries ?? MAX_CHILDREN;
-    const entries: WorkspaceTreeEntry[] = [];
+    const entries: TreeDraft[] = [];
     let hidden = 0;
     let level: Job[] = [{ abs: dir, real: realDir, rel: relPath, parentScope, branchIgnored, level: 1 }];
 
@@ -219,20 +191,8 @@ export const listWorkspaceChildren = async (
                 const abs = join(job.abs, entry.name);
                 const path = toRelPath(base, abs);
                 const ignored = job.branchIgnored || scope.isIgnored(entry.name, path, entry.isDir);
-                const link = entry.link === undefined ? {} : { link: entry.link };
-                if (!entry.isDir) {
-                    entries.push({
-                        name: entry.name,
-                        path,
-                        type: "file",
-                        ...fileFacts(entry),
-                        ...(ignored ? { ignored: true } : {}),
-                        ...link,
-                    });
-                    continue;
-                }
-                entries.push({ name: entry.name, path, type: "dir", ...(ignored ? { ignored: true } : {}), ...link });
-                if (job.level < depth && !isLockedWorkspacePath(path) && descendable(entry, job.real)) {
+                entries.push(treeDraft(entry, path, ignored));
+                if (entry.isDir && job.level < depth && !isLockedWorkspacePath(path) && descendable(entry, job.real)) {
                     next.push({ abs, real: entry.real, rel: path, parentScope: scope, branchIgnored: ignored, level: job.level + 1 });
                 }
             }

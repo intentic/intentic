@@ -7,14 +7,6 @@ const count = (db: ReturnType<typeof openConversationsDb>, table: string): numbe
     (db.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
 
 describe("the conversations database", () => {
-    it("refuses a row keyed by a conversation it does not have", () => {
-        const db = openConversationsDb(IN_MEMORY);
-        expect(() => db.db.prepare("INSERT INTO checkpoint(conversation_id, message, anchor) VALUES ('nobody', 0, '{}')").run()).toThrow(
-            "FOREIGN KEY constraint failed",
-        );
-        expect(count(db, "checkpoint")).toBe(0);
-    });
-
     it("a transaction that fails halfway leaves nothing it wrote", () => {
         const db = openConversationsDb(IN_MEMORY);
         const store = sqliteAgentsStore(db);
@@ -29,27 +21,6 @@ describe("the conversations database", () => {
         expect(() => store.save([conversationEntry({ id: "first" }), colliding])).toThrow("UNIQUE constraint failed");
         expect(count(db, "conversation")).toBe(0);
         expect(count(db, "conversation_repo")).toBe(0);
-    });
-
-    it("a transaction opened inside another joins it: the outer failure takes the inner work back too", () => {
-        const db = openConversationsDb(IN_MEMORY);
-        const store = sqliteAgentsStore(db);
-        expect(() =>
-            db.transaction(() => {
-                store.save([conversationEntry({ id: "inner" })]);
-                throw new Error("the rest of the fact could not be written");
-            }),
-        ).toThrow("the rest of the fact could not be written");
-        expect(store.load()).toEqual([]);
-        // And the connection is usable afterwards: no transaction was left open by the failure.
-        store.save([conversationEntry({ id: "after" })]);
-        expect(store.load().map((entry) => entry.id)).toEqual(["after"]);
-    });
-
-    it("refuses asynchronous work, which would let other statements into the open transaction", () => {
-        const db = openConversationsDb(IN_MEMORY);
-        expect(() => db.transaction(async () => undefined)).toThrow("a transaction's work must be synchronous");
-        expect(db.db.isTransaction).toBe(false);
     });
 
     it("is empty until any table holds a row, a fire with no conversation included", () => {

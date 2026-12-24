@@ -1,4 +1,4 @@
-import { type Fence, fenceCovers } from "@intentic/sandbox-contract/policy/fence-paths";
+import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { Area } from "@intentic/sandbox-contract/schemas/areas";
 import type { Caller } from "../auth/auth.js";
 import { foldersOf } from "./areas-store.js";
@@ -30,10 +30,3 @@ export const callerEditFence = (areas: readonly Area[], caller: Caller | undefin
 /** The folders a conversation may touch, from the fence it was born with. Undefined is the whole workspace. */
 export const conversationFence = (areas: readonly Area[], entry: { readonly areas?: readonly string[] | undefined } | undefined): Fence =>
     foldersOf(areas, entry?.areas);
-
-/**
- * Whether one fence covers another, in folders: what a checkout may be cut to, and what a role's own folders may
- * narrow to. The id-level question — who may see or be handed a conversation — is `areasCover` in auth/fleet-scope.ts,
- * which has to answer synchronously and so cannot read the manifest.
- */
-export const fenceHolds = (holder: Fence, work: Fence): boolean => fenceCovers(holder, work);

@@ -11,7 +11,7 @@ import type { Services } from "../composition.js";
 import { syncEndpointCompat } from "../endpoints/endpoint-translator.js";
 import { composeEnvironment } from "../environment/overlay.js";
 import type { HostHub } from "../hosts/host-peer.js";
-import { entryId } from "./adapter-shared.js";
+import { freeId } from "./adapter-shared.js";
 import { hostCapabilities } from "./assistants.js";
 import { hermesAuthKeys } from "./hermes.js";
 import { callTool, listDir, separatorOf } from "./host-scan.js";
@@ -33,7 +33,7 @@ const providerNamed = (name: string): KeyProvider | undefined => {
 };
 
 // The files read, relative to the home folder and forward-slashed. OpenClaw's are one per agent, found by listing.
-export const KEY_FILES = {
+const KEY_FILES = {
     hermesEnv: ".hermes/.env",
     hermesAuth: ".hermes/auth.json",
     opencode: ".local/share/opencode/auth.json",
@@ -52,33 +52,28 @@ export interface FoundKey {
     readonly key: string;
 }
 
+// What a file says, before keyValue judges whether it is a key at all.
+type MaybeKey = Omit<FoundKey, "key"> & { readonly key: string | null | undefined };
+
 // A value that is a key rather than a pointer to one (`${VAR}`) or a redacted stand-in: long enough to be a credential
 // and one unbroken token.
-const keyValue = (value: string | undefined): string | undefined => {
+const keyValue = (value: string | null | undefined): string | undefined => {
     const trimmed = value?.trim();
     return trimmed === undefined || trimmed.length < 12 || /\s/.test(trimmed) || /^\$\{[^}]+\}$/.test(trimmed) ? undefined : trimmed;
 };
 
-// A file's text, already read off the device, as JSON into `schema`; undefined for text that is not JSON, or JSON of
-// another shape. Opens nothing: the device's own read did.
-const parsedJson = <Schema extends z.ZodType>(schema: Schema, raw: string | undefined): z.infer<Schema> | undefined => {
-    // A file that is not JSON holds no key, which is the answer.
-    return raw === undefined ? undefined : parseJsonWith<z.infer<Schema>>(raw, schema);
-};
+// A file that is not there, not JSON or of another shape holds no key, which is the answer.
+const parsedJson = <Schema extends z.ZodType>(schema: Schema, raw: string | undefined): z.infer<Schema> | undefined =>
+    raw === undefined ? undefined : parseJsonWith<z.infer<Schema>>(raw, schema);
 
 // A `.env` as node reads one: every value a string.
 const EnvSchema = z.record(z.string(), z.string());
 
 // Only the names that say which provider they are for: a tool's `.env` also holds search, voice and bot tokens that are
 // no model's key.
-const envKeys = (raw: string | undefined, source: ProviderKeySource): FoundKey[] => {
+const envKeys = (raw: string | undefined, source: ProviderKeySource): MaybeKey[] => {
     const env = raw === undefined ? undefined : EnvSchema.safeParse(parseEnv(raw)).data;
-    return KEY_PROVIDERS.flatMap((provider) =>
-        provider.env.flatMap((name) => {
-            const key = keyValue(env?.[name]);
-            return key === undefined ? [] : [{ provider: provider.id, source, key }];
-        }),
-    );
+    return KEY_PROVIDERS.flatMap((provider) => provider.env.map((name) => ({ provider: provider.id, source, key: env?.[name] })));
 };
 
 // opencode's auth.json: one entry per provider id, `{type: "api", key}` for a pasted key; `oauth` and `wellknown` entries
@@ -86,18 +81,15 @@ const envKeys = (raw: string | undefined, source: ProviderKeySource): FoundKey[]
 // which a device's text read cannot open, so a key pasted only under OpenCode 2 is not found here.
 const OpencodeAuthSchema = z.record(z.string(), z.unknown());
 const OpencodeKeySchema = z.object({ type: z.literal("api"), key: z.string() });
-const opencodeKeys = (raw: string | undefined): FoundKey[] =>
-    Object.entries(parsedJson(OpencodeAuthSchema, raw) ?? {}).flatMap(([provider, entry]) => {
-        const key = keyValue(OpencodeKeySchema.safeParse(entry).data?.key);
-        return key === undefined ? [] : [{ provider, source: "opencode" as const, key }];
-    });
+const opencodeKeys = (raw: string | undefined): MaybeKey[] =>
+    Object.entries(parsedJson(OpencodeAuthSchema, raw) ?? {}).map(([provider, entry]) => ({
+        provider,
+        source: "opencode",
+        key: OpencodeKeySchema.safeParse(entry).data?.key,
+    }));
 
 // Codex's auth.json holds an API key only when the CLI was logged in with one; `tokens` beside it is the ChatGPT login.
 const CodexAuthSchema = z.object({ OPENAI_API_KEY: z.string().nullish() });
-const codexKeys = (raw: string | undefined): FoundKey[] => {
-    const key = keyValue(parsedJson(CodexAuthSchema, raw)?.OPENAI_API_KEY ?? undefined);
-    return key === undefined ? [] : [{ provider: "openai", source: "codex", key }];
-};
 
 /**
  * Every key in a home folder's files, keyed by their path relative to it, in source order (ProviderKeySourceSchema):
@@ -109,27 +101,25 @@ export const keysInFiles = (files: ReadonlyMap<string, string>): FoundKey[] => {
         .filter(([path]) => path.startsWith(`${OPENCLAW_DIR}/`) && AUTH_PROFILES_PATH.test(path.slice(OPENCLAW_DIR.length + 1)))
         .toSorted(([left], [right]) => left.localeCompare(right))
         .flatMap(([, raw]) => openclawProfileKeys(raw)?.keys ?? []);
-    return [
+    const read: MaybeKey[] = [
         ...envKeys(files.get(KEY_FILES.hermesEnv), "hermes"),
-        ...(hermesAuth === undefined ? [] : (hermesAuthKeys(hermesAuth)?.keys ?? [])).flatMap((entry) => {
-            const key = keyValue(entry.key);
-            return key === undefined ? [] : [{ provider: entry.provider, source: "hermes" as const, key }];
-        }),
-        ...openclaw.flatMap((entry) => {
-            const key = keyValue(entry.key);
-            return key === undefined ? [] : [{ provider: entry.provider, source: "openclaw" as const, key }];
-        }),
+        ...(hermesAuth === undefined ? [] : (hermesAuthKeys(hermesAuth)?.keys ?? [])).map(({ provider, key }) => ({ provider, source: "hermes" as const, key })),
+        ...openclaw.map(({ provider, key }) => ({ provider, source: "openclaw" as const, key })),
         ...opencodeKeys(files.get(KEY_FILES.opencode)),
         ...envKeys(files.get(KEY_FILES.geminiEnv), "gemini"),
-        ...codexKeys(files.get(KEY_FILES.codex)),
+        { provider: "openai", source: "codex", key: parsedJson(CodexAuthSchema, files.get(KEY_FILES.codex))?.OPENAI_API_KEY },
     ];
+    return read.flatMap((entry) => {
+        const key = keyValue(entry.key);
+        return key === undefined ? [] : [{ ...entry, key }];
+    });
 };
 
 // The row's id: a digest of the key, so the browser can name it without ever holding it.
-export const keyId = (key: string): string => `key-${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
+const keyId = (key: string): string => `key-${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
 
 // The endpoint a found key becomes, or undefined for a provider this sandbox does not know how to reach.
-export const endpointOf = (found: FoundKey): { readonly baseUrl: string; readonly protocol: EndpointProtocol; readonly apiKey: string } | undefined => {
+const endpointOf = (found: FoundKey): { readonly baseUrl: string; readonly protocol: EndpointProtocol; readonly apiKey: string } | undefined => {
     const provider = providerNamed(found.provider);
     return provider === undefined ? undefined : { baseUrl: provider.baseUrl, protocol: provider.protocol, apiKey: found.key };
 };
@@ -139,7 +129,7 @@ const heldKeys = (capabilities: readonly Capability[]): Set<string> =>
     new Set(capabilities.flatMap((capability) => (capability.kind === "endpoint" && capability.config.apiKey !== undefined ? [capability.config.apiKey] : [])));
 
 /** One row per distinct key across every device, the first device and source to hold it named. */
-export const keyRows = (found: readonly { readonly host: string; readonly key: FoundKey }[], capabilities: readonly Capability[]): ProviderKey[] => {
+const keyRows = (found: readonly { readonly host: string; readonly key: FoundKey }[], capabilities: readonly Capability[]): ProviderKey[] => {
     const held = heldKeys(capabilities);
     const seen = new Set<string>();
     return found.flatMap(({ host, key: entry }) => {
@@ -161,17 +151,6 @@ export const keyRows = (found: readonly { readonly host: string; readonly key: F
             },
         ];
     });
-};
-
-// A capability id for a new endpoint: the provider's own name, numbered past the ids already taken.
-export const endpointId = (provider: string, taken: ReadonlySet<string>): string => {
-    const base = entryId(provider);
-    for (let suffix = 1; ; suffix += 1) {
-        const id = suffix === 1 ? base : `${base.slice(0, 56)}-${suffix}`;
-        if (!taken.has(id)) {
-            return id;
-        }
-    }
 };
 
 // ---- the device read ----
@@ -239,12 +218,8 @@ export const listProviderKeys = async (deps: ProviderKeyDeps): Promise<ProviderK
 /** POST /arrivals/keys/apply: each named row becomes a model endpoint, read off the device again. */
 export const applyProviderKeys = async (deps: ProviderKeyDeps, ids: readonly string[]): Promise<ProviderKeysApplied> => {
     const [found, capabilities] = await Promise.all([foundOnDevices(deps), deps.capabilities()]);
-    const byId = new Map<string, FoundKey>();
-    for (const { key } of found) {
-        if (!byId.has(keyId(key.key))) {
-            byId.set(keyId(key.key), key);
-        }
-    }
+    // First holder wins, as keyRows attributes it.
+    const byId = new Map(found.toReversed().map(({ key }) => [keyId(key.key), key]));
     const taken = new Set(capabilities.map((capability) => capability.id));
     const holding = new Map(
         capabilities.flatMap((capability) =>
@@ -270,7 +245,7 @@ export const applyProviderKeys = async (deps: ProviderKeyDeps, ids: readonly str
             failed.push({ id, error: `this sandbox does not know where ${key.provider} serves models; add it as a model endpoint by hand` });
             continue;
         }
-        const capability = CapabilitySchema.parse({ id: endpointId(providerNamed(key.provider)?.id ?? key.provider, taken), kind: "endpoint", config: endpoint });
+        const capability = CapabilitySchema.parse({ id: freeId(providerNamed(key.provider)?.id ?? key.provider, taken), kind: "endpoint", config: endpoint });
         try {
             await deps.addEndpoint(capability);
             taken.add(capability.id);

@@ -23,7 +23,7 @@ export const readWorkspaceFile = async (absPath: string): Promise<string | undef
 };
 
 // Bounds a single text read/window so neither daemon nor browser holds an entire file as a string.
-export const MAX_TEXT_BYTES = 4 * 1024 * 1024;
+const MAX_TEXT_BYTES = 4 * 1024 * 1024;
 
 // A slice of a file's text plus its position, the contract's window without the route's own fields (`present`, `path`,
 // `shared`): size is the whole file, offset/bytes the byte range this text decodes. Byte counts, not string length (they
@@ -132,7 +132,7 @@ export const moveTargetTaken = async (fromAbs: string, toAbs: string): Promise<b
 // could not be read at.
 export const copyWorkspacePath = async (fromAbs: string, toAbs: string, keep: (absPath: string) => boolean = () => true): Promise<void> => {
     await mkdir(dirname(toAbs), { recursive: true });
-    await cp(fromAbs, toAbs, { recursive: true, filter: (source) => keep(source) });
+    await cp(fromAbs, toAbs, { recursive: true, filter: keep });
 };
 
 // File size, used to refuse an oversized raw read before loading it; undefined when absent.

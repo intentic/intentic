@@ -210,7 +210,7 @@ export const zipLength = (entries: readonly ZipEntry[]): number | undefined => {
 
 // Thrown mid-stream when a file shrank under a download whose length was already promised: the only honest answer
 // left is to stop, so the browser marks the download failed rather than saving a corrupt archive.
-export class ZipSourceChangedError extends Error {
+class ZipSourceChangedError extends Error {
     constructor(name: string) {
         super(`${name} changed while it was being downloaded`);
     }

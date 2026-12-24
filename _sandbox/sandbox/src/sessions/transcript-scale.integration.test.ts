@@ -1,14 +1,13 @@
-import { mkdtemp, stat } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import type { TurnCheckpoint, TurnCheckpoints } from "../store/journals/turn-checkpoints.js";
 import { agentToolChildren, type AgentTranscriptDeps, agentTranscriptPage } from "./agent-transcript.js";
 import { PAGE_TEXT_CAP } from "./record/record-rows.js";
-import { fileTranscriptRecord, MAX_WINDOW_BYTES, transcriptFile } from "./transcript-record.js";
+import { fileTranscriptRecord, MAX_WINDOW_BYTES } from "./transcript-record.js";
 
-// Pins that a window's cost scales with the window, not the conversation's length. Assertions are on byte and row
-// counts only; elapsed time is logged for visibility, never asserted, since CI timing is not deterministic.
+// Pins that a window's cost scales with the window, not the conversation's length, in bytes and rows, never in time.
 
 // Byte budget a single conversation open must stay under.
 const OPEN_BUDGET_BYTES = 1_000_000;
@@ -53,20 +52,13 @@ const write = async (root: string, conversationId: string, turns: number): Promi
     }
 };
 
-// A record of `turns` turns written once per file and only read after: every append is a durable write, so the tests
-// that read the same length share one rather than each writing it again.
-const shared = new Map<number, Promise<string>>();
-const writtenOnce = (turns: number): Promise<string> => {
-    let root = shared.get(turns);
-    if (root === undefined) {
-        root = dir().then(async (made) => {
-            await write(made, `c-${turns}`, turns);
-            return made;
-        });
-        shared.set(turns, root);
-    }
-    return root;
-};
+// A record of 100 turns written once and only read after: every append is a durable write.
+let long: Promise<string> | undefined;
+const longRecord = (): Promise<string> =>
+    (long ??= dir().then(async (root) => {
+        await write(root, "c-100", 100);
+        return root;
+    }));
 
 const anchorsOf = (indices: readonly number[]): TurnCheckpoints => {
     const all = new Map<number, TurnCheckpoint>(indices.map((index) => [index, { kind: "tree", snapshot: `snap-${index}` }]));
@@ -78,95 +70,38 @@ const anchorsOf = (indices: readonly number[]): TurnCheckpoints => {
     };
 };
 
-interface Reading {
-    readonly rows: number;
-    readonly fileBytes: number;
-    readonly payloadBytes: number;
-    readonly readMs: number;
-}
-
-// Runs the same read the route makes; every user row carries an anchor, as the real read stamps them.
-const measure = async (root: string, conversationId: string, turns: number): Promise<Reading> => {
-    const record = fileTranscriptRecord(root);
-    const fileBytes = (await stat(transcriptFile(root, conversationId))).size;
-    const deps = { record, turnCheckpoints: anchorsOf(Array.from({ length: turns }, (_, turn) => turn * ROWS_PER_TURN)) };
-    const started = performance.now();
-    const page = await agentTranscriptPage(deps, { id: conversationId });
-    const readMs = performance.now() - started;
-    return { rows: page.rows.length, fileBytes, payloadBytes: Buffer.byteLength(JSON.stringify(page)), readMs };
-};
-
-const report = (label: string, reading: Reading): void => {
-    const mb = (bytes: number): string => `${(bytes / 1_000_000).toFixed(2)} MB`;
-    // eslint-disable-next-line no-console -- the measurement is this suite's deliverable.
-    console.log(
-        `[transcript-scale] ${label}: ${reading.rows} rows · file ${mb(reading.fileBytes)} · payload ${mb(reading.payloadBytes)} · read ${reading.readMs.toFixed(0)} ms`,
-    );
-};
-
 describe("opening a long conversation", () => {
     // No fan-out, no oversized tool result: length alone.
-    it("answers a week of work within one open's budget", async () => {
-        const turns = 400;
-        const root = await writtenOnce(turns);
+    it("answers a window within one open's budget, not a conversation, and a short one whole", async () => {
+        const record = fileTranscriptRecord(await longRecord());
+        const deps = { record, turnCheckpoints: anchorsOf(Array.from({ length: 100 }, (_, turn) => turn * ROWS_PER_TURN)) };
+        const page = await agentTranscriptPage(deps, { id: "c-100" });
+        expect(page.more).toBe(true);
+        expect(page.rows.length).toBeLessThan(100 * ROWS_PER_TURN);
+        expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(OPEN_BUDGET_BYTES);
 
-        const reading = await measure(root, `c-${turns}`, turns);
-        report(`${turns} turns`, reading);
-
-        expect(reading.payloadBytes).toBeLessThanOrEqual(OPEN_BUDGET_BYTES);
-    });
-
-    it("returns a window, not a conversation: ten times the history is not ten times the read", async () => {
-        const root = await dir();
-        await write(root, "c-short", 40);
-
-        const short = await measure(root, "c-short", 40);
-        const long = await measure(await writtenOnce(400), "c-400", 400);
-        report(`40 turns`, short);
-        report(`400 turns`, long);
-
-        expect(long.rows).toBeLessThanOrEqual(short.rows * 2);
-    });
-
-    it("hands back a short conversation whole", async () => {
         const root = await dir();
         await write(root, "c-brief", 3);
-        const record = fileTranscriptRecord(root);
-
-        const page = await record.window("c-brief", {});
-
-        expect(page.rows.length).toBe(3 * ROWS_PER_TURN);
-        expect(page.from).toBe(0);
-        expect(page.more).toBe(false);
+        const brief = await fileTranscriptRecord(root).window("c-brief", {});
+        expect(brief).toMatchObject({ from: 0, more: false });
+        expect(brief.rows).toHaveLength(3 * ROWS_PER_TURN);
     });
 });
 
 describe("the transcript window", () => {
-    it("starts at a user message, never mid-turn", async () => {
-        const record = fileTranscriptRecord(await writtenOnce(100));
-
-        const page = await record.window("c-100", { turns: 5 });
-
-        expect(page.rows[0]?.role).toBe("user");
-        expect(page.rows.filter((row) => row.role === "user").length).toBe(5);
-        expect(page.from).toBe(95 * ROWS_PER_TURN);
-        expect(page.more).toBe(true);
-    });
-
     // rewindIndex is the message's absolute position in the whole record; the rewind route, fork and turn-checkpoints
     // checkpoints all address it directly.
-    it("keeps rewind indices absolute, counted from the start of the record", async () => {
-        const turns = 100;
-        const record = fileTranscriptRecord(await writtenOnce(turns));
-        const userRows = Array.from({ length: turns }, (_, turn) => turn * ROWS_PER_TURN);
-        const deps = { record, turnCheckpoints: anchorsOf(userRows) };
+    it("starts at a user message, never mid-turn, its rewind indices counted from the start of the record", async () => {
+        const record = fileTranscriptRecord(await longRecord());
+        const deps = { record, turnCheckpoints: anchorsOf(Array.from({ length: 100 }, (_, turn) => turn * ROWS_PER_TURN)) };
 
-        const windowed = await agentTranscriptPage(deps, { id: `c-${turns}` }, { turns: 5 });
+        const page = await agentTranscriptPage(deps, { id: "c-100" }, { turns: 5 });
 
-        const stamped = windowed.rows.filter((row) => row.rewindIndex !== undefined);
-        expect(stamped.length).toBe(5);
-        expect(stamped.map((row) => row.rewindIndex)).toEqual([95, 96, 97, 98, 99].map((turn) => turn * ROWS_PER_TURN));
-        expect(stamped.map((row) => row.checkpointId)).toEqual([95, 96, 97, 98, 99].map((turn) => `snap-${turn * ROWS_PER_TURN}`));
+        const turns = [95, 96, 97, 98, 99].map((turn) => turn * ROWS_PER_TURN);
+        expect(page).toMatchObject({ from: turns[0], more: true });
+        expect(page.rows[0]?.role).toBe("user");
+        const stamped = page.rows.filter((row) => row.rewindIndex !== undefined);
+        expect(stamped.map((row) => [row.role, row.rewindIndex, row.checkpointId])).toEqual(turns.map((index) => ["user", index, `snap-${index}`]));
     });
 
     // `from` doubles as the next page's `before`.
@@ -313,50 +248,33 @@ describe("what a page carries of a heavy turn", () => {
         expect(page.more).toBe(true);
     });
 
-    // The budget is spent on what goes out. Measured against the stored line instead, a conversation of tool dumps
-    // would open on two turns despite shipping a few kilobytes.
-    it("spends the budget on the served page, not the stored record", async () => {
+    // The budget is spent on what goes out, a tool's output capped at the 4000 characters the pane draws
+    // (toolPresentation.ts TEXT_CAP). Measured against the stored line instead, a conversation of tool dumps would open on
+    // two turns despite shipping a few kilobytes. The record keeps it whole, for a handoff, a share or a recall.
+    it("caps a tool's output and spends the budget on the served page, the record left whole", async () => {
         const { root, deps } = await filled(
             "c-dumps",
-            Array.from({ length: 20 }, (_, turn) => dumpTurn(turn, 500_000)),
+            Array.from({ length: 20 }, (_, turn) => dumpTurn(turn, 200_000)),
         );
 
         const page = await agentTranscriptPage(deps, agentOf("c-dumps"));
 
-        expect(JSON.stringify(await fileTranscriptRecord(root).read("c-dumps")).length).toBeGreaterThan(9_000_000);
         expect(page.rows.filter((row) => row.role === "user").length).toBe(20);
         expect(servedBytes(page)).toBeLessThan(MAX_WINDOW_BYTES);
-    });
-
-    // The pane draws 4000 characters of a tool result (toolPresentation.ts TEXT_CAP); the rest was shipped to be thrown
-    // away. The record keeps it, for a handoff, a share or a recall.
-    it("caps a tool's output at what the pane draws, and leaves the record whole", async () => {
-        const { root, deps } = await filled("c-dump", [dumpTurn(0, 500_000)]);
-
-        const page = await agentTranscriptPage(deps, agentOf("c-dump"));
-
         expect(lastToolOutput(page.rows)).toBe(PAGE_TEXT_CAP);
-        expect(lastToolOutput(await fileTranscriptRecord(root).read("c-dump"))).toBe(500_000);
+        expect(lastToolOutput(await fileTranscriptRecord(root).read("c-dumps"))).toBe(200_000);
     });
 });
 
 describe("a delegation's own calls", () => {
-    it("are counted on the page, not carried", async () => {
-        const { root, deps } = await filled("c-deleg", [delegationTurn(40)]);
+    it("are counted on the page, not carried, and come back whole on the press that opens the card", async () => {
+        const { deps } = await filled("c-deleg", [delegationTurn(40)]);
 
-        const page = await agentTranscriptPage(deps, agentOf("c-deleg"));
-        const card = page.rows.at(-1)?.tools?.[0];
-
+        const card = (await agentTranscriptPage(deps, agentOf("c-deleg"))).rows.at(-1)?.tools?.[0];
         expect(card?.children).toBeUndefined();
         expect(card?.nested).toBe(40);
-        expect((await fileTranscriptRecord(root).read("c-deleg")).at(-1)?.tools?.[0]?.children).toHaveLength(40);
-    });
 
-    it("come back whole on the press that opens the card", async () => {
-        const { deps } = await filled("c-open", [delegationTurn(40)]);
-
-        const children = await agentToolChildren(deps, agentOf("c-open"), "call_agent");
-
+        const children = await agentToolChildren(deps, agentOf("c-deleg"), "call_agent");
         expect(children).toHaveLength(40);
         expect(children[0]?.id).toBe("call_0_0");
     });

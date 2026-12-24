@@ -1,10 +1,10 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { createApp } from "../../../app.js";
 import { clientFor, errorCode, proven } from "../../../harness/route-client.testing.js";
 import { services } from "../../../harness/route-services.testing.js";
+import { diskTree } from "../../disk-tree.testing.js";
 import { workspacePaths } from "../../workspace.js";
 import { fakeFiles } from "../../workspace-slice.testing.js";
 import { nameSelection } from "./workspace-download.js";
@@ -46,138 +46,101 @@ const unzip = (zip: Buffer): Unzipped[] => {
     return out;
 };
 
-const withTree = async (run: (root: string) => Promise<void>): Promise<void> => {
-    const root = await mkdtemp(join(tmpdir(), "download-"));
-    try {
-        await mkdir(join(root, "app/src/deep"), { recursive: true });
-        await mkdir(join(root, "app/empty"), { recursive: true });
-        await writeFile(join(root, "app/src/index.ts"), "export const answer = 42;\n".repeat(50));
-        await writeFile(join(root, "app/src/deep/photo.jpg"), Buffer.alloc(4096, 7));
-        await writeFile(join(root, "app/run.sh"), "#!/bin/sh\necho hi\n");
-        await chmod(join(root, "app/run.sh"), 0o755);
-        await writeFile(join(root, "notes.md"), "# notes\n");
-        await mkdir(join(root, "media"), { recursive: true });
-        await writeFile(join(root, "media/a.mp4"), Buffer.alloc(2000, 1));
-        await writeFile(join(root, "media/b.png"), Buffer.alloc(3000, 2));
-        await run(root);
-    } finally {
-        await rm(root, { recursive: true, force: true });
-    }
+const TREE = {
+    "app/src/index.ts": "export const answer = 42;\n".repeat(50),
+    "app/src/deep/photo.jpg": Buffer.alloc(4096, 7),
+    "app/run.sh": "#!/bin/sh\necho hi\n",
+    "app/empty/": "",
+    "notes.md": "# notes\n",
+    "media/a.mp4": Buffer.alloc(2000, 1),
+    "media/b.png": Buffer.alloc(3000, 2),
 };
 
-const appOver = (root: string) =>
-    createApp(
+const download = async (tree: Parameters<typeof diskTree>[0] = TREE) => {
+    const root = await diskTree(tree);
+    const app = createApp(
         services({
             workspace: workspacePaths(root),
             files: fakeFiles({ size: statWorkspaceFileSize }),
             auth: { authorize: async () => proven("o@x.com", "owner"), authorizeOwner: async () => {} },
         }),
     );
+    const client = clientFor(app);
+    const fetchOf = async (paths: string[]): Promise<Response> =>
+        app.request(`/workspace/download?ticket=${(await client.workspace.downloadTicket({ paths })).ticket}`);
+    const entriesOf = async (paths: string[]): Promise<Unzipped[]> => unzip(Buffer.from(await (await fetchOf(paths)).arrayBuffer()));
+    return { root, app, client, fetchOf, entriesOf };
+};
 
-test("a folder and a file download as one ZIP, text deflated, pictures stored, the executable bit kept", async () => {
-    await withTree(async (root) => {
-        const app = appOver(root);
-        const { ticket, filename } = await clientFor(app).workspace.downloadTicket({ paths: ["app", "notes.md"] });
-        expect(filename).toBe("workspace (2 items).zip");
-        const response = await app.request(`/workspace/download?ticket=${ticket}`);
-        expect(response.status).toBe(200);
-        expect(response.headers.get("content-type")).toBe("application/zip");
-        expect(response.headers.get("content-disposition")).toBe(`attachment; filename*=UTF-8''workspace%20(2%20items).zip`);
-        // Something deflates, so the length is only known once written.
-        expect(response.headers.get("content-length")).toBeNull();
-        const entries = unzip(Buffer.from(await response.arrayBuffer()));
-        expect(entries.map((entry) => entry.name)).toEqual([
-            "app/",
-            "app/empty/",
-            "app/run.sh",
-            "app/src/",
-            "app/src/deep/",
-            "app/src/deep/photo.jpg",
-            "app/src/index.ts",
-            "notes.md",
-        ]);
-        const byName = new Map(entries.map((entry) => [entry.name, entry]));
-        expect(byName.get("app/src/index.ts")?.method).toBe(8);
-        expect(byName.get("app/src/index.ts")?.bytes.toString()).toBe("export const answer = 42;\n".repeat(50));
-        expect(byName.get("app/src/deep/photo.jpg")?.method).toBe(0);
-        expect(byName.get("app/run.sh")?.mode).toBe(0o100755);
-        // An empty folder survives as its own entry, typed as a directory.
-        expect((byName.get("app/empty/")?.mode ?? 0) & 0o170000).toBe(0o040000);
-    });
+test("a folder and a file download as one ZIP, text worth it deflated, the rest stored, the executable bit kept", async () => {
+    const { root, fetchOf } = await download();
+    await chmod(join(root, "app/run.sh"), 0o755);
+    const response = await fetchOf(["app", "notes.md"]);
+    expect([response.status, response.headers.get("content-type")]).toEqual([200, "application/zip"]);
+    expect(response.headers.get("content-disposition")).toBe(`attachment; filename*=UTF-8''workspace%20(2%20items).zip`);
+    // Something deflates, so the length is only known once written.
+    expect(response.headers.get("content-length")).toBeNull();
+    const entries = unzip(Buffer.from(await response.arrayBuffer()));
+    expect(entries.map(({ name, method }) => [name, method])).toEqual([
+        ["app/", 0],
+        ["app/empty/", 0],
+        ["app/run.sh", 0],
+        ["app/src/", 0],
+        ["app/src/deep/", 0],
+        ["app/src/deep/photo.jpg", 0],
+        ["app/src/index.ts", 8],
+        ["notes.md", 0],
+    ]);
+    const byName = new Map(entries.map((entry) => [entry.name, entry]));
+    expect(byName.get("app/src/index.ts")?.bytes.toString()).toBe(TREE["app/src/index.ts"]);
+    expect(byName.get("app/run.sh")?.mode).toBe(0o100755);
+    // An empty folder survives as its own entry, typed as a directory.
+    expect((byName.get("app/empty/")?.mode ?? 0) & 0o170000).toBe(0o040000);
 });
 
 test("an archive of already-compressed files promises its exact length, so the browser can show progress", async () => {
-    await withTree(async (root) => {
-        const app = appOver(root);
-        const { ticket, filename } = await clientFor(app).workspace.downloadTicket({ paths: ["media"] });
-        expect(filename).toBe("media.zip");
-        const response = await app.request(`/workspace/download?ticket=${ticket}`);
-        const body = Buffer.from(await response.arrayBuffer());
-        expect(Number(response.headers.get("content-length"))).toBe(body.length);
-        expect(unzip(body).map((entry) => [entry.name, entry.bytes.length])).toEqual([
-            ["media/", 0],
-            ["media/a.mp4", 2000],
-            ["media/b.png", 3000],
-        ]);
-    });
+    const { fetchOf } = await download();
+    const response = await fetchOf(["media"]);
+    const body = Buffer.from(await response.arrayBuffer());
+    expect(Number(response.headers.get("content-length"))).toBe(body.length);
+    expect(unzip(body).map(({ name, bytes }) => [name, bytes.length])).toEqual([["media/", 0], ["media/a.mp4", 2000], ["media/b.png", 3000]]);
 });
 
-test("siblings from different folders keep the folders that tell them apart", async () => {
-    await withTree(async (root) => {
-        const app = appOver(root);
-        const { ticket } = await clientFor(app).workspace.downloadTicket({ paths: ["app/src/index.ts", "app/run.sh", "app/src"] });
-        const entries = unzip(Buffer.from(await (await app.request(`/workspace/download?ticket=${ticket}`)).arrayBuffer()));
-        // index.ts rides inside src/, which was selected too.
-        expect(entries.map((entry) => entry.name)).toEqual(["run.sh", "src/", "src/deep/", "src/deep/photo.jpg", "src/index.ts"]);
+test("a symlink is followed only to a file inside the workspace, and a file inside a selected folder rides in it once", async () => {
+    const { entriesOf } = await download({
+        ...TREE,
+        "app/leak": { link: join(await diskTree({ secret: "nope" }), "secret") },
+        "app/notes-link.md": { link: "../notes.md" },
+        "app/loop": { link: "src" },
     });
-});
-
-test("a symlink is followed only to a file inside the workspace", async () => {
-    await withTree(async (root) => {
-        const outside = await mkdtemp(join(tmpdir(), "outside-"));
-        try {
-            await writeFile(join(outside, "secret"), "nope");
-            await symlink(join(outside, "secret"), join(root, "app/leak"));
-            await symlink(join(root, "notes.md"), join(root, "app/notes-link.md"));
-            await symlink(join(root, "app/src"), join(root, "app/loop"));
-            const app = appOver(root);
-            const { ticket } = await clientFor(app).workspace.downloadTicket({ paths: ["app"] });
-            const names = unzip(Buffer.from(await (await app.request(`/workspace/download?ticket=${ticket}`)).arrayBuffer())).map(
-                (entry) => entry.name,
-            );
-            expect(names).toContain("app/notes-link.md");
-            expect(names).not.toContain("app/leak");
-            expect(names.some((name) => name.startsWith("app/loop"))).toBe(false);
-        } finally {
-            await rm(outside, { recursive: true, force: true });
-        }
-    });
+    expect((await entriesOf(["app"])).map(({ name }) => name)).toEqual([
+        "app/", "app/empty/", "app/notes-link.md", "app/run.sh", "app/src/", "app/src/deep/", "app/src/deep/photo.jpg", "app/src/index.ts",
+    ]);
+    expect((await entriesOf(["app/src/index.ts", "app/run.sh", "app/src"])).map(({ name }) => name)).toEqual([
+        "run.sh", "src/", "src/deep/", "src/deep/photo.jpg", "src/index.ts",
+    ]);
 });
 
 test("the ticket is the only way in, and a missing or escaping path is refused at the mint", async () => {
-    await withTree(async (root) => {
-        const app = appOver(root);
-        expect((await app.request("/workspace/download")).status).toBe(401);
-        expect((await app.request("/workspace/download?ticket=forged")).status).toBe(401);
-        // A media ticket is bound to a path, not a selection: it can't be replayed as a download.
-        const media = await clientFor(app).workspace.mediaTicket({ path: "notes.md" });
-        expect((await app.request(`/workspace/download?ticket=${media.ticket}`)).status).toBe(401);
-        expect(await errorCode(clientFor(app).workspace.downloadTicket({ paths: ["missing"] }))).toBe("NOT_FOUND");
-        expect(await errorCode(clientFor(app).workspace.downloadTicket({ paths: ["../../etc"] }))).toBe("BAD_REQUEST");
-        // Something selected vanishing between the mint and the download is a 404 before any byte, not a broken file.
-        const { ticket } = await clientFor(app).workspace.downloadTicket({ paths: ["notes.md", "media"] });
-        await rm(join(root, "media"), { recursive: true });
-        expect((await app.request(`/workspace/download?ticket=${ticket}`)).status).toBe(404);
-    });
+    const { root, app, client } = await download();
+    const redeemed = async (query: string): Promise<number> => (await app.request(`/workspace/download${query}`)).status;
+    expect([await redeemed(""), await redeemed("?ticket=forged")]).toEqual([401, 401]);
+    // A media ticket is bound to a path, not a selection: it can't be replayed as a download.
+    expect(await redeemed(`?ticket=${(await client.workspace.mediaTicket({ path: "notes.md" })).ticket}`)).toBe(401);
+    expect(await errorCode(client.workspace.downloadTicket({ paths: ["missing"] }))).toBe("NOT_FOUND");
+    expect(await errorCode(client.workspace.downloadTicket({ paths: ["../../etc"] }))).toBe("BAD_REQUEST");
+    // Something selected vanishing between the mint and the download is a 404 before any byte, not a broken file.
+    const { ticket } = await client.workspace.downloadTicket({ paths: ["notes.md", "media"] });
+    await rm(join(root, "media"), { recursive: true });
+    expect(await redeemed(`?ticket=${ticket}`)).toBe(404);
 });
 
-test("the archive is named after the one thing selected, or after the folder the selection shares", () => {
-    expect(nameSelection(["a/b"], "workspace").filename).toBe("b.zip");
-    expect(nameSelection(["a/b", "a/c/d"], "workspace").filename).toBe("a (2 items).zip");
-    expect([...nameSelection(["a/b", "a/c/d"], "workspace").names]).toEqual([
-        ["a/b", "b"],
-        ["a/c/d", "c/d"],
-    ]);
-    expect(nameSelection(["x", "y"], "workspace").filename).toBe("workspace (2 items).zip");
-    expect([...nameSelection(["a", "a/b", "a/"], "workspace").names]).toEqual([["a", "a"]]);
+test.each<[string[], string, [string, string][]]>([
+    [["a/b"], "b.zip", [["a/b", "b"]]],
+    [["a/b", "a/c/d"], "a (2 items).zip", [["a/b", "b"], ["a/c/d", "c/d"]]],
+    [["x", "y"], "workspace (2 items).zip", [["x", "x"], ["y", "y"]]],
+    [["a", "a/b", "a/"], "a.zip", [["a", "a"]]],
+])("a selection of %p downloads as %p", (paths, filename, names) => {
+    const selection = nameSelection(paths, "workspace");
+    expect([selection.filename, [...selection.names]]).toEqual([filename, names]);
 });

@@ -1,12 +1,12 @@
-import { access, lstat, readFile, stat } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { pathExists } from "@intentic/base/fs";
-import { join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { VERSIONED_STATE_PATHS } from "@intentic/sandbox-contract/state/workspace-state";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { IGNORED_DIRS, PUBLIC_DIR, REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { SHARE_DIR } from "@intentic/sandbox-contract/share-paths";
-import { keptHiddenBlock } from "../../store/git/kept-hidden-excludes.js";
+import { commonExcludeOf, keptHiddenBlock } from "../../store/git/kept-hidden-excludes.js";
 import { skillLinkExcludeBlock } from "../../store/git/skill-link-excludes.js";
 import { textFile } from "../../store/plain-files/text-file.js";
 
@@ -151,20 +151,7 @@ const PROJECT_EXCLUDE_NOTE = "# intentic: heavy dependency dirs excluded by defa
 // Berry project commits `.yarn/releases` (scratch.ts keeps `.yarn` as work for the same reason), a JavaScript action
 // its built `dist/`. An exclude would hide a new file there from status and from a stage-all. `.git` is git's own.
 const PROJECT_VERSIONED_DIRS: ReadonlySet<string> = new Set([".git", ".yarn", "dist"]);
-export const projectExcludes = (): string[] => [...IGNORED_DIRS].filter((dir) => !PROJECT_VERSIONED_DIRS.has(dir)).map((dir) => `${dir}/`);
-
-// The git dir whose info/exclude a checkout reads. A `.git` file points elsewhere (`--separate-git-dir`, a linked
-// worktree), relative to the checkout when not absolute; a linked worktree's own dir names, in `commondir`, the shared
-// one git actually reads info/exclude from. A `.git` directory is the git dir itself, a missing one no repo (which the
-// caller skips), and a missing `commondir` a git dir that is its own common dir.
-const excludeGitDir = async (dir: string): Promise<string> => {
-    const dotGit = join(dir, ".git");
-    const pointer = (await lstat(dotGit).catch(undefinedIfMissing))?.isFile() === true ? await readFile(dotGit, "utf8") : undefined;
-    const named = pointer?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
-    const gitDir = named === undefined ? dotGit : resolve(dir, named);
-    const common = (await readFile(join(gitDir, "commondir"), "utf8").catch(undefinedIfMissing))?.trim();
-    return common === undefined || common === "" ? gitDir : resolve(gitDir, common);
-};
+const projectExcludes = (): string[] => [...IGNORED_DIRS].filter((dir) => !PROJECT_VERSIONED_DIRS.has(dir)).map((dir) => `${dir}/`);
 
 // Every pattern a build of this file may have written under the note: the block it owns is the run of these right
 // after it, so an owner's own line below the block ends it rather than being taken for one of ours.
@@ -186,7 +173,7 @@ const noteBlock = (rows: readonly string[]): { readonly at: number; readonly end
 // `current` with the block under PROJECT_EXCLUDE_NOTE made exactly `lines`, less any the owner's own rows already hold:
 // a pattern added since is written, one dropped since (an earlier build also excluded `dist/` and `.yarn/`) removed.
 // Without the note the block is appended; the owner's rows around it are kept as they are.
-export const convergedExclude = (current: string, lines: readonly string[]): string => {
+const convergedExclude = (current: string, lines: readonly string[]): string => {
     const rows = current === "" ? [] : current.replace(/\n$/u, "").split("\n");
     const block = noteBlock(rows);
     const before = block === undefined ? rows : rows.slice(0, block.at);
@@ -210,11 +197,10 @@ export const syncProjectExclude = async (dir: string): Promise<void> => {
         return;
     }
     projectConverged.delete(dir);
-    const gitDir = await excludeGitDir(dir);
-    if (!(await pathExists(join(gitDir, "info")))) {
+    const target = await commonExcludeOf(dir);
+    if (target === undefined || !(await pathExists(dirname(target)))) {
         return;
     }
-    const target = join(gitDir, "info", "exclude");
     // Stamped before it is read, as the root's is.
     const stamp = await stampOf([dotGit, target]);
     let wrote = false;

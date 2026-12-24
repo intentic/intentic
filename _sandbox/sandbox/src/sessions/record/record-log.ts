@@ -1,8 +1,8 @@
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { crc32, constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
+import { crc32, zstdDecompressSync } from "node:zlib";
 import { type FileHandle, mkdir, open, stat } from "node:fs/promises";
 import { dirname } from "node:path";
-import { syncParents, writeAll, writeDurable } from "./record-io.js";
+import { compressed, syncParents, writeAll, writeDurable } from "./record-io.js";
 
 // A conversation's record on disk: zstd frames of JSONL, one per append (a settled turn), each preceded by a skippable
 // frame naming its length, its row count and its checksum. zstd readers skip those, so `zstdcat` and `zstdgrep` read a
@@ -21,8 +21,6 @@ const SKIPPABLE_MAGIC = 0x18_4d_2a_5e;
 const HEAD_BYTES = 8;
 const META_BYTES = 12;
 const PREFIX_BYTES = HEAD_BYTES + META_BYTES;
-// The balance zstd's docs recommend for text: most of the ratio of higher levels at a fraction of their time.
-const LEVEL = 6;
 
 export interface Frame {
     // Where the data frame starts, past its skippable prefix, and how long it is.
@@ -44,9 +42,7 @@ export interface LogIndex {
 
 // One append's bytes: the prefix that names it, then the frame of its JSONL.
 export const frameBytes = (jsonl: string, rows: number): Buffer => {
-    const data = zstdCompressSync(Buffer.from(jsonl, "utf8"), {
-        params: { [constants.ZSTD_c_compressionLevel]: LEVEL, [constants.ZSTD_c_checksumFlag]: 1 },
-    });
+    const data = compressed(Buffer.from(jsonl, "utf8"));
     const prefix = Buffer.allocUnsafe(PREFIX_BYTES);
     prefix.writeUInt32LE(SKIPPABLE_MAGIC, 0);
     prefix.writeUInt32LE(META_BYTES, 4);

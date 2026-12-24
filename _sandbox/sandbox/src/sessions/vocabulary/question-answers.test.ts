@@ -28,18 +28,14 @@ describe("the ask tool's result", () => {
         expect(parseAnswers(questions, "q1", text)).toEqual(reply);
     });
 
-    it("keeps a question the user left blank as an empty pick, not a missing one", () => {
+    it("keeps a question the user left blank as an empty pick, reads a dismissal back, and refuses text it did not write", () => {
         const reply = { kind: "question" as const, requestId: "q1", answers: { "Which store?": ["SQLite"] } };
-        expect(parseAnswers(questions, "q1", formatAnswers(questions, reply))).toEqual({
-            kind: "question",
-            requestId: "q1",
-            answers: { "Which store?": ["SQLite"], "Deploy where?": [] },
-        });
-    });
-
-    it("reads a dismissal back as the cancellation it was", () => {
-        const dismissed = { kind: "question" as const, requestId: "q1", cancelled: true };
-        expect(parseAnswers(questions, "q1", formatAnswers(questions, dismissed))).toEqual(dismissed);
+        expect(parseAnswers(questions, "q1", formatAnswers(questions, reply))).toEqual({ ...reply, answers: { "Which store?": ["SQLite"], "Deploy where?": [] } });
+        const dismissed = { kind: "question" as const, requestId: "q1", cancelled: true, attachments: { "Which store?": ["a.png"] } };
+        expect(parseAnswers(questions, "q1", formatAnswers(questions, dismissed))).toEqual({ kind: "question", requestId: "q1", cancelled: true });
+        expect(answerFiles(questions, dismissed)).toEqual([]);
+        // Another runtime's ask, or an error, is no answer at all: the card stays unanswered.
+        expect(parseAnswers(questions, "q1", "Tool failed: no user present")).toBeUndefined();
     });
 
     /* A screenshot with an own-words answer: named under its question, absolute against the agent's root, and read back. */
@@ -101,16 +97,5 @@ describe("the ask tool's result", () => {
         expect(formatAnswers(both, picked)).toBe("The user answered:\n- Store: Postgres\n- Deploy where?: Postgres");
         const lone = { kind: "question" as const, requestId: "q1", answers: { "Which store?": ["neither"] } };
         expect(formatAnswers([questions[0]!], lone)).toBe("The user answered:\n- Store: neither");
-    });
-
-    it("hands no files over with a dismissal", () => {
-        const dismissed = { kind: "question" as const, requestId: "q1", cancelled: true, attachments: { "Which store?": ["a.png"] } };
-        expect(answerFiles(questions, dismissed)).toEqual([]);
-    });
-
-    // A result this module did not write (another runtime's ask, an error) is no answer at all, and the card
-    // stays unanswered rather than wearing a decision nobody made.
-    it("refuses text it did not write", () => {
-        expect(parseAnswers(questions, "q1", "Tool failed: no user present")).toBeUndefined();
     });
 });

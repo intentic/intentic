@@ -27,7 +27,16 @@ const ATTACHED = "  - attached file (read it): ";
 // The tail of the answer text when anything is attached, so the model opens the files rather than skipping the paths.
 const ATTACHED_NOTE = "The user attached files to their answer; read them with the Read tool before acting on it.";
 
-const labelOf = (question: AskQuestion): string => question.header || question.question;
+// One question's line in the written answer: its label, then what was picked, and that line read back.
+const answerPrefix = (question: AskQuestion): string => `- ${question.header || question.question}: `;
+const answerLine = (question: AskQuestion, answers: Readonly<Record<string, readonly string[]>>): string => {
+    const picks = answers[question.question] ?? [];
+    return `${answerPrefix(question)}${picks.length > 0 ? picks.join(PICK_SEPARATOR) : NO_ANSWER}`;
+};
+const picksIn = (question: AskQuestion, line: string): string[] => {
+    const picks = line.slice(answerPrefix(question).length);
+    return picks === NO_ANSWER ? [] : picks.split(PICK_SEPARATOR);
+};
 
 // What the agent reads when the sandbox answered for an owner who was away (agent/away): that first, so it never mistakes
 // the pick for one a person made, then what to do with it. Both open the same way, which is how parseAnswers tells them.
@@ -56,10 +65,7 @@ export const awaySavedWords = (mark: NightAnswer): string =>
 export const awayPickedNote = (mark: NightAnswer): string => `${awayHead(mark)} the sandbox picked the option you recommended. ${AWAY_PICKED_TAIL}`;
 
 const awayPicked = (questions: readonly AskQuestion[], answers: Readonly<Record<string, readonly string[]>>, mark: NightAnswer): string => {
-    const lines = questions.map((question) => {
-        const picks = answers[question.question] ?? [];
-        return `- ${labelOf(question)}: ${picks.length > 0 ? picks.join(PICK_SEPARATOR) : NO_ANSWER}`;
-    });
+    const lines = questions.map((question) => answerLine(question, answers));
     return `${awayHead(mark)} the sandbox answered for them with the option you recommended:\n${lines.join("\n")}\n\n${AWAY_PICKED_TAIL}`;
 };
 
@@ -93,10 +99,9 @@ const parseAway = (questions: readonly AskQuestion[], requestId: string, text: s
     }
     const answers: Record<string, string[]> = {};
     for (const question of questions) {
-        const line = lines.find((candidate) => candidate.startsWith(`- ${labelOf(question)}: `));
-        const picks = line?.slice(`- ${labelOf(question)}: `.length);
-        if (picks !== undefined) {
-            answers[question.question] = picks === NO_ANSWER ? [] : picks.split(PICK_SEPARATOR);
+        const line = lines.find((candidate) => candidate.startsWith(answerPrefix(question)));
+        if (line !== undefined) {
+            answers[question.question] = picksIn(question, line);
         }
     }
     return { kind: "question", requestId, answers, night: { outcome: "picked", ...because } };
@@ -126,11 +131,10 @@ export const formatAnswers = (questions: readonly AskQuestion[], reply: Question
         const files = answerFiles(questions, reply, root).map((path) => `${ATTACHED}${path}`);
         return `${ANSWERED_ALL}\n${[words, ...files].join("\n")}${note}`;
     }
-    const lines = questions.flatMap((question) => {
-        const picks = answers[question.question] ?? [];
-        const files = (reply.attachments?.[question.question] ?? []).map((path) => `${ATTACHED}${placed(root, path)}`);
-        return [`- ${labelOf(question)}: ${picks.length > 0 ? picks.join(PICK_SEPARATOR) : NO_ANSWER}`, ...files];
-    });
+    const lines = questions.flatMap((question) => [
+        answerLine(question, answers),
+        ...(reply.attachments?.[question.question] ?? []).map((path) => `${ATTACHED}${placed(root, path)}`),
+    ]);
     return `${ANSWERED}\n${lines.join("\n")}${note}`;
 };
 
@@ -177,21 +181,15 @@ export const parseAnswers = (questions: readonly AskQuestion[], requestId: strin
     const answers: Record<string, string[]> = {};
     const attachments: Record<string, string[]> = {};
     for (const question of questions) {
-        const prefix = `- ${labelOf(question)}: `;
-        const at = lines.findIndex((candidate) => candidate.startsWith(prefix));
+        const at = lines.findIndex((candidate) => candidate.startsWith(answerPrefix(question)));
         if (at === -1) {
             continue;
         }
-        const picks = lines[at]!.slice(prefix.length);
-        answers[question.question] = picks === NO_ANSWER ? [] : picks.split(PICK_SEPARATOR);
+        answers[question.question] = picksIn(question, lines[at]!);
         // The written paths, which may be absolute: a rebuilt card shows what the model was told.
-        const files: string[] = [];
-        for (const line of lines.slice(at + 1)) {
-            if (!line.startsWith(ATTACHED)) {
-                break;
-            }
-            files.push(line.slice(ATTACHED.length));
-        }
+        const after = lines.slice(at + 1);
+        const end = after.findIndex((line) => !line.startsWith(ATTACHED));
+        const files = after.slice(0, end === -1 ? undefined : end).map((line) => line.slice(ATTACHED.length));
         if (files.length > 0) {
             attachments[question.question] = files;
         }

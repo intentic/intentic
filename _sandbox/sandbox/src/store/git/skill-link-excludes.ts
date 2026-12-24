@@ -1,8 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { commonDirOf, gitDirOf } from "./git-dir.js";
-import { textFile } from "../plain-files/text-file.js";
+import { commonExcludeOf, markedBlock } from "./kept-hidden-excludes.js";
 import { generatedSkillNames } from "../skills/skill-stamp.js";
 
 // What the daemon generates in a skills tree, which is not another copy to commit: Claude's view of .agents/skills
@@ -10,13 +9,11 @@ import { generatedSkillNames } from "../skills/skill-stamp.js";
 // local exclude block: ignoring all of .claude/skills or .agents/skills would also hide the owner's real skill
 // directories. The markers keep their first wording: a block written before generated skills joined it is still this
 // block.
-const START = "# intentic: generated Claude skill links";
-const END = "# intentic: end generated Claude skill links";
-const BLOCK = new RegExp(`^${START}\\n[\\s\\S]*?^${END}\\n?`, "m");
+const SKILL_LINKS = markedBlock("# intentic: generated Claude skill links", "# intentic: end generated Claude skill links");
 
 // Root excludes are rewritten when repositories change. Carry this separately converged block through that write,
 // including onto the history root scope, which reads the same workspace through its own git directory.
-export const skillLinkExcludeBlock = (content: string): string => BLOCK.exec(content)?.[0] ?? "";
+export const skillLinkExcludeBlock = SKILL_LINKS.in;
 
 const escaped = (name: string): string => name.replace(/[\\*?[\] ]/g, "\\$&");
 
@@ -45,15 +42,10 @@ const generatedPatternsOf = async (root: string): Promise<string[]> =>
 // git is valid during provisioning and in a skill-only fixture, and its first later convergence installs the block.
 // Untracked paths only, as any exclude is: a generated skill already committed is root-repo.ts's to untrack.
 export const syncSkillLinkExcludes = async (root: string): Promise<void> => {
-    const gitDir = await gitDirOf(root);
-    if (gitDir === undefined) {
+    const exclude = await commonExcludeOf(root);
+    if (exclude === undefined) {
         return;
     }
     const patterns = [...(await claudeViewPatternsOf(root)), ...(await generatedPatternsOf(root))];
-    const block = patterns.length === 0 ? "" : `${START}\n${patterns.join("\n")}\n${END}\n`;
-    await textFile(join(await commonDirOf(gitDir), "info", "exclude")).update((current) => {
-        const bare = current.replace(BLOCK, "");
-        const next = `${bare}${bare === "" || bare.endsWith("\n") || block === "" ? "" : "\n"}${block}`;
-        return next === current ? undefined : next;
-    });
+    await SKILL_LINKS.write(exclude, SKILL_LINKS.of(patterns));
 };

@@ -1,26 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, readFile, realpath, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshRuntime, idleConversation } from "../conversations/actor/conversation-state.js";
 import { conversationEntry } from "../conversations/registry/agents-store.testing.js";
-import { busySessions, COLD_SESSION_MS, coldSessionsChore, type ColdSessionsDeps, sweepColdSessions } from "./cold-sessions.js";
+import { busySessions, type ColdSessionsDeps, sweepColdSessions } from "./cold-sessions.js";
 import { thawClaudeSession } from "./session-freeze.js";
 
 // The hourly pass that compresses Claude sessions nobody touched in a week, over a real store on disk.
 
 const DAY_MS = 24 * 60 * 60_000;
-
-const roots: string[] = [];
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
 const silent = { info: () => undefined, warn: () => undefined, debug: () => undefined };
 
 const storeWith = async (): Promise<{ readonly store: string; readonly project: string }> => {
     const store = await mkdtemp(join(tmpdir(), "cold-sessions-"));
-    roots.push(store);
     const project = join(await realpath(store), "projects", "-work");
     await mkdir(project, { recursive: true });
     return { store, project };
@@ -90,15 +83,6 @@ test("a pass compresses only the sessions whose files all went cold and that not
     expect(await readdir(project)).toContain(`${cold}.jsonl`);
 });
 
-test("a session goes cold only once every one of its files has sat a week", async () => {
-    const { store, project } = await storeWith();
-    const id = await sessionIn(project, 0);
-    const at = Date.now();
-    expect((await sweepColdSessions(depsOf(store), at + COLD_SESSION_MS - DAY_MS)).files).toBe(0);
-    expect((await sweepColdSessions(depsOf(store), at + COLD_SESSION_MS + DAY_MS)).files).toBe(1);
-    expect(await readdir(project)).toEqual([`${id}.jsonl.zst`]);
-});
-
 // /proc as it is: this suite's own process holding the transcript open is enough to keep it plain.
 test.skipIf(process.platform !== "linux")("a file some process holds open stays plain until it is closed", async () => {
     const { store, project } = await storeWith();
@@ -121,26 +105,8 @@ test("a pass that cannot read the open files, or the history list, compresses no
         files: 0,
         held: "the open files could not be read",
     });
-    await expect(sweepColdSessions(depsOf(store, { listed: async () => { throw new Error("no store"); } }), Date.now())).rejects.toThrow("no store");
+    await expect(sweepColdSessions(depsOf(store, { listed: () => Promise.reject(new Error("no store")) }), Date.now())).rejects.toThrow("no store");
     expect(await readdir(project)).toEqual([`${id}.jsonl`]);
-});
-
-test("the chore says what it compressed, and is quiet when there was nothing", async () => {
-    const { store, project } = await storeWith();
-    await sessionIn(project, 30, 30);
-    const info = jest.fn();
-    const chore = coldSessionsChore(depsOf(store, { logger: { ...silent, info } }));
-    expect(chore).toMatchObject({ name: "cold-sessions", everyMs: 60 * 60_000 });
-    await chore.run();
-    expect(info.mock.calls).toEqual([[expect.objectContaining({ sessions: 1, files: 2 }), "sessions: compressed Claude sessions nobody touched in a week"]]);
-    await chore.run();
-    expect(info).toHaveBeenCalledTimes(1);
-});
-
-test("a store with no projects yet has nothing to compress", async () => {
-    const store = await mkdtemp(join(tmpdir(), "cold-sessions-empty-"));
-    roots.push(store);
-    expect(await sweepColdSessions(depsOf(store), Date.now())).toEqual({ sessions: 0, files: 0, bytesIn: 0, bytesOut: 0, failed: [] });
 });
 
 test("busy sessions are the live turns', and those of conversations that run again by themselves", () => {

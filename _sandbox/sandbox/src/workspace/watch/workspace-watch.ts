@@ -64,19 +64,17 @@ const isWatchIgnoredRel = (relPath: string): boolean => WATCH_IGNORE_RULES.some(
 export const isWatchIgnored = (root: string, abs: string): boolean => isWatchIgnoredRel(toRelPath(root, abs));
 
 // Every rule's globs, each covering both the directory itself and everything beneath it.
-export const watchIgnoreGlobs = (): string[] => WATCH_IGNORE_RULES.flatMap((rule) => rule.globs.flatMap((glob) => [glob, `${glob}/**`]));
+const watchIgnoreGlobs = (): string[] => WATCH_IGNORE_RULES.flatMap((rule) => rule.globs.flatMap((glob) => [glob, `${glob}/**`]));
 
 // Fires 250ms after the window's first change, not reset per event, bounding latency under continuous edits.
 export const DEBOUNCE_MS = 250;
 // Past this many files, an empty batch ("just refetch the tree") replaces a giant, not-worth-it path list.
 export const MAX_PATHS = 200;
 
-export type PathBatcher = Coalescer<string>;
-
 // The coalescing rule apart from the watcher: paths accumulate into a set (deduping repeats) and flush as one batch
 // when the window closes. Separate factory so a test can drive it on its own timers, instead of measuring real
 // filesystem timing.
-export const createPathBatcher = (emit: (paths: string[]) => void): PathBatcher =>
+export const createPathBatcher = (emit: (paths: string[]) => void): Coalescer<string> =>
     // A Coalescer, not a Delayer: the window opens on the first path, so continuous edits still flush every ~250ms.
     new Coalescer<string>(DEBOUNCE_MS, (batch) => {
         // A file touched twice inside one window is announced once.

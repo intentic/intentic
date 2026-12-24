@@ -9,26 +9,25 @@ import { subscribeWorkspaceChanges } from "./workspace-watch.js";
 // Filesystem walk, capped to one scan per window even under continuous writes.
 const RESCAN_THROTTLE_MS = 2_000;
 
-export interface RepoWatch {
+interface RepoWatch {
     subscribe(listener: (repos: string[]) => void): () => void;
-    // Memo if nothing changed since, else a fresh walk shared by every concurrent caller.
+    // Memo if nothing changed since, else a fresh walk shared by every caller that no later write has overtaken.
     currentRepos(): Promise<string[]>;
-    // Expires the memo and walks again, as a watched write does: for a repo made where the watcher never looks.
-    expire(): void;
+    close(): void;
 }
 
 const createRepoWatch = (
     root: string,
     changes: (listener: (paths: string[]) => void) => () => void,
-    logger?: Logger,
-): RepoWatch & { close: () => void } => {
+    logger: Logger,
+): RepoWatch => {
     const listeners = new Set<(repos: string[]) => void>();
     // The memo and its write generation; `announced` differs; it moves only when the set itself changes.
     let known: string[] | undefined;
     let knownGeneration = -1;
     let announced: string[] | undefined;
     let generation = 0;
-    let walking: Promise<string[]> | undefined;
+    let walking: { readonly generation: number; readonly repos: Promise<string[]> } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastScan = 0;
 
@@ -36,24 +35,26 @@ const createRepoWatch = (
         if (known !== undefined && knownGeneration === generation) {
             return Promise.resolve(known);
         }
-        if (walking !== undefined) {
-            return walking;
+        // A walk a write has landed in may have passed the folder already, so only one of this generation is shared.
+        if (walking?.generation === generation) {
+            return walking.repos;
         }
-        // Generation read before the walk starts, not after, or a write landing mid-walk would be missed as stale.
         const startedAt = generation;
-        walking = discoverRepos(root).then(
-            (repos) => {
-                known = repos;
-                knownGeneration = startedAt;
-                walking = undefined;
-                return repos;
-            },
-            (error: unknown) => {
-                walking = undefined;
-                throw error;
-            },
-        );
-        return walking;
+        const repos = discoverRepos(root)
+            .then((found) => {
+                if (startedAt > knownGeneration) {
+                    known = found;
+                    knownGeneration = startedAt;
+                }
+                return found;
+            })
+            .finally(() => {
+                if (walking?.generation === startedAt) {
+                    walking = undefined;
+                }
+            });
+        walking = { generation: startedAt, repos };
+        return repos;
     };
 
     const rescan = async (): Promise<void> => {
@@ -76,7 +77,7 @@ const createRepoWatch = (
             () => {
                 timer = undefined;
                 lastScan = Date.now();
-                void rescan().catch((error: unknown) => logger?.warn({ err: error }, "repo rescan failed"));
+                void rescan().catch((error: unknown) => logger.warn({ err: error }, "repo rescan failed"));
             },
             Math.max(0, RESCAN_THROTTLE_MS - (Date.now() - lastScan)),
         );
@@ -84,13 +85,12 @@ const createRepoWatch = (
     };
 
     // Baseline scan, so the first change compares against reality, not undefined.
-    void rescan().catch((error: unknown) => logger?.warn({ err: error }, "repo scan failed"));
+    void rescan().catch((error: unknown) => logger.warn({ err: error }, "repo scan failed"));
     // Memo expiry is untethered from the throttle: a reader must never wait out the window for a fresh set.
-    const expire = (): void => {
+    const unsubscribe = changes(() => {
         generation += 1;
         schedule();
-    };
-    const unsubscribe = changes(expire);
+    });
 
     return {
         subscribe(listener) {
@@ -98,7 +98,6 @@ const createRepoWatch = (
             return () => listeners.delete(listener);
         },
         currentRepos,
-        expire,
         close: () => {
             unsubscribe();
             if (timer !== undefined) {
@@ -113,7 +112,7 @@ const createRepoWatch = (
 // outlives the start, so one taken while boot is still under way (an editor's /events stream, the history sweep) hears
 // every change once the watch is up, instead of having subscribed to nothing.
 const subscribers = new Set<(repos: string[]) => void>();
-let instance: (RepoWatch & { close: () => void }) | undefined;
+let instance: RepoWatch | undefined;
 // Root the singleton watches; a different root gets a real walk, not this one's memo (only tests differ here).
 let watchedRoot: string | undefined;
 // Returns the stop, for the daemon's shutdown.
@@ -138,11 +137,6 @@ export const subscribeRepoChanges = (listener: (repos: string[]) => void): (() =
     subscribers.add(listener);
     return () => subscribers.delete(listener);
 };
-
-// A repo the daemon made where the watcher cannot see it: a `.git` pointer is never watched, so a folder already
-// synced in becomes a repo with no batch to say so. The set is walked again and pushed as a reposChanged frame if it
-// moved; a no-op before the watch starts, whose first scan finds it anyway.
-export const announceRepoChange = (): void => instance?.expire();
 
 // The repo set for anything that needs one: the watch's memo when it's running, a plain walk otherwise (a `local`
 // profile, a router built with no watcher in tests).

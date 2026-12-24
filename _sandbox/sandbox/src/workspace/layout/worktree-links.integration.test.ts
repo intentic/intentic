@@ -13,24 +13,20 @@ import { healSharedCheckoutLinks, linkLayoutOf, linkOne, SharedCheckoutLinkError
 
 const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" });
 const git = (dir: string, ...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
-
-const bases: string[] = [];
-afterEach(() => {
-    for (const base of bases.splice(0)) {
-        rmSync(base, { recursive: true, force: true });
-    }
-});
-
-const workspace = () => {
+const workspace = ({ linkedHistory = false } = {}) => {
     const base = mkdtempSync(join(tmpdir(), "worktree-links-"));
-    bases.push(base);
     const workspaceRoot = join(base, "work");
     const historyRoot = join(base, "history");
+    if (linkedHistory) {
+        mkdirSync(join(base, "history-real"));
+        symlinkSync(join(base, "history-real"), historyRoot);
+    }
     const layout = linkLayoutOf(workspaceRoot, join(historyRoot, "worktrees"));
     const shared = layout.mainDir("app");
     mkdirSync(shared, { recursive: true });
     mkdirSync(join(historyRoot, "gits"), { recursive: true });
     git(shared, "init", "-q", "-b", "main", "--separate-git-dir", repoGitDir(historyRoot, "app"));
+    writeFileSync(join(shared, ".git"), `gitdir: ${repoGitDir(historyRoot, "app")}\n`);
     git(shared, "config", "user.email", "t@example.com");
     git(shared, "config", "user.name", "t");
     writeFileSync(join(shared, "readme.md"), "v1\n");
@@ -116,22 +112,9 @@ test("linkOne writes the one pair it names and refuses a shared checkout", async
 // /history reached through a link: git writes resolved paths into the pointers it makes, the daemon the configured
 // spelling. A record naming the shared checkout must still find its live owner, never be written off as orphaned.
 test("an owner whose pointer spells the history root differently is still found", async () => {
-    const base = mkdtempSync(join(tmpdir(), "worktree-links-symlink-"));
-    bases.push(base);
-    const real = join(base, "history-real");
-    mkdirSync(join(real, "gits"), { recursive: true });
-    symlinkSync(real, join(base, "history"));
-    const historyRoot = join(base, "history");
-    const layout = linkLayoutOf(join(base, "work"), join(historyRoot, "worktrees"));
-    const shared = layout.mainDir("app");
-    mkdirSync(shared, { recursive: true });
-    git(shared, "init", "-q", "-b", "main", "--separate-git-dir", repoGitDir(historyRoot, "app"));
-    writeFileSync(join(shared, ".git"), `gitdir: ${repoGitDir(historyRoot, "app")}\n`);
-    git(shared, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
-    const home = layout.worktreeDir("home", "app");
-    mkdirSync(join(home, ".."), { recursive: true });
-    git(shared, "worktree", "add", "-q", "-b", "agent/home", home);
-    const admin = readFileSync(join(home, ".git"), "utf8").replace(/^gitdir:\s*/u, "").trim();
+    const { layout, shared, conversation, adminOf } = workspace({ linkedHistory: true });
+    const home = conversation("home");
+    const admin = adminOf(home);
     writeFileSync(join(admin, "gitdir"), `${join(shared, ".git")}\n`);
 
     await healSharedCheckoutLinks(layout, ["app"], logger);

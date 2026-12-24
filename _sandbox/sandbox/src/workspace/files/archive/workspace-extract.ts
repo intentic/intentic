@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { errnoCode } from "@intentic/base/errors";
 import { type ArchiveFormat, archiveFormat, archiveStem, wrapsItsOwnName } from "@intentic/sandbox-contract/formats/archives";
 
 // Unpacking an archive the way someone means it: one new folder beside the archive, named after it, holding what was
@@ -71,7 +72,7 @@ const claim = async <T>(parent: string, base: string, create: (path: string) => 
         try {
             return { path, claimed: await create(path) };
         } catch (failure) {
-            if ((failure as NodeJS.ErrnoException).code !== `EEXIST`) {
+            if (errnoCode(failure) !== `EEXIST`) {
                 throw failure;
             }
         }

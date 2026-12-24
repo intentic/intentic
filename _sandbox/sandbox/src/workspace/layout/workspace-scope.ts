@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { discoverRepos } from "./repo-discovery.js";
-import { access } from "node:fs/promises";
+import { pathExists } from "@intentic/base/fs";
 import { type ArchivePath, archivePrefixOf, archiveRootOf } from "@intentic/sandbox-contract/formats/archives";
 import { ConversationIdSchema } from "@intentic/sandbox-contract/schemas/agent";
 import type { WorkspaceChildren } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
@@ -23,15 +23,6 @@ export interface WorkspaceScopeDeps {
     // The checkouts kept of branches the shared tree is not on, for a branch scope.
     readonly branches: BranchViews;
 }
-
-const present = async (path: string): Promise<boolean> => {
-    try {
-        await access(path);
-        return true;
-    } catch {
-        return false;
-    }
-};
 
 // Resolves relPath inside root: an escaping path is BAD_REQUEST, the daemon's private state is NOT_FOUND (not
 // FORBIDDEN). Both are asked lexically and on disk (resolveWorkspacePath), so a symlinked folder leads neither out of
@@ -80,7 +71,7 @@ export const workspaceRootFor = async (deps: WorkspaceScopeDeps, scope: ReadScop
         return deps.main;
     }
     const dir = deps.worktreeDir(agent);
-    if (!(await present(dir))) {
+    if (!(await pathExists(dir))) {
         throw new ORPCError("PRECONDITION_FAILED", {
             message: "this agent's files were cleaned up when it was archived, its work is kept on its branch, in its changes",
         });
@@ -172,7 +163,7 @@ export const scopedTarget = async (
     }
     const root = await workspaceRootFor(deps, scope);
     const scoped = await containedForRead(root, relPath);
-    if (root === deps.main || (await present(scoped))) {
+    if (root === deps.main || (await pathExists(scoped))) {
         return { target: scoped, shared: root === deps.main };
     }
     return { target: await containedForRead(deps.main, relPath), shared: true };

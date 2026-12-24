@@ -1,18 +1,8 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ensureLines, textFile } from "./text-file.js";
-
-const roots: string[] = [];
-const scratch = async (): Promise<string> => {
-    const root = await mkdtemp(join(tmpdir(), "text-file-"));
-    roots.push(root);
-    return root;
-};
-
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const scratch = (): Promise<string> => mkdtemp(join(tmpdir(), "text-file-"));
 
 test("a change that answers undefined leaves a missing file missing and an existing one untouched", async () => {
     const root = await scratch();
@@ -27,13 +17,6 @@ test("a change that answers undefined leaves a missing file missing and an exist
     expect((await stat(present)).ino).toBe(before);
 });
 
-test("ensureLines creates a missing file, and its directory, holding the note and the lines", async () => {
-    const root = await scratch();
-    const path = join(root, "info", "exclude");
-    await ensureLines(path, ["/a/", "/b/"], { note: "# ours" });
-    expect(await readFile(path, "utf8")).toBe("# ours\n/a/\n/b/\n");
-});
-
 test("ensureLines keeps what the file holds byte for byte and appends only what it lacks", async () => {
     const root = await scratch();
     const path = join(root, "exclude");
@@ -45,7 +28,8 @@ test("ensureLines keeps what the file holds byte for byte and appends only what 
 
 test("ensureLines is idempotent: a second call writes nothing, and the note is never repeated", async () => {
     const root = await scratch();
-    const path = join(root, "exclude");
+    // Created, its directory with it.
+    const path = join(root, "info", "exclude");
     await ensureLines(path, ["/a/"], { note: "# ours" });
     const first = await stat(path);
     await ensureLines(path, ["/a/"], { note: "# ours" });

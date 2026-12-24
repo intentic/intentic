@@ -1,4 +1,6 @@
 import { stat } from "node:fs/promises";
+import { mapPool } from "@intentic/base/async";
+import { BoundedMap } from "@intentic/base/held";
 import sharp from "sharp";
 import type { WorkspaceDimension } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { thumbnailable } from "../workspace-thumbnail.js";
@@ -17,17 +19,7 @@ const CAP = 20_000;
 const PICTURES_AT_ONCE = 4;
 const VIDEOS_AT_ONCE = 2;
 
-const held = new Map<string, Measured | null>();
-
-const remember = (key: string, measured: Measured | null): void => {
-    held.set(key, measured);
-    if (held.size > CAP) {
-        const [oldest] = held.keys();
-        if (oldest !== undefined) {
-            held.delete(oldest);
-        }
-    }
-};
+const held = new BoundedMap<string, Measured | null>(CAP);
 
 // EXIF orientations 5 to 8 are a quarter turn: the stored box is the shown one on its side.
 const quarterTurned = (orientation: number | undefined): boolean => orientation !== undefined && orientation >= 5 && orientation <= 8;
@@ -66,21 +58,8 @@ const measureFile = async (target: string): Promise<Measured | undefined> => {
     }
     // allow(silent-catch): a header that will not parse is a file with no box to draw, which is the answer it gets
     const measured = await (isVideo(target) ? videoBox(target) : pictureBox(target)).catch(() => undefined);
-    remember(key, measured ?? null);
+    held.set(key, measured ?? null);
     return measured;
-};
-
-// `work` over `items`, at most `count` at a time.
-const pooled = async <T>(items: readonly T[], count: number, work: (item: T) => Promise<void>): Promise<void> => {
-    let next = 0;
-    const lane = async (): Promise<void> => {
-        while (next < items.length) {
-            const item = items[next]!;
-            next += 1;
-            await work(item);
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(count, items.length) }, lane));
 };
 
 /** Whether a path is worth measuring here: a picture sharp decodes, or a video. SVG is left to the reader's own engine. */
@@ -97,12 +76,12 @@ export const measure = async (targets: readonly string[]): Promise<(Measured | u
         answers[at] = await measureFile(target);
     };
     await Promise.all([
-        pooled(
+        mapPool(
             indexed.filter(({ target }) => thumbnailable(target)),
             PICTURES_AT_ONCE,
             into,
         ),
-        pooled(
+        mapPool(
             indexed.filter(({ target }) => isVideo(target)),
             VIDEOS_AT_ONCE,
             into,

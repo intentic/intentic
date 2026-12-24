@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
@@ -18,7 +18,6 @@ beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "made-artifacts-"));
     wrote = Date.now();
 });
-afterEach(() => rm(root, { recursive: true, force: true }));
 
 const put = async (...paths: string[]): Promise<void> => {
     for (const path of paths) {

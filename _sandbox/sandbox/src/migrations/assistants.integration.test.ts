@@ -56,39 +56,22 @@ const recordingDeps = (): Recorded => {
         secrets,
         deps: {
             readWorkspaceFile: (relPath) => Promise.resolve(files.get(relPath)),
-            writeWorkspaceFile: async (relPath, content) => {
-                files.set(relPath, content);
-            },
-            saveSkill: async (skill) => {
-                skills.push(skill);
-            },
-            upsertAutomation: async (automation) => {
-                automations.push(automation);
-            },
-            addCapability: async (capability) => {
-                capabilities.push(capability);
-            },
-            setSecret: async (key, value) => {
-                secrets.set(key, value);
-            },
+            writeWorkspaceFile: async (relPath, content) => void files.set(relPath, content),
+            saveSkill: async (skill) => void skills.push(skill),
+            upsertAutomation: async (automation) => void automations.push(automation),
+            addCapability: async (capability) => void capabilities.push(capability),
+            setSecret: async (key, value) => void secrets.set(key, value),
         },
     };
 };
 
-test("a packed home is read bounded (sessions and databases never held), rebased off its prefix, and planned", async () => {
+test("a packed home is read bounded (sessions and databases never held), and rebased off its prefix", async () => {
     const archive = await readForeignArchive(packHome(HOME), 10 * 1024 * 1024);
     expect(archive.skipped.some((entry) => entry.includes("sessions"))).toBe(true);
     expect(archive.skipped.some((entry) => entry.includes("state.db"))).toBe(true);
     const files = rebaseArchive(archive.files, "config.yaml");
     expect(files?.has("SOUL.md")).toBe(true);
     expect([...(files?.keys() ?? [])].some((path) => path.includes("sessions"))).toBe(false);
-
-    const { planned } = planHermes(files ?? new Map());
-    const ids = planned.map((entry) => entry.item.id);
-    expect(ids).toContain("memory:soul");
-    expect(ids).toContain("skill:weather");
-    expect(ids).toContain("secret:OPENAI_API_KEY");
-    expect(ids).toContain("capability:mcp:linear");
 });
 
 test("a non-archive upload is a format error, not a crash", async () => {

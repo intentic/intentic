@@ -19,7 +19,7 @@ import { type ColdFile, forgetWantedBefore, freezeSession, wantedAt } from "./se
    store are left plain. Anything in doubt is left plain; the next pass looks again. */
 
 // A session's files must all be this old, by mtime, before they are compressed; see the shinobi numbers above.
-export const COLD_SESSION_MS = 7 * DAY_MS;
+const COLD_SESSION_MS = 7 * DAY_MS;
 
 // The most plain bytes one pass compresses: a store with a backlog (shinobi's 4.1 GB) is worked down over a few hourly
 // passes rather than holding zlib's threads for one long one.
@@ -119,7 +119,6 @@ export interface ColdSessionsDeps {
     // these stay plain whatever their age, and the list reads as it did.
     readonly listed: () => Promise<readonly string[]>;
     readonly logger: Pick<Logger, "info" | "warn" | "debug">;
-    readonly now?: () => number;
     readonly openFiles?: (root: string) => Promise<ReadonlySet<string> | undefined>;
     // How long a session sits unwritten before it is compressed; a week unless said. A runner's idle reclaim says its
     // own idle window (runners/reclaim/runner-reclaim.ts): its sessions are its parent's conversations', resumed there
@@ -256,7 +255,7 @@ export const coldSessionsChore = (deps: ColdSessionsDeps): Chore => ({
     name: "cold-sessions",
     everyMs: HOUR_MS,
     run: async () => {
-        const pass = await sweepColdSessions(deps, (deps.now ?? Date.now)());
+        const pass = await sweepColdSessions(deps, Date.now());
         if (pass.files > 0) {
             deps.logger.info(
                 { sessions: pass.sessions, files: pass.files, fromMb: Math.round(pass.bytesIn / MB), toMb: Math.round(pass.bytesOut / MB) },

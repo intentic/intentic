@@ -23,38 +23,53 @@ export interface SpokenLine {
     readonly via?: LineVia;
 }
 
-// sessionId → prompts routed into that session since boot, oldest dropped past ROUTED_PER_SESSION.
-const routed = new Map<string, SpokenLine[]>();
-// conversationId → prompts routed since boot; survives provider and runtime switches, unlike `routed`.
-const conversations = new Map<string, SpokenLine[]>();
 const ROUTED_PER_SESSION = 200;
 
-interface LineTotals {
-    lines: number;
-    textCharacters: number;
-}
-
-const routedTotals: LineTotals = { lines: 0, textCharacters: 0 };
-const conversationTotals: LineTotals = { lines: 0, textCharacters: 0 };
-
-const textCharacters = (lines: readonly SpokenLine[]): number => lines.reduce((total, line) => total + line.text.length, 0);
-
-const replaceLines = (target: Map<string, SpokenLine[]>, key: string, lines: SpokenLine[], totals: LineTotals): void => {
-    const previous = target.get(key);
-    totals.lines += lines.length - (previous?.length ?? 0);
-    totals.textCharacters += textCharacters(lines) - textCharacters(previous ?? []);
-    target.set(key, lines);
+// Prompts routed since boot, by key, the oldest dropped past ROUTED_PER_SESSION, with the running totals the resource
+// series reads.
+const promptOverlay = () => {
+    const held = new Map<string, SpokenLine[]>();
+    let lines = 0;
+    let textCharacters = 0;
+    const count = (counted: readonly SpokenLine[], sign: 1 | -1): void => {
+        lines += sign * counted.length;
+        textCharacters += sign * counted.reduce((total, line) => total + line.text.length, 0);
+    };
+    return {
+        // A prompt being routed right now, searchable immediately, whether or not the transcript has flushed yet.
+        record: (key: string, prompt: string): void => {
+            const before = held.get(key) ?? [];
+            const after = [...before, ...userMessageLines(prompt)].slice(-ROUTED_PER_SESSION);
+            if (after.length > 0) {
+                count(before, -1);
+                count(after, 1);
+                held.set(key, after);
+            }
+        },
+        linesOf: (key: string): readonly SpokenLine[] => held.get(key) ?? [],
+        metrics: () => ({ keys: held.size, lines, textCharacters }),
+    };
 };
 
+// By provider session, and by conversation, which survives a provider or runtime switch.
+const routed = promptOverlay();
+const conversations = promptOverlay();
+export const recordPrompt = routed.record;
+export const recordConversationPrompt = conversations.record;
+
 // Counters for the periodic resource series; covers only the write-lag overlay, not the durable index.
-export const transcriptSearchMetrics = (): Readonly<Record<string, number>> => ({
-    routedSessions: routed.size,
-    routedLines: routedTotals.lines,
-    routedTextCharacters: routedTotals.textCharacters,
-    routedConversations: conversations.size,
-    conversationLines: conversationTotals.lines,
-    conversationTextCharacters: conversationTotals.textCharacters,
-});
+export const transcriptSearchMetrics = (): Readonly<Record<string, number>> => {
+    const sessions = routed.metrics();
+    const fleet = conversations.metrics();
+    return {
+        routedSessions: sessions.keys,
+        routedLines: sessions.lines,
+        routedTextCharacters: sessions.textCharacters,
+        routedConversations: fleet.keys,
+        conversationLines: fleet.lines,
+        conversationTextCharacters: fleet.textCharacters,
+    };
+};
 
 // Whitespace is collapsed once here rather than per query, so the durable index and this overlay window a hit the same
 // way. Text is copied out of its parent, never sliced, so a stored line doesn't pin the whole original message in
@@ -83,33 +98,12 @@ const userMessageLines = (text: string): SpokenLine[] => {
     ];
 };
 
-// A prompt being routed to a session right now, searchable immediately, whether or not the transcript has flushed yet.
-export const recordPrompt = (sessionId: string, prompt: string): void => {
-    const lines = userMessageLines(prompt);
-    if (lines.length === 0) {
-        return;
-    }
-    const held = [...(routed.get(sessionId) ?? []), ...lines].slice(-ROUTED_PER_SESSION);
-    replaceLines(routed, sessionId, held, routedTotals);
-};
-
-export const recordConversationPrompt = (conversationId: string, prompt: string): void => {
-    const lines = userMessageLines(prompt);
-    if (lines.length === 0) {
-        return;
-    }
-    const held = [...(conversations.get(conversationId) ?? []), ...lines].slice(-ROUTED_PER_SESSION);
-    replaceLines(conversations, conversationId, held, conversationTotals);
-};
-
 // A deed's line is its name and the start of its target: a command or a path is recognised by its opening, and a
 // heredoc whole would make the index several times the size of everything said.
 const DEED_CHARS = 160;
 
 // Carried as the agent's, since a snippet names one of two sides; `via` is what says it was a deed, or the sandbox's.
-const deed = (text: string, via: LineVia): SpokenLine[] => {
-    return spoken(oneLine(text, DEED_CHARS), "agent").map((said) => ({ ...said, via }));
-};
+const deed = (text: string, via: LineVia): SpokenLine[] => spoken(oneLine(text, DEED_CHARS), "agent").map((said) => ({ ...said, via }));
 
 // A call's name with what it acted on, a delegation's own calls included; a call with no target (an MCP tool, a
 // subagent) is found by its name, a subagent also by its one-line ask, and an MCP call by the opening of its input.
@@ -161,7 +155,7 @@ export const spokenLinesOf = (messages: readonly TranscriptRow[]): SpokenLine[] 
 // to it.
 export const conversationLines = (conversationId: string, recorded: readonly SpokenLine[]): readonly SpokenLine[] => [
     ...recorded,
-    ...(conversations.get(conversationId) ?? []),
+    ...conversations.linesOf(conversationId),
 ];
 
 // A stored turn's `message` field is an Anthropic message: a bare string, or a block array whose text blocks carry the
@@ -189,17 +183,18 @@ const storedLines = (messages: readonly { type: string; message?: unknown }[]): 
     return out;
 };
 
-// Reads a session's transcript directly, uncached: the SDK's files run to tens of MB against a few KB of text. Falls
-// back to an all-projects search by id when `dir`'s worktree no longer resolves. Called by the backfill, not per
-// search.
-export const readSessionLines = async (dir: string, sessionId: string): Promise<readonly SpokenLine[]> => {
+// A session's messages as the SDK keeps them; an all-projects search by id when `dir`'s worktree no longer resolves.
+export const sessionMessages = async (dir: string, sessionId: string) => {
     const scoped = await sdk().getSessionMessages(sessionId, { dir });
-    const messages = scoped.length > 0 ? scoped : await sdk().getSessionMessages(sessionId);
-    return storedLines(messages);
+    return scoped.length > 0 ? scoped : sdk().getSessionMessages(sessionId);
 };
 
+// Reads a session's transcript directly, uncached: the SDK's files run to tens of MB against a few KB of text. Called by
+// the backfill, not per search.
+export const readSessionLines = async (dir: string, sessionId: string): Promise<readonly SpokenLine[]> => storedLines(await sessionMessages(dir, sessionId));
+
 // Write-lag overlay for a runtime session, the counterpart of `conversationLines` on the fleet side.
-export const sessionOverlay = (sessionId: string): readonly SpokenLine[] => routed.get(sessionId) ?? [];
+export const sessionOverlay = routed.linesOf;
 
 // Evidence for a filtered card, from the write-lag overlay alone, not the durable index, by the index's own rule: the
 // user's own words win over the agent's when both match, the oldest first, with how many of the lines matched.

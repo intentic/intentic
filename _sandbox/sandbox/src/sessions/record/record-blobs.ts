@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { SingleFlight } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
+import { zstdDecompressSync } from "node:zlib";
 import { readdir, readFile, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
-import { syncParents, writeDurable } from "./record-io.js";
+import { compressed, syncParents, writeDurable } from "./record-io.js";
 
 // Tool outputs too long to keep in a record's rows, stored once each under the hash of their text, zstd-compressed: a
 // fork shares its source's, and a page reads none of them. Named by content, so a write that finds the name taken is
@@ -30,9 +30,7 @@ const write = async (path: string, text: string): Promise<void> => {
         return;
     }
     // Content-addressed: whichever of two racing writers renames last leaves the same bytes behind.
-    await writeDurable(path, [
-        zstdCompressSync(Buffer.from(text, "utf8"), { params: { [constants.ZSTD_c_compressionLevel]: 6, [constants.ZSTD_c_checksumFlag]: 1 } }),
-    ]);
+    await writeDurable(path, [compressed(Buffer.from(text, "utf8"))]);
 };
 
 // Stores `text`, durable before this resolves, and answers its hash.

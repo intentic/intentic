@@ -8,18 +8,11 @@ import { claudeStoreOf, jailStoreDir, sessionsDir } from "./session-store.js";
 // The move of a conversation's Claude sessions into the jail's store of its own and back, on real directories: what the
 // daemon's readers find (claudeStoreOf) must follow every step, and another conversation's files must never move.
 
-const roots: string[] = [];
-
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
 const SESSION = "5d0b6a0e-1111-4222-8333-944445555666";
 const OTHER = "7a1c2b3d-aaaa-4bbb-8ccc-9ddddeeeeeee";
 
 const tree = async () => {
     const root = await mkdtemp(join(tmpdir(), "jail-store-"));
-    roots.push(root);
     const workspace = join(root, "work");
     const history = join(root, "history");
     const shared = join(workspace, STATE_DIR, "records", "sessions", "claude");
@@ -67,6 +60,8 @@ test("out of the jail everything the store holds goes back to the shared one, an
     const { workspace, history, shared } = await tree();
     const store = await enterJailStore(workspace, history, owner);
     await writeFile(join(store, "projects", "-work", `${SESSION}.jsonl`), "written in the jail\n");
+    // The copy a crash on the way in leaves shared never stands over what the jail wrote since.
+    await writeFile(join(shared, "projects", "-work", `${SESSION}.jsonl`), "from before\n");
     await leaveJailStore(workspace, history, owner);
     expect(claudeStoreOf(workspace, history, owner)).toBe(shared);
     expect(await readFile(join(shared, "projects", "-work", `${SESSION}.jsonl`), "utf8")).toBe("written in the jail\n");
@@ -87,13 +82,6 @@ test("out of the jail a link the store holds stays behind, its own files go back
     expect(await readFile(join(shared, "projects", "-work", `${SESSION}.jsonl`), "utf8")).toBe(`{"sessionId":"${SESSION}"}\n`);
     expect(await lstat(join(shared, "projects", "-work", "planted.jsonl")).catch(() => undefined)).toBeUndefined();
     expect(await lstat(join(shared, "plans")).catch(() => undefined)).toBeUndefined();
-});
-
-test("a conversation with no session yet gets an empty store of its own", async () => {
-    const { workspace, history, shared } = await tree();
-    const store = await enterJailStore(workspace, history, { id: owner.id, identity: {} });
-    expect((await readdir(join(store, "projects"))).length).toBe(0);
-    expect((await sessionPaths(shared, SESSION)).length).toBe(4);
 });
 
 test("a fenced conversation keeps its own store for life and is never moved", async () => {

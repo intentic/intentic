@@ -249,7 +249,7 @@ const keptRuns = async (services: Pick<Services, "config" | "logger">, conversat
 };
 
 // Message a died-under turn's record ends with, kept beside the write it closes.
-export const RESTART_INTERRUPTED = `The sandbox restarted mid-turn; its background jobs ended. Continue picks it up.`;
+const RESTART_INTERRUPTED = `The sandbox restarted mid-turn; its background jobs ended. Continue picks it up.`;
 
 // Recovers what an interrupted turn wrote from the provider's own session store, the only place it exists once a turn
 // never settles to disk. The opening row is restamped to the turn's start so its clock matches every other row's.

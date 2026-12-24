@@ -2,10 +2,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
-import { unstubbed } from "@intentic/testing";
 import { createApp } from "../app.js";
 import type { ProvenCaller } from "../auth/auth.js";
-import type { Services } from "../composition.js";
 import { clientFor, errorCode, proven, rejectForbidden } from "../harness/route-client.testing.js";
 import { fakeHistory, tempWorkspace } from "../harness/route-fakes.testing.js";
 import { fakeFiles } from "../workspace/workspace-slice.testing.js";
@@ -75,10 +73,7 @@ test("a fenced member's tree holds their own folders and nothing beside them", a
     expect(tree.tree.map((entry) => entry.path)).toEqual(["support"]);
     // The barren list is a second path list over the same tree, and would otherwise name what the tree does not.
     expect(tree.barren).toEqual(["support"]);
-});
-
-test("an unfenced member still sees the whole tree, byte for byte as before", async () => {
-    const { client, actAs } = await guest();
+    // Unfenced, the whole tree as the walker answered it.
     actAs(`viewer`);
     expect(await client.workspace.tree({})).toEqual(TREE);
 });
@@ -90,47 +85,16 @@ test("a read outside the fence is FORBIDDEN, and inside it is not", async () => 
     expect(await errorCode(client.workspace.file({ path: "support/faq.md" }))).toBeUndefined();
 });
 
-// A search walks the whole tree; without this the fence is decorative, since a query returns the lines themselves.
-test("a fenced search runs inside the fence, and inside a folder outside it runs over nothing", async () => {
-    const scopes: (readonly string[] | undefined)[] = [];
-    let caller = proven(`fay@example.com`, `viewer`, [`google`], [`support`]);
-    const client = clientFor(
-        createApp(
-            services({
-                areas: memoryAreasStore(AREAS),
-                auth: { authorize: async () => caller, authorizeOwner: rejectForbidden },
-                textSearch: unstubbed<Services["textSearch"]>("textSearch", {
-                    find: async (query) => {
-                        scopes.push(query.paths);
-                        return {
-                            result: { mode: "find", total: 0, files: 0, shown: 0, groups: [], freshness: { state: "fresh" }, truncated: false },
-                            timing: { kept: false, scanMs: 0, firstMs: undefined, ceiling: false },
-                        };
-                    },
-                }),
-            }),
-        ),
-        { bearer: `member` },
-    );
-    await client.workspace.search({ query: "salary" });
-    await client.workspace.search({ query: "salary", dir: "finance" });
-    await client.workspace.search({ query: "salary", dir: "support/tickets" });
-    caller = proven(`ada@example.com`, `owner`);
-    await client.workspace.search({ query: "salary" });
-    // Fenced with no folder asked for: the fence itself. Asked for a folder outside it: nothing, which the search's
-    // own prefix filter renders as no results. Asked for one inside it: the narrower of the two. Unfenced: no scope.
-    expect(scopes).toEqual([["support"], [], ["support/tickets"], undefined]);
-});
-
-// The text search reads the disk with rg rather than the index, so it meets the fence on its own path: a fenced
-// member's search finds nothing outside their folders, streamed or not, and asking for a folder outside them finds nothing.
-test("a fenced text search finds lines only inside the fence", async () => {
+// A search returns the lines themselves, so a fence it did not meet would be decorative: it finds nothing outside a fenced
+// member's folders, streamed or not, and asking for a folder outside them finds nothing.
+test("a fenced search finds lines only inside the fence", async () => {
     const { client, actAs, setCaller } = await guest();
     actAs(`viewer`, [`support`]);
     const paths = async (input: { readonly query: string; readonly dir?: string }): Promise<string[]> =>
         (await client.workspace.search({ ...input, mode: "find" })).groups.map((group) => group.path);
     expect(await paths({ query: "amount" })).toEqual([]);
     expect(await paths({ query: "refund" })).toEqual(["support/faq.md"]);
+    expect(await paths({ query: "refund", dir: "support" })).toEqual(["support/faq.md"]);
     expect(await paths({ query: "amount", dir: "finance" })).toEqual([]);
     const streamed: string[] = [];
     for await (const frame of await client.workspace.searchStream({ query: "amount", mode: "find" })) {
@@ -165,6 +129,8 @@ test("a writer changes files inside its areas and is refused on every route outs
     // Both endpoints of a move are write targets, so carrying a file out of the fence is refused from either side.
     expect(await errorCode(client.workspace.move({ from: "support/faq.md", to: "finance/faq.md" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.workspace.move({ from: "finance/payroll.csv", to: "support/payroll.csv" }))).toBe("FORBIDDEN");
+    // A copy reads its source: a fenced person cannot carry a file in from outside what they may see.
+    expect(await errorCode(client.workspace.copy({ from: "finance/payroll.csv", to: "support/payroll.csv" }))).toBe("FORBIDDEN");
     const inside = await app.request(`/workspace/upload?path=support/note.md`, { method: "POST", body: "hi" });
     expect(inside.status).toBe(200);
     const outside = await app.request(`/workspace/upload?path=finance/leak.csv`, { method: "POST", body: "hi" });
@@ -184,13 +150,6 @@ test("a person who sees everything edits only the areas named for editing", asyn
     expect((await app.request(`/workspace/upload?path=support/note.md`, { method: "POST", body: "hi" })).status).toBe(200);
     expect((await app.request(`/workspace/upload?path=finance/leak.csv`, { method: "POST", body: "hi" })).status).toBe(403);
     expect((await app.request(`/workspace/upload-archive`, { method: "POST", body: "x" })).status).toBe(403);
-});
-
-// A copy reads its source: a fenced person cannot carry a file in from outside what they may see.
-test("a copy's source is held to where the person may look", async () => {
-    const { client, actAs } = await guest();
-    actAs(`writer`, [`support`]);
-    expect(await errorCode(client.workspace.copy({ from: "finance/payroll.csv", to: "support/payroll.csv" }))).toBe("FORBIDDEN");
 });
 
 // The tier is an editor, not an operator: it changes files and has no way to move them into the owner's tree, read a

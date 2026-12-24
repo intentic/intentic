@@ -1,7 +1,5 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { packageRoot } from "@intentic/constants/node";
 import { WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspace-state";
+import { shippedSources } from "./shipped-sources.testing.js";
 
 // Checks every workspace-root .intentic path is built through statePath, whose WorkspaceStatePath union makes an
 // undeclared path a compile error; this file now only checks declared entries are actually used.
@@ -9,24 +7,8 @@ import { WORKSPACE_STATE_FILES } from "@intentic/sandbox-contract/state/workspac
 // Matched by expression, not by ".intentic", so a `join(<repoDir>, ".intentic", …)` stays out of scope.
 const ROOT_EXPRESSIONS = new Set(["workspace.root", "services.workspace.root", "workspaceRoot", "root", "config.workspaceRoot"]);
 
-const SOURCE_ROOT = join(packageRoot(import.meta.url), "src");
-
 // state-paths.ts itself must quote the raw spelling to define it; that's not a bypass to flag.
 const EXEMPT = "workspace/layout/state-paths.ts";
-
-const sourceFiles = async (dir: string): Promise<string[]> => {
-    const entries = await readdir(dir, { withFileTypes: true });
-    const found = await Promise.all(
-        entries.map(async (entry) => {
-            const path = join(dir, entry.name);
-            if (entry.isDirectory()) {
-                return sourceFiles(path);
-            }
-            return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path] : [];
-        }),
-    );
-    return found.flat();
-};
 
 // Matches `join(<root>, ".intentic"|STATE_DIR, …)`, the raw spellings statePath replaces; segments may be identifiers,
 // not just string literals.
@@ -39,12 +21,9 @@ const RAW_TEMPLATE = /\$\{STATE_DIR\}\/[\w.-]/g;
 const STATE_PATH = /(?:statePath\(\s*[A-Za-z_.]+\s*,|stateRelPath\()\s*"(\.intentic\/[^"]+)"((?:\s*,\s*"[^"]+")*)/g;
 
 const scanSources = async (): Promise<{ rawJoins: string[]; statePaths: string[] }> => {
-    const files = await sourceFiles(SOURCE_ROOT);
     const rawJoins: string[] = [];
     const statePaths: string[] = [];
-    for (const file of files) {
-        const text = await readFile(file, "utf8");
-        const source = file.slice(SOURCE_ROOT.length + 1);
+    for (const { module: source, text } of await shippedSources()) {
         for (const match of source === EXEMPT ? [] : text.matchAll(RAW_JOIN)) {
             const [, rootExpression = "", rest = ""] = match;
             if (!ROOT_EXPRESSIONS.has(rootExpression)) {

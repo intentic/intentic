@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { errorMessage } from "@intentic/base/errors";
+import { parseJsonOr } from "@intentic/base/json";
 
 // The one place the daemon spawns the fileq binary, shared by the route that derives a single file on demand and the
 // diff route that derives a past version's bytes, so every caller bounds a child the same way and reads its refusals
@@ -31,6 +32,20 @@ export const stdoutOf = (error: unknown): string => {
     const carried = (error as { stdout?: unknown }).stdout;
     return typeof carried === "string" ? carried : "";
 };
+
+/** The last JSON line a run printed: fileq's verdict on the one file it was asked for. */
+export const lastAnswer = (stdout: string): Record<string, unknown> => {
+    const answer = parseJsonOr(
+        stdout
+            .trim()
+            .split("\n")
+            .findLast((line) => line.startsWith("{")) ?? "",
+        undefined,
+    );
+    return typeof answer === "object" && answer !== null ? { ...answer } : {};
+};
+
+export const NO_FILEQ = "this sandbox has no fileq binary, so nothing can be rendered as text here";
 
 /** True when the failure was the binary not being there at all: a dev checkout, not a broken file. */
 export const isMissingBinary = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -70,7 +85,7 @@ const backgroundWaiting: (() => void)[] = [];
 let running = 0;
 let backgroundRunning = 0;
 
-export type FileqPriority = "interactive" | "background";
+type FileqPriority = "interactive" | "background";
 
 const acquire = async (priority: FileqPriority): Promise<void> => {
     if (priority === "interactive") {

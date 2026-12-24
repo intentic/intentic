@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
@@ -26,19 +26,11 @@ const commitAll = (dir: string, message: string): void => {
     git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message);
 };
 
-const made: string[] = [];
-afterEach(() => {
-    for (const dir of made.splice(0)) {
-        rmSync(dir, { recursive: true, force: true });
-    }
-});
-
 // The workspace on `main` (README, notes, support/faq.md, and a nested repository `lib` it ignores), with `feature` of
 // the workspace rewriting the README, deleting the notes and adding a file; `lib` on `main` too, its `topic` rewriting
 // src.ts and deleting old.ts, and `remote-only` named only by origin.
 const workspaceWithBranches = (): string => {
     const work = mkdtempSync(join(tmpdir(), "branch-scope-"));
-    made.push(work);
     git(work, "init", "-q", "-b", "main");
     write(work, ".gitignore", "lib/\n");
     write(work, "README.md", "main readme\n");
@@ -97,38 +89,28 @@ const contentOf = (read: { present: boolean } & { content?: string }): string | 
 
 const pathsOf = (entries: readonly WorkspaceTreeEntry[]): string[] => entries.flatMap((entry) => [entry.path, ...pathsOf(entry.children ?? [])]);
 
-test("a branch of the workspace reads as the branch while the shared checkout stays on main, untouched", async () => {
+test("inside the repository viewed every read is the branch's, outside it the shared tree's, and the checkout stays on main untouched", async () => {
     const work = workspaceWithBranches();
-    const { client } = routesOver(work);
-    const read = await client.workspace.file({ path: "README.md", branch: "feature" });
-    expect(contentOf(read)).toBe("feature readme\n");
-    expect(read.present && read.shared).toBe(false);
-    expect(contentOf(await client.workspace.file({ path: "feature-only.md", branch: "feature" }))).toBe("only on feature\n");
-    expect(git(work, "symbolic-ref", "--short", "HEAD")).toBe("main");
-    expect(git(work, "status", "--porcelain")).toBe("");
-    expect(readFileSync(join(work, "README.md"), "utf8")).toBe("main readme\n");
-    // The unscoped read is the shared tree's, as ever.
-    expect(contentOf(await client.workspace.file({ path: "README.md" }))).toBe("main readme\n");
-});
+    const { app, client } = routesOver(work);
+    const read = async (path: string, branch?: string, repo?: string) => {
+        const answer = await client.workspace.file({ path, ...(branch === undefined ? {} : { branch }), ...(repo === undefined ? {} : { repo }) });
+        return answer.present ? [answer.content, answer.shared === true ? "shared" : "branch"] : undefined;
+    };
+    expect(await read("README.md", "feature")).toEqual(["feature readme\n", "branch"]);
+    expect(await read("feature-only.md", "feature")).toEqual(["only on feature\n", "branch"]);
+    expect(await read("lib/src.ts", "topic", "lib")).toEqual(["topic src\n", "branch"]);
+    // A file the branch deleted is not there, however much the shared tree still holds it.
+    expect([await read("notes.md", "feature"), await read("lib/old.ts", "topic", "lib")]).toEqual([undefined, undefined]);
+    // Outside the repository viewed; one nested inside it is its own, and the workspace's branch does not hold it.
+    expect(await read("README.md", "topic", "lib")).toEqual(["main readme\n", "shared"]);
+    expect((await read("lib/src.ts", "feature"))?.[0]).toBe("main src\n");
+    expect([(await read("README.md"))?.[0], (await read("notes.md"))?.[0]]).toEqual(["main readme\n", "main notes\n"]);
+    expect([git(work, "symbolic-ref", "--short", "HEAD"), git(work, "status", "--porcelain")]).toEqual(["main", ""]);
 
-test("a file the branch deleted is not there, however much the shared tree still holds it", async () => {
-    const work = workspaceWithBranches();
-    const { client } = routesOver(work);
-    expect(await client.workspace.file({ path: "notes.md", branch: "feature" })).toEqual({ present: false, path: "notes.md" });
-    expect(await client.workspace.file({ path: "lib/old.ts", branch: "topic", repo: "lib" })).toEqual({ present: false, path: "lib/old.ts" });
-    expect(contentOf(await client.workspace.file({ path: "notes.md" }))).toBe("main notes\n");
-});
-
-test("outside the repository viewed, the shared tree answers, and says so", async () => {
-    const work = workspaceWithBranches();
-    const { client } = routesOver(work);
-    const inside = await client.workspace.file({ path: "lib/src.ts", branch: "topic", repo: "lib" });
-    expect(contentOf(inside)).toBe("topic src\n");
-    const around = await client.workspace.file({ path: "README.md", branch: "topic", repo: "lib" });
-    expect(contentOf(around)).toBe("main readme\n");
-    expect(around.present && around.shared).toBe(true);
-    // A repository nested inside the one viewed is its own: the workspace's branch does not hold it.
-    expect(contentOf(await client.workspace.file({ path: "lib/src.ts", branch: "feature" }))).toBe("main src\n");
+    // Raw bytes are read from the same copy as the text.
+    const raw = (branch: string) => app.request(`/workspace/raw?path=README.md&branch=${branch}`, { headers: { authorization: "Bearer member" } });
+    expect(await (await raw("feature")).text()).toBe("feature readme\n");
+    expect((await raw("main")).status).toBe(400);
 });
 
 test("the tree is the shared one with the viewed repository's part walked on the branch", async () => {
@@ -146,16 +128,6 @@ test("the tree is the shared one with the viewed repository's part walked on the
     const listed = await client.workspace.children({ path: "lib", branch: "topic", repo: "lib" });
     expect(listed.entries.map((entry) => entry.path)).toContain("lib/src.ts");
     expect(listed.entries.map((entry) => entry.path)).not.toContain("lib/old.ts");
-});
-
-test("raw bytes are read from the same copy as the text", async () => {
-    const work = workspaceWithBranches();
-    const { app } = routesOver(work);
-    const response = await app.request("/workspace/raw?path=README.md&branch=feature", { headers: { authorization: "Bearer member" } });
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("feature readme\n");
-    const refused = await app.request("/workspace/raw?path=README.md&branch=main", { headers: { authorization: "Bearer member" } });
-    expect(refused.status).toBe(400);
 });
 
 test("a branch only origin has is made locally at origin's tip, and reads", async () => {

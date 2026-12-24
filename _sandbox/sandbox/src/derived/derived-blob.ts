@@ -6,10 +6,10 @@ import { SingleFlight } from "@intentic/base/async";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { parseSidecarFront, sidecarBody, sidecarPathFor } from "@intentic/fileq/sidecar";
 import type { DerivedSide } from "@intentic/sandbox-contract/schemas/diff";
+import { z } from "zod";
 import { readWorkspaceFileWindow } from "../workspace/files/workspace-files.js";
 import { stateRelPath } from "../state-paths.js";
-import { defaultExec, DERIVE_TIMEOUT_MS, FILEQ_MAX_BUFFER, isMissingBinary, runFailure, stdoutOf, withFileqSlot, type ExecFn } from "./fileq.js";
-import { parseJsonOr } from "@intentic/base/json";
+import { defaultExec, DERIVE_TIMEOUT_MS, FILEQ_MAX_BUFFER, isMissingBinary, lastAnswer, NO_FILEQ, runFailure, stdoutOf, withFileqSlot, type ExecFn } from "./fileq.js";
 
 // Text of bytes that are not a workspace file: a blob at a rev-spec, the before side of a document's diff. fileq keys
 // shadows by path and keeps only the current version's, so a past version is rendered here from a temporary copy and
@@ -42,12 +42,16 @@ const withoutReaderFront = (body: string): string =>
     body.startsWith("---\n") && parseSidecarFront(body).sha256 !== undefined ? sidecarBody(body) : body;
 
 // A kept rendering read back with the same front matter a path shadow carries, cut to the response ceiling.
-const readKept = async (path: string): Promise<DerivedSide | undefined> => {
+// With `sha`, only one made from exactly those bytes: a path's own shadow may be of another version.
+const readKept = async (path: string, sha?: string): Promise<DerivedSide | undefined> => {
     const window = await readWorkspaceFileWindow(path, 0, MAX_DERIVED_BYTES);
     if (window === undefined) {
         return undefined;
     }
     const front = parseSidecarFront(window.content);
+    if (sha !== undefined && front.sha256 !== sha) {
+        return undefined;
+    }
     return {
         present: true,
         content: withoutReaderFront(sidecarBody(window.content)),
@@ -57,36 +61,14 @@ const readKept = async (path: string): Promise<DerivedSide | undefined> => {
     };
 };
 
-// The file's own rendering, when it was made from exactly these bytes; whoever opened the file first has usually made
-// it before a reviewer opens the diff, and rendering it again would be the same work twice.
-const freshShadow = async (root: string, relPath: string, sha: string): Promise<DerivedSide | undefined> => {
-    const path = sidecarPathFor(root, relPath);
-    const window = await readWorkspaceFileWindow(path, 0, MAX_DERIVED_BYTES);
-    if (window === undefined || parseSidecarFront(window.content).sha256 !== sha) {
-        return undefined;
-    }
-    return readKept(path);
-};
-
 // The answer line of `fileq read --json`: where it saved the whole rendering, and what it had to cut.
-interface ReadAnswer {
-    readonly path: string;
-    readonly deriver?: string;
-    readonly format?: string;
-    readonly notes?: readonly string[];
-}
-
-const parseAnswer = (stdout: string): ReadAnswer | undefined => {
-    const line = stdout
-        .trim()
-        .split("\n")
-        .findLast((candidate) => candidate.startsWith("{"));
-    if (line === undefined) {
-        return undefined;
-    }
-    const answer: unknown = parseJsonOr(line, undefined);
-    return typeof answer === "object" && answer !== null && typeof (answer as ReadAnswer).path === "string" ? (answer as ReadAnswer) : undefined;
-};
+const ReadAnswerSchema = z.object({
+    path: z.string(),
+    deriver: z.string().optional(),
+    format: z.string().optional(),
+    notes: z.array(z.string()).optional(),
+});
+type ReadAnswer = z.infer<typeof ReadAnswerSchema>;
 
 // fileq's own reason for a refusal, from the one line it prints before exiting 1: `fileq: error: <code>: cannot read
 // <path>: <reason>`, or without the code from a fileq older than its error codes.
@@ -94,7 +76,7 @@ const refusal = (stdout: string): string | undefined => /^fileq: (?:error: \w+: 
 
 const readerFailure = (error: unknown): string => {
     if (isMissingBinary(error)) {
-        return "this sandbox has no fileq binary, so nothing can be rendered as text here";
+        return NO_FILEQ;
     }
     return runFailure(error) ?? refusal(stdoutOf(error)) ?? "the reader failed on this version of the file";
 };
@@ -133,7 +115,7 @@ const render = async (root: string, bytes: Uint8Array, sha: string, name: string
         if ("failed" in ran) {
             return { present: false, reason: ran.failed };
         }
-        const answer = parseAnswer(ran.stdout);
+        const answer = ReadAnswerSchema.safeParse(lastAnswer(ran.stdout)).data;
         if (answer === undefined) {
             return { present: false, reason: "the reader answered with nothing that could be read back" };
         }
@@ -156,15 +138,11 @@ const inFlight = new SingleFlight<string, DerivedSide>();
  */
 export const deriveBytes = async (root: string, bytes: Uint8Array, source: BlobSource, exec: ExecFn = defaultExec): Promise<DerivedSide> => {
     const sha = sha256(bytes);
-    const kept = await readKept(cachePath(root, sha));
-    if (kept !== undefined) {
-        return kept;
-    }
-    if (source.relPath !== undefined) {
-        const shadow = await freshShadow(root, source.relPath, sha);
-        if (shadow !== undefined) {
-            return shadow;
-        }
-    }
-    return inFlight.run(sha, () => render(root, bytes, sha, source.name, exec));
+    // The file's own rendering, when made from exactly these bytes: whoever opened the file first has usually made it
+    // before a reviewer opens the diff.
+    return (
+        (await readKept(cachePath(root, sha))) ??
+        (source.relPath === undefined ? undefined : await readKept(sidecarPathFor(root, source.relPath), sha)) ??
+        inFlight.run(sha, () => render(root, bytes, sha, source.name, exec))
+    );
 };

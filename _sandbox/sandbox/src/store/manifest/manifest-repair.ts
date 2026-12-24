@@ -68,6 +68,3 @@ export const repairManifest = async ({ root, path, key, to }: ManifestRepairRequ
     // to touch it; still reported, not a silent success.
     return refusal ?? (wrote ? undefined : "unreadable file");
 };
-
-// Test seam, matching clearManifestProblems: resets the module-level registry between suites.
-export const clearManifestEditors = (): void => byPath.clear();

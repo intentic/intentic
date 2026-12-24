@@ -4,7 +4,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import type { Logger } from "pino";
 import type { IsolatedAgent, RepoRecord } from "../../conversations/registry/agents-store.js";
-import type { ReferenceView } from "./resolve-reference.js";
+import { endsWithPath, folderOf, type ReferenceView } from "./resolve-reference.js";
 import { isControlPlanePath, resolveWithin } from "./workspace-files-paths.js";
 
 // What a conversation's checkout holds that the shared tree's file search cannot say. That search lists /work alone, so
@@ -101,9 +101,6 @@ export const createCheckoutOverlays = (deps: CheckoutOverlayDeps): CheckoutOverl
 // A file reference is a literal name, never a pattern: `pages/[id].vue` names one file, which the glob it is searched
 // with would otherwise read as a character class and never find.
 const literalGlob = (path: string): string => path.replaceAll(/[\\*?[\]{}()!]/g, (char) => `\\${char}`);
-
-const endsWithPath = (path: string, tail: string): boolean => path === tail || path.endsWith(`/${tail}`);
-const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf(`/`)));
 
 // Where a workspace-relative path is under `dir`; nowhere for its control plane and for a `../` way out of it.
 const pathIn = (dir: string, relPath: string): string | undefined => {

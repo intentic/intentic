@@ -2,11 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, open, readdir, rename, rm, stat, symlink } from "node:fs/promises";
 import { extname, join } from "node:path";
 import sharp from "sharp";
-import { SingleFlight } from "@intentic/base/async";
-import { runCheck } from "../../../workload/run-check.js";
+import { serialLock, SingleFlight, within } from "@intentic/base/async";
 import { statePath } from "../../../state-paths.js";
 import { contentTypeForPath } from "../workspace-files-download.js";
-import { isVideo, videoToolsPresent } from "./workspace-video.js";
+import { isVideo, mediaTool, videoToolsPresent } from "./workspace-video.js";
 
 // What the reader's browser can't show, made so it can, once, and kept per version of the file so a reopen streams it at
 // once. A recording or a video goes through ffmpeg into an MP4 box every engine plays. A recording (AIFF and CAF outside
@@ -32,8 +31,6 @@ const VIDEO_TIMEOUT_MS = 30 * 60_000;
 // again after): a proxy in front of the daemon (Cloudflare's is 100 s) drops a request held longer, and the render it
 // started goes on without it.
 const READY_WAIT_MS = 20_000;
-// ffmpeg's own complaints are a line or two; a bound, not a budget.
-const CAPTURE_BYTES = 64 * 1024;
 const PROBE_TIMEOUT_MS = 10_000;
 // Renditions kept before the cache is emptied. A recording is about 1.4 MB a minute, a picture a few megabytes and a video
 // tens of megabytes, so this bounds it at a few gigabytes, and the price of forgetting is one render.
@@ -52,10 +49,7 @@ interface Rendering {
 }
 
 // One command line, run to its end or its deadline: whether it finished.
-const finishes = async (argv: readonly string[], timeoutMs: number): Promise<boolean> => {
-    const ran = await runCheck({ argv, timeoutMs, workload: { class: "command" }, kind: "media-probe", captureBytes: CAPTURE_BYTES });
-    return ran.exitCode === 0;
-};
+const finishes = async (argv: readonly string[], timeoutMs: number): Promise<boolean> => (await mediaTool(argv, timeoutMs)).exitCode === 0;
 
 // Command lines as ways to try in order: the first that finishes wins, and a failed one's scratch file goes before the
 // next one writes it.
@@ -100,13 +94,8 @@ const AUDIO: Rendering = {
 // Whether the first video stream is a picture every browser decodes as it stands: H.264 in 8-bit 4:2:0. Asked so a file
 // that only came in a box the browser refuses (an AVI, a Matroska) is moved rather than re-encoded.
 const decodesAsItStands = async (target: string): Promise<boolean> => {
-    const ran = await runCheck({
-        argv: ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt", "-of", "csv=p=0", target],
-        timeoutMs: PROBE_TIMEOUT_MS,
-        workload: { class: "command" },
-        kind: "media-probe",
-        captureBytes: CAPTURE_BYTES,
-    });
+    const argv = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt", "-of", "csv=p=0", target];
+    const ran = await mediaTool(argv, PROBE_TIMEOUT_MS);
     return ran.exitCode === 0 && /^h264,(yuv420p|yuvj420p)$/.test(ran.stdout.trim());
 };
 
@@ -230,13 +219,7 @@ const isTiff = async (target: string): Promise<boolean> => {
 };
 
 // sharp renders in the daemon's own memory and on libuv's threads, which every file read shares: one at a time.
-let sharpTurn: Promise<unknown> = Promise.resolve();
-const inSharpTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const turn = sharpTurn.then(work);
-    // allow(silent-catch): the caller hears the failure through `turn`; the queue only waits for it to end
-    sharpTurn = turn.catch(() => undefined);
-    return turn;
-};
+const inSharpTurn = serialLock();
 
 // sharp reads a TIFF through its own libtiff: the first page, turned upright, refused past about 268 megapixels (its
 // default input limit), and failing on a decode error rather than drawing what it got of a broken file.
@@ -345,19 +328,11 @@ export const playableMedia = async (root: string, target: string, waitMs: number
     }
     // allow(silent-catch): a render that could not be written is no rendition, which undefined says
     const made = inFlight.run(file, () => render(target, file, rendering)).catch(() => undefined);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const waited = new Promise<"rendering">((resolve) => {
-        timer = setTimeout(() => resolve("rendering"), waitMs);
-    });
-    try {
-        const answer = await Promise.race([made, waited]);
-        return answer === "rendering" ? answer : answer === undefined ? undefined : { path: answer, type: rendering.type };
-    } finally {
-        clearTimeout(timer);
-    }
+    const answer = await within(made, waitMs, "rendering" as const);
+    return answer === "rendering" || answer === undefined ? answer : { path: answer, type: rendering.type };
 };
 
-export interface MediaSource {
+interface MediaSource {
     readonly path: string;
     readonly type: string;
     readonly size: number;

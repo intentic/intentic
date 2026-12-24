@@ -71,7 +71,7 @@ export interface FailedFile {
     readonly whole: boolean;
 }
 
-export const documentPath = (roots: StateRoots, spec: Pick<DocumentSpec, "root" | "path">): string => join(roots[spec.root], spec.path);
+const documentPath = (roots: StateRoots, spec: Pick<DocumentSpec, "root" | "path">): string => join(roots[spec.root], spec.path);
 
 // How a plan names a document: the workspace-relative path people see in the tree, or the volume and its path.
 const displayOf = (spec: Pick<DocumentSpec, "root" | "path">): string => (spec.root === "workspace" ? spec.path : `${spec.root}:${spec.path}`);

@@ -54,8 +54,7 @@ const manifestAt = async (dir: string): Promise<Record<string, unknown> | undefi
 // Root manifest is checked separately from workspace members: their globs never name the root, and a single-package
 // project has no members. Empty means every dependency resolves, not that versions are right.
 export const unresolvedDependencies = async (projectDir: string): Promise<UnresolvedPackage[]> => {
-    const members = readWorkspaceManifests(projectDir).map(({ dir, manifest }) => ({ dir, manifest }));
-    const root = await manifestAt(projectDir);
+    const [root, members] = await Promise.all([manifestAt(projectDir), readWorkspaceManifests(projectDir)]);
     const packages = [...(root === undefined ? [] : [{ dir: "", manifest: root }]), ...members];
 
     let budget = MAX_DEPENDENCIES;

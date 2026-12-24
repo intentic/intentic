@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import pino from "pino";
 import { automationsDocument, automationsRelocationStep, fileAutomationsStore } from "../../automations/automations-store.js";
@@ -16,6 +16,7 @@ import type { DocumentSpec } from "./documents.js";
 import { clearNewestRun,newestRunDocument } from "../newest-run.js";
 import { commitState, convergeState, resetStateStatus, type StateRoots } from "./state-convergence.js";
 import type { StructuralStep } from "./state-steps.js";
+import { borrowedAccountsLeftoversStep } from "./steps/borrowed-accounts-leftovers.js";
 import { deployLedgersLeftoversStep } from "./steps/deploy-ledgers-leftovers.js";
 import { landCheckLeftoversStep } from "./steps/land-check-leftovers.js";
 import { oldCarriersLeftoversStep } from "./steps/old-carriers-leftovers.js";
@@ -31,11 +32,9 @@ import { filePrivacyPolicy, privacyShieldDocument } from "../../privacy/privacy-
 // releases that wrote them left them, and read back through today's stores.
 
 const logger = pino({ level: "silent" });
-const made: string[] = [];
 
 const volumes = async (): Promise<StateRoots> => {
     const base = await mkdtemp(join(tmpdir(), "historical-conversions-"));
-    made.push(base);
     const roots = { workspace: join(base, "work"), history: join(base, "history"), auth: join(base, "work", "auth") };
     await Promise.all(Object.values(roots).map((root) => mkdir(root, { recursive: true })));
     return roots;
@@ -48,10 +47,9 @@ const put = async (path: string, value: unknown): Promise<void> => {
 
 const json = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, "utf8"));
 
-afterEach(async () => {
+afterEach(() => {
     clearNewestRun();
     resetStateStatus();
-    await Promise.all(made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const converge = (roots: StateRoots, documents: readonly DocumentSpec[], steps: readonly StructuralStep[]) =>
@@ -142,6 +140,9 @@ test("a capability of the kind device was once called becomes a device, and with
     await put(path, [
         { id: "laptop", kind: retiredKind, config: { platform: "linux" } },
         { id: "db", kind: "service", config: { service: "postgres" } },
+        // Self-hosting went on 2026-11-17, links to other sandboxes on 2026-12-22.
+        { id: "devops", kind: "devops", config: {} },
+        { id: "ops", kind: "link", config: { url: "https://sandbox-ops.sbx.test", token: "ilk_x", name: "Ops" } },
         { id: "gh", kind: "cli", config: { provider: "github" } },
     ]);
     expect((await fileCapabilitiesStore(path).list()).map(({ id, kind }) => `${id}:${kind}`)).toEqual(["laptop:device", "gh:cli"]);
@@ -158,25 +159,7 @@ test("a capability of the kind device was once called becomes a device, and with
     );
     // Nothing is written at boot, so nothing is journaled or entered in the ledger for it.
     expect(outcome.plan?.writes.size).toBe(0);
-    expect((await json(path)) as unknown[]).toHaveLength(3);
-});
-
-// Self-hosting withdrawn (2026-11-17): a DevOps card stops parsing, so it is retired and every other entry reads on.
-test("a DevOps card is retired with self-hosting, and the connections beside it read on", async () => {
-    const roots = await volumes();
-    const path = join(roots.workspace, capabilitiesDocument.path);
-    await put(path, [
-        { id: "devops", kind: "devops", config: {} },
-        { id: "gh", kind: "cli", config: { provider: "github" } },
-    ]);
-    expect((await fileCapabilitiesStore(path).list()).map(({ id, kind }) => `${id}:${kind}`)).toEqual(["gh:cli"]);
-
-    const outcome = await converge(roots, [capabilitiesDocument], []);
-    expect(outcome.plan?.converts).toEqual(
-        expect.arrayContaining([
-            { document: capabilitiesDocument.path, change: "retires a DevOps card, withdrawn with self-hosting", detail: '{"id":"devops","kind":"devops","config":{}}' },
-        ]),
-    );
+    expect((await json(path)) as unknown[]).toHaveLength(5);
 });
 
 test("an automation that named a model gets a one-rung ladder; its runs and webhook token move where they live now", async () => {
@@ -231,141 +214,32 @@ test("a release gate's token moves out of the tracked design into the door store
     expect(await json(join(roots.workspace, stateRelPath(".intentic/secrets/doors.json")))).toEqual({ gate: { ship: "gate-9" } });
 });
 
-test("what the retired check after landing kept is deleted, its folder with it, and nothing else is touched", async () => {
+// Each names what it deletes under the state directory or /history; everything beside it is left as it was.
+test.each([
+    { step: landCheckLeftoversStep, gone: ["work/.intentic/records/verify.json", "work/.intentic/local/verify/root.log", "work/.intentic/local/verify/root.status"], change: "deletes 3 file(s) the retired check after landing left behind" },
+    { step: pushChecksLeftoversStep, gone: ["work/.intentic/records/push-checks.json"], change: "deletes the record the retired push checks left behind" },
+    { step: fieldNotesLeftoversStep, gone: ["work/.intentic/local/cache/field-notes-pins.json"], change: "deletes the pins the retired field notes left behind" },
+    { step: offloadProfilesLeftoversStep, gone: ["history/offload-profiles.json"], change: "deletes the offloaded commands' measurements from before they were kept with the queued ones" },
+    { step: deployLedgersLeftoversStep, gone: ["history/apply-events.ndjson", "history/check-events/one.ndjson", "history/check-events/two.ndjson"], change: "deletes 3 file(s) the retired deploy engine's runs left behind" },
+    { step: projectsHostLeftoversStep, gone: ["history/projects.json"], change: "deletes the folder registry the retired one sandbox per computer left behind" },
+    { step: borrowedAccountsLeftoversStep, gone: ["history/identity/borrowed-accounts.json"], change: "deletes the borrowed-accounts list the retired accounts links left behind" },
+])("$step.id: $change, and nothing else, once", async ({ step, gone, change }) => {
     const roots = await volumes();
-    const verdicts = join(roots.workspace, STATE_DIR, "records", "verify.json");
-    const runs = join(roots.workspace, STATE_DIR, "local", "verify");
-    const kept = join(roots.workspace, stateRelPath(".intentic/records/automation-runs.json"));
-    await put(verdicts, { projects: {}, runs: [] });
-    await put(join(runs, "root.log"), "pnpm verify\n");
-    await put(join(runs, "root.status"), 0);
-    await put(kept, { nightly: [] });
+    const base = dirname(roots.workspace);
+    const kept = ["work/.intentic/records/automation-runs.json", "history/project-deliveries.json", "history/identity/key.json"];
+    for (const file of [...gone, ...kept]) {
+        await put(join(base, file), { file });
+    }
 
-    const outcome = await converge(roots, [], [landCheckLeftoversStep]);
+    expect((await converge(roots, [], [step])).plan?.steps).toEqual([{ document: step.id, change }]);
 
-    expect(outcome.plan?.steps).toEqual([{ document: "land-check-leftovers", change: "deletes 3 file(s) the retired check after landing left behind" }]);
-    // The conversion ledger records what the boot did; the automations' run ledger beside it is untouched.
-    expect((await readdir(join(roots.workspace, STATE_DIR, "records"))).toSorted()).toEqual(["automation-runs.json", "conversions.json"]);
-    // The runs' folder went with its last file.
-    expect(await readdir(join(roots.workspace, STATE_DIR, "local"))).not.toContain("verify");
-    expect(await json(kept)).toEqual({ nightly: [] });
+    const left = (await readdir(base, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(base, join(entry.parentPath, entry.name)));
+    expect(left).toEqual(expect.arrayContaining(kept));
+    expect(left.filter((file) => (gone as readonly string[]).includes(file))).toEqual([]);
     // Its own output is nothing to do, for the next boot as for this one.
     await commitState(roots);
     clearNewestRun();
-    expect((await converge(roots, [], [landCheckLeftoversStep])).plan?.steps ?? []).toEqual([]);
-});
-
-test("what the retired push checks kept is deleted, and nothing else is touched", async () => {
-    const roots = await volumes();
-    const record = join(roots.workspace, STATE_DIR, "records", "push-checks.json");
-    const kept = join(roots.workspace, stateRelPath(".intentic/records/automation-runs.json"));
-    await put(record, { pushes: [{ project: "app", id: "r1", at: 1, head: "a".repeat(40), commits: 1, findings: [] }], reds: {}, ended: {}, seen: ["r1"] });
-    await put(kept, { nightly: [] });
-
-    const outcome = await converge(roots, [], [pushChecksLeftoversStep]);
-
-    expect(outcome.plan?.steps).toEqual([{ document: "push-checks-leftovers", change: "deletes the record the retired push checks left behind" }]);
-    // The conversion ledger records what the boot did; the automations' run ledger beside it is untouched.
-    expect((await readdir(join(roots.workspace, STATE_DIR, "records"))).toSorted()).toEqual(["automation-runs.json", "conversions.json"]);
-    expect(await json(kept)).toEqual({ nightly: [] });
-    // Its own output is nothing to do, for the next boot as for this one.
-    await commitState(roots);
-    clearNewestRun();
-    expect((await converge(roots, [], [pushChecksLeftoversStep])).plan?.steps ?? []).toEqual([]);
-});
-
-test("what the retired field notes kept is deleted, and nothing else is touched", async () => {
-    const roots = await volumes();
-    const pins = join(roots.workspace, STATE_DIR, "local", "cache", "field-notes-pins.json");
-    const kept = join(roots.workspace, stateRelPath(".intentic/records/automation-runs.json"));
-    await put(pins, { briefs: {}, pins: {} });
-    await put(kept, { nightly: [] });
-
-    const outcome = await converge(roots, [], [fieldNotesLeftoversStep]);
-
-    expect(outcome.plan?.steps).toEqual([{ document: "field-notes-leftovers", change: "deletes the pins the retired field notes left behind" }]);
-    // The cache folder went with its last file.
-    expect(await readdir(join(roots.workspace, STATE_DIR, "local"))).not.toContain("cache");
-    expect(await json(kept)).toEqual({ nightly: [] });
-    await commitState(roots);
-    clearNewestRun();
-    expect((await converge(roots, [], [fieldNotesLeftoversStep])).plan?.steps ?? []).toEqual([]);
-});
-
-test("the offloaded commands' own measurements are deleted, and the queued ones' left as they are", async () => {
-    const roots = await volumes();
-    const kept = join(roots.history, "command-peaks.json");
-    await put(join(roots.history, "offload-profiles.json"), { profiles: [{ key: "cargo: cargo build", runs: 1, lastAt: 1 }] });
-    await put(kept, { commands: [] });
-
-    const outcome = await converge(roots, [], [offloadProfilesLeftoversStep]);
-
-    expect(outcome.plan?.steps.map((step) => step.document)).toEqual(["offload-profiles-leftovers"]);
-    expect(await readdir(roots.history)).not.toContain("offload-profiles.json");
-    expect(await json(kept)).toEqual({ commands: [] });
-    await commitState(roots);
-    clearNewestRun();
-    expect((await converge(roots, [], [offloadProfilesLeftoversStep])).plan?.steps ?? []).toEqual([]);
-});
-
-// What the retired deploy engine's runs kept on /history (2026-11-17): deleted, the emptied folder with it, and every
-// other file there left as it was.
-test("the retired deploy engine's apply log and check event files are deleted, and nothing else is touched", async () => {
-    const roots = await volumes();
-    const applyEvents = join(roots.history, "apply-events.ndjson");
-    const checks = join(roots.history, "check-events");
-    const kept = join(roots.history, "project-deliveries.json");
-    await put(applyEvents, { kind: "start" });
-    await put(join(checks, "one.ndjson"), { kind: "log" });
-    await put(join(checks, "two.ndjson"), { kind: "log" });
-    await put(kept, { queue: [], attached: [] });
-
-    const outcome = await converge(roots, [], [deployLedgersLeftoversStep]);
-
-    expect(outcome.plan?.steps).toEqual([{ document: "deploy-ledgers-leftovers", change: "deletes 3 file(s) the retired deploy engine's runs left behind" }]);
-    const left = await readdir(roots.history);
-    expect(left).not.toContain("apply-events.ndjson");
-    expect(left).not.toContain("check-events");
-    expect(await json(kept)).toEqual({ queue: [], attached: [] });
-    await commitState(roots);
-    clearNewestRun();
-    expect((await converge(roots, [], [deployLedgersLeftoversStep])).plan?.steps ?? []).toEqual([]);
-});
-
-// The folder registry of the retired one sandbox per computer (2026-10-21): deleted, and the folders it named, their
-// repos and every other file on /history are left as they were.
-test("the retired projects host's folder registry is deleted, and nothing else is touched", async () => {
-    const roots = await volumes();
-    const registry = join(roots.history, "projects.json");
-    const kept = join(roots.history, "project-deliveries.json");
-    const folder = join(roots.workspace, "my-app", "index.ts");
-    await put(registry, [{ name: "my-app", attachedAt: 1, hostPath: "C:\\Users\\ada\\my-app", machine: "ADA" }]);
-    await put(kept, { queue: [], attached: [] });
-    await put(folder, "export {};");
-
-    const outcome = await converge(roots, [], [projectsHostLeftoversStep]);
-
-    expect(outcome.plan?.steps).toEqual([{ document: "projects-host-leftovers", change: "deletes the folder registry the retired one sandbox per computer left behind" }]);
-    expect(await readdir(roots.history)).not.toContain("projects.json");
-    expect(await json(kept)).toEqual({ queue: [], attached: [] });
-    expect(await json(folder)).toBe("export {};");
-    // Its own output is nothing to do, for the next boot as for this one.
-    await commitState(roots);
-    clearNewestRun();
-    expect((await converge(roots, [], [projectsHostLeftoversStep])).plan?.steps ?? []).toEqual([]);
-});
-
-// Links and route pairings went with the last daemon that spoke them (2026-12-22): the card and what both sides kept.
-test("a linked sandbox's card is retired, and the connections beside it read on", async () => {
-    const roots = await volumes();
-    const path = join(roots.workspace, capabilitiesDocument.path);
-    await put(path, [
-        { id: "ops", kind: "link", config: { url: "https://sandbox-ops.sbx.test", token: "ilk_x", name: "Ops" } },
-        { id: "gh", kind: "cli", config: { provider: "github" } },
-    ]);
-    const outcome = await converge(roots, [capabilitiesDocument], []);
-    expect(outcome.plan?.converts.map(({ change }) => change)).toEqual(["retires a linked sandbox's card, withdrawn in favour of contacts"]);
-    expect((await fileCapabilitiesStore(path).list()).map(({ id }) => id)).toEqual(["gh"]);
+    expect((await converge(roots, [], [step])).plan?.steps).toEqual([]);
 });
 
 test("a card asking for a link asks for the contact instead; one asking to take a link away is left as it was", async () => {
@@ -405,10 +279,6 @@ test("what links and route pairings kept is deleted, a person's contact's tasks 
     }
     expect(await json(join(roots.history, contactTasksDocument.path))).toMatchObject({ contacts: [{ contact: "c-1", tasks: [{ requestId: "r1" }] }] });
     expect(await json(kept)).toEqual({ kept: true });
-    // Its own output is nothing to do, for the next boot as for this one.
-    await commitState(roots);
-    clearNewestRun();
-    expect((await converge(roots, [], [contactTasksStep, oldCarriersLeftoversStep])).plan?.steps ?? []).toEqual([]);
 });
 
 // New sandboxes start shielded and handed the project map (2026-11-04). A workspace a release from before ran and that

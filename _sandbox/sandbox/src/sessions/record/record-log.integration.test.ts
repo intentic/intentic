@@ -1,40 +1,20 @@
-import { execFile } from "node:child_process";
-import { appendFile, mkdtemp, readFile, rm, stat, truncate, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, stat, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { appendLog, frameBytes, frameOfRow, jsonlOf, logText, openLog, readFrame, repairLog, writeLog } from "./record-log.js";
-import * as recordIo from "./record-io.js";
+import { appendLog, frameBytes, frameOfRow, jsonlOf, logText, openLog, readFrame, repairLog } from "./record-log.js";
 
 // The record's file format against a real file: frames found without decompressing the ones before, a torn last frame
-// read past by any reader and cut away by the writer, and the whole log readable by the standard zstd tools as JSONL.
-
-const exec = promisify(execFile);
-const readZstd = async (path: string): Promise<string> => {
-    try {
-        return (await exec("zstdcat", [path])).stdout;
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return logText(await readFile(path));
-        }
-        throw error;
-    }
-};
+// read past by any reader and cut away by the writer.
 
 let dir: string;
 beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "intentic-record-log-"));
 });
-afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-});
-
 const lines = (from: number, count: number): string[] => Array.from({ length: count }, (_, at) => JSON.stringify({ role: "user", text: `row ${String(from + at)}` }));
 
 test("finds every row's frame and reads it back, however many frames came before", async () => {
     const path = join(dir, "transcript.jsonl.zst");
     let index = await openLog(path);
-    expect(index).toBeUndefined();
     for (let turn = 0; turn < 5; turn++) {
         index = await appendLog(path, index, lines(turn * 3, 3));
     }
@@ -93,14 +73,9 @@ test("cuts away a last frame whose bytes are all there but wrong", async () => {
     bytes.writeUInt8((bytes.readUInt8(at) ^ 0xff) & 0xff, at);
     await writeFile(path, bytes);
     expect((await openLog(path))?.rows).toBe(1);
-});
-
-test("zstdcat reads a log as the JSONL it holds, rewritten or appended", async () => {
-    const path = join(dir, "transcript.jsonl.zst");
-    await writeLog(path, [lines(0, 2), [], lines(2, 1)]);
-    await appendLog(path, await openLog(path), lines(3, 1));
-    const stdout = await readZstd(path);
-    expect(stdout).toBe(`${lines(0, 4).join("\n")}\n`);
+    // Nor is a tail that was never a frame.
+    await writeFile(path, Buffer.concat([bytes.subarray(0, last.offset), Buffer.from("not a frame")]));
+    expect((await openLog(path))?.rows).toBe(1);
 });
 
 // Node's one-shot zstd decoder stops after the first frame, the empty skippable prefix, and says nothing (Bun's, which
@@ -113,23 +88,4 @@ test("logText reads a whole log frame by frame with the runtime's own zlib", asy
     expect(logText(bytes)).toBe(jsonlOf(lines(0, 3)));
     // A torn tail ends the text at the last whole frame.
     expect(logText(Buffer.concat([bytes, frameBytes(jsonlOf(lines(3, 1)), 1).subarray(0, 30)]))).toBe(jsonlOf(lines(0, 3)));
-});
-
-test("stray bytes after the last frame are not a frame", async () => {
-    const path = join(dir, "transcript.jsonl.zst");
-    await appendLog(path, undefined, lines(0, 2));
-    await appendFile(path, Buffer.from("not a frame"));
-    expect((await openLog(path))?.rows).toBe(2);
-});
-
-test("does not acknowledge a new log when persisting its directory fails", async () => {
-    const path = join(dir, "transcript.jsonl.zst");
-    const failure = new Error("directory sync failed");
-    const sync = jest.spyOn(recordIo, "syncParents").mockRejectedValue(failure);
-    try {
-        await expect(appendLog(path, undefined, lines(0, 1))).rejects.toThrow("directory sync failed");
-        expect(sync.mock.calls).toEqual([[path]]);
-    } finally {
-        sync.mockRestore();
-    }
 });

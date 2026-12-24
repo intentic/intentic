@@ -1,3 +1,5 @@
+import { parseEnv } from "node:util";
+import { parseJsonOr } from "@intentic/base/json";
 import type { ArrivalItem } from "@intentic/sandbox-contract/state/arrival";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -55,7 +57,7 @@ export const asString = (value: unknown): string | undefined => (typeof value ==
 export const asArray = (value: unknown): readonly unknown[] | undefined => (Array.isArray(value) ? value : undefined);
 
 // Capability/automation id: ^[a-zA-Z0-9][a-zA-Z0-9_-]*$, at most 60 characters.
-export const entryId = (raw: string): string => {
+const entryId = (raw: string): string => {
     const cleaned = raw
         .replaceAll(/[^a-zA-Z0-9_-]+/g, "-")
         .replaceAll(/-{2,}/g, "-")
@@ -65,7 +67,7 @@ export const entryId = (raw: string): string => {
     return cleaned === "" ? "imported" : cleaned;
 };
 // A skill name: ^[a-z0-9][a-z0-9-]*$.
-export const skillName = (raw: string): string => {
+const skillName = (raw: string): string => {
     const cleaned = raw
         .toLowerCase()
         .replaceAll(/[^a-z0-9-]+/g, "-")
@@ -76,18 +78,35 @@ export const skillName = (raw: string): string => {
     return cleaned === "" || !/^[a-z0-9]/.test(cleaned) ? `imported-${cleaned}`.replace(/-+$/, "") : cleaned;
 };
 
+// An id numbered past the ones taken, inside the 60 characters an id may have.
+export const freeId = (raw: string, taken: ReadonlySet<string>): string => {
+    const base = entryId(raw);
+    for (let suffix = 1; ; suffix += 1) {
+        const id = suffix === 1 ? base : `${base.slice(0, 56)}-${suffix}`;
+        if (!taken.has(id)) {
+            return id;
+        }
+    }
+};
+
 // A pool that keeps generated ids unique within one plan without the adapters each re-inventing the suffixing.
 export const idPool = (): ((raw: string) => string) => {
     const taken = new Set<string>();
     return (raw) => {
-        let id = raw;
-        while (taken.has(id)) {
-            id = `${id.slice(0, 57)}-2`;
-        }
+        const id = freeId(raw, taken);
         taken.add(id);
         return id;
     };
 };
+
+// A source section's entries by name, so a plan reads the same whichever way its author ordered the file.
+export const entriesByName = (section: unknown): [string, unknown][] =>
+    Object.entries(asRecord(section) ?? {}).toSorted(([left], [right]) => left.localeCompare(right));
+
+// A name as the env key it is filed under: `my-bot` → `MY_BOT`.
+export const envName = (raw: string): string => raw.toUpperCase().replaceAll(/[^A-Z0-9]+/g, "_");
+
+export const readEnv = (files: Files): Record<string, unknown> => ({ ...parseEnv(text(files, ".env") ?? "") });
 
 export const localhost = (url: string): boolean => /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?=[:/]|$)/.test(url);
 
@@ -98,7 +117,7 @@ export const credential = (key: string, noise: readonly string[]): boolean =>
 
 // Both source tools cap injected context far lower than this; truncating a runaway export keeps it from swamping every
 // turn's memory files.
-export const MEMORY_FILE_CHAR_LIMIT = 20000;
+const MEMORY_FILE_CHAR_LIMIT = 20000;
 export const clipped = (body: string): string =>
     body.length <= MEMORY_FILE_CHAR_LIMIT
         ? body
@@ -127,10 +146,7 @@ export const planSkillFiles = (files: Files, prefix: string, sourceLabel: string
         const siblings = [...files.keys()].filter((candidate) => candidate.startsWith(path.slice(0, -SKILL_FILE.length)) && candidate !== path);
         const skill = SkillDraftSchema.safeParse({
             name,
-            description:
-                parsed.description?.trim() !== "" && parsed.description !== undefined
-                    ? parsed.description
-                    : `Imported from ${sourceLabel} (${dirName}).`,
+            description: asString(parsed.description) ?? `Imported from ${sourceLabel} (${dirName}).`,
             body: parsed.body,
         });
         if (!skill.success) {
@@ -209,6 +225,44 @@ const entryCron = (entry: Record<string, unknown>, override?: string): string | 
 const entryPrompt = (entry: Record<string, unknown>, override?: string): string | undefined =>
     override ?? asString(entry["prompt"]) ?? asString(entry["message"]) ?? asString(entry["task"]) ?? asString(entry["text"]);
 
+export interface CronJobEntry {
+    readonly path: string;
+    readonly index: number;
+    // How many jobs the file holds.
+    readonly count: number;
+    readonly job: Record<string, unknown>;
+}
+
+// Every job under cron/, from a list, a `jobs` section or a file that is one job; a file that is not JSON is refused.
+export const cronFileJobs = (files: Files, refused: string[]): CronJobEntry[] =>
+    [...files.keys()]
+        .filter((candidate) => candidate.startsWith("cron/") && candidate.endsWith(".json"))
+        .toSorted()
+        .flatMap((path) => {
+            const parsed = parseJsonOr(text(files, path) ?? "", undefined);
+            if (parsed === undefined) {
+                refused.push(`${path} (not readable as JSON)`);
+                return [];
+            }
+            const jobs = asArray(parsed) ?? asArray(asRecord(parsed)?.["jobs"]) ?? [parsed];
+            return jobs.flatMap((entry, index) => {
+                const job = asRecord(entry);
+                return job === undefined ? [] : [{ path, index, count: jobs.length, job }];
+            });
+        });
+
+// Loose notes directly in `dir`, kept under imports/ as the agent's reference pile; `handled` names the files that
+// became something else.
+export const planLooseNotes = (files: Files, dir: string, tool: string, handled: readonly string[]): PlannedItem[] =>
+    [...files]
+        .map(([path, content]) => ({ name: path.slice(dir.length), content, inDir: path.startsWith(dir) }))
+        .filter(({ name, content, inDir }) => inDir && name.endsWith(".md") && !name.includes("/") && !handled.includes(name) && content.toString("utf8").trim() !== "")
+        .toSorted((left, right) => (left.name < right.name ? -1 : 1))
+        .map(({ name, content }) => ({
+            item: { id: `file:${name}`, group: "files", label: `Note, ${name}`, detail: `Lands in imports/${tool}/${name}.`, recommended: true, secrets: [] },
+            apply: { target: "file", files: [{ relPath: `imports/${tool}/${name}`, content }] },
+        }));
+
 // One source cron job becomes one held-for-approval automation: `requireApproval` is always on, since these prompts
 // were written for a different agent on a different machine. `enabled` follows the source job's own switch.
 export const automationPlanner = (
@@ -234,7 +288,7 @@ export const automationPlanner = (
             refused.push(`${origin}: "${name}" (cron expression "${cron}" is not readable)`);
             return;
         }
-        const id = nextId(entryId(`${sourcePrefix}-${name}`));
+        const id = nextId(`${sourcePrefix}-${name}`);
         // Validates every field the archive can answer for; the model ladder is filled later, at apply
         // (MigratedAutomation).
         const automation = AutomationSchema.omit({ models: true }).safeParse({
@@ -284,7 +338,7 @@ export const planMcpEntry = (
         return;
     }
     const bearer = asString(asRecord(server?.["headers"])?.["Authorization"])?.match(/^Bearer\s+(.+)$/)?.[1];
-    const id = capabilityId(entryId(name));
+    const id = capabilityId(name);
     const capability = CapabilitySchema.safeParse({ id, kind: "mcp", config: { url, ...(bearer === undefined ? {} : { token: bearer }) } });
     if (!capability.success) {
         out.refused.push(`${origin} (${capability.error.issues[0]?.message ?? "invalid"})`);

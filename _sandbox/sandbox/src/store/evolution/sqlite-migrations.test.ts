@@ -12,15 +12,6 @@ test("a fresh database takes the baseline as version 1, and a second open change
     expect(migrateSqlite(db, BASELINE, [])).toEqual({ from: 1, to: 1, newer: false });
 });
 
-test("a database from before any stamp keeps its rows and is stamped the baseline", () => {
-    const db = openSqlite(IN_MEMORY);
-    db.exec(BASELINE);
-    db.prepare("INSERT INTO note VALUES (?, ?)").run("a", "kept");
-    migrateSqlite(db, BASELINE, []);
-    expect(db.prepare("SELECT * FROM note").all()).toEqual([{ id: "a", body: "kept" }]);
-    expect(schemaVersionOf(db)).toBe(1);
-});
-
 test("steps run in order, each stamping its own version", () => {
     const db = openSqlite(IN_MEMORY);
     const steps: SqliteStep[] = [

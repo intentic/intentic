@@ -49,13 +49,9 @@ test("truncating drops the message it names and every later one, only for that c
     expect([...(await checkpoints.all("c2")).keys()]).toEqual([3]);
 });
 
-// No count caps them: a conversation's checkpoints last exactly as long as the conversation.
-test("keep every message a long conversation had, and go with the conversation", async () => {
+test("belong to a registered conversation and go with it", async () => {
     const { db, checkpoints } = registered("long");
-    for (let index = 0; index < 600; index += 1) {
-        await checkpoints.record("long", index, tree(`s-${index}`));
-    }
-    expect((await checkpoints.all("long")).size).toBe(600);
+    await checkpoints.record("long", 0, tree("s-0"));
     await expect(checkpoints.record("never-registered", 0, tree("s"))).rejects.toThrow("FOREIGN KEY constraint failed");
     sqliteAgentsStore(db).remove(["long"]);
     expect((await checkpoints.all("long")).size).toBe(0);

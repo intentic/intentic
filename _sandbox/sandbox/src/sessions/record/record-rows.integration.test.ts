@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
@@ -12,10 +12,6 @@ let historyRoot: string;
 beforeEach(async () => {
     historyRoot = await mkdtemp(join(tmpdir(), "intentic-record-rows-"));
 });
-afterEach(async () => {
-    await rm(historyRoot, { recursive: true, force: true });
-});
-
 const long = (seed: string): string => seed.repeat(20_000);
 
 const row: TranscriptRow = {
@@ -45,22 +41,16 @@ test("keeps long outputs out of line at every depth, and reads the row back exac
     expect(await wholeOf(stored, (hash) => getBlob(historyRoot, hash))).toEqual(row);
 });
 
-test("a page reads each out-of-line output as the start it kept, and a delegation as the count a page shows", async () => {
-    const stored = JSON.parse(await keptLine(row, (text) => putBlob(historyRoot, text))) as unknown;
-    const preview = previewOf(stored) as TranscriptRow;
-    const [first] = preview.tools ?? [];
-    expect(first?.content?.[0]).toEqual({ type: "text", text: long("a").slice(0, PAGE_TEXT_CAP) });
-    expect(first?.content?.[1]).toEqual({ type: "text", text: "short" });
-    expect(first?.children).toBeUndefined();
-    expect(first?.nested).toBe(1);
-});
-
-test("opening a delegation reads its calls back, each output the start its parent's page shows", async () => {
-    const stored = JSON.parse(await keptLine(row, (text) => putBlob(historyRoot, text))) as unknown;
-    const opened = (await callsOf(stored, (hash) => getBlob(historyRoot, hash))) as TranscriptRow;
-    const [first] = opened.tools ?? [];
-    expect(first?.children?.[0]?.content).toEqual([{ type: "text", text: long("b") }]);
-    expect(first?.content?.[0]).toEqual({ type: "text", text: long("a").slice(0, PAGE_TEXT_CAP) });
+test("a page reads each long output as the start it kept and a delegation as a count, and opening one reads its calls back", async () => {
+    // Each reading takes the parsed line as its own to change.
+    const line = await keptLine(row, (text) => putBlob(historyRoot, text));
+    const content = [{ type: "text" as const, text: long("a").slice(0, PAGE_TEXT_CAP) }, { type: "text" as const, text: "short" }];
+    const [shown] = (previewOf(JSON.parse(line)) as TranscriptRow).tools ?? [];
+    expect(shown).toMatchObject({ content, nested: 1 });
+    expect(shown?.children).toBeUndefined();
+    const [opened] = ((await callsOf(JSON.parse(line), (hash) => getBlob(historyRoot, hash))) as TranscriptRow).tools ?? [];
+    expect(opened?.content).toEqual(content);
+    expect(opened?.children?.[0]?.content).toEqual([{ type: "text", text: long("b") }]);
 });
 
 test("a sweep removes only the blobs nothing names, none in use and none named within the grace", async () => {

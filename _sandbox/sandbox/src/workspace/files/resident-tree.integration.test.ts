@@ -14,8 +14,6 @@ beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "resident-tree-"));
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
-
 const write = (rel: string, content = "x"): void => {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), content);
@@ -51,6 +49,25 @@ test("lists what the walk lists: ignore layers, junk folders, links, locked path
     await resident.ready;
     expect(held(resident)).toEqual(await walked());
     expect(resident.view().barren).toEqual(["empty", "empty/deeper", "empty/deeper/still"]);
+});
+
+// One folder nobody can read the rules of used to fail the first listing, and with it the tree of the whole workspace.
+test("lists a folder whose .gitignore cannot be read as unopened, as the walk does, and the rest of the tree with it", async () => {
+    mkdirSync(join(root, "named/.gitignore"), { recursive: true });
+    write("named/a.ts");
+    write("looped/a.ts");
+    symlinkSync(".gitignore", join(root, "looped/.gitignore"));
+    write("fine/a.ts");
+    const resident = createResidentTree(root);
+    await resident.ready;
+    expect(held(resident)).toEqual(await walked());
+    rmSync(join(root, "looped/.gitignore"));
+    await resident.apply(["looped/.gitignore"]);
+    expect(held(resident)).toEqual(await walked());
+    expect(resident.view().tree.find((entry) => entry.name === "looped")?.children).toHaveLength(1);
+    write("fine/.gitignore/inner.txt");
+    await resident.apply(["fine/.gitignore"]);
+    expect(held(resident)).toEqual(await walked());
 });
 
 test("keeps the walk's budget: a folder that will not fit stays unopened whole", async () => {

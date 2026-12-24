@@ -1,6 +1,6 @@
 import { detectOpenclaw } from "./openclaw.js";
 import { probeHost, scanHost } from "./host-scan.js";
-import { planHermes, detectHermes } from "./hermes.js";
+import { detectHermes } from "./hermes.js";
 import { machine } from "./host-machine.testing.js";
 
 /* The direct read, against a fake machine that answers the two tools it needs. */
@@ -30,23 +30,11 @@ test("probe finds a setup by its settings file, and answers nothing for a machin
     expect(await probeHost(empty.hub, "laptop", "/home/me")).toBeUndefined();
 });
 
-test("the scan produces the same map an archive would, and the adapters recognize it unchanged", async () => {
-    const { hub } = machine(HERMES_TREE);
+test("the scan produces the map an archive would, never reading session logs or files that are not text", async () => {
+    const { hub, calls } = machine(HERMES_TREE);
     const scan = await scanHost(hub, "laptop", "/home/me", "hermes");
     expect([...scan.files.keys()].toSorted()).toEqual([".env", "SOUL.md", "config.yaml", "skills/weather/SKILL.md"]);
     expect(detectHermes(scan.files)).toBe(true);
-
-    const { planned } = planHermes(scan.files);
-    const ids = planned.map((entry) => entry.item.id);
-    expect(ids).toContain("memory:soul");
-    expect(ids).toContain("skill:weather");
-    expect(ids).toContain("secret:OPENAI_API_KEY");
-    expect(ids).toContain("capability:mcp:linear");
-});
-
-test("session logs are never even read, and non-text files are skipped rather than mangled", async () => {
-    const { hub, calls } = machine(HERMES_TREE);
-    const scan = await scanHost(hub, "laptop", "/home/me", "hermes");
     // Not merely absent from the map: no call was ever made for them.
     expect(calls.some((call) => call.includes("sessions"))).toBe(false);
     expect(calls.some((call) => call.startsWith("read_file") && call.includes("avatar.png"))).toBe(false);

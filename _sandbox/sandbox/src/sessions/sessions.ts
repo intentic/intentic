@@ -15,7 +15,7 @@ import { SdkCallFrames } from "./vocabulary/sdk-call-frames.js";
 import { browserOutputDir } from "../browser/cast/browser-artifacts.js";
 import { rootRelative } from "./turn-transcript.js";
 import type { SearchIndex } from "./search/search-index.js";
-import { evidenceOf, matchLines, sessionOverlay } from "./search/transcript-search.js";
+import { evidenceOf, matchLines, sessionMessages, sessionOverlay } from "./search/transcript-search.js";
 import { flatSpokenWords, parsePromptEnvelope, storedPromptTitle } from "./vocabulary/prompt-envelope.js";
 
 // The index's own search, passed in rather than imported, since this module knows how to ask what a session said, not
@@ -180,11 +180,7 @@ const blocksOf = (message: { message?: unknown }): StoredBlock[] => {
 
 // Rebuilds a session with the same tool-calls helpers the live stream uses, so a restored card matches the original;
 // `dir` is the turn's working dir. The bubble boundary is the prose block, not the stored message.
-export const readWorkspaceSession = async (dir: string, id: string): Promise<TranscriptRow[]> => {
-    // A retired worktree is outside the dir scope; fall back to the all-projects search instead of empty.
-    const scoped = await sdk().getSessionMessages(id, { dir });
-    return restoredSessionMessages(scoped.length > 0 ? scoped : await sdk().getSessionMessages(id), dir);
-};
+export const readWorkspaceSession = async (dir: string, id: string): Promise<TranscriptRow[]> => restoredSessionMessages(await sessionMessages(dir, id), dir);
 
 // One subagent the Claude runtime ran inside a session, from the record the store keeps beside that session and writes
 // as the subagent works, by the same reducer; `dir` is the root attachment chips resolve against. Searched across every
@@ -207,8 +203,7 @@ const storedAt = (message: object): number => {
 // The turn that began at `since` (epoch ms) alone, restored by the same reducer, for a turn the daemon died under and
 // never reached the durable record. Empty when the store holds nothing from it, never an earlier turn in its place.
 export const readWorkspaceSessionTail = async (dir: string, id: string, since: number): Promise<TranscriptRow[]> => {
-    const scoped = await sdk().getSessionMessages(id, { dir });
-    const messages = scoped.length > 0 ? scoped : await sdk().getSessionMessages(id);
+    const messages = await sessionMessages(dir, id);
     // A user message mid-turn (a steer, a task notification) is no boundary: the turn opens where the daemon started it.
     const start = messages.findIndex((message) => storedAt(message) >= since);
     // The tail is appended to the daemon's record, which already holds any history a handoff envelope carried.
@@ -228,28 +223,23 @@ const storedPromptRows = (text: string, dir: string, options: RestoreOptions): T
     if (unspoken !== undefined) {
         return [unspoken];
     }
-    const envelope = parsePromptEnvelope(text);
+    const { spoken, attachments: noted, notes, resume, handoff } = parsePromptEnvelope(text);
     // A re-run's resumed prompt becomes a muted line, not a duplicate; its note rides separately on the card.
-    const resume = envelope.resume;
     if (resume?.kind === "notice") {
         return [resumeNoticeRow(resume)];
     }
-    const attachments = rootRelative(envelope.attachments, dir);
-    // The stripped preamble rides along as a note, read the same way the daemon's own record keeps it.
-    const notes = [...envelope.notes, ...(resume?.kind === "note" ? [resume.note] : [])];
-    const chips = attachments.length > 0 ? { attachments } : {};
-    const said = envelope.spoken.length > 0 || attachments.length > 0;
-    const handoff = envelope.handoff;
-    if (handoff === undefined) {
-        return said ? [{ role: "user", text: envelope.spoken, ...chips, ...(notes.length > 0 ? { notes } : {}) }] : [];
-    }
-    const carried: TranscriptRow[] = options.carried === "bubbles" ? [...handoff.history] : [];
+    const carried = options.carried === "bubbles" ? (handoff?.history ?? []) : [];
     // A re-run sent to a fresh session carries its note inside the handoff: the same notice the record shows (`openingRows`).
-    if (handoff.resume?.kind === "notice") {
+    if (handoff?.resume?.kind === "notice") {
         return [...carried, resumeNoticeRow(handoff.resume)];
     }
-    const all = handoff.resume === undefined ? notes : [...notes, handoff.resume.note];
-    return said ? [...carried, { role: "user", text: envelope.spoken, ...chips, ...(all.length > 0 ? { notes: all } : {}) }] : carried;
+    const attachments = rootRelative(noted, dir);
+    if (spoken.length === 0 && attachments.length === 0) {
+        return [...carried];
+    }
+    // The stripped preamble rides along as a note, read the same way the daemon's own record keeps it.
+    const all = [...notes, ...[resume, handoff?.resume].flatMap((disclosure) => (disclosure?.kind === "note" ? [disclosure.note] : []))];
+    return [...carried, { role: "user", text: spoken, ...(attachments.length > 0 ? { attachments } : {}), ...(all.length > 0 ? { notes: all } : {}) }];
 };
 
 // A background task's report, stored as a user message; the live stream shows it on the task's own card, never as words.

@@ -3,6 +3,7 @@ import { lstat, open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Delayer } from "@intentic/base/async";
 import { isMissing, undefinedIfMissing } from "@intentic/base/errors";
+import { parseJsonWith } from "@intentic/base/json";
 import { DERIVED_SHADOWS_DIR, STATE_DIR } from "@intentic/constants";
 import { documentFormatOf } from "@intentic/fileq/formats";
 import { ocrCapOf, parseSidecarFront, sidecarPathFor, sourceStatOf, sourceUnchanged } from "@intentic/fileq/sidecar";
@@ -18,14 +19,14 @@ import { defaultExec, FILEQ_MAX_BUFFER, isMissingBinary, runFailure, stdoutOf, w
 // KEEPER_OCR_PAGES exceeds interactive depth; missing-OCR shadows remain valid until the pack changes their stamp.
 
 export const KEEPER_OCR_PAGES = 500;
-export const MAX_DOCUMENTS = 20_000;
-export const MAX_BYTES = 200 * 1024 * 1024;
+const MAX_DOCUMENTS = 20_000;
+const MAX_BYTES = 200 * 1024 * 1024;
 // Files per fileq run: one Node start per batch, short enough that a turned-off setting or a stop lands soon.
 const BATCH = 8;
 // Generous: a batch can hold a long scan being OCR'd page by page, and nobody is waiting on it.
 const BATCH_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 // Saves come in bursts (an editor's temp file, a sync client); one render per burst.
-export const CHANGE_DEBOUNCE_MS = 2_000;
+const CHANGE_DEBOUNCE_MS = 2_000;
 // After a batch too big to name: one sweep, once the burst (a clone, an unpacked archive) has settled.
 const OVERFLOW_SWEEP_MS = 30_000;
 // Front matter only; its notes can run long, and a shadow's body can be megabytes.
@@ -64,14 +65,8 @@ export interface ShadowKeeper {
 const OutcomeLineSchema = z.object({ kind: z.string(), relPath: z.string().optional(), reason: z.string().optional() });
 const StampsSchema = z.record(z.string(), z.string());
 
-const outcomesOf = (stdout: string): z.infer<typeof OutcomeLineSchema>[] =>
-    stdout
-        .split("\n")
-        .filter((line) => line.startsWith("{"))
-        .flatMap((line) => {
-            const parsed = OutcomeLineSchema.safeParse(JSON.parse(line));
-            return parsed.success ? [parsed.data] : [];
-        });
+// A run stopped halfway (the switch, the time limit, too much output) leaves its last line cut short, which says nothing.
+const outcomesOf = (stdout: string): z.infer<typeof OutcomeLineSchema>[] => stdout.split("\n").flatMap((line) => parseJsonWith(line, OutcomeLineSchema) ?? []);
 
 const isSkipped = (relPath: string): boolean =>
     relPath.split("/").some((segment) => IGNORED_DIRS.has(segment) || segment === STATE_DIR) ||
@@ -207,15 +202,9 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
     };
 
     // The shadow file, and a folder of shadows when what went was a folder of documents.
-    const removeShadow = async (relPath: string): Promise<boolean> => {
-        const shadow = await presenceOf(sidecarPathFor(deps.root, relPath));
-        const folder = join(derivedRoot, relPath);
-        const folderPresent = !(await presenceOf(folder)).gone;
+    const removeShadow = async (relPath: string): Promise<void> => {
         await rm(sidecarPathFor(deps.root, relPath), { force: true });
-        if (folderPresent) {
-            await rm(folder, { recursive: true, force: true });
-        }
-        return !shadow.gone || folderPresent;
+        await rm(join(derivedRoot, relPath), { recursive: true, force: true });
     };
 
     // One batch through fileq; a file it refused is remembered so it is not asked again until it changes.
@@ -248,6 +237,10 @@ export const createShadowKeeper = (deps: ShadowKeeperDeps): ShadowKeeper => {
             try {
                 await renderBatch(batch);
             } catch (error) {
+                if (!isMissingBinary(error)) {
+                    deps.logger.warn({ err: error, files: batch.length }, "shadow keeper: a batch's outcome could not be recorded; its files are tried again when they change");
+                    continue;
+                }
                 deps.logger.warn({ err: error }, "shadow keeper: fileq is not on PATH, so no document gets a shadow in the background");
                 stopped = true;
             }

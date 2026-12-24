@@ -1,5 +1,5 @@
-import { access } from "node:fs/promises";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { isPublicPath, isReferencePath, PUBLIC_DIR, REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { walkDirs } from "./dir-walk.js";
 
@@ -41,14 +41,7 @@ export const isValidRepoId = (id: string): boolean => {
     );
 };
 
-export const hasGitEntry = async (dir: string): Promise<boolean> => {
-    try {
-        await access(join(dir, ".git"));
-        return true;
-    } catch {
-        return false;
-    }
-};
+export const hasGitEntry = (dir: string): Promise<boolean> => pathExists(join(dir, ".git"));
 
 // Every repo under root, as sorted root-relative ids.
 export const discoverRepos = async (root: string): Promise<string[]> => {

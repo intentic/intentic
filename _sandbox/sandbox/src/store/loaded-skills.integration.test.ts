@@ -5,12 +5,10 @@ import { join } from "node:path";
 import { removeWorkspacePath, writeWorkspaceFile } from "../workspace/files/workspace-files.js";
 import {
     loadedSkillCatalog,
-    loadedSkillCatalogNote,
     skillCatalogNoteOf,
     loadedSkillDir,
     loadedSkillFile,
     removeLoadedSkill,
-    SKILL_CATALOG_NOTE_HEADER,
     LEGACY_ACCOUNT_SKILL_MARKER,
     skillWriterOf,
     type SkillFiles,
@@ -28,14 +26,15 @@ const FILES: SkillFiles = { write: writeWorkspaceFile, remove: removeWorkspacePa
 
 const SKILL = "---\nname: quill\ndescription: Draws quills. Use when asked for quills.\n---\n\nDraw a quill.\n";
 
-test("writing a skill lands the canonical file and Claude's one link to the tree without creating AGENTS.md", async () => {
+test("writing a skill lands the canonical file and Claude's one link to the tree and never touches AGENTS.md", async () => {
     const root = mkdtempSync(join(tmpdir(), "loaded-skills-"));
+    await writeFile(join(root, "AGENTS.md"), "# My rules\n");
     await writeLoadedSkill(FILES, root, "quill", SKILL, "owner");
 
     expect(await readFile(loadedSkillFile(root, "quill"), "utf8")).toBe(SKILL);
     expect(await readlink(join(root, ".claude", "skills"))).toBe("../.agents/skills");
     expect(await readFile(join(root, ".claude", "skills", "quill", "SKILL.md"), "utf8")).toBe(SKILL);
-    await expect(stat(join(root, "AGENTS.md"))).rejects.toThrow();
+    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe("# My rules\n");
 });
 
 test("a skill written as it already stands is left alone, and one that differs is written", async () => {
@@ -57,58 +56,19 @@ test("a skill written as it already stands is left alone, and one that differs i
     expect(await readFile(loadedSkillFile(root, "quill"), "utf8")).toBe(stampSkill(SKILL, "approvals"));
 });
 
-test("removing a skill clears both filesystem projections", async () => {
-    const root = mkdtempSync(join(tmpdir(), "loaded-skills-"));
-    await writeLoadedSkill(FILES, root, "quill", SKILL, "owner");
-    await removeLoadedSkill(FILES, root, "quill");
-
-    await expect(stat(loadedSkillDir(root, "quill"))).rejects.toThrow();
-    await expect(lstat(join(root, ".claude", "skills", "quill"))).rejects.toThrow();
-    await expect(stat(join(root, "AGENTS.md"))).rejects.toThrow();
-});
-
-test("converging leaves a user-authored AGENTS.md byte-intact", async () => {
-    const root = mkdtempSync(join(tmpdir(), "loaded-skills-"));
-    const user = "# My rules\n\nAlways be brief.\n";
-    await writeFile(join(root, "AGENTS.md"), user);
-
-    await writeLoadedSkill(FILES, root, "quill", SKILL, "owner");
-    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(user);
-});
-
-test("the prompt catalogue lists every skill name-ordered and reflects rewrites", async () => {
-    const root = mkdtempSync(join(tmpdir(), "loaded-skills-"));
-    await writeLoadedSkill(FILES, root, "zebra", "---\nname: zebra\ndescription: Z.\n---\n\nZ.\n", "owner");
-    await writeLoadedSkill(FILES, root, "apple", "---\nname: apple\ndescription: A.\n---\n\nA.\n", "owner");
-    await writeLoadedSkill(FILES, root, "apple", "---\nname: apple\ndescription: A2.\n---\n\nA.\n", "owner");
-
-    const catalogue = await loadedSkillCatalogNote(root, "/visible/worktree");
-    expect(catalogue).toBe(
-        [
-            SKILL_CATALOG_NOTE_HEADER,
-            "",
-            "One folder per connected tool, account, or workflow is available below. When a task matches a",
-            "description, read that skill's SKILL.md before improvising: it carries the exact commands, endpoints,",
-            "and rules. Read it at the path shown, with your file tool: a skill tool of your runtime's own may not",
-            "list these, and that does not mean the skill is missing.",
-            "",
-            "- **apple**, A2. → `/visible/worktree/.agents/skills/apple/SKILL.md`",
-            "- **zebra**, Z. → `/visible/worktree/.agents/skills/zebra/SKILL.md`",
-        ].join("\n"),
-    );
-});
-
 // A withheld account's skill stays on disk; offered in the catalogue, it reads as an invitation (2026-10-25: an X-only
 // role was offered `chrome` and asked the owner's own browser for x.com).
-test("the prompt catalogue leaves out the skills the turn may not use, and says nothing when none is left", async () => {
+test("the prompt catalogue is name-ordered at the agent's own paths, without the skills the turn may not use", async () => {
     const root = mkdtempSync(join(tmpdir(), "loaded-skills-"));
-    await writeLoadedSkill(FILES, root, "x", "---\nname: x\ndescription: X.\n---\n\nX.\n", "owner");
+    await writeLoadedSkill(FILES, root, "zebra", "---\nname: zebra\ndescription: Z.\n---\n\nZ.\n", "owner");
     await writeLoadedSkill(FILES, root, "chrome", "---\nname: chrome\ndescription: Own browser.\n---\n\nC.\n", "owner");
+    await writeLoadedSkill(FILES, root, "apple", "---\nname: apple\ndescription: A.\n---\n\nA.\n", "owner");
     const skills = await loadedSkillCatalog(root, "/w");
-    const note = skillCatalogNoteOf(skills, new Set(["chrome"]));
-    expect(note).toContain("- **x**, X.");
-    expect(note).not.toContain("chrome");
-    expect(skillCatalogNoteOf(skills, new Set(["chrome", "x"]))).toBeUndefined();
+    expect(skillCatalogNoteOf(skills, new Set(["chrome"]))?.split("\n").filter((line) => line.startsWith("- "))).toEqual([
+        "- **apple**, A. → `/w/.agents/skills/apple/SKILL.md`",
+        "- **zebra**, Z. → `/w/.agents/skills/zebra/SKILL.md`",
+    ]);
+    expect(skillCatalogNoteOf(skills, new Set(["apple", "chrome", "zebra"]))).toBeUndefined();
 });
 
 // The layout before the single link: a `.claude/skills` directory of per-skill links, and the owner's own folders.

@@ -1,8 +1,9 @@
-import { createWriteStream } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { constants, createWriteStream } from "node:fs";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { pathExists, stagingOf } from "@intentic/base/fs";
 import { nodeStream } from "@intentic/base/web-stream";
 
 // Only bounds a single upload/archive against filling disk; higher than MAX_RAW_BYTES since nothing buffers.
@@ -23,7 +24,8 @@ export const writeWorkspaceFileStream = async (absPath: string, body: ReadableSt
 };
 
 // Pipes a Node readable to absPath, throwing UploadTooLargeError and removing the partial file once written bytes pass
-// remaining().
+// remaining(). Over a file already there it lands beside it first and is copied in once whole, so a body cut off mid-way
+// (a dropped connection, one over the cap) leaves that file as it was; the copy keeps its mode, owner and links.
 // The archive extractor passes a shrinking budget so the cap spans the whole tar, not each entry.
 export const writeStreamCounted = async (source: Readable, absPath: string, remaining: () => number, offset = 0): Promise<number> => {
     let written = 0;
@@ -37,15 +39,25 @@ export const writeStreamCounted = async (source: Readable, absPath: string, rema
             cb(undefined, chunk);
         },
     });
+    // A later part of a split upload writes in place, since part 0 already created the file, and keeps it when it fails:
+    // a retry resends from part 0 and overwrites it.
+    if (offset > 0) {
+        await pipeline(source, counter, createWriteStream(absPath, { flags: "r+", start: offset }));
+        return written;
+    }
+    const replacing = await pathExists(absPath);
+    const target = replacing ? stagingOf(absPath) : absPath;
     try {
-        // offset > 0 is a later part of a split upload; writes in place since part 0 already created the file.
-        await pipeline(source, counter, createWriteStream(absPath, offset > 0 ? { flags: "r+", start: offset } : {}));
-    } catch (error) {
-        // A failed later part keeps the file; a retry resends from part 0 and overwrites it.
-        if (offset === 0) {
-            await rm(absPath, { force: true });
+        await pipeline(source, counter, createWriteStream(target));
+        if (replacing) {
+            await copyFile(target, absPath, constants.COPYFILE_FICLONE);
         }
+    } catch (error) {
+        await rm(target, { force: true });
         throw error;
+    }
+    if (replacing) {
+        await rm(target, { force: true });
     }
     return written;
 };

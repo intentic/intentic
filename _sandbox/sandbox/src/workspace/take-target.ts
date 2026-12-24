@@ -1,5 +1,5 @@
-import { access } from "node:fs/promises";
 import { join } from "node:path";
+import { pathExists } from "@intentic/base/fs";
 import { ORPCError } from "@orpc/server";
 import type { Caller } from "../auth/auth.js";
 import { callerEditFence } from "../areas/area-scope.js";
@@ -27,9 +27,7 @@ export const takeTarget = async (
         throw new ORPCError("FORBIDDEN", { message: "outside your access to this workspace" });
     }
     for (const name of names) {
-        // allow(silent-catch): a file that cannot be reached is one that is not there, which is what this asks.
-        const there = await access(join(resolved.path, name)).then(() => true, () => false);
-        if (there) {
+        if (await pathExists(join(resolved.path, name))) {
             throw new ORPCError("CONFLICT", { message: `${dest} already holds ${name}: take it into another folder` });
         }
     }

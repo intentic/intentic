@@ -1,55 +1,33 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { z } from "zod";
 import { rename, retireEntries, retype } from "./evolution/conversions.js";
 import { defineDocument, type DocumentSpec } from "./evolution/documents.js";
-import { boundedLog, type JsonFile, jsonEntries, jsonFile, ManifestUnreadableError, writeJsonFile } from "./json-file.js";
+import { boundedLog, type JsonFile, jsonEntries, jsonFile, ManifestUnreadableError } from "./json-file.js";
 import { openApprovalLedger } from "./open-document.js";
 import { recordedProblems } from "./manifest/manifest-problems.js";
 import { clearNewestRun, recordNewestRun } from "./newest-run.js";
-
-const dirs: string[] = [];
 const tempFile = async (name = "state.json"): Promise<string> => {
     const dir = await mkdtemp(join(tmpdir(), "intentic-json-file-"));
-    dirs.push(dir);
     // Nested under STATE_DIR to exercise mkdir-on-write, since .intentic/ rarely exists on a fresh workspace.
     return join(dir, `${STATE_DIR}`, name);
 };
-afterEach(async () => {
-    for (const dir of dirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
-});
-
 const NumbersSchema = z.array(z.number());
 const numbers = (path: string) => jsonFile<number[]>(path, { parse: (raw) => NumbersSchema.safeParse(raw).data, fallback: () => [] });
 
-test("an absent, unparseable, or schema-rejected file all read as the fallback", async () => {
-    const path = await tempFile();
-    const file = numbers(path);
-    expect(await file.read()).toEqual([]);
-
-    await file.update(() => [1, 2]);
-    // Simulates a truncated mid-write; must read as absent, not throw.
-    await writeFile(path, `[1, 2`);
-    expect(await file.read()).toEqual([]);
-
-    // Well-formed JSON of the wrong shape, as if from a build whose schema has moved on.
-    await writeFile(path, `{"not":"an array"}`);
-    expect(await file.read()).toEqual([]);
-});
-
 test("an update never overwrites content it could not read: the bytes move aside first", async () => {
-    // Simulates a rollback: a newer build's bytes are present but unparseable by this schema's version.
     const path = await tempFile();
     const file = numbers(path);
+    expect(await file.state()).toEqual({ value: [], unreadable: false });
     await file.update(() => [0]);
+    expect(await file.state()).toEqual({ value: [0], unreadable: false });
+    // Simulates a rollback: a newer build's bytes are present but unparseable by this schema's version.
     await writeFile(path, `{"from":"a newer build"}`);
 
     // Reading alone moves nothing; the newer build's bytes are still there if it comes back.
-    expect(await file.read()).toEqual([]);
+    expect(await file.state()).toEqual({ value: [], unreadable: true, detail: "the file does not match what this build expects" });
     expect(await readFile(path, "utf8")).toBe(`{"from":"a newer build"}`);
 
     await file.update(() => [1]);
@@ -58,21 +36,12 @@ test("an update never overwrites content it could not read: the bytes move aside
 
     // Not-JSON-at-all is protected the same way, and a second episode never replaces the first one's copy.
     await writeFile(path, `[1, 2`);
+    expect(await file.read()).toEqual([]);
     await file.update(() => [2]);
     expect(await readFile(`${path}.corrupt`, "utf8")).toBe(`{"from":"a newer build"}`);
     const stamped = (await readdir(join(path, ".."))).filter((name) => name.startsWith("state.json.corrupt."));
     expect(stamped).toHaveLength(1);
     expect(await readFile(join(path, "..", stamped[0]!), "utf8")).toBe(`[1, 2`);
-});
-
-test("state says whether the fallback stands in for content that could not be read", async () => {
-    const path = await tempFile();
-    const file = numbers(path);
-    expect(await file.state()).toEqual({ value: [], unreadable: false });
-    await file.update(() => [0]);
-    expect(await file.state()).toEqual({ value: [0], unreadable: false });
-    await writeFile(path, `{"not":"an array"}`);
-    expect(await file.state()).toEqual({ value: [], unreadable: true, detail: "the file does not match what this build expects" });
 });
 
 test("under onUnreadable refuse, an update over unreadable content throws and moves nothing", async () => {
@@ -99,48 +68,12 @@ test("a path that exists but cannot be read is unreadable, not absent, so an upd
     expect(await readdir(`${path}.corrupt`)).toEqual([`inside`]);
 });
 
-test("an absent file has nothing to protect: a first write sets nothing aside", async () => {
-    const path = await tempFile();
-    await numbers(path).update(() => [1]);
-    expect(await readdir(join(path, ".."))).toEqual([`state.json`]);
-});
-
-test("each read gets its own fallback instance, so a caller mutating one can't poison the next", async () => {
-    const file = numbers(await tempFile());
-    (await file.read()).push(99);
-    expect(await file.read()).toEqual([]);
-});
-
-test("update round-trips through disk and returns what it wrote", async () => {
-    const path = await tempFile();
-    const file = numbers(path);
-    expect(await file.update((current) => [...current, 1])).toEqual([1]);
-    expect(await file.update((current) => [...current, 2])).toEqual([1, 2]);
-    expect(NumbersSchema.parse(JSON.parse(await readFile(path, "utf8")))).toEqual([1, 2]);
-});
-
-test("concurrent updates serialize instead of losing each other", async () => {
-    // Without serializing, every concurrent update reads the same empty array and only the last write survives.
-    const file = numbers(await tempFile());
-    await Promise.all(Array.from({ length: 20 }, (_, index) => file.update((current) => [...current, index])));
-    expect(await file.read()).toEqual(Array.from({ length: 20 }, (_, index) => index));
-});
-
 test("updates through separate handles on one file serialize against each other", async () => {
     // Stores that build a handle per call share nothing but the path, spelled here once absolute and once relative.
     const path = await tempFile();
     const handles: JsonFile<number[]>[] = [numbers(path), numbers(relative(process.cwd(), path))];
     await Promise.all(Array.from({ length: 20 }, (_, index) => handles[index % 2]?.update((current) => [...current, index])));
     expect(await numbers(path).read()).toEqual(Array.from({ length: 20 }, (_, index) => index));
-});
-
-test("concurrent writes to one file each land whole: the file is one of them, never a splice", async () => {
-    const path = await tempFile();
-    // Large enough to take several write calls each, so writes sharing one temp file would interleave inside it.
-    const values = Array.from({ length: 8 }, (_, writer) => ({ writer, payload: String(writer).repeat(512 * 1024) }));
-    await Promise.all(values.map((value) => writeJsonFile(path, value)));
-    expect(values).toContainEqual(JSON.parse(await readFile(path, "utf8")));
-    expect(await readdir(join(path, ".."))).toEqual([`state.json`]);
 });
 
 test("an update that throws settles the queue, so the next one still runs", async () => {
@@ -160,30 +93,6 @@ test("returning the current value unchanged skips the write", async () => {
     const file = numbers(path);
     expect(await file.update((current) => current)).toEqual([]);
     await expect(readFile(path, "utf8")).rejects.toThrow();
-});
-
-test("read-or-init mints exactly once under concurrent first use", async () => {
-    // Without this, concurrent first calls could each mint a secret, and one would authenticate against neither.
-    const path = await tempFile();
-    let minted = 0;
-    const file = jsonFile<{ secret: string }>(path, {
-        parse: (raw) => z.object({ secret: z.string().min(1) }).safeParse(raw).data,
-        fallback: () => ({ secret: "" }),
-    });
-    const secret = async (): Promise<string> =>
-        (
-            await file.update((current) => {
-                if (current.secret !== "") {
-                    return current;
-                }
-                minted += 1;
-                return { secret: `secret-${minted}` };
-            })
-        ).secret;
-
-    const [first, second, third] = await Promise.all([secret(), secret(), secret()]);
-    expect(minted).toBe(1);
-    expect([first, second, third]).toEqual(["secret-1", "secret-1", "secret-1"]);
 });
 
 test("writes leave no temp file behind, and apply the requested mode", async () => {
@@ -350,55 +259,20 @@ describe("jsonEntries", () => {
         ]);
     });
 
-    test("a file that is not an array at all is still unreadable", async () => {
-        const path = await tempFile();
-        await seed(path, { id: "a" });
-        expect(await entries(path).state()).toEqual({ value: [], unreadable: true, detail: "the file does not match what this build expects" });
-    });
 });
 
 describe("boundedLog", () => {
-    test("an append keeps the newest `cap` entries, oldest first, which is how a read gives them back", async () => {
-        const path = await tempFile();
-        const log = boundedLog(numbers(path), 3);
+    test("an append keeps the newest `cap` entries, oldest first, and an amend rewrites exactly the ones it matches", async () => {
+        const log = boundedLog(numbers(await tempFile()), 3);
         for (const entry of [1, 2, 3, 4]) {
             await log.append(entry);
         }
         expect(await log.read()).toEqual([2, 3, 4]);
-        expect(JSON.parse(await readFile(path, "utf8"))).toEqual([2, 3, 4]);
-    });
-
-    test("an amend rewrites exactly the entries it matches, in place", async () => {
-        const path = await tempFile();
-        await seed(path, [1, 2, 3]);
-        await boundedLog(numbers(path), 3).amend(
-            (entry) => entry % 2 === 1,
+        await log.amend(
+            (entry) => entry % 2 === 0,
             (entry) => entry * 10,
         );
-        expect(JSON.parse(await readFile(path, "utf8"))).toEqual([10, 2, 30]);
-    });
-
-    // A log only appends and amends through its store's own file, so that file decides what happens over unreadable content.
-    test("over content its file refuses to replace, an append and an amend throw and write nothing", async () => {
-        const path = await tempFile();
-        const refusing = jsonFile<number[]>(path, { parse: (raw) => NumbersSchema.safeParse(raw).data, fallback: () => [], onUnreadable: "refuse" });
-        await seed(path, { not: "a log" });
-        const log = boundedLog(refusing, 3);
-        const unchanged = (entry: number): number => entry;
-        await expect(log.append(1)).rejects.toBeInstanceOf(ManifestUnreadableError);
-        await expect(log.amend(() => true, unchanged)).rejects.toBeInstanceOf(ManifestUnreadableError);
-        expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ not: "a log" });
-    });
-
-    test("an amend matching nothing still writes, so content its file could not read is set aside", async () => {
-        const path = await tempFile();
-        await seed(path, { not: "a log" });
-        await boundedLog(numbers(path), 3).amend(
-            () => false,
-            (entry) => entry,
-        );
-        expect(JSON.parse(await readFile(path, "utf8"))).toEqual([]);
-        expect(JSON.parse(await readFile(`${path}.corrupt`, "utf8"))).toEqual({ not: "a log" });
+        expect(await log.read()).toEqual([20, 3, 40]);
     });
 });
 

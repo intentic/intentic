@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceTreeDelta } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
@@ -37,12 +37,13 @@ test("a write becomes a delta, and the tree it leaves is the walk's", async () =
         expect(residentWorkspaceTree(join(root, "elsewhere"))).toBeUndefined();
     } finally {
         unsubscribe();
-        await stop().finally(() => rmSync(root, { recursive: true, force: true }));
+        await stop();
     }
 });
 
 test("the daemon's own write is re-listed when told, without waiting on the watcher, and announced once", async () => {
     const root = workspace();
+    mkdirSync(join(root, "other"));
     const stop = startWorkspaceWatch(root, log);
     const deltas: WorkspaceTreeDelta[] = [];
     const unsubscribe = subscribeTreeChanges((delta) => deltas.push(delta));
@@ -53,15 +54,15 @@ test("the daemon's own write is re-listed when told, without waiting on the watc
         await residentTreeWritten([join(root, "pasted.md")]);
         expect(deltas.filter((delta) => lists(delta, "pasted.md"))).toHaveLength(1);
         expect((await residentWorkspaceTree(root)!).tree.map((entry) => entry.name)).toContain("pasted.md");
-        // The watcher's batch for the same write finds nothing left to move.
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        expect(deltas.filter((delta) => lists(delta, "pasted.md"))).toHaveLength(1);
         // Nothing outside the watched root, and nothing at all for the root itself.
         await residentTreeWritten([join(tmpdir(), "elsewhere.md"), root]);
+        // The watcher's own batch for the same write, come by the time a later write elsewhere has: nothing left to move.
+        writeFileSync(join(root, "other", "late.md"), "x");
+        await waitFor(() => expect(deltas.some((delta) => lists(delta, "other/late.md"))).toBe(true), { timeout: 10_000 });
         expect(deltas.filter((delta) => lists(delta, "pasted.md"))).toHaveLength(1);
     } finally {
         unsubscribe();
-        await stop().finally(() => rmSync(root, { recursive: true, force: true }));
+        await stop();
     }
 });
 
@@ -78,6 +79,6 @@ test("a stop before arming is awaited, and stopping again leaves a replacement a
         await firstStop();
         expect(await residentWorkspaceTree(root)).toEqual(view);
     } finally {
-        await stop().finally(() => rmSync(root, { recursive: true, force: true }));
+        await stop();
     }
 });

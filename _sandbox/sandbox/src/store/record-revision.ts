@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { JsonValue } from "@intentic/base/json";
 import type { z } from "zod";
+import { canonical } from "./evolution/absent-keys.js";
 
 // THE REVISION A WHOLE-RECORD WRITE IS CHECKED AGAINST (sandbox-contract schemas/revisions.ts). A role, an area, a
 // person's row and an automation are taken whole, and a screen writing one back from a copy it read earlier would take
@@ -11,30 +12,12 @@ import type { z } from "zod";
 // a route's write does. Taken over the record as the store's schema reads it, keys sorted and absent fields absent, so
 // two spellings of one record are one revision and a key this build does not know moves none.
 
-type JsonObject = { readonly [key: string]: JsonValue };
-const isJsonObject = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
-
-// A JSON value with every object's keys sorted, so two spellings of one record hash alike.
-const sorted = (value: JsonValue): JsonValue => {
-    if (Array.isArray(value)) {
-        return value.map(sorted);
-    }
-    if (!isJsonObject(value)) {
-        return value;
-    }
-    return Object.fromEntries(
-        Object.keys(value)
-            .toSorted()
-            .map((key) => [key, sorted(value[key] ?? null)]),
-    );
-};
-
 /** The revision `record` is stored at, the record as the store's schema reads it. */
 export const revisionOf = <Stored>(record: Stored): string => {
     // Through JSON once, so a member holding undefined reads as the absent field it is on disk.
     // SAFETY: a parsed record of plain values, so its JSON round trip is a JsonValue by construction.
     const plain = JSON.parse(JSON.stringify(record)) as JsonValue;
-    return createHash("sha256").update(JSON.stringify(sorted(plain))).digest("base64url").slice(0, 22);
+    return createHash("sha256").update(JSON.stringify(canonical(plain))).digest("base64url").slice(0, 22);
 };
 
 /** A write made from `base` refused because the record has moved since: `current` is how it stands now, absent when removed. */

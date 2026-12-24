@@ -10,7 +10,7 @@ import { z } from "zod";
 export type TestRunner = "script" | "bun" | "vitest";
 
 // The command each runner is started with.
-export const TEST_COMMANDS = { script: "pnpm test", bun: "bun test", vitest: "pnpm vitest run" } as const satisfies Record<TestRunner, string>;
+const TEST_COMMANDS = { script: "pnpm test", bun: "bun test", vitest: "pnpm vitest run" } as const satisfies Record<TestRunner, string>;
 
 // A text file's contents, or undefined when it is not there; any other failed read is not an answer and is thrown.
 const textOf = (path: string): string | undefined => {

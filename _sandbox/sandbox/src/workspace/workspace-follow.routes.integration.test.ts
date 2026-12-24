@@ -1,5 +1,3 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
@@ -10,6 +8,7 @@ import { conversationEntry, isolatedAgent } from "../conversations/registry/agen
 import { errorCode, proven } from "../harness/route-client.testing.js";
 import { memoryAreasStore } from "../harness/route-stores.testing.js";
 import { createLogger } from "../logger.js";
+import { diskTree } from "./disk-tree.testing.js";
 import { checkoutFollow, closeCheckoutFollow, FOLLOW_LEASE_MS } from "./watch/checkout-follow.js";
 import { createWorkspaceFollowRoutes } from "./workspace-follow.routes.js";
 
@@ -42,16 +41,12 @@ const owner: OrpcContext = { headers: new Headers(), method: "POST", url: "/work
 const as = (identity: NonNullable<OrpcContext["identity"]>): OrpcContext => ({ ...owner, identity });
 
 beforeEach(async () => {
-    base = await mkdtemp(join(tmpdir(), "follow-routes-"));
+    base = await diskTree({ "work/": "", "worktrees/c-1/docs/": "", "worktrees/c-1/support/": "" });
     worktrees = join(base, "worktrees");
-    await mkdir(join(base, "work"), { recursive: true });
-    await mkdir(join(worktrees, "c-1", "docs"), { recursive: true });
-    await mkdir(join(worktrees, "c-1", "support"), { recursive: true });
 });
 
-afterEach(async () => {
+afterEach(() => {
     closeCheckoutFollow();
-    await rm(base, { recursive: true, force: true });
 });
 
 test("the folders of a conversation's own files are watched for one lease", async () => {

@@ -1,4 +1,3 @@
-import { parseEnv } from "node:util";
 import { CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { parse as parseYaml } from "yaml";
 import {
@@ -7,14 +6,18 @@ import {
     asString,
     automationPlanner,
     clipped,
-    entryId,
+    cronFileJobs,
+    entriesByName,
+    envName,
     type Files,
     idPool,
     localhost,
+    planLooseNotes,
     planMcpEntry,
     planSkillFiles,
     type PlannedItem,
     PROVIDER_HINTS,
+    readEnv,
     secretPlanner,
     type SourcePlan,
     text,
@@ -46,13 +49,12 @@ export const hermesAuthKeys = (
 ): { readonly keys: readonly { readonly provider: string; readonly key: string }[]; readonly oauth: readonly string[] } | undefined => {
     const json = parseJsonOr(raw, undefined);
     if (json === undefined) {
-        // Not JSON is the answer itself, which the plan words as a refused line.
         return undefined;
     }
     const parsed = asRecord(json) ?? {};
     const keys: { provider: string; key: string }[] = [];
     const oauth: string[] = [];
-    for (const [provider, entry] of Object.entries(asRecord(parsed["providers"]) ?? parsed).toSorted(([left], [right]) => left.localeCompare(right))) {
+    for (const [provider, entry] of entriesByName(asRecord(parsed["providers"]) ?? parsed)) {
         const record = asRecord(entry);
         const key = asString(record?.["api_key"]);
         if (key !== undefined) {
@@ -76,7 +78,7 @@ const planAuthKeys = (raw: string | undefined, secrets: ReturnType<typeof secret
         return;
     }
     for (const entry of auth.keys) {
-        secrets.plan(`${entry.provider.toUpperCase().replaceAll(/[^A-Z0-9]+/g, "_")}_API_KEY`, entry.key, "auth.json");
+        secrets.plan(`${envName(entry.provider)}_API_KEY`, entry.key, "auth.json");
     }
     for (const provider of auth.oauth) {
         refused.push(`auth.json: ${provider} OAuth tokens (bound to that install, sign in fresh here)`);
@@ -100,10 +102,7 @@ export const planHermes = (files: Files): SourcePlan => {
             return {};
         }
     })();
-    const env = ((): Record<string, string> => {
-        const raw = text(files, ".env");
-        return raw === undefined ? {} : ({ ...parseEnv(raw) } as Record<string, string>);
-    })();
+    const env = readEnv(files);
 
     // Memory: SOUL.md, AGENTS.md, and the memories folder, each its own fence so each re-imports independently.
     const soul = text(files, "SOUL.md");
@@ -160,19 +159,19 @@ export const planHermes = (files: Files): SourcePlan => {
 
     // Secrets: .env keys, plus any plain api_key entries in auth.json.
     const secrets = secretPlanner(planned, refused, ["HERMES_", "TERMINAL_"]);
-    for (const [key, value] of Object.entries(env).toSorted(([left], [right]) => left.localeCompare(right))) {
-        secrets.plan(key, value, ".env");
+    for (const [key, value] of entriesByName(env)) {
+        secrets.plan(key, String(value), ".env");
     }
     planAuthKeys(text(files, "auth.json"), secrets, refused);
 
     // MCP servers: URL-served ones become mcp capabilities; command-run ones cannot cross.
     const capabilityId = idPool();
-    for (const [name, entry] of Object.entries(asRecord(config["mcp_servers"]) ?? {}).toSorted(([left], [right]) => left.localeCompare(right))) {
+    for (const [name, entry] of entriesByName(config["mcp_servers"])) {
         planMcpEntry(name, asRecord(entry), `config.yaml: mcp_servers.${name}`, capabilityId, { planned, refused, needsAction });
     }
 
     // Custom providers: anything with a base_url becomes a model endpoint capability.
-    for (const [name, entry] of Object.entries(asRecord(config["providers"]) ?? {}).toSorted(([left], [right]) => left.localeCompare(right))) {
+    for (const [name, entry] of entriesByName(config["providers"])) {
         const provider = asRecord(entry);
         const baseUrl = asString(provider?.["base_url"]);
         if (baseUrl === undefined) {
@@ -180,15 +179,15 @@ export const planHermes = (files: Files): SourcePlan => {
             continue;
         }
         const keyEnv = asString(provider?.["api_key_env"]);
-        const apiKey = keyEnv === undefined ? undefined : env[keyEnv];
-        const id = capabilityId(entryId(name));
+        const apiKey = keyEnv === undefined ? undefined : asString(env[keyEnv]);
+        const id = capabilityId(name);
         const capability = CapabilitySchema.safeParse({
             id,
             kind: "endpoint",
             config: {
                 baseUrl,
                 protocol: asString(provider?.["type"]) === "anthropic" ? "anthropic" : "openai",
-                ...(apiKey === undefined || apiKey === "" ? {} : { apiKey }),
+                ...(apiKey === undefined ? {} : { apiKey }),
             },
         });
         if (!capability.success) {
@@ -203,9 +202,9 @@ export const planHermes = (files: Files): SourcePlan => {
                 label: `Model endpoint, ${name}`,
                 detail: local ? `${baseUrl}, that address points at your old machine, not here.` : baseUrl,
                 recommended: !local,
-                secrets: apiKey === undefined || apiKey === "" ? [] : [`${id}/apiKey`],
+                secrets: apiKey === undefined ? [] : [`${id}/apiKey`],
             },
-            apply: { target: "capability", capability: capability.data, secretFields: apiKey === undefined || apiKey === "" ? [] : ["apiKey"] },
+            apply: { target: "capability", capability: capability.data, secretFields: apiKey === undefined ? [] : ["apiKey"] },
         });
     }
 
@@ -221,45 +220,11 @@ export const planHermes = (files: Files): SourcePlan => {
             }
         }
     }
-    for (const path of [...files.keys()].filter((candidate) => candidate.startsWith("cron/") && candidate.endsWith(".json")).toSorted()) {
-        const parsed = ((): unknown => {
-            try {
-                return JSON.parse(text(files, path) ?? "");
-            } catch {
-                refused.push(`${path} (not readable as JSON)`);
-                return undefined;
-            }
-        })();
-        const jobs = asArray(parsed) ?? asArray(asRecord(parsed)?.["jobs"]) ?? (asRecord(parsed) === undefined ? [] : [parsed]);
-        for (const [index, job] of jobs.entries()) {
-            const record = asRecord(job);
-            if (record !== undefined) {
-                planCron(`${path.slice("cron/".length, -".json".length)}${jobs.length > 1 ? `-${index + 1}` : ""}`, record, path);
-            }
-        }
+    for (const { path, index, count, job } of cronFileJobs(files, refused)) {
+        planCron(`${path.slice("cron/".length, -".json".length)}${count > 1 ? `-${index + 1}` : ""}`, job, path);
     }
 
-    // Loose root-level notes are kept under imports/ as the agent's reference pile.
-    for (const path of [...files.keys()].filter((candidate) => candidate.endsWith(".md") && !candidate.includes("/")).toSorted()) {
-        if (path === "SOUL.md" || path === "AGENTS.md") {
-            continue;
-        }
-        const content = files.get(path);
-        if (content === undefined || content.toString("utf8").trim() === "") {
-            continue;
-        }
-        planned.push({
-            item: {
-                id: `file:${path}`,
-                group: "files",
-                label: `Note, ${path}`,
-                detail: `Lands in imports/hermes/${path}.`,
-                recommended: true,
-                secrets: [],
-            },
-            apply: { target: "file", files: [{ relPath: `imports/hermes/${path}`, content }] },
-        });
-    }
+    planned.push(...planLooseNotes(files, "", "hermes", ["SOUL.md", "AGENTS.md"]));
 
     // What is known not to move automatically: channels to reconnect, the model to pick.
     const PLATFORM_TOKENS: Record<string, string> = {
@@ -268,7 +233,7 @@ export const planHermes = (files: Files): SourcePlan => {
         slack: "SLACK_BOT_TOKEN",
         whatsapp: "TWILIO_AUTH_TOKEN",
     };
-    for (const [name, entry] of Object.entries(asRecord(config["platforms"]) ?? {}).toSorted(([left], [right]) => left.localeCompare(right))) {
+    for (const [name, entry] of entriesByName(config["platforms"])) {
         if (asRecord(entry)?.["enabled"] !== true) {
             continue;
         }

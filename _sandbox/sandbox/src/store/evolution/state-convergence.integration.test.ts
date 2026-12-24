@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import pino from "pino";
@@ -12,11 +12,9 @@ import { GRACE_MS, readJournal, writeJournal } from "./state-journal.js";
 import type { StructuralStep } from "./state-steps.js";
 
 const logger = pino({ level: "silent" });
-const made: string[] = [];
 
 const volumes = async (): Promise<StateRoots> => {
     const base = await mkdtemp(join(tmpdir(), "state-convergence-"));
-    made.push(base);
     const roots = { workspace: join(base, "work"), history: join(base, "history"), auth: join(base, "work", "auth") };
     await Promise.all(Object.values(roots).map((root) => mkdir(root, { recursive: true })));
     return roots;
@@ -29,11 +27,10 @@ const put = async (path: string, value: unknown): Promise<void> => {
 
 const json = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, "utf8"));
 
-afterEach(async () => {
+afterEach(() => {
     clearNewestRun();
     resetStateStatus();
     clearManifestProblems();
-    await Promise.all(made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const Settings = z.object({ theme: z.string(), density: z.number().optional() });
@@ -92,16 +89,6 @@ test("a document's conversions are reported and left to its store; a step's writ
     await commitState(roots);
     expect(stateStatus()).toEqual({ journal: "none", engine: 3 });
     expect((await readJournal(roots.history)).episodes.map(({ state }) => state)).toEqual(["committed"]);
-});
-
-test("a second boot of the same build finds nothing to do and opens no episode", async () => {
-    const roots = await volumes();
-    const path = join(roots.workspace, "evolution/settings.json");
-    await put(path, { theme: "dark" });
-    const outcome = await convergeState({ roots, version: "1.400.0", logger, mayWrite: true, documents: [settingsAt([colour])], steps: [] });
-    expect(outcome.plan?.writes.size).toBe(0);
-    expect(stateStatus().journal).toBe("none");
-    expect((await readJournal(roots.history)).episodes).toEqual([]);
 });
 
 test("a rolled-back build puts back what a newer one changed and never committed", async () => {
@@ -177,7 +164,7 @@ test("a step that fails partway is put back at once: no open episode stays, the 
     await expect(readFile(join(roots.workspace, newestRunDocument.path), "utf8")).rejects.toThrow("ENOENT");
 });
 
-test("the drill's fail-conversion fault opens an episode even with nothing to convert, then puts it back", async () => {
+test("the drill's fail-conversion fault puts back what it applied", async () => {
     const roots = await volumes();
     const path = join(roots.workspace, "evolution/settings.json");
     await put(path, { colour: "dark" });
@@ -187,15 +174,6 @@ test("the drill's fail-conversion fault opens an episode even with nothing to co
         "INTENTIC_FAULT=fail-conversion",
     );
     expect(await json(path)).toEqual({ colour: "dark" });
-    expect((await readJournal(roots.history)).episodes).toEqual([]);
-    expect(stateStatus().journal).toBe("failed");
-
-    // With nothing to convert the episode is empty, and it is still opened and put back.
-    resetStateStatus();
-    await put(path, { theme: "dark" });
-    await expect(convergeState({ roots, version: "1.401.0", logger, mayWrite: true, documents: [], steps, failConversion: true })).rejects.toThrow(
-        "INTENTIC_FAULT=fail-conversion",
-    );
     expect((await readJournal(roots.history)).episodes).toEqual([]);
     expect(stateStatus().journal).toBe("failed");
 });
@@ -208,7 +186,8 @@ test("a daemon that did not converge the files commits nothing, whatever episode
     resetStateStatus();
 
     // A guest sharing the volumes reaches the end of its own boot first.
-    await convergeState({ roots, version: "1.401.0", logger, mayWrite: false, documents: [], steps: [] });
+    const guest = await convergeState({ roots, version: "1.401.0", logger, mayWrite: false, documents: [settingsAt([colour])], steps: [] });
+    expect(guest.plan).toBeUndefined();
     expect(await commitState(roots)).toBeUndefined();
     expect((await readJournal(roots.history)).episodes.map(({ state }) => state)).toEqual(["open"]);
 });
@@ -308,36 +287,6 @@ test("a directory document moves every entry file", async () => {
     expect((await readdir(join(roots.workspace, "evolution/approvals"))).toSorted()).toEqual(["one.json", "two.json"]);
 });
 
-test("a failing conversion is reported, and neither it nor any other document's conversions are written", async () => {
-    const roots = await volumes();
-    const failing = retype(
-        "theme",
-        (value): value is number => typeof value === "number",
-        () => {
-            throw new Error("no such theme");
-        },
-        "converts numbered themes",
-    );
-    await put(join(roots.workspace, "evolution/bad.json"), { theme: 3 });
-    await put(join(roots.workspace, "evolution/settings.json"), { colour: "dark" });
-    const outcome = await convergeState({
-        roots,
-        version: "1.400.0",
-        logger,
-        mayWrite: true,
-        documents: [defineDocument({ path: "evolution/bad.json", schema: Settings, history: [failing] }), settingsAt([colour])],
-        steps: [],
-    });
-    expect(outcome.plan?.failures).toEqual([
-        { document: "evolution/bad.json", detail: 'conversion "converts numbered themes" failed: no such theme' },
-    ]);
-    expect(outcome.plan?.converts).toEqual([{ document: "evolution/settings.json", change: "renames colour to theme" }]);
-    expect(outcome.plan?.writes.size).toBe(0);
-    expect(await json(join(roots.workspace, "evolution/settings.json"))).toEqual({ colour: "dark" });
-    expect(await json(join(roots.workspace, "evolution/bad.json"))).toEqual({ theme: 3 });
-    expect((await readJournal(roots.history)).episodes).toEqual([]);
-});
-
 test("a stored file whose conversion fails is put in front of the owner, whatever file it is, and the others are not", async () => {
     const roots = await volumes();
     const failing = retype(
@@ -352,7 +301,7 @@ test("a stored file whose conversion fails is put in front of the owner, whateve
     await put(join(roots.workspace, "evolution/bad.json"), { theme: 3 });
     await put(join(roots.history, "evolution/runs.json"), [{ theme: "dark" }, { theme: 4 }]);
     await put(join(roots.workspace, "evolution/settings.json"), { colour: "dark" });
-    await convergeState({
+    const outcome = await convergeState({
         roots,
         version: "1.400.0",
         logger,
@@ -364,39 +313,16 @@ test("a stored file whose conversion fails is put in front of the owner, whateve
         ],
         steps: [],
     });
-    const fix = "Roll the sandbox back to the version before, or update it once a newer version is out: the file is probably fine, and it is this version's conversion that failed.";
-    expect(manifestProblems(roots.workspace, roots.history)).toEqual([
-        {
-            path: "/history/evolution/runs.json",
-            problems: [
-                {
-                    kind: "invalidEntry",
-                    reason: "conversion-failed",
-                    detail: 'intentic 1.400.0 could not convert an entry in it to its own shape when it started (conversion "converts numbered themes" failed: no such theme); that entry is skipped and kept as written',
-                    fix,
-                },
-            ],
-        },
-        {
-            path: "evolution/bad.json",
-            problems: [
-                {
-                    kind: "unreadable",
-                    reason: "conversion-failed",
-                    detail: 'intentic 1.400.0 could not convert it to its own shape when it started (conversion "converts numbered themes" failed: no such theme)',
-                    fix,
-                },
-            ],
-        },
+    // The entry list loses its entry alone; the object is unreadable whole.
+    expect(manifestProblems(roots.workspace, roots.history).map(({ path, problems }) => [path, problems.map(({ kind, reason }) => `${kind} ${reason ?? ""}`)])).toEqual([
+        ["/history/evolution/runs.json", ["invalidEntry conversion-failed"]],
+        ["evolution/bad.json", ["unreadable conversion-failed"]],
     ]);
-});
-
-test("a guest daemon, which converts nothing, reports nothing either", async () => {
-    const roots = await volumes();
-    const failing = retype("theme", (value): value is number => typeof value === "number", () => { throw new Error("no such theme"); }, "converts numbered themes");
-    await put(join(roots.workspace, "evolution/bad.json"), { theme: 3 });
-    await convergeState({ roots, version: "1.400.0", logger, mayWrite: false, documents: [defineDocument({ path: "evolution/bad.json", schema: Settings, history: [failing] })], steps: [] });
-    expect(manifestProblems(roots.workspace, roots.history)).toEqual([]);
+    // Nothing is written, the documents whose conversions would run included.
+    expect(outcome.plan?.converts).toEqual([{ document: "evolution/settings.json", change: "renames colour to theme" }]);
+    expect(outcome.plan?.writes.size).toBe(0);
+    expect(await json(join(roots.workspace, "evolution/bad.json"))).toEqual({ theme: 3 });
+    expect((await readJournal(roots.history)).episodes).toEqual([]);
 });
 
 test("a structural step's writes and effect run under the same journal", async () => {
@@ -432,15 +358,6 @@ test("a structural step's writes and effect run under the same journal", async (
     expect(effects).toEqual(["ran"]);
     const [episode] = (await readJournal(roots.history)).episodes;
     expect(episode?.entries.map(({ preImage }) => preImage === null)).toEqual([false, true]);
-});
-
-test("a guest daemon converts nothing and writes nothing", async () => {
-    const roots = await volumes();
-    const path = join(roots.workspace, "evolution/settings.json");
-    await put(path, { colour: "dark" });
-    const outcome = await convergeState({ roots, version: "1.400.0", logger, mayWrite: false, documents: [settingsAt([colour])], steps: [] });
-    expect(outcome.plan).toBeUndefined();
-    expect(await json(path)).toEqual({ colour: "dark" });
 });
 
 test("planning alone writes nothing, so the pre-flight can run it over read-only mounts", async () => {

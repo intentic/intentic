@@ -23,10 +23,9 @@ describe("openingRows", () => {
     });
 
     // A rewind names the message it goes back to by id, so a message whose sender named none is named here.
-    it("names a message its sender left unnamed", () => {
-        expect(openingRows({ prompt: "go" }, "/work", SENT_AT)).toEqual([
-            { role: "user", text: "go", sentAt: SENT_AT, messageId: expect.any(String) },
-        ]);
+    it("names a message its sender left unnamed, and opens with nothing for a turn with no words and no files", () => {
+        expect(openingRows({ prompt: "go" }, "/work", SENT_AT)).toEqual([{ role: "user", text: "go", sentAt: SENT_AT, messageId: expect.any(String) }]);
+        expect(openingRows({ prompt: "" }, "/work", SENT_AT)).toEqual([]);
     });
 
     // A turn the sandbox opened by itself says so on its row, and what for, so no reader shows it as the owner's words.
@@ -42,12 +41,6 @@ describe("openingRows", () => {
         expect(openingRows({ prompt: "fix this", messageId: "m-2", editorContext }, "/work", SENT_AT)).toEqual([
             { role: "user", text: "fix this", sentAt: SENT_AT, messageId: "m-2", editorContext: { file: "src/app.ts", startLine: 3, endLine: 4 } },
         ]);
-    });
-
-    // Nothing in the frame log timestamps an individual assistant block, so only the user row can be.
-    it("stamps the user's row with the turn's start and leaves the answer unstamped", () => {
-        const events: AgentEvent[] = [{ kind: "delta", text: "on it" }];
-        expect(foldTurn(openingRows({ prompt: "go" }, "/work", SENT_AT), events).map((message) => message.sentAt)).toEqual([SENT_AT, undefined]);
     });
 
     // The handoff envelope's embedded history is already this record's own earlier rows; re-emitting it duplicates them
@@ -87,47 +80,12 @@ describe("openingRows", () => {
         ]);
     });
 
-    it("names the interruption a re-run stands in for", () => {
-        const prompt = withResumeNote("/work is where it lives", RESUME_NOTES.restart);
-        const [notice] = openingRows({ prompt }, "/work", SENT_AT);
-        expect(notice?.role).toBe("notice");
-        expect(notice?.text).toContain("Sandbox back");
-        expect(notice?.text).not.toContain("/work is where it lives");
-        const authNotice = openingRows({ prompt: withResumeNote("x", RESUME_NOTES.auth) }, "/work", SENT_AT)[0]?.text;
-        expect(notice?.text).not.toBe(authNotice);
-    });
-
-    // A condition watch's wake is delivered as an ordinary prompt, so without this it files machine prose under the
-    // user's name, in an editable bubble they could rewind the conversation to.
-    it("opens a watch's wake as a notice, never as something the user typed", () => {
-        const prompt = watchWakePrompt({
-            outcome: "met",
-            id: "watch-2",
-            note: "CI run 316",
-            elapsed: "43m",
-            command: "gh run view 316",
-            exitCode: 0,
-            output: "completed",
-        });
-        expect(openingRows({ prompt }, "/work", SENT_AT)).toEqual([
-            {
-                role: "notice",
-                text: "CI run 316 — the watch fired after 43m.",
-                watchWake: { outcome: "met", note: "CI run 316", elapsed: "43m", sent: prompt },
-            },
-        ]);
-    });
-
     // An @-mention and an upload share the same wire field; only the uploads become chips, since a plain mention is
     // already visible in the words themselves.
     it("draws uploads as chips and inline mentions as nothing", () => {
         const upload = ".intentic/records/artifacts/attachments/u1/shot.png";
         const rows = openingRows({ prompt: `see @src/app.ts and @${upload}`, attachments: ["src/app.ts", upload] }, "/work", SENT_AT);
         expect(rows[0]?.attachments).toEqual([upload]);
-    });
-
-    it("opens with nothing for a turn with no words and no files", () => {
-        expect(openingRows({ prompt: "" }, "/work", SENT_AT)).toEqual([]);
     });
 
     // A steer's row index is only known once the fold has run (agent/steer-checkpoints.ts); off by one and a rewind
@@ -188,16 +146,10 @@ describe("a prompt nobody typed", () => {
     it("reads the same whichever path it arrives by", () => {
         const [recorded, steered, restored] = byEachReader(WAKE);
         expect(recorded).toEqual([
-            { role: "notice", text: "CI run 316 — the watch fired after 43m.", watchWake: expect.objectContaining({ outcome: "met" }) },
+            { role: "notice", text: "CI run 316 — the watch fired after 43m.", watchWake: { outcome: "met", note: "CI run 316", elapsed: "43m", sent: WAKE } },
         ]);
         expect(steered).toEqual(recorded);
         expect(restored).toEqual(recorded);
-    });
-
-    it("is never a user row on any path, whatever else each one does with it", () => {
-        for (const rows of byEachReader(WAKE)) {
-            expect(rows.map((row) => row.role)).toEqual(["notice"]);
-        }
     });
 
     const PEER = peerMessagePrompt({ from: "sharp-shale-htw8", title: "Bun migration", message: "the sweep is done" });

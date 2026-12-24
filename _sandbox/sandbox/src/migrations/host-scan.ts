@@ -6,7 +6,7 @@ import { isReadableName, skipReason } from "./scan-policy.js";
 // allowlist on the way in, since each file costs a round trip; produces the same `Files` map the archive reader does.
 
 // First directory that answers list_dir wins; only matters for a machine running both tools.
-export const SETUP_DIRS = [
+const SETUP_DIRS = [
     { source: "hermes", dir: ".hermes", anchor: "config.yaml" },
     { source: "openclaw", dir: ".openclaw", anchor: "openclaw.json" },
 ] as const;

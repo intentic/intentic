@@ -1,4 +1,4 @@
-import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,16 +8,9 @@ import { type ColdFile, freezeSession, thawClaudeSession } from "./session-freez
 // A Claude session compressed by the cold-session sweep and thawed back by a reader. Integration suite: real files.
 
 const DAY_MS = 24 * 60 * 60_000;
-
-const roots: string[] = [];
-afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
 // A store with one project folder, where the CLI files a session run from /work.
 const storeWith = async (): Promise<{ readonly store: string; readonly project: string }> => {
     const store = await mkdtemp(join(tmpdir(), "session-freeze-"));
-    roots.push(store);
     const project = join(store, "projects", "-work");
     await mkdir(project, { recursive: true });
     return { store, project };

@@ -1,21 +1,19 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { WorkspaceSearchFrame } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { createApp } from "../app.js";
 import { clientFor, errorCode } from "../harness/route-client.testing.js";
 import { tempWorkspace } from "../harness/route-fakes.testing.js";
 import { services } from "../harness/route-services.testing.js";
+import { diskTree } from "./disk-tree.testing.js";
 
 // The search box's searches over the daemon's HTTP surface, against a real temp workspace and a real rg: text paged out
 // of one kept answer and streamed, file names ranked.
 
 const workspaceWith = async (files: Readonly<Record<string, string>>) => {
     const workspace = tempWorkspace([]);
-    for (const [path, content] of Object.entries(files)) {
-        await mkdir(dirname(join(workspace.root, path)), { recursive: true });
-        await writeFile(join(workspace.root, path), content);
-    }
+    await diskTree(files, workspace.root);
     return workspace;
 };
 

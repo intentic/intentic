@@ -11,10 +11,6 @@ let dir: string;
 beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "intentic-record-names-"));
 });
-afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-});
-
 const blob = (char: string): string => char.repeat(64);
 const naming = (hash: string): string => JSON.stringify({ role: "assistant", tools: [{ content: [{ type: "text", blob: hash }] }] });
 
@@ -41,6 +37,9 @@ test("a record unchanged since the last sweep is answered without decoding it ag
     expect([...(await names.namesOf(path))].sort()).toEqual([blob("a"), blob("b")]);
     await scrambleInPlace(path);
     expect([...(await names.namesOf(path))].sort()).toEqual([blob("a"), blob("b")]);
+    // One the sweep no longer found is forgotten, and read again if it comes back.
+    names.keepOnly(new Set());
+    expect(await names.namesOf(path)).toEqual([]);
 });
 
 test("a record that grew is read again, and one that is gone names nothing", async () => {
@@ -55,16 +54,4 @@ test("a record that grew is read again, and one that is gone names nothing", asy
     await rm(path);
     expect(await names.namesOf(path)).toEqual([]);
     expect(await names.namesOf(join(dir, "never.jsonl.zst"))).toEqual([]);
-});
-
-test("a record the sweep no longer found is forgotten, and read again if it comes back", async () => {
-    const path = join(dir, "record.jsonl.zst");
-    await writeLog(path, [[naming(blob("a"))]]);
-    await utimes(path, 1_700_000_000, 1_700_000_000);
-    const names = recordBlobNames();
-    await names.namesOf(path);
-
-    names.keepOnly(new Set());
-    await scrambleInPlace(path);
-    expect(await names.namesOf(path)).toEqual([]);
 });

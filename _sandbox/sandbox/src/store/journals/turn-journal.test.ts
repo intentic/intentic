@@ -35,6 +35,7 @@ describe("sqliteTurnJournal", () => {
         expect(await journal.list()).toEqual([]);
         const parked = turn({
             sessionId: "sess-1",
+            run: { id: "run-1", rows: [{ role: "user", text: "ship it", sentAt: 10, run: "run-1" }] },
             parked: [
                 {
                     kind: "question",
@@ -80,12 +81,6 @@ describe("sqliteTurnJournal", () => {
         expect(await journal.list()).toEqual([turn({ turn: { conversationId: "c-1", prompt: "again" }, startedAt: 30, attempts: 1 })]);
     });
 
-    it("clearing what isn't there is a no-op: a turn that settles twice must not throw", async () => {
-        const { journal } = registered();
-        await expect(journal.clearTurn("never-ran")).resolves.toBeUndefined();
-        await expect(journal.clearFire("never-fired")).resolves.toBeUndefined();
-    });
-
     it("refuses a turn for a conversation that has no row, and files a fire whose conversation does not exist yet", async () => {
         const { journal } = registered();
         await expect(journal.recordTurn(turn())).rejects.toThrow("FOREIGN KEY constraint failed");
@@ -111,6 +106,8 @@ describe("sqliteTurnJournal", () => {
     it("a row this build cannot read is skipped and left, and costs no other entry its resume", async () => {
         const { db, journal } = registered("c-1", "c-2");
         db.db.prepare("INSERT INTO turn_journal(conversation_id, started_at, attempts, turn) VALUES ('c-2', 5, 0, '{}')").run();
+        // An admission of a kind only a newer build knows, the same.
+        db.db.prepare("INSERT INTO fire_admission(id, entry) VALUES ('f-1', ?)").run(JSON.stringify({ ...fire({ id: "f-1" }), state: "paused" }));
         await journal.recordTurn(turn());
         expect(await journal.list()).toEqual([turn()]);
         expect(db.rowsOf("c-2")["turn_journal"]).toEqual([
@@ -118,10 +115,20 @@ describe("sqliteTurnJournal", () => {
         ]);
     });
 
-    it("goes with its conversation", async () => {
+    // A build that does not write the column leaves it standing under the next turn it journals; that turn is not this run.
+    it("a run journalled under another start is not taken for the turn the row now holds", async () => {
+        const { db, journal } = registered("c-1");
+        await journal.recordTurn(turn({ run: { id: "run-1" } }));
+        // What an older build's upsert leaves: every column it knows rewritten, `run` untouched.
+        db.db.exec("UPDATE turn_journal SET started_at = 20 WHERE conversation_id = 'c-1'");
+        expect(await journal.list()).toEqual([turn({ startedAt: 20 })]);
+    });
+
+    // Rows a later build can no longer read cost only themselves: the entry, its cards and its run's id still come back.
+    it("a run whose rows no longer read keeps its id, and the entry still comes back", async () => {
         const { db, journal } = registered("c-1");
         await journal.recordTurn(turn());
-        sqliteAgentsStore(db).remove(["c-1"]);
-        expect(await journal.list()).toEqual([]);
+        db.db.prepare("UPDATE turn_journal SET run = ? WHERE conversation_id = 'c-1'").run(JSON.stringify({ id: "run-1", startedAt: 10, rows: [{ role: "robot" }] }));
+        expect(await journal.list()).toEqual([turn({ run: { id: "run-1" } })]);
     });
 });

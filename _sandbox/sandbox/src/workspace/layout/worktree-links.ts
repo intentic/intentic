@@ -6,7 +6,7 @@ import { writeFileAtomic } from "@intentic/base/fs";
 import type { GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { commonDirOf, gitDirOf, headBranchIn } from "../../store/git/git-dir.js";
-import { ROOT_REPO } from "./repo-discovery.js";
+import { repoDirOf } from "./repo-discovery.js";
 
 /* THE LINKS BETWEEN A REPOSITORY AND ITS WORKTREES, KEPT ONE PAIR AT A TIME (2026-11-11). Each linked worktree is two
    files that name each other: the checkout's `.git` (`gitdir: <admin>`) and the admin dir's `gitdir` (`<checkout>/.git`).
@@ -35,8 +35,8 @@ export interface LinkLayout {
 
 /** The layout of a workspace at `workspaceRoot` with conversations' checkouts under `worktreesRoot` (worktrees.ts). */
 export const linkLayoutOf = (workspaceRoot: string, worktreesRoot: string): LinkLayout => ({
-    mainDir: (repo) => (repo === ROOT_REPO ? workspaceRoot : join(workspaceRoot, repo)),
-    worktreeDir: (id, repo) => (repo === ROOT_REPO ? join(worktreesRoot, id) : join(worktreesRoot, id, repo)),
+    mainDir: (repo) => repoDirOf(workspaceRoot, repo),
+    worktreeDir: (id, repo) => repoDirOf(join(worktreesRoot, id), repo),
     conversationDir: (id) => join(worktreesRoot, id),
 });
 

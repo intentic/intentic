@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -17,21 +17,21 @@ beforeEach(async () => {
     await mkdir(join(root, ARTIFACTS_DIR, "browser"), { recursive: true });
 });
 
-afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
-    await rm(outside, { recursive: true, force: true });
-});
-
-test("a path outside the artifacts folder is neither served nor filed, whichever way it climbs out", async () => {
+test("a path outside the artifacts folder is neither served nor filed, whichever way it climbs out, and makes no folder there", async () => {
     await writeFile(join(root, "secret.txt"), "not a picture");
     await writeFile(join(outside, "elsewhere.png"), "not ours");
     await symlink(outside, join(root, ARTIFACTS_DIR, "linked"));
-    expect(await readArtifact(root, "secret.txt")).toEqual({ kind: "none" });
-    expect(await readArtifact(root, `${ARTIFACTS_DIR}../../../secret.txt`)).toEqual({ kind: "none" });
-    expect(await readArtifact(root, `${ARTIFACTS_DIR}linked/elsewhere.png`)).toEqual({ kind: "none" });
-    expect(await keepArtifactCopy(root, "src/shot.png", Buffer.from("x"))).toBeUndefined();
-    expect(await keepArtifactCopy(root, `${ARTIFACTS_DIR}linked/planted.png`, Buffer.from("x"))).toBeUndefined();
-    await expect(readFile(join(outside, "planted.png"))).rejects.toThrow();
+    for (const path of ["secret.txt", `${ARTIFACTS_DIR}../../../secret.txt`, `${ARTIFACTS_DIR}linked/elsewhere.png`]) {
+        expect([path, await readArtifact(root, path)]).toEqual([path, { kind: "none" }]);
+    }
+    // Review, 2026-11-23: the folder a copy is filed in was made before its path was checked, up past the workspace into
+    // its parent, or wherever a link inside the artifacts folder led.
+    const climbed = `${basename(root)}-made`;
+    for (const path of ["src/shot.png", `${ARTIFACTS_DIR}../../../../${climbed}/y/x.png`, `${ARTIFACTS_DIR}linked/deep/x.png`, `${ARTIFACTS_DIR}linked/x.png`]) {
+        expect([path, await keepArtifactCopy(root, path, Buffer.from("x")), await artifactPart(root, path)]).toEqual([path, undefined, undefined]);
+    }
+    expect(existsSync(join(dirname(root), climbed))).toBe(false);
+    expect([existsSync(join(root, "src")), await readdir(outside)]).toEqual([false, ["elsewhere.png"]]);
 });
 
 test("a copy takes its own name when free, keeps one already holding its bytes, and numbers past one holding others", async () => {
@@ -68,26 +68,4 @@ test("a file brought in pieces is filed by the copy's rule and leaves no part be
     expect(await bring("third", true)).toBeUndefined();
     expect(await readFile(join(root, take), "utf8")).toBe("first");
     expect((await readdir(join(root, ARTIFACTS_DIR, "renders"))).toSorted()).toEqual(["take-2.mp4", "take.mp4"]);
-    expect(await artifactPart(root, "src/take.mp4")).toBeUndefined();
-});
-
-// Review, 2026-11-23: the folder a copy is filed in was made before its path was checked, so `artifacts/../../../x/y`
-// made folders outside the workspace, and a link inside the artifacts folder made them wherever it led.
-test("a copy whose path climbs out of the artifacts folder, or through a link out of it, makes no folder anywhere", async () => {
-    const away = await mkdtemp(join(tmpdir(), "stored-artifacts-away-"));
-    try {
-        // Up past the workspace, into its parent folder.
-        const made = join(dirname(root), `${basename(away)}-made`);
-        const climb = `${ARTIFACTS_DIR}../../../../${basename(made)}/y/x.png`;
-        expect(await keepArtifactCopy(root, climb, Buffer.from("x"))).toBeUndefined();
-        expect(await artifactPart(root, climb)).toBeUndefined();
-        expect(existsSync(made)).toBe(false);
-        await mkdir(join(root, ARTIFACTS_DIR), { recursive: true });
-        await symlink(away, join(root, ARTIFACTS_DIR, "linked"));
-        expect(await keepArtifactCopy(root, `${ARTIFACTS_DIR}linked/deep/x.png`, Buffer.from("x"))).toBeUndefined();
-        expect(await artifactPart(root, `${ARTIFACTS_DIR}linked/deeper/x.png`)).toBeUndefined();
-        expect(await readdir(away)).toEqual([]);
-    } finally {
-        await rm(away, { recursive: true, force: true });
-    }
 });

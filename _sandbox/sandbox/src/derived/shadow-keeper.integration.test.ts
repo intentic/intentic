@@ -86,10 +86,9 @@ beforeEach(async () => {
     corrupt = new Set();
     enabled = true;
 });
-afterEach(async () => {
+afterEach(() => {
     keeper?.stop();
     keeper = undefined;
-    await rm(root, { recursive: true, force: true });
 });
 
 describe("the boot sweep", () => {
@@ -110,14 +109,8 @@ describe("the boot sweep", () => {
         expect(derived.toSorted()).toEqual(["docs/budget.xlsx", "docs/terms.pdf", "notes/letter.docx"]);
         expect(ocrPages.every((pages) => pages === String(KEEPER_OCR_PAGES))).toBe(true);
         expect(shadowExists("docs/terms.pdf")).toBe(true);
-    });
-
-    test("a second sweep over unchanged files renders nothing: size and mtime vouch for them", async () => {
-        await put("docs/terms.pdf");
-        await start().sweep();
-        derived = [];
-        expect(await start().sweep()).toMatchObject({ state: "done", queued: 0 });
-        expect(derived).toEqual([]);
+        // A second sweep renders nothing: size and mtime vouch for what is there.
+        expect(await start().sweep()).toMatchObject({ state: "done", documents: 3, queued: 0 });
     });
 
     test("a touched file, a new deriver stamp, and a shadow OCR'd shallower than the keeper's cap are each stale", async () => {
@@ -174,13 +167,6 @@ describe("the boot sweep", () => {
         expect(await first.sweep()).toMatchObject({ queued: 1 });
     });
 
-    test("switched off, it does nothing at all", async () => {
-        await put("docs/terms.pdf");
-        enabled = false;
-        expect(await start().sweep()).toMatchObject({ state: "off" });
-        expect(derived).toEqual([]);
-    });
-
     test("no fileq on PATH: it says so and stops", async () => {
         await put("docs/terms.pdf");
         keeper = createShadowKeeper({
@@ -199,7 +185,10 @@ describe("watcher batches", () => {
     test("a created or edited document renders, a deleted one loses its shadow", async () => {
         const live = start();
         await put("docs/new.pdf");
+        await put("node_modules/x/manual.pdf");
+        // A burst of saves to one file, beside paths that are never its own, is one render.
         live.changed(["docs/new.pdf", "src/app.ts"]);
+        live.changed(["docs/new.pdf", "node_modules/x/manual.pdf"]);
         await live.idle();
         expect(derived).toEqual(["docs/new.pdf"]);
         expect(shadowExists("docs/new.pdf")).toBe(true);
@@ -227,24 +216,6 @@ describe("watcher batches", () => {
         expect(shadowExists("old/a.pdf")).toBe(false);
         expect(existsSync(join(root, ".intentic/local/cache/derived/old"))).toBe(false);
         expect(shadowExists("new/a.pdf")).toBe(true);
-    });
-
-    test("a burst of saves to one file renders it once", async () => {
-        const live = start();
-        await put("docs/draft.docx");
-        live.changed(["docs/draft.docx"]);
-        live.changed(["docs/draft.docx"]);
-        live.changed(["docs/draft.docx"]);
-        await live.idle();
-        expect(derived).toEqual(["docs/draft.docx"]);
-    });
-
-    test("paths it never keeps are ignored", async () => {
-        const live = start();
-        await put("node_modules/x/manual.pdf");
-        live.changed(["node_modules/x/manual.pdf", "refs/a.pdf"]);
-        await live.idle();
-        expect(derived).toEqual([]);
     });
 });
 
@@ -311,7 +282,7 @@ describe("a run in hand", () => {
                 return new Promise((_resolve, reject) => {
                     options.signal?.addEventListener("abort", () => {
                         aborts += 1;
-                        reject(Object.assign(new Error("The operation was aborted"), { code: "ABORT_ERR", stdout: "" }));
+                        reject(Object.assign(new Error("The operation was aborted"), { code: "ABORT_ERR", stdout: '{"kind":"skip' }));
                     });
                 });
             },

@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readWorkspaceManifests, readWorkspaceManifestsAsync } from "./workspace-manifests.js";
+import { readWorkspaceManifests } from "./workspace-manifests.js";
 
 const scaffold = async (files: Record<string, string>): Promise<string> => {
     const dir = await mkdtemp(join(tmpdir(), "workspace-manifests-"));
@@ -11,28 +11,26 @@ const scaffold = async (files: Record<string, string>): Promise<string> => {
     }
     return dir;
 };
+const pkg = (name: string): string => JSON.stringify({ name });
 
-const pkg = (name: string, blocks: Record<string, Record<string, string>> = {}): string => JSON.stringify({ name, ...blocks });
-
-// The chores rail reads manifests without blocking; it must find the same packages, in the same order, as the sync
-// reader dependency drift uses, or the two would disagree about what a package is.
-test("the async manifest reader finds exactly what the sync one does", async () => {
+test("the packages a pnpm workspace file names, a name two dirs claim staying with the first", async () => {
     const dir = await scaffold({
-        "pnpm-workspace.yaml": `packages:\n  - "_libs/*"\n  - "!_libs/private"\n  - "nested/**"\n  - "docs"\n  - "_apps/*"\n  - "missing/*"\n`,
-        "_libs/ui/package.json": pkg("@shop/ui", { dependencies: { vue: "catalog:" } }),
+        "pnpm-workspace.yaml": `packages:\n  - "_libs/*"\n  - "!_libs/private"\n  - "nested/**"\n  - "docs"\n  - "_apps/*"\n  - "missing/*"\n  - "gone"\n`,
+        "_libs/ui/package.json": pkg("@shop/ui"),
         "_libs/broken/package.json": "{ not json",
         "_libs/private/package.json": pkg("@shop/private"),
         "_libs/scratch/notes.md": "",
         "nested/deep/pkg/package.json": pkg("@shop/deep"),
         "docs/package.json": pkg("@shop/docs"),
-        // A name two dirs claim stays with the first.
         "_apps/web/package.json": pkg("@shop/ui"),
         "_apps/site/package.json": pkg("@shop/site"),
     });
-    const sync = readWorkspaceManifests(dir);
-    expect(sync.map((entry) => entry.dir).toSorted()).toEqual(["_apps/site", "_libs/ui", "docs"]);
-    expect(await readWorkspaceManifestsAsync(dir)).toEqual(sync);
-    expect(await readWorkspaceManifestsAsync(join(dir, "nowhere"))).toEqual([]);
-    expect(readWorkspaceManifests(join(dir, "nowhere"))).toEqual([]);
-    await rm(dir, { recursive: true, force: true });
+    expect((await readWorkspaceManifests(dir)).map((entry) => entry.dir)).toEqual(["_libs/ui", "docs", "_apps/site"]);
+});
+
+test("a workspace file that is missing, mid-merge or lists nothing names no packages, rather than failing the reader", async () => {
+    expect(await readWorkspaceManifests(await scaffold({}))).toEqual([]);
+    for (const file of ["packages:\n<<<<<<< HEAD\n  - [\n=======\n", "packages: apps\n", "# nothing\n"]) {
+        expect(await readWorkspaceManifests(await scaffold({ "pnpm-workspace.yaml": file }))).toEqual([]);
+    }
 });

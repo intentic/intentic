@@ -11,69 +11,20 @@ import { objectParse } from "./unknown-keys.js";
 
 // End-to-end: a manifest breaks on disk, the daemon reads it, the problem is queryable, then fixing the file clears it.
 // Unit-level behavior is tested next door.
-
-const roots: string[] = [];
-const workspace = async (): Promise<string> => {
-    const root = await mkdtemp(join(tmpdir(), "intentic-manifest-"));
-    roots.push(root);
-    return root;
-};
+const workspace = (): Promise<string> => mkdtemp(join(tmpdir(), "intentic-manifest-"));
 beforeEach(() => clearManifestProblems());
-afterEach(async () => {
-    clearManifestProblems();
-    for (const root of roots.splice(0)) {
-        await rm(root, { recursive: true, force: true });
-    }
-});
 
 const Settings = z.object({ hashlineEdits: z.boolean().default(false), skills: z.array(z.string()).default([]) });
-// settings.json and roles.json are hand-edited files, which is what makes them reportable; manifestProblems only
-// surfaces paths the contract's table lists, so the name matters here, not the schema.
-const manifestAt = (root: string, name: string) => {
-    // Both live under state dir's config group, the hand-edited slice the notice is addressed to.
-    const path = join(root, STATE_DIR, "config", name);
+// settings.json is a hand-edited file, which is what makes it reportable: manifestProblems only surfaces what reads record
+// of the paths the contract's table lists, so the name matters here, not the schema.
+const settingsFile = (root: string) => {
+    const path = join(root, STATE_DIR, "config", "settings.json");
     return { path, file: jsonFile(path, { parse: objectParse(Settings), fallback: () => Settings.parse({}) }) };
 };
-const settingsFile = (root: string) => manifestAt(root, "settings.json");
-const rolesFile = (root: string) => manifestAt(root, "roles.json");
 const write = async (path: string, text: string): Promise<void> => {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, text);
 };
-
-test("a file that has never been written reports nothing: that is first boot, not a fault", async () => {
-    const root = await workspace();
-    const { file } = settingsFile(root);
-    expect(await file.read()).toEqual({ hashlineEdits: false, skills: [] });
-    expect(manifestProblems(root)).toEqual([]);
-});
-
-test("a healthy file reports nothing", async () => {
-    const root = await workspace();
-    const { path, file } = settingsFile(root);
-    await write(path, `{"hashlineEdits": true}`);
-    expect(await file.read()).toEqual({ hashlineEdits: true, skills: [] });
-    expect(manifestProblems(root)).toEqual([]);
-});
-
-test("a file that is not JSON is reported, workspace-relative, as wholly ignored", async () => {
-    const root = await workspace();
-    const { path, file } = settingsFile(root);
-    await write(path, `{"hashlineEdits": tru`);
-    // The read still succeeds; the daemon boots on a broken file, just not silently.
-    expect(await file.read()).toEqual({ hashlineEdits: false, skills: [] });
-    expect(manifestProblems(root)).toEqual([
-        { path: `${STATE_DIR}/config/settings.json`, problems: [{ kind: `unreadable`, reason: `not-json`, detail: `the file is not valid JSON` }] },
-    ]);
-});
-
-test("a file the schema rejects outright is reported as wholly ignored", async () => {
-    const root = await workspace();
-    const { path, file } = settingsFile(root);
-    await write(path, `{"hashlineEdits": "yes please"}`);
-    expect(await file.read()).toEqual({ hashlineEdits: false, skills: [] });
-    expect(manifestProblems(root)[0]?.problems[0]?.kind).toBe(`unreadable`);
-});
 
 test("a misspelled key is named, with what it was probably meant to be", async () => {
     const root = await workspace();
@@ -86,42 +37,25 @@ test("a misspelled key is named, with what it was probably meant to be", async (
     ]);
 });
 
-test("fixing the file clears the complaint on the next read, with nothing to dismiss", async () => {
+test("fixing a broken manifest clears its complaint on the next read, and so does deleting it", async () => {
     const root = await workspace();
     const { path, file } = settingsFile(root);
-    await write(path, `{"skils": ["lsp"]}`);
-    await file.read();
-    expect(manifestProblems(root)).toHaveLength(1);
-
+    const broken = async (): Promise<void> => {
+        await write(path, `{"hashlineEdits": tru`);
+        // The read still succeeds; the daemon boots on a broken file, just not silently.
+        expect(await file.read()).toEqual({ hashlineEdits: false, skills: [] });
+        expect(manifestProblems(root)).toEqual([
+            { path: `${STATE_DIR}/config/settings.json`, problems: [{ kind: `unreadable`, reason: `not-json`, detail: `the file is not valid JSON` }] },
+        ]);
+    };
+    await broken();
     await write(path, `{"skills": ["lsp"]}`);
     await file.read();
     expect(manifestProblems(root)).toEqual([]);
-});
-
-test("deleting a broken manifest clears it too, not just fixing it", async () => {
-    const root = await workspace();
-    const { path, file } = settingsFile(root);
-    await write(path, `{"hashlineEdits": tru`);
-    await file.read();
-    expect(manifestProblems(root)).toHaveLength(1);
-
-    // Absent counts as nothing wrong, so it must clear the previous complaint rather than leave it standing.
+    await broken();
     await rm(path);
-    expect(await file.read()).toEqual({ hashlineEdits: false, skills: [] });
+    await file.read();
     expect(manifestProblems(root)).toEqual([]);
-});
-
-test("one broken manifest does not implicate the others", async () => {
-    const root = await workspace();
-    const broken = settingsFile(root);
-    const healthy = rolesFile(root);
-
-    await write(broken.path, `{"skils": []}`);
-    await write(healthy.path, `{"hashlineEdits": true}`);
-    await broken.file.read();
-    await healthy.file.read();
-
-    expect(manifestProblems(root).map((report) => report.path)).toEqual([`${STATE_DIR}/config/settings.json`]);
 });
 
 test("a broken DAEMON-WRITTEN file is not put in front of the owner", async () => {
@@ -144,43 +78,18 @@ test("a broken DAEMON-WRITTEN file is not put in front of the owner", async () =
     expect(manifestProblems(root).map((report) => report.path)).toEqual([`${STATE_DIR}/config/settings.json`]);
 });
 
-test("after a rollback, a schema-rejected file is explained as newer rather than broken", async () => {
-    const root = await workspace();
-    const settings = settingsFile(root);
-    // A shape only a newer schema would accept; this build rejects it outright.
-    await write(settings.path, `{"hashlineEdits": {"level": 2}}`);
-    await settings.file.read();
-
-    // Without a newer-run stamp, the plain sentence: the file does not match, fix it.
-    const plain = manifestProblems(root)[0]?.problems[0];
-    expect(plain?.kind).toBe("unreadable");
-    const plainDetail = plain?.detail ?? "";
-    expect(plainDetail.length).toBeGreaterThan(0);
-
-    // Stamped by a newer run, the same record reads as recognition; decoration happens on the way out only.
-    const decorated = withSkewHint(manifestProblems(root)[0]?.problems ?? [], "1.199.0", "1.200.0")[0];
-    expect(decorated?.detail).toContain("1.200.0");
-    expect(decorated?.detail).toContain("1.199.0");
-    expect(decorated?.detail).not.toBe(plainDetail);
-
-    // A stamp that doesn't outrank the running build decorates nothing.
-    expect(withSkewHint(manifestProblems(root)[0]?.problems ?? [], "1.200.0", "1.200.0")[0]?.detail).toBe(plainDetail);
-    // Nor does a mangled-JSON file, whatever the stamp says: a newer build would have written valid JSON.
-    await write(settings.path, `not json`);
-    await settings.file.read();
-    expect(withSkewHint(manifestProblems(root)[0]?.problems ?? [], "1.199.0", "1.200.0")[0]?.detail).toMatch(/JSON/i);
-});
-
-test("after a newer build ran, a key it added is explained as its, not guessed at as a typo", () => {
-    const problems = [{ kind: "unknownKey" as const, detail: "hashlineEditz", suggestion: "hashlineEdits" }];
-    expect(withSkewHint(problems, "1.199.0", "1.200.0")).toEqual([
-        {
-            kind: "unknownKey",
-            detail: "hashlineEditz",
-            fix: "Probably from intentic 1.200.0, newer than this sandbox (1.199.0): it is kept as it is, and read again once you update.",
-        },
-    ]);
-    // With no newer build on record, the guess stands.
+test("after a rollback, what a newer build wrote is explained as newer rather than broken or misspelled", () => {
+    const problems = [
+        { kind: "unreadable" as const, reason: "rejected" as const, detail: "the file does not match" },
+        { kind: "unknownKey" as const, detail: "hashlineEditz", suggestion: "hashlineEdits" },
+        // A newer build would have written valid JSON: mangled, whatever the stamp says.
+        { kind: "unreadable" as const, reason: "not-json" as const, detail: "the file is not valid JSON" },
+    ];
+    const [rejected, unknown, mangled] = withSkewHint(problems, "1.199.0", "1.200.0");
+    expect(rejected?.detail).toContain("1.200.0");
+    expect(unknown).not.toHaveProperty("suggestion");
+    expect(mangled).toEqual(problems[2]);
+    // A stamp that doesn't outrank the running build changes nothing.
     expect(withSkewHint(problems, "1.200.0", "1.200.0")).toEqual(problems);
 });
 

@@ -1,9 +1,10 @@
-import { readdir, readlink, rm, symlink } from "node:fs/promises";
+import { readdir, readlink, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
-import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { skillFolderNames } from "../../skill-file.js";
 import { loadedSkillDir, loadedSkillsRoot } from "../loaded-skills.js";
+import { linkIfAbsent } from "./claude-skills.js";
 
 /* ONE PATH FOR EVERY SKILL (2026-12-08). Every turn was told a skill's file is `/root/.claude/skills/<name>/SKILL.md`, or
    the workspace root's `.agents/skills/<name>/SKILL.md` for its own, and the skills list does not say which is which:
@@ -20,17 +21,6 @@ import { loadedSkillDir, loadedSkillsRoot } from "../loaded-skills.js";
 
 // One pass per folder at a time: turns open concurrently, and each runs one.
 const passing = keyedLock<string>();
-
-// EEXIST is a concurrent writer getting there first.
-const link = async (target: string, path: string): Promise<void> => {
-    try {
-        await symlink(target, path);
-    } catch (failure) {
-        if (errnoCode(failure) !== "EEXIST") {
-            throw failure;
-        }
-    }
-};
 
 /**
  * Converges `home`, the image's skills folder, on a link per skill in `root`'s `.agents/skills`: one added for each
@@ -57,6 +47,6 @@ export const linkSkillsIntoHome = (home: string, root: string): Promise<void> =>
                   }
               }
               for (const name of [...names].filter((candidate) => !present.has(candidate))) {
-                  await link(loadedSkillDir(root, name), join(home, name));
+                  await linkIfAbsent(loadedSkillDir(root, name), join(home, name));
               }
           });

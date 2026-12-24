@@ -20,16 +20,30 @@ import { provenanceOf, refuseUnlessListed } from "../../auth/fleet-scope.js";
 import { callerEditFence, callerFence } from "../../areas/area-scope.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { decodedBody } from "../../http/request-body.js";
-import { createPreviewRoute } from "./workspace-preview.js";
+import { createPreviewRoute, heldTag } from "./workspace-preview.js";
 import { mediaSourceFor } from "./media/workspace-playable.js";
 
 // Byte routes that stay off oRPC because their bodies are streamed: raw file read, ranged media read, and file/diff/tar
 // uploads. Registered before the oRPC catch-all, like /health.
 
-export type WorkspaceBytesRoutesDeps = Pick<
+type WorkspaceBytesRoutesDeps = Pick<
     Services,
     "workspaceScope" | "files" | "auth" | "mediaTickets" | "workspace" | "history" | "areas" | "agents"
 >;
+
+// What each refusal the scope and fence checks throw answers here; every other ORPCError is a path that is not there.
+const REFUSED = new Map<string, 400 | 403 | 412>([
+    ["BAD_REQUEST", 400],
+    ["FORBIDDEN", 403],
+    ["PRECONDITION_FAILED", 412],
+]);
+const scopeOf = (c: Context<AppEnv>) => ({ agent: c.req.query("agent"), branch: c.req.query("branch"), repo: c.req.query("repo") });
+const refusal = (error: unknown): { error: string; status: 400 | 403 | 404 | 412 } => {
+    if (!(error instanceof ORPCError)) {
+        throw error;
+    }
+    return { error: error.message, status: REFUSED.get(error.code) ?? 404 };
+};
 
 // Resolves path via scopedTarget and translates its ORPCError into this route's status shape; anything else propagates.
 // The same two questions the oRPC reads ask first — whose copy, and whether this caller may look there — since these
@@ -40,7 +54,7 @@ const scopedFileTarget = async (
     path: string,
     c: Context<AppEnv>,
 ): Promise<{ target: string } | { error: string; status: 400 | 403 | 404 | 412 }> => {
-    const scope = { agent: c.req.query("agent"), branch: c.req.query("branch"), repo: c.req.query("repo") };
+    const scope = scopeOf(c);
     const caller = c.get("identity");
     try {
         if (scope.agent !== undefined) {
@@ -52,19 +66,7 @@ const scopedFileTarget = async (
         refuseFenced(callerFence(await services.areas.list(), caller), path);
         return { target: (await scopedTarget(services.workspaceScope, scope, path)).target };
     } catch (error) {
-        if (!(error instanceof ORPCError)) {
-            throw error;
-        }
-        if (error.code === "BAD_REQUEST") {
-            return { error: error.message, status: 400 };
-        }
-        if (error.code === "FORBIDDEN") {
-            return { error: error.message, status: 403 };
-        }
-        if (error.code === "PRECONDITION_FAILED") {
-            return { error: error.message, status: 412 };
-        }
-        return { error: error.message, status: 404 };
+        return refusal(error);
     }
 };
 
@@ -127,29 +129,25 @@ const uploadBody = (c: Context<AppEnv>): { readonly body: ReadableStream<Uint8Ar
     return "unsupported" in decoded ? c.json({ error: `an upload cannot be sent in the ${decoded.unsupported} coding` }, 415) : decoded;
 };
 
-const uploadStatus = new Map<string, 400 | 403 | 404 | 412>([
-    ["PRECONDITION_FAILED", 412], ["NOT_FOUND", 404], ["FORBIDDEN", 403],
-]);
 const uploadRoot = async (services: WorkspaceBytesRoutesDeps, c: Context<AppEnv>): Promise<string | Response> => {
-        try {
-            const agent = c.req.query("agent");
-            const entry = agent === undefined ? undefined : services.workspaceScope.entry(agent);
-            if (entry !== undefined) { refuseUnlessListed(c.get("identity"), provenanceOf(entry)); }
-            return await workspaceWriteRootFor(services.workspaceScope, {
-                agent: c.req.query("agent"), branch: c.req.query("branch"), repo: c.req.query("repo"),
-            }, c.req.query("path") ?? "");
-        } catch (error) {
-            if (!(error instanceof ORPCError)) { throw error; }
-            return c.json({ error: error.message }, uploadStatus.get(error.code) ?? 400);
+    const scope = scopeOf(c);
+    try {
+        const entry = scope.agent === undefined ? undefined : services.workspaceScope.entry(scope.agent);
+        if (entry !== undefined) {
+            refuseUnlessListed(c.get("identity"), provenanceOf(entry));
         }
-};
-const notifyUpload = (services: WorkspaceBytesRoutesDeps, root: string): void => {
-    if (root === services.workspace.root) { services.history.notifyUserWrite(); }
+        return await workspaceWriteRootFor(services.workspaceScope, scope, c.req.query("path") ?? "");
+    } catch (thrown) {
+        const { error, status } = refusal(thrown);
+        return c.json({ error }, status);
+    }
 };
 
 const uploadFileTarget = async (services: WorkspaceBytesRoutesDeps, c: Context<AppEnv>): Promise<{ root: string; target: string } | Response> => {
     const root = await uploadRoot(services, c);
-    if (root instanceof Response) { return root; }
+    if (root instanceof Response) {
+        return root;
+    }
     const resolved = await uploadTarget(root, callerEditFence(await services.areas.list(), c.get("identity")), c.req.query("path"));
     return "error" in resolved ? c.json({ error: resolved.error }, resolved.status) : { root, target: resolved.target };
 };
@@ -175,8 +173,7 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         }
         // Kept and revalidated: a file read again unchanged costs a 304, not its bytes over the tunnel a second time.
         const headers = { "Content-Type": contentTypeForPath(target), ETag: file.tag, "Cache-Control": "private, no-cache" };
-        const held = (c.req.header("if-none-match") ?? "").split(",").map((tag) => tag.trim());
-        if (held.includes(file.tag)) {
+        if (heldTag(c, file.tag)) {
             return c.body(null, 304, headers);
         }
         // Streamed off disk rather than read whole first: the first bytes leave at once, and no copy sits on the heap.
@@ -215,7 +212,7 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         // One URL answers AVIF or WebP by Accept, so a cache must key on it too.
         const vary = { Vary: "Accept" };
         // The tag is the source's own version, so a reload revalidates into a 304 rather than moving the bytes again.
-        if (c.req.header("if-none-match") === `"${thumbnail.etag}"`) {
+        if (heldTag(c, `"${thumbnail.etag}"`)) {
             return c.body(null, 304, { ETag: `"${thumbnail.etag}"`, ...vary });
         }
         return c.body(new Uint8Array(thumbnail.bytes), 200, {
@@ -349,7 +346,9 @@ const createWorkspaceBytesRoutes = (services: WorkspaceBytesRoutesDeps) => ({
         if (Number.isFinite(mtime)) {
             await services.files.setMtime(target, mtime);
         }
-        notifyUpload(services, root);
+        if (root === services.workspace.root) {
+            services.history.notifyUserWrite();
+        }
         return c.json({ ok: true });
     },
 
@@ -411,7 +410,7 @@ export const workspaceBytesRawRoutes = defineRawRoutes((services: WorkspaceBytes
         "GET /workspace/media": workspaceBytes.media,
         "GET /workspace/download": workspaceBytes.download,
         // A previewed web page and the files beside it, under a ticket workspace.previewTicket minted (workspace-preview.ts).
-        "GET /workspace/preview/{ticket}/*": createPreviewRoute({ mediaTickets: services.mediaTickets }),
+        "GET /workspace/preview/{ticket}/*": createPreviewRoute(services.mediaTickets),
         "POST /workspace/upload": workspaceBytes.upload,
         "POST /workspace/upload-diff": workspaceBytes.uploadDiff,
         "POST /workspace/upload-archive": workspaceBytes.uploadArchive,

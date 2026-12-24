@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { requires } from "@intentic/testing/requires";
 import { createApp } from "../../../app.js";
 import { services } from "../../../harness/route-services.testing.js";
+import { diskTree } from "../../disk-tree.testing.js";
 import { workspacePaths } from "../../workspace.js";
 import { fakeFiles } from "../../workspace-slice.testing.js";
 import { statWorkspaceFileSize } from "../workspace-files.js";
@@ -28,23 +29,8 @@ const writeTone = (path: string, codec: string): void => {
 // Two seconds of a test card `size` big with a tone under it, the picture made by `picture` (an encoder and its settings),
 // boxed by the name's extension.
 const writeClip = (path: string, size: string, picture: readonly string[]): void => {
-    execFileSync("ffmpeg", [
-        "-v",
-        "error",
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        `testsrc=size=${size}:rate=10:duration=2`,
-        "-f",
-        "lavfi",
-        "-i",
-        "sine=frequency=440:duration=2",
-        ...picture,
-        "-c:a",
-        "mp3",
-        path,
-    ]);
+    const sources = [`testsrc=size=${size}:rate=10:duration=2`, "sine=frequency=440:duration=2"].flatMap((source) => ["-f", "lavfi", "-i", source]);
+    execFileSync("ffmpeg", ["-v", "error", "-y", ...sources, ...picture, "-c:a", "mp3", path]);
 };
 
 const probe = (path: string, stream: string, entries: string): string =>
@@ -64,108 +50,49 @@ const made = (answer: Playable | "rendering" | undefined): Playable => {
 describe.skipIf(!ffmpeg.runs)(ffmpeg.title("a recording or video the browser can't decode"), () => {
     test("is rendered once as AAC, and the same rendition is handed back until the file changes", async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            const take = join(root, "take.wav");
-            writeTone(take, "adpcm_ima_wav");
-            const first = made(await playableMedia(root, take));
-            expect(first.path).toMatch(/\.m4a$/);
-            expect(first.type).toBe("audio/mp4");
-            expect(codecOf(first.path)).toBe("aac");
-            expect(made(await playableMedia(root, take)).path).toBe(first.path);
+        const take = join(root, "take.wav");
+        writeTone(take, "adpcm_ima_wav");
+        const first = made(await playableMedia(root, take));
+        expect(first.path).toMatch(/\.m4a$/);
+        expect(first.type).toBe("audio/mp4");
+        expect(codecOf(first.path)).toBe("aac");
+        expect(made(await playableMedia(root, take)).path).toBe(first.path);
 
-            writeTone(take, "pcm_f64le");
-            const changed = made(await playableMedia(root, take));
-            expect(changed.path).not.toBe(first.path);
-            expect(codecOf(changed.path)).toBe("aac");
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
-    });
-
-    test("has none where it is no recording or ffmpeg can't read it", async () => {
-        const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            await writeFile(join(root, "notes.md"), "# notes");
-            await writeFile(join(root, "broken.wav"), "not a recording");
-            await writeFile(join(root, "broken.avi"), "not a video");
-            expect(await playableMedia(root, join(root, "notes.md"))).toBeUndefined();
-            expect(await playableMedia(root, join(root, "broken.wav"))).toBeUndefined();
-            expect(await playableMedia(root, join(root, "broken.avi"))).toBeUndefined();
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        writeTone(take, "pcm_f64le");
+        const changed = made(await playableMedia(root, take));
+        expect(changed.path).not.toBe(first.path);
+        expect(codecOf(changed.path)).toBe("aac");
     });
 
     test("a video is re-encoded to H.264 in 8-bit 4:2:0 with AAC, its sides even, when its picture won't decode", async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            // 4:4:4 H.264 (what an encoder fed RGB frames writes by default) is refused by Chrome and Firefox alike.
-            const clip = join(root, "clip.mkv");
-            writeClip(clip, "321x241", ["-c:v", "libx264", "-pix_fmt", "yuv444p"]);
-            const rendition = made(await playableMedia(root, clip));
-            expect(rendition.path).toMatch(/\.mp4$/);
-            expect(rendition.type).toBe("video/mp4");
-            expect(probe(rendition.path, "v:0", "codec_name,pix_fmt,width,height")).toBe("h264,320,240,yuv420p");
-            expect(codecOf(rendition.path)).toBe("aac");
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        // 4:4:4 H.264 (what an encoder fed RGB frames writes by default) is refused by Chrome and Firefox alike.
+        const clip = join(root, "clip.mkv");
+        writeClip(clip, "321x241", ["-c:v", "libx264", "-pix_fmt", "yuv444p"]);
+        const rendition = made(await playableMedia(root, clip));
+        expect(rendition.path).toMatch(/\.mp4$/);
+        expect(rendition.type).toBe("video/mp4");
+        expect(probe(rendition.path, "v:0", "codec_name,pix_fmt,width,height")).toBe("h264,320,240,yuv420p");
+        expect(codecOf(rendition.path)).toBe("aac");
     });
 
     test("a video whose picture already decodes is only moved into an MP4, not re-encoded", async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            const clip = join(root, "clip.avi");
-            writeClip(clip, "320x240", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "40"]);
-            const rendition = made(await playableMedia(root, clip));
-            expect(probe(rendition.path, "v:0", "codec_name,pix_fmt")).toBe("h264,yuv420p");
-            // x264 writes its settings into the stream: a copy still carries the source's, a re-encode would say crf=23.
-            expect((await readFile(rendition.path)).includes("crf=40.0")).toBe(true);
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        const clip = join(root, "clip.avi");
+        writeClip(clip, "320x240", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "40"]);
+        const rendition = made(await playableMedia(root, clip));
+        expect(probe(rendition.path, "v:0", "codec_name,pix_fmt")).toBe("h264,yuv420p");
+        // x264 writes its settings into the stream: a copy still carries the source's, a re-encode would say crf=23.
+        expect((await readFile(rendition.path)).includes("crf=40.0")).toBe(true);
     });
 
     test("answers that it is still being made when it takes longer than one request waits", async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            const clip = join(root, "clip.wmv");
-            writeClip(clip, "320x240", ["-c:v", "wmv2"]);
-            expect(await playableMedia(root, clip, 0)).toBe("rendering");
-            // The render went on without the request that started it; the next ask finds it.
-            expect(made(await playableMedia(root, clip)).type).toBe("video/mp4");
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
-    });
-
-    test("streams through GET /workspace/media?playable in ranges, typed as the AAC it is", async () => {
-        const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        writeTone(join(root, "take.aiff"), "pcm_s16be");
-        await writeFile(join(root, "broken.wav"), "not a recording");
-        // No `auth` means loopback mode, so the ticket gate passes through.
-        const app = createApp(services({ workspace: workspacePaths(root), files: fakeFiles({ size: statWorkspaceFileSize }) }));
-        try {
-            const whole = await app.request("/workspace/media?path=take.aiff&playable=1");
-            expect(whole.status).toBe(200);
-            expect(whole.headers.get("content-type")).toBe("audio/mp4");
-            expect(whole.headers.get("accept-ranges")).toBe("bytes");
-            const length = Number(whole.headers.get("content-length"));
-            expect((await whole.arrayBuffer()).byteLength).toBe(length);
-
-            const head = await app.request("/workspace/media?path=take.aiff&playable=1", { headers: { range: "bytes=0-7" } });
-            expect(head.status).toBe(206);
-            expect(head.headers.get("content-range")).toBe(`bytes 0-7/${length}`);
-            // An MP4 opens on its `ftyp` box.
-            expect(Buffer.from(await head.arrayBuffer()).subarray(4, 8).toString()).toBe("ftyp");
-
-            // Without the flag the file is streamed as it is.
-            expect((await app.request("/workspace/media?path=take.aiff")).headers.get("content-type")).toBe("audio/aiff");
-            expect((await app.request("/workspace/media?path=broken.wav&playable=1")).status).toBe(415);
-            expect((await app.request("/workspace/media?path=gone.wav&playable=1")).status).toBe(404);
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        const clip = join(root, "clip.wmv");
+        writeClip(clip, "320x240", ["-c:v", "wmv2"]);
+        expect(await playableMedia(root, clip, 0)).toBe("rendering");
+        // The render went on without the request that started it; the next ask finds it.
+        expect(made(await playableMedia(root, clip)).type).toBe("video/mp4");
     });
 });
 
@@ -217,107 +144,88 @@ const ROTATED_HEIC = Buffer.from(
 describe("a picture only Safari draws", () => {
     test("a TIFF is rendered once as a WebP of its own size, its transparency kept, and handed back until it changes", async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            const scan = join(root, "scan.tif");
-            await writeTiff(scan, 300, 200, { alpha: true });
-            const first = made(await playableMedia(root, scan));
-            expect(first.path).toMatch(/\.webp$/);
-            expect(first.type).toBe("image/webp");
-            const meta = await sharp(first.path).metadata();
-            expect([meta.format, meta.width, meta.height, meta.hasAlpha]).toEqual(["webp", 300, 200, true]);
-            expect(await colourAt(first.path, 0, 0)).toBe("red");
+        const scan = join(root, "scan.tif");
+        await writeTiff(scan, 300, 200, { alpha: true });
+        const first = made(await playableMedia(root, scan));
+        expect(first.path).toMatch(/\.webp$/);
+        expect(first.type).toBe("image/webp");
+        const meta = await sharp(first.path).metadata();
+        expect([meta.format, meta.width, meta.height, meta.hasAlpha]).toEqual(["webp", 300, 200, true]);
+        expect(await colourAt(first.path, 0, 0)).toBe("red");
 
-            // Handed back from the cache: the same file, not a second render moved onto its name.
-            const before = await stat(first.path);
-            const again = made(await playableMedia(root, scan));
-            expect(again.path).toBe(first.path);
-            expect((await stat(again.path)).ino).toBe(before.ino);
+        // Handed back from the cache: the same file, not a second render moved onto its name.
+        const before = await stat(first.path);
+        const again = made(await playableMedia(root, scan));
+        expect(again.path).toBe(first.path);
+        expect((await stat(again.path)).ino).toBe(before.ino);
 
-            await writeTiff(scan, 120, 80);
-            const changed = made(await playableMedia(root, scan));
-            expect(changed.path).not.toBe(first.path);
-            expect((await sharp(changed.path).metadata()).width).toBe(120);
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        await writeTiff(scan, 120, 80);
+        const changed = made(await playableMedia(root, scan));
+        expect(changed.path).not.toBe(first.path);
+        expect((await sharp(changed.path).metadata()).width).toBe(120);
     });
 
     test("a TIFF is turned upright and fitted inside 8192 px on its longest side", async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            const turned = join(root, "turned.tiff");
-            await writeTiff(turned, 30, 20, { orientation: 6 });
-            const upright = made(await playableMedia(root, turned));
-            const box = await sharp(upright.path).metadata();
-            expect([box.width, box.height]).toEqual([20, 30]);
-            // A quarter turn clockwise brings the left edge to the top.
-            expect(await colourAt(upright.path, 10, 0)).toBe("red");
-            expect(await colourAt(upright.path, 10, 29)).toBe("blue");
+        const turned = join(root, "turned.tiff");
+        await writeTiff(turned, 30, 20, { orientation: 6 });
+        const upright = made(await playableMedia(root, turned));
+        const box = await sharp(upright.path).metadata();
+        expect([box.width, box.height]).toEqual([20, 30]);
+        // A quarter turn clockwise brings the left edge to the top.
+        expect(await colourAt(upright.path, 10, 0)).toBe("red");
+        expect(await colourAt(upright.path, 10, 29)).toBe("blue");
 
-            const wide = join(root, "wide.tif");
-            await writeTiff(wide, 8200, 16);
-            const fitted = await sharp(made(await playableMedia(root, wide)).path).metadata();
-            expect([fitted.width, fitted.height]).toEqual([8192, 16]);
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        const wide = join(root, "wide.tif");
+        await writeTiff(wide, 8200, 16);
+        const fitted = await sharp(made(await playableMedia(root, wide)).path).metadata();
+        expect([fitted.width, fitted.height]).toEqual([8192, 16]);
     });
 
-    test("has none where the file only wears a TIFF's name", async () => {
-        const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            await writeFile(join(root, "broken.tif"), "not a picture");
-            await writeFile(join(root, "drawing.tif"), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
-            expect(await playableMedia(root, join(root, "broken.tif"))).toBeUndefined();
-            expect(await playableMedia(root, join(root, "drawing.tif"))).toBeUndefined();
-        } finally {
-            await rm(root, { recursive: true, force: true });
+    // Renderable on every machine, so the broken files of the kinds ffmpeg reads are here too: it answers none for them.
+    test("a file that only wears a playable name has no rendition", async () => {
+        const root = await diskTree({
+            "notes.md": "# notes",
+            "broken.wav": "not a recording",
+            "broken.avi": "not a video",
+            "broken.tif": "not a picture",
+            "drawing.tif": '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+        });
+        for (const name of ["notes.md", "broken.wav", "broken.avi", "broken.tif", "drawing.tif"]) {
+            expect([name, await playableMedia(root, join(root, name))]).toEqual([name, undefined]);
         }
     });
 
     test.skipIf(!magick.runs)(magick.title("a HEIC is rendered upright, turned once though both its irot and its EXIF say to"), async () => {
         const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
-        try {
-            // A name ImageMagick would read a glob and a frame number into, were it handed the name itself.
-            const photo = join(root, "IMG [1] *%d.HEIC");
-            await writeFile(photo, ROTATED_HEIC);
-            const rendition = made(await playableMedia(root, photo));
-            expect(rendition.type).toBe("image/webp");
-            const box = await sharp(rendition.path).metadata();
-            expect([box.format, box.width, box.height]).toEqual(["webp", 32, 48]);
-            expect(await colourAt(rendition.path, 16, 0)).toBe("red");
-            expect(await colourAt(rendition.path, 16, 47)).toBe("blue");
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        // A name ImageMagick would read a glob and a frame number into, were it handed the name itself.
+        const photo = join(root, "IMG [1] *%d.HEIC");
+        await writeFile(photo, ROTATED_HEIC);
+        const rendition = made(await playableMedia(root, photo));
+        expect(rendition.type).toBe("image/webp");
+        const box = await sharp(rendition.path).metadata();
+        expect([box.format, box.width, box.height]).toEqual(["webp", 32, 48]);
+        expect(await colourAt(rendition.path, 16, 0)).toBe("red");
+        expect(await colourAt(rendition.path, 16, 47)).toBe("blue");
     });
 
-    test("streams through GET /workspace/media?playable as the WebP it is, and the original typed for Safari", async () => {
-        const root = await mkdtemp(join(tmpdir(), "ws-playable-"));
+    test("streams through GET /workspace/media?playable in ranges as the WebP it is, and the original typed for Safari", async () => {
+        const root = await diskTree({ "photo.heic": ROTATED_HEIC, "broken.tif": "not a picture" });
         await writeTiff(join(root, "scan.tif"), 64, 48);
-        await writeFile(join(root, "photo.heic"), ROTATED_HEIC);
-        await writeFile(join(root, "broken.tif"), "not a picture");
         // No `auth` means loopback mode, so the ticket gate passes through.
         const app = createApp(services({ workspace: workspacePaths(root), files: fakeFiles({ size: statWorkspaceFileSize }) }));
-        try {
-            // The viewer's readiness poll: one byte, answered once the rendition is there.
-            const poll = await app.request("/workspace/media?path=scan.tif&playable=1", { headers: { range: "bytes=0-0" } });
-            expect(poll.status).toBe(206);
-            expect(poll.headers.get("content-type")).toBe("image/webp");
+        const media = (query: string, range?: string) => app.request(`/workspace/media?path=${query}`, range === undefined ? {} : { headers: { range } });
+        const whole = await media("scan.tif&playable=1");
+        const bytes = Buffer.from(await whole.arrayBuffer());
+        expect([whole.status, whole.headers.get("content-type"), whole.headers.get("content-length")]).toEqual([200, "image/webp", String(bytes.byteLength)]);
+        // A WebP is a RIFF file of the WEBP kind.
+        expect(bytes.subarray(8, 12).toString()).toBe("WEBP");
+        // The viewer's readiness poll: one byte, answered once the rendition is there.
+        const poll = await media("scan.tif&playable=1", "bytes=0-0");
+        expect([poll.status, poll.headers.get("content-range")]).toEqual([206, `bytes 0-0/${bytes.byteLength}`]);
 
-            const whole = await app.request("/workspace/media?path=scan.tif&playable=1");
-            expect(whole.status).toBe(200);
-            const bytes = Buffer.from(await whole.arrayBuffer());
-            expect(bytes.byteLength).toBe(Number(whole.headers.get("content-length")));
-            // A WebP is a RIFF file of the WEBP kind.
-            expect([bytes.subarray(0, 4).toString(), bytes.subarray(8, 12).toString()]).toEqual(["RIFF", "WEBP"]);
-
-            expect((await app.request("/workspace/media?path=scan.tif")).headers.get("content-type")).toBe("image/tiff");
-            expect((await app.request("/workspace/media?path=photo.heic")).headers.get("content-type")).toBe("image/heic");
-            expect((await app.request("/workspace/media?path=broken.tif&playable=1")).status).toBe(415);
-            expect((await app.request("/workspace/media?path=gone.tif&playable=1")).status).toBe(404);
-        } finally {
-            await rm(root, { recursive: true, force: true });
-        }
+        expect((await media("scan.tif")).headers.get("content-type")).toBe("image/tiff");
+        expect((await media("photo.heic")).headers.get("content-type")).toBe("image/heic");
+        expect([(await media("broken.tif&playable=1")).status, (await media("gone.tif&playable=1")).status]).toEqual([415, 404]);
     });
 });

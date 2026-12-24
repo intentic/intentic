@@ -15,7 +15,7 @@ import { defineStep } from "./evolution/state-steps.js";
 export const conversationsDbPath = (historyRoot: string): string => join(historyRoot, "conversations.db");
 
 // Parent before child, the order rows are copied in and the order a reader walks them.
-export const CONVERSATION_TABLES = ["conversation", "conversation_repo", "checkpoint", "turn_journal", "watch", "fire_journal", "fire_journal_by_conversation", "fire_admission"] as const;
+const CONVERSATION_TABLES = ["conversation", "conversation_repo", "checkpoint", "turn_journal", "watch", "fire_journal", "fire_journal_by_conversation", "fire_admission"] as const;
 
 const SCHEMA = `
 /* One row per conversation: its registry record (agents-store.ts) as JSON, less the repos its checkout carries. */
@@ -294,11 +294,14 @@ const conversationsDbOver = (db: DatabaseSync, path: string): ConversationsDb =>
                     db.exec(
                         "DELETE FROM main.fire_journal_by_conversation WHERE conversation_id IN (SELECT conversation_id FROM arrived.fire_journal_by_conversation)",
                     );
+                    db.exec("DELETE FROM main.fire_admission WHERE id IN (SELECT id FROM arrived.fire_admission)");
                     for (const table of CONVERSATION_TABLES) {
+                        // A queue's positions are each database's own count: what arrives queues behind what waits here.
                         const shared = sharedColumns(db, table)
+                            .filter((name) => table !== "fire_admission" || name !== "position")
                             .map((name) => `"${name}"`)
                             .join(", ");
-                        db.exec(`INSERT INTO main.${table} (${shared}) SELECT ${shared} FROM arrived.${table}`);
+                        db.exec(`INSERT INTO main.${table} (${shared}) SELECT ${shared} FROM arrived.${table} ORDER BY rowid`);
                     }
                     return (db.prepare("SELECT id FROM arrived.conversation ORDER BY id").all() as { id: string }[]).map(({ id }) => id);
                 });
