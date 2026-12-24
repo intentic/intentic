@@ -21,14 +21,14 @@
         }
     },
     "kimi": {
-        "version": "2.10.2",
-        "hash": "sha512-OWtJT5dMPNSmQCFxNQhnKPExOuODQ+onWb1o8WVbELK8rNCh/RhIotyr3EiFTVc065seulUAlpCoXqxviQ6PpA=="
+        "version": "2.11.0",
+        "hash": "sha512-iN2AVIKnSGhXGNMXM4KxAK65THA7dOoYxeX6lzoXOGdZlNLqXztQkEI+fys54z/PMjS2RDEq2YOv3jlHBi2Nqg=="
     },
     "muse": {
-        "version": "1.5.4-R11531.1",
+        "version": "1.5.5-R11585.1",
         "hash": {
-            "x86_64-linux": "1c0648c6ebae998b31b94e5ff9f5d6779332ec4cd6b61b0e68b273905bb7f8c8",
-            "aarch64-linux": "517597153eda8db27efa99b318e663b6e8efb7ea88f0c4131626a77ceda6c018"
+            "x86_64-linux": "cd34211ca3e22a1847108c0ea2631a54f5e682b5c4ccda2312443685cde409af",
+            "aarch64-linux": "ca1f71034563d1542d8a0d3a78cf1f2ecc1aa9342fa2976de66de3f04e102a13"
         }
     },
     "opencode": {
@@ -39,10 +39,10 @@
         }
     },
     "translator": {
-        "version": "8.1.36",
+        "version": "8.1.37",
         "hash": {
-            "x86_64-linux": "def5fbd8a5f95e25430ec98f886ee792751cddce994f7469bd7587c963713632",
-            "aarch64-linux": "858af61f047a3f6380f0a3553754799fb53638f185925741cdd4b1eff954e4af"
+            "x86_64-linux": "e63e89304a3be3a43351acc6a204b6a84b54759ce220fae53e7e99fda5548044",
+            "aarch64-linux": "d565cb943f420bae23ed3bbc29f9842c93c8fc105b95d52578447209f855e837"
         }
     }
 }
