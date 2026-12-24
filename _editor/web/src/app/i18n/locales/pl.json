@@ -8074,6 +8074,7 @@
             "byState": "Pokaż urządzenia według stanu",
             "all": "Wszystkie",
             "live": "Aktywne",
+            "liveCount": "{count} aktywne | {count} aktywne | {count} aktywnych",
             "attention": "Wymagają uwagi",
             "offline": "Offline",
             "noneAtState": "Żadne urządzenie nie jest teraz w stanie „{state}”.",
@@ -9307,6 +9308,7 @@
             "agentProposedChangeTo": "Agent zaproponował zmianę w Twoim środowisku",
             "desktopSyncStopped": "Synchronizacja z pulpitem zatrzymała się na {devices}, jej folder się nie synchronizuje",
             "environmentBuilding": "Trwa budowanie nowego środowiska Twojego sandboxa",
+            "extensionsWaiting": "{count} rozszerzenie czeka na Twoją zgodę | {count} rozszerzenia czekają na Twoją zgodę | {count} rozszerzeń czeka na Twoją zgodę",
             "extensionMoved": "{reason}: zainstaluj je stamtąd, aby dalej z niego korzystać",
             "filesOnlyOnCloudMachine": "Pliki są tylko na maszynie w chmurze, bez kopii na tym komputerze",
             "newSandboxVersionAvailable": "Jest nowa wersja sandboxa",
@@ -9316,6 +9318,7 @@
             "rebuildNeededToFinish": "Potrzebna przebudowa, żeby dokończyć konfigurację nowych połączeń",
             "applyToFinish": "Zatwierdzone zmiany środowiska są gotowe do zastosowania",
             "sandboxUpdateReadyTo": "Aktualizacja sandboxa jest gotowa do zastosowania — restart na jakieś pół minuty",
+            "peopleAskForAccess": "{count} osoba prosi o dostęp | {count} osoby proszą o dostęp | {count} osób prosi o dostęp",
             "cleanBuildOutput": "Wyczyść wyniki budowania",
             "cleanBuildOutputDetail": "Usuwa to, co buildy zostawiły w checkoutach rozmów, w których nic teraz nie działa; następny build utworzy to ponownie.",
             "diskLow": "Dysk jest prawie pełny: wolne {free} ({percent}%)",
@@ -10050,7 +10053,9 @@
             "segmentTooltip": "{label} · tokeny: ~{tokens} · {pct}% surowego"
         },
         "signInWall": {
+            "addPasskeyToContinue": "Dodaj klucz dostępu, żeby kontynuować",
             "backToSetup": "Wróć do konfiguracji",
+            "continueInBrowser": "Kontynuuj w przeglądarce",
             "notNow": "Nie teraz",
             "openBrowser": "Otwórz przeglądarkę",
             "or": "albo",

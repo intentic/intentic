@@ -8937,6 +8937,7 @@
             "byState": "Show devices by state",
             "all": "All",
             "live": "Live",
+            "liveCount": "{count} live | {count} live",
             "attention": "Needs attention",
             "offline": "Offline",
             "noneAtState": "No device is {state} right now.",
@@ -10347,6 +10348,7 @@
             "agentProposedChangeTo": "The agent proposed a change to your environment",
             "desktopSyncStopped": "Desktop sync stopped on {devices}, its folder isn't syncing",
             "environmentBuilding": "Your sandbox's new environment is building",
+            "extensionsWaiting": "{count} extension waiting for your approval | {count} extensions waiting for your approval",
             "extensionMoved": "{reason}: install it from there to keep using it",
             "filesOnlyOnCloudMachine": "Its files are only on the cloud machine, no copy on this computer",
             "newSandboxVersionAvailable": "A new sandbox version is available",
@@ -10356,6 +10358,7 @@
             "rebuildNeededToFinish": "Rebuild needed to finish setting up your new connections",
             "applyToFinish": "Approved environment changes are ready to apply",
             "sandboxUpdateReadyTo": "A sandbox update is ready to apply — a restart of about half a minute",
+            "peopleAskForAccess": "{count} person asks for access | {count} people ask for access",
             "cleanBuildOutput": "Clean build output",
             "cleanBuildOutputDetail": "Removes what builds left in checkouts whose conversation has nothing running; the next build makes it again.",
             "diskLow": "The disk is nearly full: {free} free ({percent}%)",
@@ -11048,7 +11051,9 @@
             "segmentTooltip": "{label} · ~{tokens} tokens · {pct}% of raw"
         },
         "signInWall": {
+            "addPasskeyToContinue": "Add a passkey to continue",
             "backToSetup": "Back to setup",
+            "continueInBrowser": "Continue in your browser",
             "notNow": "Not now",
             "openBrowser": "Open browser",
             "or": "or",

@@ -8937,6 +8937,7 @@
             "byState": "Afficher les appareils par état",
             "all": "Tous",
             "live": "Actifs",
+            "liveCount": "{count} actif | {count} actifs",
             "attention": "À vérifier",
             "offline": "Hors ligne",
             "noneAtState": "Aucun appareil n'est {state} pour le moment.",
@@ -10347,6 +10348,7 @@
             "agentProposedChangeTo": "L'agent a proposé un changement de votre environnement",
             "desktopSyncStopped": "Synchronisation du bureau arrêtée sur {devices}, son dossier ne se synchronise plus",
             "environmentBuilding": "Le nouvel environnement de votre sandbox est en cours de construction",
+            "extensionsWaiting": "{count} extension attend votre approbation | {count} extensions attendent votre approbation",
             "extensionMoved": "{reason} : installez-la depuis cet endroit pour continuer à l'utiliser",
             "filesOnlyOnCloudMachine": "Ses fichiers ne sont que sur la machine cloud, aucune copie sur cet ordinateur",
             "newSandboxVersionAvailable": "Une nouvelle version du sandbox est disponible",
@@ -10356,6 +10358,7 @@
             "rebuildNeededToFinish": "Une reconstruction est nécessaire pour finir d'installer vos nouvelles connexions",
             "applyToFinish": "Les modifications d'environnement approuvées sont prêtes à être appliquées",
             "sandboxUpdateReadyTo": "Une mise à jour du sandbox est prête à appliquer — un redémarrage d'une demi-minute environ",
+            "peopleAskForAccess": "{count} personne demande l'accès | {count} personnes demandent l'accès",
             "cleanBuildOutput": "Nettoyer les sorties de build",
             "cleanBuildOutputDetail": "Retire ce que les builds ont laissé dans les checkouts dont la conversation n'exécute rien ; le prochain build le recrée.",
             "diskLow": "Le disque est presque plein : {free} libres ({percent} %)",
@@ -11048,7 +11051,9 @@
             "segmentTooltip": "{label} · ~{tokens} jetons · {pct} % du brut"
         },
         "signInWall": {
+            "addPasskeyToContinue": "Ajoutez une passkey pour continuer",
             "backToSetup": "Retour à l'installation",
+            "continueInBrowser": "Continuez dans votre navigateur",
             "notNow": "Pas maintenant",
             "openBrowser": "Ouvrir le navigateur",
             "or": "ou",

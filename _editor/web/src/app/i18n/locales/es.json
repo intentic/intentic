@@ -8937,6 +8937,7 @@
             "byState": "Mostrar dispositivos por estado",
             "all": "Todos",
             "live": "En línea",
+            "liveCount": "{count} en línea | {count} en línea",
             "attention": "Requiere atención",
             "offline": "Sin conexión",
             "noneAtState": "Ningún dispositivo está {state} ahora mismo.",
@@ -10347,6 +10348,7 @@
             "agentProposedChangeTo": "El agente propuso un cambio en tu entorno",
             "desktopSyncStopped": "La sincronización de escritorio se detuvo en {devices}; su carpeta no se está sincronizando",
             "environmentBuilding": "Se está construyendo el nuevo entorno de tu sandbox",
+            "extensionsWaiting": "{count} extensión espera tu aprobación | {count} extensiones esperan tu aprobación",
             "extensionMoved": "{reason}: instálala desde allí para seguir usándola",
             "filesOnlyOnCloudMachine": "Sus archivos solo están en la máquina en la nube, sin copia en este ordenador",
             "newSandboxVersionAvailable": "Hay una versión nueva del sandbox",
@@ -10356,6 +10358,7 @@
             "rebuildNeededToFinish": "Hace falta reconstruir para terminar de preparar tus nuevas conexiones",
             "applyToFinish": "Los cambios de entorno aprobados están listos para aplicarse",
             "sandboxUpdateReadyTo": "Hay una actualización del sandbox lista para aplicar: un reinicio de medio minuto aproximadamente",
+            "peopleAskForAccess": "{count} persona pide acceso | {count} personas piden acceso",
             "cleanBuildOutput": "Limpiar resultados de compilación",
             "cleanBuildOutputDetail": "Quita lo que dejaron las compilaciones en checkouts cuya conversación no está ejecutando nada; la próxima compilación lo vuelve a crear.",
             "diskLow": "El disco está casi lleno: {free} libres ({percent} %)",
@@ -11048,7 +11051,9 @@
             "segmentTooltip": "{label} · ~{tokens} tokens · {pct}% del original"
         },
         "signInWall": {
+            "addPasskeyToContinue": "Añade una passkey para continuar",
             "backToSetup": "Volver a la configuración",
+            "continueInBrowser": "Continúa en tu navegador",
             "notNow": "Ahora no",
             "openBrowser": "Abrir navegador",
             "or": "o",

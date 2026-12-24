@@ -8937,6 +8937,7 @@
             "byState": "Geräte nach Zustand anzeigen",
             "all": "Alle",
             "live": "Live",
+            "liveCount": "{count} live | {count} live",
             "attention": "Braucht Aufmerksamkeit",
             "offline": "Offline",
             "noneAtState": "Gerade ist kein Gerät {state}.",
@@ -10347,6 +10348,7 @@
             "agentProposedChangeTo": "Der Agent hat eine Änderung an Ihrer Umgebung vorgeschlagen",
             "desktopSyncStopped": "Desktop-Synchronisierung auf {devices} gestoppt, sein Ordner wird nicht synchronisiert",
             "environmentBuilding": "Die neue Umgebung Ihrer Sandbox wird gebaut",
+            "extensionsWaiting": "{count} Erweiterung wartet auf Ihre Freigabe | {count} Erweiterungen warten auf Ihre Freigabe",
             "extensionMoved": "{reason}: Installieren Sie sie von dort, um sie weiter zu nutzen",
             "filesOnlyOnCloudMachine": "Die Dateien liegen nur auf der Cloud-Maschine, keine Kopie auf diesem Computer",
             "newSandboxVersionAvailable": "Eine neue Sandbox-Version ist verfügbar",
@@ -10356,6 +10358,7 @@
             "rebuildNeededToFinish": "Ein Neubau ist nötig, um Ihre neuen Verbindungen fertig einzurichten",
             "applyToFinish": "Genehmigte Umgebungsänderungen sind bereit zum Anwenden",
             "sandboxUpdateReadyTo": "Ein Sandbox-Update ist bereit — ein Neustart von etwa einer halben Minute",
+            "peopleAskForAccess": "{count} Person bittet um Zugriff | {count} Personen bitten um Zugriff",
             "cleanBuildOutput": "Build-Ausgabe bereinigen",
             "cleanBuildOutputDetail": "Entfernt, was Builds in Checkouts hinterlassen haben, deren Unterhaltung gerade nichts ausführt; der nächste Build erzeugt es neu.",
             "diskLow": "Die Festplatte ist fast voll: {free} frei ({percent} %)",
@@ -11048,7 +11051,9 @@
             "segmentTooltip": "{label} · ~{tokens} Tokens · {pct}% des Rohwerts"
         },
         "signInWall": {
+            "addPasskeyToContinue": "Fügen Sie einen Passkey hinzu, um fortzufahren",
             "backToSetup": "Zurück zur Einrichtung",
+            "continueInBrowser": "Im Browser fortfahren",
             "notNow": "Nicht jetzt",
             "openBrowser": "Browser öffnen",
             "or": "oder",
