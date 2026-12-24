@@ -29,6 +29,7 @@ test("a hand-off names helpers, their retained edits and their partial outputs w
         });
         expect(note).toEqual({
             title: "In-process helpers lost with the previous turn",
+            carries: "work",
             text: `The sandbox ended these in-process helpers when the previous turn ended (allowance hand-off). This was not a user stop. They cannot receive SendMessage or continue running. Inspect their retained worktrees and partial output before assigning their unfinished work again. A container recreation may have cleared output under /tmp; keep recovered evidence in /work/.intentic/records/artifacts/.\n- ${agentId}: Fix the collider. Worktree: .claude/worktrees/agent-${agentId}. Partial work: edits in that worktree; saved tool calls in this conversation's helper card; output/record: /tmp/claude/tasks/${agentId}.output.`,
         });
     } finally {

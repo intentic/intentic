@@ -157,8 +157,9 @@ describe("the resume pass fires only the hold it judged", () => {
             const kid = childRecordOf({ prompt: id, provider: "claude", model: "opus", account: "acct-a" }, 1);
             conversations.holdings(CHILDREN).hold("parent", id, kid, id);
         }
-        // Exactly enough room for one more turn. The first claim must count before its pulse appears.
-        const reading = claudeReading({ five_hour: { utilization: 75, resetsAt: Math.floor(Date.now() / 1000) + 3600 } });
+        // Room for one more turn's good start (7.5 points of the 10 past the owner's reserve; budget.ts LEAST_RUN_HOURS), not
+        // for two. The first claim must count before its pulse appears.
+        const reading = claudeReading({ five_hour: { utilization: 80, resetsAt: Math.floor(Date.now() / 1000) + 3600 } });
         const metered: Services = {
             ...services,
             sandboxSettings: unstubbed<Services["sandboxSettings"]>("settings", { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { limit: "resend" } }) }),

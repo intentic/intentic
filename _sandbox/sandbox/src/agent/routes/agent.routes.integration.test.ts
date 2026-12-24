@@ -1748,7 +1748,9 @@ test("a steer taken mid-turn lands in the run's frames, and in the record, betwe
                 transcripts: { ...transcripts, append: async (_agent, messages) => void recorded.push(...messages) },
                 async *agent() {
                     yield { kind: "delta", text: "on it" };
-                    // Yielding has handed that frame to the pump, so the steer below cannot land ahead of it.
+                    // The sentence is over: one still being written would go on above the steer.
+                    yield { kind: "text_end" };
+                    // Yielding has handed those frames to the pump, so the steer below cannot land ahead of them.
                     running?.();
                     await delivered;
                     yield { kind: "delta", text: "will do" };
