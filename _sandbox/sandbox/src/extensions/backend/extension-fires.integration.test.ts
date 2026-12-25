@@ -100,12 +100,22 @@ const setup = () => {
 
 const sweep = { extension: "acme.maintenance", handler: "sweep", automationId: "maintenance-sweep", prompt: "Sweep the probes." };
 
-test("a fire is handed to the handler the backend registered", async () => {
+test("a fire is handed to the handler the backend registered; one that throws, or that the extension never declared, fails and is not kept", async () => {
     const { daemon, startHost } = setup();
     const stop = await startHost();
     try {
-        expect(await fireExtension(daemon(), { ...sweep, id: "f1", payload: "{}" }, 1_000)).toEqual({ outcome: "completed", detail: `Handed to acme.maintenance's "sweep" handler.` });
+        const services = daemon();
+        expect(await fireExtension(services, { ...sweep, id: "f1", payload: "{}" }, 1_000)).toEqual({ outcome: "completed", detail: `Handed to acme.maintenance's "sweep" handler.` });
+        expect(await fireExtension(services, { ...sweep, id: "f2", payload: "boom" })).toEqual({
+            outcome: "error",
+            detail: `acme.maintenance's "sweep" handler failed: {"error":"the probe lane is wedged"}`,
+        });
+        expect(await fireExtension(services, { ...sweep, extension: "acme.plain", id: "f3" })).toEqual({
+            outcome: "error",
+            detail: `Nothing to wake: extension "acme.plain" does not declare a "sweep" handler in permissions.fires.`,
+        });
         expect(globalThis.firedInTest).toEqual([{ id: "f1", automationId: "maintenance-sweep", handler: "sweep", firedAt: 1_000, coalesced: 0, payload: "{}", prompt: "Sweep the probes." }]);
+        expect(await owedFires(services)).toEqual([]);
     } finally {
         await stop();
     }
@@ -148,38 +158,8 @@ test("a fire made while the backend is down is kept, and handed over once it is 
     }
 });
 
-test("a handler that throws is recorded as a failure and not tried again", async () => {
-    const { daemon, startHost } = setup();
-    const stop = await startHost();
-    try {
-        const services = daemon();
-        expect(await fireExtension(services, { ...sweep, id: "f1", payload: "boom" })).toEqual({
-            outcome: "error",
-            detail: `acme.maintenance's "sweep" handler failed: {"error":"the probe lane is wedged"}`,
-        });
-        expect(await owedFires(services)).toEqual([]);
-    } finally {
-        await stop();
-    }
-});
-
-test("a handler the extension does not declare is never woken, nor kept for later", async () => {
-    const { daemon, startHost } = setup();
-    const stop = await startHost();
-    try {
-        const services = daemon();
-        expect(await fireExtension(services, { ...sweep, extension: "acme.plain", id: "f1" })).toEqual({
-            outcome: "error",
-            detail: `Nothing to wake: extension "acme.plain" does not declare a "sweep" handler in permissions.fires.`,
-        });
-        expect(globalThis.firedInTest).toEqual([]);
-        expect(await owedFires(services)).toEqual([]);
-    } finally {
-        await stop();
-    }
-});
-
-describe("who may point an automation at an extension's code", () => {
+test("only the extension itself points an automation at its code, at a handler it declares; anyone else may edit one it saved, keeping its target", async () => {
+    const { daemon, stored } = setup();
     const automation: Automation = {
         id: "maintenance-sweep",
         trigger: { kind: "once", at: Date.now() + 3_600_000 },
@@ -187,33 +167,19 @@ describe("who may point an automation at an extension's code", () => {
         prompt: "Sweep the probes.",
         enabled: true,
     };
+    const nightly: Automation = { ...automation, target: { kind: "extension", extension: "acme.maintenance", handler: "nightly" } };
+    const itself = { extension: "acme.maintenance" };
+    const save = (asked: Automation, by: Parameters<typeof refuseForeignExtensionTarget>[2]) => refuseForeignExtensionTarget(daemon(), asked, by);
+    const foreign = "only the extension acme.maintenance itself can point an automation at its own code; save it from that extension, or pick another target";
 
-    test("the extension itself may", async () => {
-        const { daemon } = setup();
-        await expect(refuseForeignExtensionTarget(daemon(), automation, { extension: "acme.maintenance" })).resolves.toBeUndefined();
-    });
+    // Another extension, a person, and a proposal nobody signed.
+    for (const by of [{ extension: "acme.plain" }, {}, undefined]) {
+        await expect(save(automation, by)).rejects.toThrow(foreign);
+    }
+    await expect(save(automation, itself)).resolves.toBeUndefined();
+    await expect(save(nightly, itself)).rejects.toThrow(`extension acme.maintenance is not enabled with a "nightly" handler in its permissions.fires`);
 
-    test("another extension may not, nor a person or a proposal pointing a new one there", async () => {
-        const { daemon } = setup();
-        const refusal = "only the extension acme.maintenance itself can point an automation at its own code; save it from that extension, or pick another target";
-        await expect(refuseForeignExtensionTarget(daemon(), automation, { extension: "acme.plain" })).rejects.toThrow(refusal);
-        await expect(refuseForeignExtensionTarget(daemon(), automation, {})).rejects.toThrow(refusal);
-        await expect(refuseForeignExtensionTarget(daemon(), automation, undefined)).rejects.toThrow(refusal);
-    });
-
-    test("a person may edit one the extension saved, keeping its target", async () => {
-        const { daemon, stored } = setup();
-        stored.set(automation.id, { ...automation, runs: [] });
-        await expect(refuseForeignExtensionTarget(daemon(), { ...automation, trigger: { kind: "once", at: Date.now() + 7_200_000 } }, {})).resolves.toBeUndefined();
-        await expect(refuseForeignExtensionTarget(daemon(), { ...automation, target: { ...sweep, kind: "extension", handler: "nightly" } }, {})).rejects.toThrow(
-            "only the extension acme.maintenance itself",
-        );
-    });
-
-    test("a handler the extension does not declare is refused even to itself", async () => {
-        const { daemon } = setup();
-        await expect(
-            refuseForeignExtensionTarget(daemon(), { ...automation, target: { kind: "extension", extension: "acme.maintenance", handler: "nightly" } }, { extension: "acme.maintenance" }),
-        ).rejects.toThrow(`extension acme.maintenance is not enabled with a "nightly" handler in its permissions.fires`);
-    });
+    stored.set(automation.id, { ...automation, runs: [] });
+    await expect(save({ ...automation, trigger: { kind: "once", at: Date.now() + 7_200_000 } }, {})).resolves.toBeUndefined();
+    await expect(save(nightly, {})).rejects.toThrow(foreign);
 });

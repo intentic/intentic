@@ -7,7 +7,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { setListenerStatus } from "../../capabilities/status/listener-status.js";
-import { GatewayDeliveryError, type GatewayFailure } from "./listener-deliver.js";
+import { deliverToListenerChannel, GatewayDeliveryError, gatewayDeliveryOf, type GatewayFailure } from "./listener-deliver.js";
 import {
     backoffAfter,
     channelAnswerSink,
@@ -126,6 +126,26 @@ test("replies to one place go in the order they were owed; another place does no
     expect(await owedReplies(services)).toEqual([]);
 });
 
+test("a reply waiting behind one still owed waits with it: the outbox is not looked at again until that one is due", async () => {
+    const { services } = freshDaemon();
+    const { deliver } = gateway(["unreachable"]);
+    await oweToListenerChannel(services, origin("slack"), "first", deliver);
+    await drainOwedReplies(services, deliver);
+    let looked = 0;
+    const watched: Services = {
+        ...services,
+        get config() {
+            looked += 1;
+            return services.config;
+        },
+    };
+    await oweToListenerChannel(watched, origin("slack"), "second", deliver);
+    await drainOwedReplies(watched, deliver);
+    looked = 0;
+    await Bun.sleep(100);
+    expect(looked).toBeLessThan(5);
+});
+
 test("a try that may have posted is tried again only through a gateway that posts one id once", async () => {
     const plain = freshDaemon();
     const once = gateway(["ambiguous"]);
@@ -197,13 +217,39 @@ test("a provider failing a post is tried a bounded number of times; refusals and
     expect(backoffAfter(50)).toBe(backoffAfter(60));
 });
 
-test("a held wake's answer is owed to its channel's thread once the turn ends", async () => {
+// The sink an approved hold answers into: the stream that carried the request closed when it was held. The real gateway
+// door finds no extension here, which leaves what is owed owed rather than lost.
+test.each([
+    ["is owed whole, once it ends", ["Here is ", "the answer."], undefined, [{ provider: "telegram", channelId: "chat-9", thread: "42", text: "Here is the answer." }]],
+    ["that failed says so instead of posting half an answer", ["Starting"], "the model provider refused the request", [{ text: "⚠️ the model provider refused the request" }]],
+    ["with nothing to say owes nothing", ["   "], undefined, []],
+])("a held wake's turn %s", async (_what, said, failure, owed) => {
     const { services } = freshDaemon();
     const sink = channelAnswerSink(services, origin("telegram", "chat-9", "42"));
-    sink?.stream.delta("Here is ");
-    sink?.stream.delta("the answer.");
+    for (const words of said) {
+        sink?.stream.delta(words);
+    }
+    if (failure !== undefined) {
+        sink?.stream.failed(failure);
+    }
+    expect(await owedReplies(services)).toEqual([]);
     sink?.stream.end();
     await sink?.settled();
-    // The real gateway door finds no extension here, which leaves the reply owed rather than lost.
-    expect(await owedReplies(services)).toMatchObject([{ provider: "telegram", channelId: "chat-9", thread: "42", text: "Here is the answer." }]);
+    expect(await owedReplies(services)).toMatchObject(owed);
+});
+
+test("an origin with no channel (a webhook, a schedule) has nowhere to answer, and no gateway is reached for", async () => {
+    const { services } = freshDaemon();
+    expect(channelAnswerSink(services, { automationId: "hook", provider: "webhook" })).toBeUndefined();
+    expect(channelAnswerSink(services, undefined)).toBeUndefined();
+    // `unstubbed` would throw if the extension walk were reached.
+    expect(await deliverToListenerChannel(services, { automationId: "guest", provider: "webchat" }, "hello")).toBe("no-gateway");
+});
+
+// A gateway's 200 says the message went; today's runtime adds a link to it as JSON, an older gateway answers a bare "ok".
+test("a delivered message's link is passed on when the gateway names one, and its absence is not a failure", () => {
+    expect(gatewayDeliveryOf(`{"url":"https://discord.com/channels/1/2/3"}`)).toEqual({ url: "https://discord.com/channels/1/2/3" });
+    for (const answer of ["{}", "ok", `{"url":42}`]) {
+        expect(gatewayDeliveryOf(answer)).toEqual({});
+    }
 });

@@ -1,75 +1,39 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, mkdir, readdir, readFile, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createGunzip, createGzip } from "node:zlib";
 import { extract, pack } from "tar-stream";
-import { nodeStream, webStream } from "@intentic/base/web-stream";
-import { services } from "../harness/route-services.testing.js";
-import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.testing.js";
-import { testConfig } from "../env.config.testing.js";
-import { fakeFiles } from "../workspace/workspace-slice.testing.js";
-import { workspacePaths } from "../workspace/workspace.js";
-import { BUNDLE_MANIFEST_ENTRY, packBundle } from "./bundle.js";
-import { applyBundle, bundleItems, dropSpool, spoolBundle } from "./bundle-arrival.js";
+import { webStream } from "@intentic/base/web-stream";
+import { BUNDLE_MANIFEST_ENTRY } from "./bundle.js";
+import { applyBundle, arrivalsDir, bundleItems, dropSpool, spoolBundle } from "./bundle-arrival.js";
+import { BUNDLE_LIMIT, bundleOf, fill, makeRoots, removeRoots } from "./portability.testing.js";
 
 // A bundle is a file somebody hands over, so a crafted one is the case that matters: a symlink entry, then an entry
 // written through it, must never put a byte outside the root it names. The manifest comes from the real packer, so only
 // the entries after it are hand-made.
 
-const LIMIT = 64 * 1024 * 1024;
-
-let dir = "";
 let work = "";
 let history = "";
 let outside = "";
 
 beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "intentic-bundle-escape-"));
-    work = join(dir, "work");
-    history = join(dir, "history");
-    outside = join(dir, "outside");
-    await Promise.all([work, history, outside].map((path) => mkdir(path, { recursive: true })));
+    ({ work, history } = await makeRoots());
+    outside = join(work, "../outside");
+    await mkdir(outside);
 });
 
-afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-});
+afterEach(removeRoots);
 
 // The manifest a real, empty export writes first.
 const realManifest = async (): Promise<Buffer> => {
-    const source = await mkdtemp(join(dir, "source-"));
-    await mkdir(join(source, "work"));
-    await mkdir(join(source, "history"));
-    const stream = packBundle(
-        services({
-            workspace: workspacePaths(join(source, "work")),
-            config: { ...testConfig, workspaceRoot: join(source, "work"), historyRoot: join(source, "history") },
-            capabilities: memoryCapabilitiesStore([]),
-            files: fakeFiles({ read: async (absPath) => readFile(absPath, "utf8").catch(() => undefined) }),
-            vaultManifestSecrets: async () => [],
-            vaultExtensionSettingSecrets: async () => [],
-        } as Parameters<typeof services>[0]),
-        { secrets: false, now: 1_700_000_000_000 },
-    );
-    const reader = Readable.fromWeb(nodeStream(stream)).pipe(createGunzip());
-    return new Promise((resolve, reject) => {
-        const ex = extract();
-        let found: Buffer | undefined;
-        ex.on("entry", (header, entry, next) => {
-            const chunks: Buffer[] = [];
-            entry.on("data", (chunk: unknown) => chunks.push(Buffer.from(chunk as Uint8Array)));
-            entry.on("end", () => {
-                if (header.name === BUNDLE_MANIFEST_ENTRY) {
-                    found = Buffer.concat(chunks);
-                }
-                next();
-            });
-        });
-        ex.on("finish", () => (found === undefined ? reject(new Error("no manifest in the real bundle")) : resolve(found)));
-        ex.on("error", reject);
-        reader.pipe(ex);
-    });
+    const tar = extract();
+    Readable.from(Buffer.from(await new Response(bundleOf(await makeRoots(), false)).arrayBuffer()))
+        .pipe(createGunzip())
+        .pipe(tar);
+    for await (const entry of tar) {
+        return Buffer.concat(await Array.fromAsync(entry as AsyncIterable<Buffer>));
+    }
+    throw new Error("no manifest in the real bundle");
 };
 
 type Crafted = { readonly name: string; readonly linkname: string } | { readonly name: string; readonly body: string };
@@ -90,12 +54,13 @@ const crafted = async (entries: readonly Crafted[]): Promise<ReadableStream<Uint
 };
 
 const arrive = async (bundle: ReadableStream<Uint8Array>) => {
-    const held = await spoolBundle(bundle, history, LIMIT);
+    const held = await spoolBundle(bundle, history, BUNDLE_LIMIT);
     const report = await applyBundle(
         held,
         { workspaceRoot: work, historyRoot: history },
         { items: bundleItems(held.index).map((item) => item.id), includeSecrets: true },
-        LIMIT,
+        BUNDLE_LIMIT,
+        async () => {},
         async () => {},
     );
     await dropSpool(held.spool);
@@ -156,4 +121,30 @@ test("an entry whose name climbs out of its root is refused in the plan", async 
     expect(indexRefused).toEqual(["workspace/../history/planted"]);
     expect(report.refused).toEqual(["workspace/../history/planted"]);
     expect(await readdir(history)).not.toContain("planted");
+});
+
+// The tables that keep identity out of an export are asked again on the way in: a bundle is hand-editable.
+test("another sandbox's identity is refused even when a bundle carries it, as is a git dir for a repository it does not declare", async () => {
+    const names = ["workspace/.intentic/identity/owner.json", "history/session-secret", "history/gits/undeclared/HEAD"];
+    const { report } = await arrive(await crafted(names.map((name) => ({ name, body: "theirs\n" }))));
+    expect(report.refused).toEqual(names);
+    expect(await readdir(work)).toEqual([]);
+    expect(await readdir(history)).not.toContain("session-secret");
+});
+
+test("an upload that is no bundle, or that is cut short, ends refused and leaves no spool behind", async () => {
+    await expect(spoolBundle(new Blob([new Uint8Array([1, 2, 3, 4])]).stream(), history, BUNDLE_LIMIT)).rejects.toThrow(/not a gzipped/);
+
+    const source = await makeRoots();
+    // Incompressible, so the walk is still waiting for the rest of it when the upload stops.
+    await fill(source.work, { "blob.txt": Array.from({ length: 40_000 }, () => Math.random()).join(",") });
+    const whole = Buffer.from(await new Response(bundleOf(source, false)).arrayBuffer());
+    const cutShort = Readable.from(
+        (async function* () {
+            yield whole.subarray(0, whole.length / 2);
+            throw new Error("the browser went away");
+        })(),
+    );
+    await expect(spoolBundle(webStream<Uint8Array>(Readable.toWeb(cutShort)), history, BUNDLE_LIMIT)).rejects.toThrow("the browser went away");
+    expect(await readdir(arrivalsDir(history))).toEqual([]);
 });

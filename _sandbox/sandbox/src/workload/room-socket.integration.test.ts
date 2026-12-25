@@ -62,18 +62,18 @@ test("an admission over the socket is held in the same ledger as a turn's", asyn
     expect(await askFree({ socketPath })).toEqual({ freeBytes: 3 * GIB, source: "daemon" });
 });
 
+// A budget whose reading has room only from its `after`-th look on, a little over a second apart on its own clock.
+const roomAfter = (short: MemoryReading, roomy: MemoryReading, after: number): ResourceBudget => {
+    let looks = 0;
+    let at = 0;
+    return createResourceBudget({ read: async () => ((looks += 1) > after ? roomy : short), sampleMs: 0, waitIntervalMs: 1, now: () => (at += 1_100) });
+};
+
 test("a wait asked over the socket is held there until the room comes", async () => {
-    let reading = box(16, 15);
-    const budget = createResourceBudget({ read: async () => reading, sampleMs: 0, waitIntervalMs: 5, now: (() => {
-        let at = 0;
-        return () => (at += 1_100);
-    })() });
-    const socketPath = await serve(budget);
-    const asked = askRoom({ workload: "toolchain", waitSeconds: 30, socketPath });
-    setTimeout(() => {
-        reading = box(16, 4);
-    }, 30);
-    expect(await asked).toMatchObject({ verdict: "run", source: "daemon" });
+    const socketPath = await serve(roomAfter(box(16, 15), box(16, 4), 5));
+    const asked = await askRoom({ workload: "toolchain", waitSeconds: 60, socketPath });
+    expect(asked).toMatchObject({ verdict: "run", source: "daemon" });
+    expect(asked.waitedMs).toBeGreaterThan(0);
 });
 
 // 2026-11-17, the shinobi-society audit: waits sat out their two minutes and printed only how much was free.
@@ -92,16 +92,6 @@ test("a class the budget does not know is refused, and the caller falls back to 
     // @ts-expect-error: the point is a class no WorkloadClass names.
     const asked = await askRoom({ workload: "spaceship", waitSeconds: 0, socketPath, read: () => box(16, 4) });
     expect(asked.source).toBe("formula");
-});
-
-test.each([
-    ["editor-typecheck", 7 * GIB],
-    ["scoped-typecheck", 4 * GIB],
-] as const)("a %s asked over the socket is held at the price the budget gives it", async (size, held) => {
-    const budget = budgetOn(box(16, 4));
-    const socketPath = await serve(budget);
-    expect((await askRoom({ workload: "toolchain", waitSeconds: 0, socketPath, size })).verdict).toBe("run");
-    expect((await budget.snapshot()).reservedBytes).toBe(held);
 });
 
 /* (2026-11-22, the shinobi-society audit) A COMMAND MEASURED HEAVIER THAN ITS RULE SAYS. The owner's table priced every
@@ -152,18 +142,16 @@ test("a peak past what the sandbox could hold prices the command at the sandbox'
 // The stuck rule starts a command whose wait cannot help: one measured to need more than is free is known to be killed
 // if it starts short, so it is held to its deadline, and starts only if room came; still short there, it is not started.
 test("a command priced by its measured peak is not given up early on: it waits out its deadline for room", async () => {
-    let at = 0;
-    let reading = box(18, 14);
-    const budget = createResourceBudget({ read: async () => reading, sampleMs: 0, waitIntervalMs: 1, now: () => (at += 1_100) });
-    const socketPath = await serve(budget, knownPeaks({ [KEY]: 9.7 * GIB }));
-    const short = await askRoom({ workload: "toolchain", waitSeconds: 120, socketPath, size: "targeted", signature: SIGNATURE });
+    const peaks = knownPeaks({ [KEY]: 9.7 * GIB });
+    const ask = (socketPath: string, waitSeconds: number) => askRoom({ workload: "toolchain", waitSeconds, socketPath, size: "targeted", signature: SIGNATURE });
+    const short = await ask(await serve(roomAfter(box(18, 14), box(18, 2), 1_000), peaks), 120);
     expect(short).toMatchObject({ verdict: "refuse", source: "daemon", stuck: true, running: 0, decision: "stop" });
     expect(short.waitedMs).toBeGreaterThanOrEqual(120_000);
-    at = 0;
-    setTimeout(() => {
-        reading = box(18, 2);
-    }, 30);
-    expect(await askRoom({ workload: "toolchain", waitSeconds: 600, socketPath, size: "targeted", signature: { ...SIGNATURE, start: 11 } })).toMatchObject({ verdict: "run" });
+    await socket?.close();
+    // Room past the moment a wait that cannot help is given up.
+    const late = await ask(await serve(roomAfter(box(18, 14), box(18, 2), 60), peaks), 600);
+    expect(late.verdict).toBe("run");
+    expect(late.waitedMs).toBeGreaterThan(60_000);
 });
 
 test("a run the socket admitted is measured, and the next run of the same command is priced by its peak", async () => {

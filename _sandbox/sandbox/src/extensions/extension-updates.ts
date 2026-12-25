@@ -15,7 +15,7 @@ import {
 import type { ExtensionConfig } from "@intentic/sandbox-contract/schemas/git-installs";
 import { z } from "zod";
 import { capabilityCtx } from "../capabilities/capability.js";
-import { extensionDir, extensionRootOf, extensionsRoot, parseExtensionManifest, readExtensionManifest, extensionProcessKey } from "../capabilities/extension-dirs.js";
+import { extensionDir, extensionRootOf, extensionsRoot, parseExtensionManifest, readExtensionManifest } from "../capabilities/extension-dirs.js";
 import { cloneAuth, previousDir, withCheckoutLock } from "../capabilities/git-checkout.js";
 import { browseMarketplace } from "../capabilities/marketplace.js";
 import { registry } from "../capabilities/registry.js";
@@ -30,7 +30,7 @@ import { forgetUpdatePolicy, policyOf, readUpdatePolicies } from "./extension-up
 import { prepareAgentReview } from "./extension-update-review.js";
 import { readExtensionEnablement, writeExtensionEnablement } from "../capabilities/extension-inventory/extension-enablement.js";
 import { EARLY_PROBE_MS, FINAL_PROBE_MS, type HealthVerdicts, scheduleHealthProbes } from "./extension-health.js";
-import { reconcileListenerProcesses, startAutoStartProcesses } from "./extension-processes.js";
+import { reconcileListenerProcesses, startAutoStartProcesses, stopExtensionProcesses } from "./extension-processes.js";
 import { installedExtensions } from "../capabilities/extension-inventory/installed-extensions.js";
 
 // Update lifecycle for git-installed extensions; five verbs share one fact base:
@@ -98,6 +98,8 @@ interface InstalledTarget {
     readonly ref: string;
 }
 
+const registryOf = ({ config }: InstalledTarget): string => config.registry ?? OFFICIAL_REGISTRY_URL;
+
 const installedTargets = async (services: Services): Promise<InstalledTarget[]> => {
     const targets: InstalledTarget[] = [];
     for (const capability of await services.capabilities.list()) {
@@ -117,13 +119,10 @@ const installedTargets = async (services: Services): Promise<InstalledTarget[]> 
 };
 
 // The kept one-back checkout's identity, for the list row's "Revert to previous version" affordance.
-export const previousVersionOf = async (
-    services: Services,
-    id: string,
-    path: string | undefined,
-): Promise<{ ref: string; version?: string } | undefined> => {
+export const previousVersionOf = async (services: Services, id: string): Promise<{ ref: string; version?: string } | undefined> => {
     const dir = previousDir(extensionsRoot(services.workspace.root), id);
-    const manifest = await readExtensionManifest(extensionRootOf(dir, path));
+    const capability = await services.capabilities.get(id);
+    const manifest = await readExtensionManifest(extensionRootOf(dir, capability?.kind === "extension" ? capability.config.path : undefined));
     if (manifest === undefined) {
         return undefined;
     }
@@ -133,6 +132,20 @@ export const previousVersionOf = async (
         services.logger.warn({ err: error, extension: id }, "extension update: the previous version's commit could not be read");
         return undefined;
     }
+};
+
+// What every verb starts from: the install, what is checked out for it now, and the update its record holds.
+const installOf = async (services: Services, id: string) => {
+    const capability = await services.capabilities.get(id);
+    if (capability?.kind !== "extension") {
+        throw new Error("no installed extension with that id");
+    }
+    const { config } = capability;
+    const root = services.workspace.root;
+    const manifest = await readExtensionManifest(extensionRootOf(extensionDir(root, id), config.path));
+    const identity = manifest === undefined ? undefined : extensionIdOf(manifest);
+    const recorded = identity === undefined ? undefined : (await readExtensionUpdateState(root)).extensions[identity]?.update;
+    return { config, manifest, identity, recorded };
 };
 
 // Preview: what a click would approve, answered from a throwaway clone of the offered sha.
@@ -163,18 +176,10 @@ const resolveTarget = (
 };
 
 export const previewExtensionUpdate = async (services: Services, id: string, refOverride?: string): Promise<UpdatePreview> => {
-    const capability = await services.capabilities.get(id);
-    if (capability?.kind !== "extension") {
-        throw new Error("no installed extension with that id");
-    }
-    const config = capability.config;
-    const root = services.workspace.root;
-    const installed = await readExtensionManifest(extensionRootOf(extensionDir(root, id), config.path));
-    const identity = installed === undefined ? undefined : extensionIdOf(installed);
-    const recorded = identity === undefined ? undefined : (await readExtensionUpdateState(root)).extensions[identity]?.update;
+    const { config, manifest: installed, recorded } = await installOf(services, id);
     const target = resolveTarget(config, recorded, refOverride);
     // Same throwaway-clone trade the registry browse makes: cloned, read, removed either way.
-    const parent = extensionsRoot(root);
+    const parent = extensionsRoot(services.workspace.root);
     const tmpName = `.${id}.preview`;
     const tmp = join(parent, tmpName);
     await services.files.mkdir(parent);
@@ -206,82 +211,68 @@ export const previewExtensionUpdate = async (services: Services, id: string, ref
 
 const applying = new Set<string>();
 
-export const applyExtensionUpdate = async (
+const exclusively = async <T>(id: string, refusal: string, swap: () => Promise<T>): Promise<T> => {
+    if (applying.has(id)) {
+        throw new Error(`"${id}" is ${refusal}: wait for it to finish`);
+    }
+    applying.add(id);
+    try {
+        return await swap();
+    } finally {
+        applying.delete(id);
+    }
+};
+
+// Post-swap seam, as the add route runs it: processes restart, the backend reloads, gateways converge.
+const bringUp = async (services: Services, id: string): Promise<void> => {
+    const now = (await installedExtensions(services)).find((extension) => extension.id === id);
+    if (now?.enabled === true) {
+        await startAutoStartProcesses(services, now);
+    }
+    services.extensionBackend.restart();
+    void reconcileListenerProcesses(services);
+};
+
+export const applyExtensionUpdate = (
     services: Services,
     id: string,
     refOverride?: string,
     options?: { readonly autoRevert?: boolean; readonly automatic?: boolean },
-): Promise<{ ref: string; rebuildNeeded: boolean }> => {
-    const capability = await services.capabilities.get(id);
-    if (capability?.kind !== "extension") {
-        throw new Error("no installed extension with that id");
-    }
-    if (applying.has(id)) {
-        throw new Error(`"${id}" is already updating: wait for it to finish`);
-    }
-    applying.add(id);
-    try {
+): Promise<{ ref: string; rebuildNeeded: boolean }> =>
+    exclusively(id, "already updating", async () => {
         const root = services.workspace.root;
-        const config = capability.config;
+        const { config, identity, recorded } = await installOf(services, id);
         // What ran before, read off the checkout for the same reason installedTargets does.
         const fromRef = await services.git.fullHead(extensionDir(root, id)).catch(() => config.ref);
-        const installed = await readExtensionManifest(extensionRootOf(extensionDir(root, id), config.path));
-        const identity = installed === undefined ? undefined : extensionIdOf(installed);
-        const recorded = identity === undefined ? undefined : (await readExtensionUpdateState(root)).extensions[identity]?.update;
-        const target = resolveTarget(config, recorded, refOverride);
-        const nextConfig: ExtensionConfig = {
-            ...config,
-            url: target.url,
-            ref: target.ref,
-            ...(target.path !== undefined ? { path: target.path } : {}),
-        };
-        if (target.path === undefined) {
-            delete nextConfig.path;
-        }
+        const { ref, url, path } = resolveTarget(config, recorded, refOverride);
+        const { path: _path, ...rest } = config;
+        const nextConfig: ExtensionConfig = { ...rest, url, ref, ...opt("path", path) };
         // The handler owns stage → validate → quiesce → swap; a throw leaves the old version live, running.
-        const ctx = capabilityCtx(services);
-        for await (const line of registry.extension.apply(ctx, id, nextConfig)) {
+        for await (const line of registry.extension.apply(capabilityCtx(services), id, nextConfig)) {
             void line;
         }
         await services.capabilities.upsert({ id, kind: "extension", config: nextConfig });
-        // Post-apply seam, as the add route runs it: processes restart, the backend reloads, gateways converge.
-        const now = (await installedExtensions(services)).find((extension) => extension.id === id);
-        if (now !== undefined && now.enabled) {
-            await startAutoStartProcesses(services, now);
-        }
-        services.extensionBackend.restart();
-        void reconcileListenerProcesses(services);
+        await bringUp(services, id);
         const rebuild =
             (await rebuildNeeded(services)) &&
             (await services.environmentSources.capabilityFragments({ id, kind: "extension", config: nextConfig })).length > 0;
         if (identity !== undefined) {
             // The recorded update is spent the moment the pinned sha matches it; the health watch takes over.
             await patchRecord(root, identity, (record) => {
-                const { update, autoHeld: _held, ...rest } = record;
-                return update !== undefined && update.ref !== target.ref ? record : rest;
+                const { update, autoHeld: _held, ...kept } = record;
+                return update !== undefined && update.ref !== ref ? record : kept;
             });
             await watchExtensionHealth(services, id, identity, fromRef, options?.autoRevert === true, options?.automatic === true);
         }
-        return { ref: target.ref, rebuildNeeded: rebuild };
-    } finally {
-        applying.delete(id);
-    }
-};
+        return { ref, rebuildNeeded: rebuild };
+    });
 
 // Revert: swaps the kept-previous checkout back; symmetric, so reverting a revert is redo and nothing is ever deleted.
 
-export const revertExtensionUpdate = async (services: Services, id: string): Promise<{ ref: string }> => {
-    const capability = await services.capabilities.get(id);
-    if (capability?.kind !== "extension") {
-        throw new Error("no installed extension with that id");
-    }
-    if (applying.has(id)) {
-        throw new Error(`"${id}" is mid-update: wait for it to finish`);
-    }
-    applying.add(id);
-    try {
+export const revertExtensionUpdate = (services: Services, id: string): Promise<{ ref: string }> =>
+    exclusively(id, "mid-update", async () => {
         const root = services.workspace.root;
-        const config = capability.config;
+        const { config } = await installOf(services, id);
         const parent = extensionsRoot(root);
         // Under the checkout's lock, so a re-clone this file's guard does not see (an add, a secret rotation) cannot swap
         // the same dirs while these move.
@@ -295,9 +286,7 @@ export const revertExtensionUpdate = async (services: Services, id: string): Pro
             // Quiesce the running version's declared processes before its directory moves out from under them.
             const live = extensionDir(root, id);
             const current = await readExtensionManifest(extensionRootOf(live, config.path));
-            for (const process of current?.contributes?.processes ?? []) {
-                services.serviceProcesses.stop(extensionProcessKey(id, process.name));
-            }
+            stopExtensionProcesses(services, id, current);
             const parking = join(parent, `.${id}.reverting`);
             await services.files.remove(parking);
             await services.files.move(live, parking);
@@ -312,22 +301,18 @@ export const revertExtensionUpdate = async (services: Services, id: string): Pro
             return { previousManifest: kept, previousRef: keptRef };
         });
         await services.capabilities.upsert({ id, kind: "extension", config: { ...config, ref: previousRef } });
-        const now = (await installedExtensions(services)).find((extension) => extension.id === id);
-        if (now !== undefined && now.enabled) {
-            await startAutoStartProcesses(services, now);
-        }
-        services.extensionBackend.restart();
-        void reconcileListenerProcesses(services);
+        await bringUp(services, id);
         // Clears the health record; the next check re-lists the sha as an ordinary update instead of an alarm.
         await patchRecord(root, extensionIdOf(previousManifest), ({ health: _health, healthWatch: _watch, ...rest }) => rest);
         return { ref: previousRef };
-    } finally {
-        applying.delete(id);
-    }
-};
+    });
 
 // Health: for a minute after a swap, extension-health.ts checks that what the new version declared actually came up.
 const healthVerdicts = (services: Services): HealthVerdicts => ({
+    watching: async (identity, at) => {
+        const health = (await readExtensionUpdateState(services.workspace.root)).extensions[identity]?.health;
+        return health?.state === "watching" && health.at === at;
+    },
     // A verdict keeps saying the swap was unattended: the drawer reads that off whichever health record is current.
     record: (identity, health) =>
         patchRecord(services.workspace.root, identity, ({ health: previous, healthWatch: _watch, ...rest }) =>
@@ -345,12 +330,13 @@ const watchExtensionHealth = async (
     autoRevert: boolean,
     automatic: boolean,
 ): Promise<void> => {
+    const at = new Date().toISOString();
     await patchRecord(services.workspace.root, identity, (record) => ({
         ...record,
-        health: { state: "watching", fromRef, at: new Date().toISOString(), ...(automatic ? { automatic: true } : {}) },
+        health: { state: "watching", fromRef, at, ...(automatic ? { automatic: true } : {}) },
         healthWatch: { id, autoRevert },
     }));
-    scheduleHealthProbes(services, healthVerdicts(services), { id, identity, fromRef, autoRevert });
+    scheduleHealthProbes(services, healthVerdicts(services), { id, identity, fromRef, at, autoRevert });
 };
 
 /** At boot, after extension startup: every unfinished watch gets both probes back, including its revert path. */
@@ -367,40 +353,45 @@ export const resumeExtensionHealthWatches = async (services: Services, earlyMs =
             continue;
         }
         // Older records predate the saved decision; they get a verdict but never gain permission to revert.
-        const watch = { id, identity, fromRef: record.health.fromRef, autoRevert: record.healthWatch?.autoRevert === true };
+        const watch = { id, identity, fromRef: record.health.fromRef, at: record.health.at, autoRevert: record.healthWatch?.autoRevert === true };
         scheduleHealthProbes(services, healthVerdicts(services), watch, earlyMs, finalMs);
     }
 };
 
-// Auto rung's gates, both read off the preview: the release must fit this app and ask for no power the installed
-// version was not given. Any release its registry admitted passes otherwise, listed or verified: admission is the review
-// an owner who chose automatic updates relies on, and the health watch takes back one that comes up broken.
+// Auto rung's gates: the release must not be the one this install was just taken back from, must fit this app and must
+// ask for no power the installed version was not given. Any release its registry admitted passes otherwise, listed or
+// verified: admission is the review an owner who chose automatic updates relies on, and the health watch takes back one
+// that comes up broken. Answers why the release waits for a person, or undefined.
+const waitsFor = async (services: Services, id: string, update: ExtensionUpdate): Promise<string | undefined> => {
+    if ((await previousVersionOf(services, id))?.ref === update.ref) {
+        return "it was installed before and taken back to the version running now";
+    }
+    const { compatible, engines, powers } = await previewExtensionUpdate(services, id, update.ref);
+    if (!compatible) {
+        return `it asks for app ${engines}; this app is ${extensionApiVersion}`;
+    }
+    return powers.added.length > 0 ? `it asks for powers the installed version didn't: ${powers.added.join("; ")}` : undefined;
+};
 
 const autoUpdate = async (services: Services, target: InstalledTarget, update: ExtensionUpdate): Promise<void> => {
     if (applying.has(target.id)) {
         // Already being taken, by a press or an earlier pass; whichever finishes spends the record.
         return;
     }
-    let needsReview: string;
-    let held: NonNullable<UpdateRecord["autoHeld"]>;
+    let needsReview: string | undefined;
+    let autoHeld: UpdateRecord["autoHeld"] = "review";
     try {
-        const preview = await previewExtensionUpdate(services, target.id, update.ref);
-        if (!preview.compatible) {
-            needsReview = `it asks for app ${preview.engines}; this app is ${extensionApiVersion}`;
-            held = "review";
-        } else if (preview.powers.added.length > 0) {
-            needsReview = `it asks for powers the installed version didn't: ${preview.powers.added.join("; ")}`;
-            held = "review";
-        } else {
+        needsReview = await waitsFor(services, target.id, update);
+        if (needsReview === undefined) {
             await applyExtensionUpdate(services, target.id, update.ref, { autoRevert: true, automatic: true });
             return;
         }
     } catch (error) {
         needsReview = `auto-update failed: ${errorMessage(error)}`;
-        held = "failed";
+        autoHeld = "failed";
     }
     await patchRecord(services.workspace.root, target.identity, (record) =>
-        record.update?.ref === update.ref ? { ...record, update: { ...record.update, needsReview }, autoHeld: held } : record,
+        record.update?.ref === update.ref ? { ...record, update: { ...record.update, needsReview }, autoHeld } : record,
     );
 };
 
@@ -471,17 +462,11 @@ export class RegistryUnreachableError extends Error {
 export const checkExtensionUpdates = (services: Services): Promise<string> => {
     const root = services.workspace.root;
     return inFlight.run(root, async (): Promise<string> => {
-        const targets = await installedTargets(services);
-        const byRegistry = new Map<string, InstalledTarget[]>();
-        for (const target of targets) {
-            const url = target.config.registry ?? OFFICIAL_REGISTRY_URL;
-            byRegistry.set(url, [...(byRegistry.get(url) ?? []), target]);
-        }
         const now = new Date().toISOString();
+        // What each registry that answered says of an identity; one missing here was not looked up.
         const rows = new Map<string, RegistryEntry | undefined>();
-        const unreachable = new Set<string>();
         const unreached: string[] = [];
-        for (const [registryUrl, group] of byRegistry) {
+        for (const [registryUrl, group] of Map.groupBy(await installedTargets(services), registryOf)) {
             try {
                 const market = await browseMarketplace(services, registryUrl);
                 for (const target of group) {
@@ -493,11 +478,10 @@ export const checkExtensionUpdates = (services: Services): Promise<string> => {
             } catch (error) {
                 services.logger.warn({ err: error, registry: registryUrl }, "extension update check: registry unreachable");
                 unreached.push(`${registryUrl} (${errorMessage(error)})`);
-                for (const target of group) {
-                    unreachable.add(target.identity);
-                }
             }
         }
+        // Read again: an update pressed while the registries answered moved its checkout, and is not offered a second time.
+        const targets = await installedTargets(services);
         const policies = await readUpdatePolicies(root);
         const enablement = await readExtensionEnablement(root);
         const advisoriesToEnforce: InstalledTarget[] = [];
@@ -506,13 +490,13 @@ export const checkExtensionUpdates = (services: Services): Promise<string> => {
             const next: UpdateState["extensions"] = {};
             for (const target of targets) {
                 const previous = state.extensions[target.identity] ?? {};
-                if (unreachable.has(target.identity)) {
+                if (!rows.has(target.identity)) {
                     next[target.identity] = previous;
                     continue;
                 }
                 const row = rows.get(target.identity);
-                const record: UpdateRecord = previous.health !== undefined ? { health: previous.health } : {};
-                const registryUrl = target.config.registry ?? OFFICIAL_REGISTRY_URL;
+                const record: UpdateRecord = { ...opt("health", previous.health), ...opt("healthWatch", previous.healthWatch) };
+                const registryUrl = registryOf(target);
                 if (row?.trust === "blocked") {
                     const reason = row.trustReason ?? "blocked by its registry, which recorded no reason";
                     const advisory: ExtensionAdvisory = {
@@ -553,9 +537,7 @@ export const checkExtensionUpdates = (services: Services): Promise<string> => {
         for (const target of advisoriesToEnforce) {
             await writeExtensionEnablement(root, target.identity, false);
             const manifest = await readExtensionManifest(extensionRootOf(extensionDir(root, target.id), target.config.path));
-            for (const process of manifest?.contributes?.processes ?? []) {
-                services.serviceProcesses.stop(extensionProcessKey(target.id, process.name));
-            }
+            stopExtensionProcesses(services, target.id, manifest);
             await patchRecord(root, target.identity, (record) =>
                 record.advisory === undefined ? record : { ...record, advisory: { ...record.advisory, autoDisabled: true } },
             );

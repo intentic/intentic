@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { errorMessage } from "@intentic/base/errors";
 import type { Loop, LoopDocument, LoopRecord, LoopState } from "@intentic/sandbox-contract/schemas/loops";
 import type { RepoBase } from "@intentic/sandbox-contract/schemas/agent";
 import type { Workflow, WorkflowRun, WorkflowRunState, WorkflowStep, WorkflowStepRun } from "@intentic/sandbox-contract/schemas/workflows";
@@ -11,6 +12,7 @@ import { resolvedBranches } from "./handover-branches.js";
 import { briefForStep, type Handover, stepConversations } from "./workflow-brief.js";
 import { stateRelPath } from "../state-paths.js";
 import { defineInFlight } from "../seams/restart/in-flight.js";
+import { opt, present } from "../opt.js";
 
 // Scheduler: runs a graph of steps, each a loop, in dependency order; daemon-side since a workflow can run for hours
 // past a closed browser. No topological sort: each step is a memoized promise awaiting its dependencies. A step's
@@ -60,26 +62,35 @@ export const stopWorkflowRun = (runId: string): boolean => {
     return live !== undefined;
 };
 
-// Closes a run left `running` with no scheduler behind it (the daemon that drove it is gone). Marks unfinished steps
-// `stopped` too: "live" is counted off the steps, not the run, so settling only the run would still read as working.
-export const abandonRun = async (services: Services, run: WorkflowRun, now: number): Promise<void> => {
+// Closes a run nothing drives any more. Marks unfinished steps `stopped` too: "live" is counted off the steps, not the
+// run, so settling only the run would still read as working.
+const closeRun = async (services: Services, run: WorkflowRun, state: "stopped" | "error", detail: string, stepDetail = detail): Promise<void> => {
     const unfinished = run.steps.filter((step) => step.state === "running" || step.state === "pending").map((step) => step.stepId);
-    if (unfinished.length > 0) {
-        await services.workflowRuns.markSteps(run.runId, unfinished, "stopped", "Nothing was driving this run when it was stopped.");
-    }
-    await services.workflowRuns.settle(run.runId, "stopped", now, "Stopped. Nothing was driving this run: the daemon it started under is gone.");
+    await services.workflowRuns.markSteps(run.runId, unfinished, "stopped", stepDetail);
+    await services.workflowRuns.settle(run.runId, state, Date.now(), detail);
 };
+
+// A run left `running` with no scheduler behind it: the daemon that drove it is gone.
+export const abandonRun = (services: Services, run: WorkflowRun): Promise<void> =>
+    closeRun(
+        services,
+        run,
+        "stopped",
+        "Stopped. Nothing was driving this run: the daemon it started under is gone.",
+        "Nothing was driving this run when it was stopped.",
+    );
 
 // Opens a run record with every step `pending` and every conversation already named, written before anything starts so
 // the graph is complete in the first frame the UI sees.
 export const openRun = (workflow: Workflow, repos: readonly RepoBase[], now: number, request?: string): WorkflowRun => {
     const runId = runIdOf();
     const conversations = stepConversations(runId, workflow.steps);
+    const asked = request?.trim();
     return {
         runId,
         workflow,
         repos: [...repos],
-        ...(request !== undefined && request.trim() !== "" ? { request: request.trim() } : {}),
+        ...opt("request", asked === "" ? undefined : asked),
         state: "running",
         startedAt: now,
         resumed: 0,
@@ -96,42 +107,35 @@ export const openRun = (workflow: Workflow, repos: readonly RepoBase[], now: num
 // loop, not the whole step promise, since counting time spent awaiting dependencies could deadlock a wide graph.
 const slots = (limit: number) => {
     let free = limit;
-    const waiting: { readonly resolve: (taken: boolean) => void; readonly signal?: AbortSignal; readonly aborted?: () => void }[] = [];
+    const waiting = new Set<() => void>();
     return {
-        take: async (signal?: AbortSignal): Promise<boolean> => {
-            if (signal?.aborted === true) {
+        // False once the run is stopped, whether before it asked or while it waited.
+        take: async (signal: AbortSignal): Promise<boolean> => {
+            if (signal.aborted) {
                 return false;
             }
             if (free > 0) {
                 free -= 1;
                 return true;
             }
-            return await new Promise<boolean>((resolve) => {
-                const entry: { resolve: (taken: boolean) => void; signal?: AbortSignal; aborted?: () => void } = { resolve };
-                if (signal !== undefined) {
-                    entry.signal = signal;
-                    entry.aborted = () => {
-                        const index = waiting.indexOf(entry);
-                        if (index !== -1) {
-                            waiting.splice(index, 1);
-                            resolve(false);
-                        }
-                    };
-                    signal.addEventListener("abort", entry.aborted, { once: true });
-                }
-                waiting.push(entry);
-            });
+            const { promise, resolve } = Promise.withResolvers<boolean>();
+            const enter = (): void => resolve(true);
+            const leave = (): void => {
+                waiting.delete(enter);
+                resolve(false);
+            };
+            waiting.add(enter);
+            signal.addEventListener("abort", leave, { once: true });
+            return promise.finally(() => signal.removeEventListener("abort", leave));
         },
         give: (): void => {
-            const next = waiting.shift();
+            const [next] = waiting;
             if (next === undefined) {
                 free += 1;
                 return;
             }
-            if (next.signal !== undefined && next.aborted !== undefined) {
-                next.signal.removeEventListener("abort", next.aborted);
-            }
-            next.resolve(true);
+            waiting.delete(next);
+            next();
         },
     };
 };
@@ -167,14 +171,16 @@ const loopForStep = (step: WorkflowStep, repos: readonly RepoBase[], conversatio
     checks: step.checks,
     maxIterations: step.output.kind === "none" && step.checks.length === 0 ? 1 : STEP_ROUNDS_MAX,
     stallLimit: STEP_IDLE_ROUNDS,
-    ...(step.maxSpendUsd !== undefined ? { maxSpendUsd: step.maxSpendUsd } : {}),
     // Always: a workflow step is an isolated session, with no way to ask for anything else (WorkflowSchema).
     isolated: true,
-    ...(step.agent !== undefined ? { agent: step.agent } : {}),
-    ...(step.harness !== undefined ? { harness: step.harness } : {}),
-    ...(step.account !== undefined ? { account: step.account } : {}),
-    ...(step.model !== undefined ? { model: step.model } : {}),
-    ...(step.actsAs !== undefined ? { actsAs: step.actsAs } : {}),
+    ...present({
+        maxSpendUsd: step.maxSpendUsd,
+        agent: step.agent,
+        harness: step.harness,
+        account: step.account,
+        model: step.model,
+        actsAs: step.actsAs,
+    }),
     worktreeBase: [...repos],
     // A candidate branch is a workflow input until chosen: auto-land must never merge it in early.
     autoLand: false,
@@ -221,10 +227,10 @@ export const runWorkflow = async (services: Services, run: WorkflowRun): Promise
     }
     const abort = new AbortController();
     running.set(runId, { abort, name: workflow.name });
-    const acquired = await workflowSlots.take(abort.signal);
-    if (!acquired) {
-        await abandonRun(services, run, Date.now());
-        running.delete(runId);
+    if (!(await workflowSlots.take(abort.signal))) {
+        await abandonRun(services, run)
+            .catch((err: unknown) => services.logger.warn({ err, runId }, "workflow run: its stop was not recorded, it reads as running"))
+            .finally(() => running.delete(runId));
         return;
     }
 
@@ -268,10 +274,7 @@ export const runWorkflow = async (services: Services, run: WorkflowRun): Promise
             iterations: settlement.iterations,
             costUsd: settlement.costUsd,
             loopState: settlement.state,
-            ...(settlement.detail !== undefined ? { detail: settlement.detail } : {}),
-            ...(settlement.document !== undefined ? { document: settlement.document } : {}),
-            ...(report !== "" ? { report } : {}),
-            ...(reportPath !== undefined ? { reportPath } : {}),
+            ...present({ detail: settlement.detail, document: settlement.document, report: report === "" ? undefined : report, reportPath }),
         });
         return { ok, document: settlement.document, report, reportPath, loopState: settlement.state };
     };
@@ -295,16 +298,16 @@ export const runWorkflow = async (services: Services, run: WorkflowRun): Promise
                 };
             }
             const upstream = await Promise.all(
-                step.needs
-                    .map((need) => byId.get(need))
-                    .filter((parent): parent is WorkflowStep => parent !== undefined)
-                    .map(async (parent) => ({ parent, outcome: await outcomeOf(parent) })),
+                step.needs.flatMap((need) => byId.get(need) ?? []).map(async (parent) => ({ parent, outcome: await outcomeOf(parent) })),
             );
+            const stopped = async (): Promise<StepOutcome> => {
+                await close(step.id, "stopped", "The run was stopped before this step started.");
+                return BLOCKED;
+            };
             // Stop is checked before the upstream verdict: a step whose predecessor was cut off by Stop would otherwise
             // report as a chain of failures instead of one stop. Stopped beats skipped whenever both are true.
             if (abort.signal.aborted) {
-                await close(step.id, "stopped", "The run was stopped before this step started.");
-                return BLOCKED;
+                return stopped();
             }
             const blocked = upstream.filter((entry) => !entry.outcome.ok);
             if (blocked.length > 0) {
@@ -322,19 +325,15 @@ export const runWorkflow = async (services: Services, run: WorkflowRun): Promise
                     title: entry.parent.title,
                     document: entry.outcome.document,
                     report: entry.outcome.report,
-                    ...(entry.outcome.reportPath !== undefined ? { reportPath: entry.outcome.reportPath } : {}),
-                    ...(branches !== undefined ? { branches } : {}),
+                    ...present({ reportPath: entry.outcome.reportPath, branches }),
                 };
             };
             const opening = (): Promise<LoopRecord> => stepLoopOf(services, run, step, before, () => Promise.all(upstream.map(handoverFrom)));
-            await gate.take();
+            // A stopped run lets no queued step start.
+            if (!(await gate.take(abort.signal))) {
+                return stopped();
+            }
             try {
-                // Checked again past the parallelism gate: a stopped run could otherwise let a queued step start
-                // anyway. No turn is wasted, runLoop checks its own stop first; this only keeps bookkeeping honest.
-                if (abort.signal.aborted) {
-                    await close(step.id, "stopped", "The run was stopped before this step started.");
-                    return BLOCKED;
-                }
                 return await execute(step, conversationId, opening);
             } finally {
                 gate.give();
@@ -358,7 +357,7 @@ export const runWorkflow = async (services: Services, run: WorkflowRun): Promise
         // Only the scheduler's own machinery reaches here; a step's own failure is a step outcome, not an exception.
         services.logger.error({ err: error, runId }, "workflow run failed");
         await services.workflowRuns
-            .settle(runId, "error", Date.now(), error instanceof Error ? error.message : "the run failed")
+            .settle(runId, "error", Date.now(), errorMessage(error))
             .catch((settleError: unknown) => services.logger.warn({ err: settleError, runId }, "workflow run: its error state was not recorded, it reads as running"));
     } finally {
         workflowSlots.give();
@@ -368,30 +367,22 @@ export const runWorkflow = async (services: Services, run: WorkflowRun): Promise
 
 // A run still `running` here is one the daemon died under; container recreation is the main way that happens. Past
 // RESUME_MAX tries, the run settles as `error` instead of coming back forever.
-const resumeWorkflowRuns = async (services: Services, policy: RestartResume, candidates: readonly WorkflowRun[]): Promise<string[]> => {
-    const stranded = candidates.filter((run) => run.state === "running" && !running.has(run.runId));
-    const resumed = await resumeCapped(stranded, policy, {
+const resumeWorkflowRuns = async (services: Services, policy: RestartResume, candidates: readonly WorkflowRun[]): Promise<void> => {
+    const stranded = candidates.filter((run) => !running.has(run.runId));
+    await resumeCapped(stranded, policy, {
         count: (run) => services.workflowRuns.countResume(run.runId),
         stop: async (run, detail) => {
             await settleStepLoops(services, run, "stopped", detail);
-            const unfinished = run.steps.filter((step) => step.state === "running" || step.state === "pending").map((step) => step.stepId);
-            await services.workflowRuns.markSteps(run.runId, unfinished, "stopped", detail);
-            await services.workflowRuns.settle(run.runId, "stopped", Date.now(), detail);
+            await closeRun(services, run, "stopped", detail);
             services.logger.info({ runId: run.runId, detail }, "workflow: settled stopped, this boot resumes nothing");
         },
         abandon: async (counted) => {
             await settleStepLoops(services, counted, "error", `Its workflow was abandoned after ${counted.resumed} daemon restarts.`);
-            await services.workflowRuns.settle(
-                counted.runId,
-                "error",
-                Date.now(),
-                `Abandoned after the daemon died under this run ${counted.resumed} times.`,
-            );
+            await closeRun(services, counted, "error", `Abandoned after the daemon died under this run ${counted.resumed} times.`);
             services.logger.warn({ runId: counted.runId }, "workflow: abandoned after repeated daemon deaths");
         },
         restart: (counted) => void runWorkflow(services, counted),
     });
-    return resumed.map((run) => run.runId);
 };
 
 // A run's step loops still marked running, settled with the run that will no longer drive them.
@@ -421,7 +412,7 @@ export const workflowsInFlight = defineInFlight({
     recover: async (services: Services, left, resume) => {
         const runs = left.flatMap((entry) => ("run" in entry ? [entry.run] : []));
         const owned = new Set(runs.flatMap((run) => run.steps.map((step) => step.conversationId)));
-        const loops = left.flatMap((entry) => ("loop" in entry ? [entry.loop] : []));
-        await Promise.all([resumeWorkflowRuns(services, resume, runs), resumeLoops(services, resume, owned, loops)]);
+        const loops = left.flatMap((entry) => ("loop" in entry && !owned.has(entry.loop.conversationId) ? [entry.loop] : []));
+        await Promise.all([resumeWorkflowRuns(services, resume, runs), resumeLoops(services, resume, loops)]);
     },
 });

@@ -9,6 +9,7 @@ import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { AgentDomainRefusedError, type AgentExecutionContext, withAgentExecution } from "../workload/agent-execution.js";
 import type { Services } from "../composition.js";
 import { outputTail, runCheck as runCheckCommand, shellArgv } from "../workload/run-check.js";
+import { opt } from "../opt.js";
 import { verdictPathIn } from "./loop-brief.js";
 
 // Checks completion after each iteration, not by asking the iteration itself: the output document first (cheap), then
@@ -169,7 +170,7 @@ const runCommand = async (command: string, cwd: string, signal: AbortSignal, own
         killOnOverflow: true,
     });
     const detail = outputTail(ran, DETAIL_TAIL);
-    return { done: ran.exitCode === 0 && !ran.truncated, ...(detail !== "" ? { detail } : {}) };
+    return { done: ran.exitCode === 0 && !ran.truncated, ...opt("detail", detail === "" ? undefined : detail) };
 };
 
 const runCheck = async (
@@ -192,7 +193,7 @@ const runCheck = async (
     } catch (error) {
         if (error instanceof AgentDomainRefusedError) { throw error; }
         // A judge that fails to run reports why, so the row doesn't read as a silent ruling of not-done.
-        return { done: false, detail: `Judge did not run: ${error instanceof Error ? error.message : "unknown error"}` };
+        return { done: false, detail: `Judge did not run: ${errorMessage(error)}` };
     }
 };
 
@@ -207,13 +208,13 @@ export const evaluateStop = async (
     if (!output.done) {
         return output;
     }
-    const carried = output.document !== undefined ? { document: output.document } : {};
+    const carried = opt("document", output.document);
     for (const check of loop.checks) {
         const verdict = await runCheck(services, loop, check, params);
         if (!verdict.done) {
-            return { done: false, ...(verdict.detail !== undefined ? { detail: verdict.detail } : {}), ...carried };
+            return { ...verdict, ...carried };
         }
     }
     // Detail prefers the document's own reason over a passing check's stdout tail, when there is one.
-    return { done: true, ...(output.detail !== undefined ? { detail: output.detail } : {}), ...carried };
+    return output;
 };

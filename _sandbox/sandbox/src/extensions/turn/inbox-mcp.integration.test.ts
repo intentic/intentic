@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -9,30 +9,19 @@ import type { ExtensionHost } from "../../capabilities/extension-inventory/insta
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { cardToolsIn } from "../backend/card-tools.routes.js";
 import { extensionMcpToolsOf } from "../backend/extension-mcp.js";
+import { bakedExtensions } from "../extensions-slice.testing.js";
 import { createInboxEndpoint } from "./inbox-mcp.js";
 
 // (2026-12-19) The extensions whose findings join the inbox mount no server of their own: one `inbox` server lists every
 // source's findings through each one's own list tool and routes a brief by the source named; the turn's shell still
 // reaches each by its name.
 
-const extensionsDir = (manifests: Readonly<Record<string, Readonly<Record<string, unknown>>>>): string => {
-    const root = mkdtempSync(join(tmpdir(), "inbox-mcp-"));
-    for (const [name, manifest] of Object.entries(manifests)) {
-        mkdirSync(join(root, name), { recursive: true });
-        writeFileSync(
-            join(root, name, "intentic-extension.json"),
-            JSON.stringify({ publisher: "test", name, version: "1.0.0", engines: { intentic: "^2.0.0" }, server: "server.js", ...manifest }),
-        );
-    }
-    return root;
-};
-
-const hostFor = (manifests: Readonly<Record<string, Readonly<Record<string, unknown>>>>, capabilities: Capability[] = []) =>
+const hostFor = (capabilities: Capability[] = []) =>
     ({
         workspace: { root: mkdtempSync(join(tmpdir(), "inbox-mcp-ws-")) },
         files: { read: readWorkspaceFile },
         capabilities: { list: async () => capabilities },
-        config: { extensionsDir: extensionsDir(manifests), historyRoot: mkdtempSync(join(tmpdir(), "inbox-mcp-history-")) },
+        config: { extensionsDir: bakedExtensions(MANIFESTS), historyRoot: mkdtempSync(join(tmpdir(), "inbox-mcp-history-")) },
     }) satisfies ExtensionHost;
 
 const healthCard = {
@@ -45,14 +34,14 @@ const healthCard = {
 };
 
 const MANIFESTS = {
-    forge: { contributes: { tools: { inbox: { list: "items", brief: "item_brief" } } } },
-    health: { contributes: { capabilities: [healthCard], tools: { needs: ["posthog"], inbox: { list: "findings", brief: "finding_brief" } } } },
-    ci: { contributes: { tools: { inbox: { list: "findings" } } } },
-    notes: { contributes: { tools: {} } },
+    forge: { publisher: "test", server: "server.js", contributes: { tools: { inbox: { list: "items", brief: "item_brief" } } } },
+    health: { publisher: "test", server: "server.js", contributes: { capabilities: [healthCard], tools: { needs: ["posthog"], inbox: { list: "findings", brief: "finding_brief" } } } },
+    ci: { publisher: "test", server: "server.js", contributes: { tools: { inbox: { list: "findings" } } } },
+    notes: { publisher: "test", server: "server.js", contributes: { tools: {} } },
 };
 
 test("findings sources mount as one inbox server, each only where the turn holds what it needs", async () => {
-    const host = hostFor(MANIFESTS);
+    const host = hostFor();
     const mounts = createTurnMounts({ baseUrl: () => "http://127.0.0.1:8787/mcp" });
     const tools = await extensionMcpToolsOf(host, [], mounts.lease("conv-a"), undefined);
     expect(tools.map((tool) => tool.name).toSorted()).toEqual(["inbox", "notes"]);
@@ -67,7 +56,7 @@ test("findings sources mount as one inbox server, each only where the turn holds
     });
     // A PostHog card brings product health's findings into the same server, not a server of its own.
     const card: Capability = { id: "ph", kind: "cli", config: { provider: "posthog", token: "t" } };
-    const held = await extensionMcpToolsOf(hostFor(MANIFESTS, [card]), [card], mounts.lease("conv-b"), undefined);
+    const held = await extensionMcpToolsOf(hostFor([card]), [card], mounts.lease("conv-b"), undefined);
     const heldInbox = held.find((tool) => tool.name === "inbox");
     const sources = mounts.resolve(heldInbox?.token ?? "", "inbox");
     expect("target" in sources && sources.target.kind === "inbox" && sources.target.sources.map((source) => source.name).toSorted()).toEqual(["ci", "forge", "health"]);

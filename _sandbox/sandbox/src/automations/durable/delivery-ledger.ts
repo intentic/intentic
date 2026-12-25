@@ -29,15 +29,10 @@ type Deps = Pick<Services, "config">;
 
 const ledger = (services: Deps) => openEntries(webhookDeliveriesDocument, join(services.config.historyRoot, webhookDeliveriesDocument.path));
 
-// What stays: rows inside the window, at most PER_AUTOMATION for `automationId`, newest kept.
-const pruned = (entries: readonly DeliveryEntry[], automationId: string, now: number): DeliveryEntry[] => {
-    const live = entries.filter((entry) => now - entry.at < DELIVERY_WINDOW_MS);
+// At most PER_AUTOMATION rows for `automationId`, newest kept.
+const pruned = (live: DeliveryEntry[], automationId: string): DeliveryEntry[] => {
     const own = live.filter((entry) => entry.automationId === automationId);
-    const over = own.length - PER_AUTOMATION;
-    if (over <= 0) {
-        return live;
-    }
-    const dropped = new Set(own.slice(0, over));
+    const dropped = new Set(own.slice(0, -PER_AUTOMATION));
     return live.filter((entry) => !dropped.has(entry));
 };
 
@@ -52,12 +47,9 @@ export const deliverySeen = async (services: Deps, automationId: string, id: str
 export const claimDelivery = async (services: Deps, automationId: string, id: string, now: number): Promise<boolean> => {
     let claimed = false;
     await ledger(services).update((entries) => {
-        const kept = pruned(entries, automationId, now);
-        if (kept.some((entry) => entry.automationId === automationId && entry.id === id)) {
-            return kept;
-        }
-        claimed = true;
-        return pruned([...kept, { automationId, id, at: now }], automationId, now);
+        const live = entries.filter((entry) => now - entry.at < DELIVERY_WINDOW_MS);
+        claimed = !live.some((entry) => entry.automationId === automationId && entry.id === id);
+        return claimed ? pruned([...live, { automationId, id, at: now }], automationId) : live;
     });
     return claimed;
 };

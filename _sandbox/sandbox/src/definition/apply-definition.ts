@@ -26,9 +26,7 @@ const dockerfileOf = (definition: SandboxDefinition): string => (definition.envi
 // construction: a definition states a shape its owner already chose, and only secret names travel.
 export const definitionItems = async (services: Services, definition: SandboxDefinition): Promise<ArrivalItem[]> => {
     const items: ArrivalItem[] = [];
-    const row = (
-        entry: Omit<ArrivalItem, "recommended" | "secrets"> & { readonly recommended?: boolean },
-    ): ArrivalItem => ({ recommended: true, secrets: [], ...entry });
+    const row = (entry: Omit<ArrivalItem, "recommended" | "secrets">): ArrivalItem => ({ ...entry, recommended: true, secrets: [] });
     // Workspace goes first: a repo cloned before it would block the tree's own checkout over that directory.
     const workspace = definition.workspace;
     if (workspace !== undefined) {

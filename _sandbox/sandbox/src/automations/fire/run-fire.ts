@@ -13,7 +13,7 @@ import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { sessionFor } from "../../conversations/registry/routing.js";
 import { type AutomationRecord, consecutiveFailures } from "../automations-store.js";
 import { blockWords } from "../../blocks/blocks-service.js";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import { TITLE_MAX } from "../../seams/conversation-title.js";
 import { tellConversation } from "../watch/assistant-target.js";
 import { endedInstead } from "../watch/automation-end.js";
@@ -30,15 +30,6 @@ import { fireExtension } from "../../extensions/backend/extension-fires.js";
 import type { TurnStream, FireOptions, FireOutcome } from "./fire-options.js";
 import { automationAudience, OPERATORS } from "../../push/push-audience.js";
 import { pinFields, wakeModel } from "./wake-model.js";
-
-// The automation's allowlist as it stands now, falling back to the record the fire was handed when it is gone.
-const currentAllowedTools = async (services: Pick<Services, "automations">, automation: AutomationRecord): Promise<readonly string[] | undefined> =>
-    (await services.automations.get(automation.id))?.allowedTools ?? automation.allowedTools;
-
-// Whether a safety stop may move the wake onto another model, as the record stands now: an owner who switched it off is
-// obeyed by a fire captured before, as the allowlist is (2026-12-01). The record the fire was handed answers when it is gone.
-const currentlyFallsBack = async (services: Pick<Services, "automations">, automation: AutomationRecord): Promise<boolean> =>
-    ((await services.automations.get(automation.id)) ?? automation).safeguardFallback === true;
 
 // How much of an event's webhook body reaches the guard's env and the wake prompt.
 export const PAYLOAD_MAX = 64_000;
@@ -119,17 +110,8 @@ const heldWakeSnapshot = (
     fire: Pick<AutomationApproval, "payload" | "observed" | "origin" | "inputs" | "title" | "conversationId" | "sessionId" | "thread" | "actsAs" | "runAs">,
 ): Omit<AutomationApproval, "id"> => ({
     automationId,
-    ...(autoRunAfterS !== undefined ? { autoRunAt: Date.now() + autoRunAfterS * 1_000 } : {}),
-    ...(fire.payload !== undefined ? { payload: fire.payload } : {}),
-    ...(fire.observed !== undefined ? { observed: fire.observed } : {}),
-    ...(fire.origin !== undefined ? { origin: fire.origin } : {}),
-    ...opt("inputs", fire.inputs),
-    ...(fire.title !== undefined ? { title: fire.title } : {}),
-    ...(fire.conversationId !== undefined ? { conversationId: fire.conversationId } : {}),
-    ...(fire.sessionId !== undefined ? { sessionId: fire.sessionId } : {}),
-    ...(fire.thread !== undefined ? { thread: fire.thread } : {}),
-    ...(fire.actsAs !== undefined ? { actsAs: fire.actsAs } : {}),
-    ...opt("runAs", fire.runAs),
+    ...opt("autoRunAt", autoRunAfterS === undefined ? undefined : Date.now() + autoRunAfterS * 1_000),
+    ...present(fire),
     createdAt: Date.now(),
 });
 
@@ -160,9 +142,8 @@ const recordTargetRun = async (services: Services, automation: AutomationRecord,
     await services.automations.recordRun(automation.id, {
         at: Date.now(),
         ...(outcome.ok
-            ? { outcome: outcome.carried === true ? ("carried" as const) : ("completed" as const), ...(outcome.detail === undefined ? {} : { detail: outcome.detail }) }
-            : { outcome: "error" as const, detail: outcome.error }),
-        ...(outcome.ok && outcome.conversationId !== undefined ? { conversationId: outcome.conversationId } : {}),
+            ? { outcome: outcome.carried === true ? "carried" : "completed", ...opt("detail", outcome.detail), ...opt("conversationId", outcome.conversationId) }
+            : { outcome: "error", detail: outcome.error }),
     });
     void services.activity
         .append({
@@ -372,11 +353,7 @@ export const runFire = async (
             ...opt("holdForSeconds", automation.holdForSeconds),
         });
         if (verdict.effect === "deny") {
-            await services.automations.recordRun(automation.id, {
-                at: Date.now(),
-                outcome: "skipped",
-                detail: verdict.reason,
-            });
+            await services.automations.recordRun(automation.id, { at: Date.now(), outcome: "skipped", detail: verdict.reason });
             // A policy refusal is still a reply that never arrives, so it's said to the sink, not left silent.
             stream?.failed(verdict.reason);
             return {};
@@ -439,10 +416,12 @@ export const runFire = async (
             return {};
         }
         // What this wake runs on, walked before anything is spent or written down (see `wakeModel`).
-        // The automation's own allowlist is the boundary for every door, read off the record as it is now rather than as
-        // it was when a queued or held fire was set up, so narrowing it takes effect on the very next turn. A caller's
-        // own list replaces it only where it was given.
-        const allowedTools = narrowedTools ?? (await currentAllowedTools(services, automation));
+        // The automation's own allowlist is the boundary for every door, and whether a safety stop may move the wake onto
+        // another model its owner's to switch off (2026-12-01): both are read off the record as it is now rather than as
+        // it was when a queued or held fire was set up, so a change takes effect on the very next turn. The record the
+        // fire was handed answers once that one is gone. A caller's own list replaces it only where it was given.
+        const current = (await services.automations.get(automation.id)) ?? automation;
+        const allowedTools = narrowedTools ?? current.allowedTools;
         const chosen = await wakeModel(services, automation, stream, allowedTools);
         if (chosen === undefined) {
             return {};
@@ -453,12 +432,13 @@ export const runFire = async (
         // would come back after a restart wearing the automation's own, on a conversation its thread no longer knows.
         const conversationId = resumedConversationId ?? admissionEntry?.conversationId ?? mintConversationId(automation.id, Date.now());
         journalled = admissionEntry?.id ?? conversationId;
-        await services.turnJournal
-            .recordFire({
-                ...admissionEntry,
-                ...journalledFire(automation.id, conversationId, attempts, { payload: capped, origin, inputs, title, lane, thread, sessionId: resumedSessionId }),
-                state: "running", checked: true, ...opt("observed", observed), ...opt("observedValue", observedValue),
-            });
+        await services.turnJournal.recordFire({
+            ...admissionEntry,
+            ...journalledFire(automation.id, conversationId, attempts, { payload: capped, origin, inputs, title, lane, thread, sessionId: resumedSessionId }),
+            state: "running",
+            checked: true,
+            ...present({ observed, observedValue }),
+        });
         const body = wakeBody(automation, capped, late, observed);
         let failure: string | undefined;
         let refusal: WakeRefusal | undefined;
@@ -486,21 +466,18 @@ export const runFire = async (
             // Due now: it waits for memory as long as it is still this slot's run, and not on other turns' leases (fire-due.ts).
             due: { at: firedAt, latestAt: fireLatestAt(firedAt, nextRunOf(automation, await sandboxZone(services))) },
             // Whether a safety stop moves the wake onto another model rather than holding it for a person (2026-12-01).
-            ...opt("safeguardFallback", (await currentlyFallsBack(services, automation)) ? true : undefined),
+            ...opt("safeguardFallback", current.safeguardFallback === true ? true : undefined),
             // Names the provider when a listener started this turn, for the guard layer; a check that read the outside
             // world names that instead, since its words are in the prompt; other triggers set nothing.
             ...opt("outsideWake", outsideWakeOf(automation, observedOutside, observed)),
             // Resumes the provider session on a continuing thread; absent on a first turn or any one-off wake.
             ...opt("sessionId", sessionId),
-            ...(allowedTools !== undefined ? { allowedTools: [...allowedTools] } : {}),
+            ...opt("allowedTools", allowedTools && [...allowedTools]),
             // Every wake runs in its own worktree, unconditionally; `origin` says who spoke, not where the turn runs.
             isolated: true,
-            ...(origin !== undefined
-                ? {
-                      origin,
-                      title: (title ?? `${origin.provider}: ${automation.id}`).slice(0, TITLE_MAX),
-                  }
-                : { origin: ownOrigin(automation) }),
+            ...(origin === undefined
+                ? { origin: ownOrigin(automation) }
+                : { origin, title: (title ?? `${origin.provider}: ${automation.id}`).slice(0, TITLE_MAX) }),
             // Resolved rung spread verbatim, not through turn-resume's fill step, since this turn walked its ladder.
             ...pinFields(pin),
             // The job it runs as on Sandbox ▸ Agent ▸ Jobs, which its spend is counted under there; routing never reads
@@ -508,7 +485,7 @@ export const runFire = async (
             job: automationJob(automation.id),
             ...opt("account", account),
             // Absence here is deliberate: the resolver reads no pin as no account on an unattended turn, not all.
-            ...(actsAs !== undefined ? { actsAs } : {}),
+            ...opt("actsAs", actsAs),
             // Who the turn acts for, and the fence it is born inside: the service's steward held to its profile.
             ...opt("runAs", runAs),
             ...opt("areas", standing?.areas),
@@ -561,14 +538,14 @@ export const runFire = async (
                 type: "automation.run",
                 automationIds: [automation.id],
                 ...(automation.trigger.kind === "listener" ? { provider: automation.trigger.provider } : {}),
-                ...(runtimeSessionId !== undefined ? { sessionId: runtimeSessionId } : {}),
+                ...opt("sessionId", runtimeSessionId),
                 outcome: failure === undefined ? "ok" : "error",
                 // Quarantine rides this run's activity row, not a second event; the feed is where someone asks why.
                 ...(failure !== undefined ? { error: quarantined === undefined ? failure : `${failure}\n\n${quarantined}` } : {}),
             })
             .catch((error: unknown) => services.logger.warn({ err: error }, "activity append failed"));
         // Handed back so a dispatcher on a continuing thread can resume this session; everyone else ignores it.
-        return runtimeSessionId !== undefined ? { sessionId: runtimeSessionId } : {};
+        return opt("sessionId", runtimeSessionId);
     } finally {
         // Flush the final buffered text (the deltas after the last rate-limited edit). No-op if nothing streamed.
         stream?.end();

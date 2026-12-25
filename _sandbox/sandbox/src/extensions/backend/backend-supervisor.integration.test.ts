@@ -1,5 +1,9 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { advanceTimersByTimeAsync, stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
@@ -10,18 +14,19 @@ import * as processGroupOriginal from "../../workload/process-group.js";
 import * as installedOriginal from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { ExtensionHost, InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import * as listenerOriginal from "../listener/listener-state.js";
-import { BACKEND_LISTENING_LINE } from "./backend-host-config.js";
+import { BACKEND_LISTENING_LINE, type BackendReload } from "./backend-host-config.js";
 
 // The supervisor's converges racing each other and stop(), with the host, its port and its /health faked: which host
 // runs, and when a wait ends, is decided at the awaits between them, which a real spawn is too slow to hit on purpose.
 
-const extension = {
+const root = mkdtempSync(join(tmpdir(), "backend-supervisor-"));
+const extension: InstalledExtension = {
     id: "acme.echo",
-    dir: "/nowhere/acme.echo",
+    dir: join(root, "acme.echo"),
     manifest: ExtensionManifestSchema.parse({ publisher: "acme", name: "echo", version: "1.0.0", engines: { intentic: "^2.1.0" }, server: "server.js" }),
     source: "workspace",
     enabled: true,
-} as unknown as InstalledExtension;
+};
 
 // A host process that runs until told it died: killGroup is faked too, so a kill alone ends nothing, as with a host
 // wedged in an extension's code for the length of the kill's grace. It says it listens at once unless `silent`, as a host
@@ -70,7 +75,7 @@ const refused = (): Promise<Response> => Promise.reject(new Error("connect ECONN
 const backends: ReturnType<typeof createExtensionBackend>[] = [];
 const backendOf = (healthTimeoutMs = 60_000): ReturnType<typeof createExtensionBackend> => {
     const logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } as unknown as Logger;
-    const backend = createExtensionBackend(() => ({ workspace: { root: "/nowhere" } }) as ExtensionHost, 0, logger, { healthTimeoutMs });
+    const backend = createExtensionBackend(() => ({ workspace: { root } }) as ExtensionHost, 0, logger, { healthTimeoutMs });
     backends.push(backend);
     return backend;
 };
@@ -195,7 +200,12 @@ test("two retries scheduled before either fires leave one, and stop() leaves non
     expect(enabledExtensions).toHaveBeenCalledTimes(2);
 });
 
-test("a host that never says it listens is killed at the health deadline, never asked /health", async () => {
+test.each([
+    // Never asked /health: the listening line is the only thing waited on. Every backend waits behind an activation
+    // that never returns, so the host is killed rather than left holding /x at 503.
+    ["never says it listens", "the backend host did not become healthy within 1s", async () => await advanceTimersByTimeAsync(1_000)],
+    ["dies on arrival", "the backend host exited (1)", async () => die(hosts[0]!)],
+])("a host that %s says so, and the retry it scheduled brings the next one up", async (_what, detail, end) => {
     jest.useFakeTimers();
     silent = true;
     const probes = jest.fn(healthy);
@@ -204,24 +214,34 @@ test("a host that never says it listens is killed at the health deadline, never 
     const starting = backend.start();
     await waitFor(() => expect(hosts).toHaveLength(1));
     expect(backend.status().state).toBe("starting");
-
-    await advanceTimersByTimeAsync(1_000);
+    await end();
     await starting;
-    expect(backend.status()).toMatchObject({ state: "error", detail: expect.stringContaining("did not become healthy") });
-    // Nothing asked it on a timer while it was silent: the listening line is the only thing waited on.
+    expect(backend.status()).toMatchObject({ state: "error", detail });
+    expect(backend.proxyTarget()).toBeUndefined();
     expect(probes).not.toHaveBeenCalled();
+    expect(killGroup).toHaveBeenCalledTimes(hosts[0]!.exitCode === null ? 1 : 0);
+
+    // Nothing calls restart(): the retry alone finds whatever was wrong put right.
+    silent = false;
+    // The ladder's first wait is anywhere from one second to two.
+    await advanceTimersByTimeAsync(2_000);
+    await waitFor(() => expect(backend.status().state).toBe("running"));
+    expect(hosts).toHaveLength(2);
 });
 
-test("the host's listening line is what ends the wait, and every state move is heard", async () => {
+test("the host's listening line is what ends the wait, lets go of a request held for it, and every state move is heard", async () => {
     silent = true;
     const probes = jest.fn(healthy);
     stubGlobal("fetch", probes);
     const backend = backendOf();
+    let answered: unknown;
+    const held = heldTarget(backend, new AbortController().signal).then((target) => (answered = target));
     const moves: string[] = [];
     const unsubscribe = backend.onStateChange(() => moves.push(backend.status().state));
     const starting = backend.start();
     await waitFor(() => expect(hosts).toHaveLength(1));
     expect(probes).not.toHaveBeenCalled();
+    expect(answered).toBeUndefined();
 
     hosts[0]!.stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
     await starting;
@@ -230,6 +250,8 @@ test("the host's listening line is what ends the wait, and every state move is h
     expect(probes.mock.calls.filter((call: unknown[]) => !String(call[0]).includes("deep=1"))).toHaveLength(1);
     expect(moves.slice(0, 2)).toEqual(["starting", "running"]);
     unsubscribe();
+    await held;
+    expect(answered).toEqual({ port: 41_000, hostToken: expect.any(String) });
 });
 
 test("the health sweep runs only while an editor is connected, at once when one connects", async () => {
@@ -255,25 +277,9 @@ test("the health sweep runs only while an editor is connected, at once when one 
     expect(deep()).toBe(afterStart + 2);
 });
 
-test("a request held across a restart is let go the moment the host serves, with no timer moving", async () => {
-    silent = true;
-    const backend = backendOf();
-    const starting = backend.start();
-    await waitFor(() => expect(hosts).toHaveLength(1));
-    let answered: unknown;
-    const held = heldTarget(backend, new AbortController().signal).then((target) => (answered = target));
-    await Promise.resolve();
-    expect(answered).toBeUndefined();
-
-    hosts[0]!.stdout.write(`${BACKEND_LISTENING_LINE} 41000\n`);
-    await starting;
-    await held;
-    expect(answered).toEqual({ port: 41_000, hostToken: expect.any(String) });
-});
-
 // (2026-12-24) A resume leaves the host running what it already ran, over sockets that died: nothing changed, and yet it
 // starts over.
-test("a respawn replaces a host nothing changed about, and holds requests meanwhile", async () => {
+test("a respawn replaces a host nothing changed about, holds requests meanwhile, and starts nothing that was stopped", async () => {
     const backend = backendOf();
     await backend.start();
     expect(spawnAs).toHaveBeenCalledTimes(1);
@@ -287,12 +293,60 @@ test("a respawn replaces a host nothing changed about, and holds requests meanwh
     // The old host's death, seen late, is not the new one's.
     die(hosts[0]!);
     expect(backend.status().state).toBe("running");
-});
 
-test("a respawn starts nothing that was stopped", async () => {
-    const backend = backendOf();
-    await backend.start();
     backend.stop();
     await backend.respawn();
-    expect(spawnAs).toHaveBeenCalledTimes(1);
+    expect(spawnAs).toHaveBeenCalledTimes(2);
+});
+
+// The host applies a reload it was sent whether or not anyone still wants it, so the converge that supersedes one must
+// compare against what the host really runs, and move it back.
+test("a reload the host took for a superseded converge is recorded, so the newer converge moves the host back to what is wanted", async () => {
+    jest.useFakeTimers();
+    const updated = { ...extension, dir: join(root, "acme.echo-v2") };
+    let enabled = extension;
+    enabledExtensions.mockImplementation(async () => [enabled]);
+    // Each reload the host was sent, answered once the backend's activate would return.
+    const reloads: { dir: string | undefined; answer: PromiseWithResolvers<void> }[] = [];
+    stubGlobal(
+        "fetch",
+        jest.fn(async (url: string, init?: RequestInit) => {
+            if (url.endsWith("/reload")) {
+                const reload = { dir: (JSON.parse(String(init?.body)) as BackendReload).extensions[0]?.dir, answer: Promise.withResolvers<void>() };
+                reloads.push(reload);
+                await reload.answer.promise;
+            }
+            return Response.json({ ok: true, extensions: [{ id: extension.id, state: "running", reloadable: true }] });
+        }),
+    );
+    const backend = backendOf();
+    await backend.start();
+
+    // The owner updates the extension, and rolls it back while the update's activate is still running.
+    enabled = updated;
+    backend.restart();
+    await advanceTimersByTimeAsync(300);
+    await waitFor(() => expect(reloads).toHaveLength(1));
+    enabled = extension;
+    backend.restart();
+    await advanceTimersByTimeAsync(300);
+    // Its converge reads the disk before it waits on the reload: reads of the test's own let it get there. A machine
+    // too slow for that only proves less.
+    for (let turn = 0; turn < 100; turn++) {
+        await readFile(import.meta.path);
+    }
+    expect(reloads.map(({ dir }) => dir)).toEqual([updated.dir]);
+
+    // The update lands on the host all the same, so the rollback reloads it back.
+    reloads[0]!.answer.resolve();
+    await waitFor(() => expect(reloads.map(({ dir }) => dir)).toEqual([updated.dir, extension.dir]));
+    reloads[1]!.answer.resolve();
+    await waitFor(() => expect(backend.status().state).toBe("running"));
+
+    // A later converge on the same set reads it as running, rightly now, and sends nothing.
+    backend.restart();
+    await advanceTimersByTimeAsync(300);
+    expect(enabledExtensions).toHaveBeenCalledTimes(4);
+    expect(reloads).toHaveLength(2);
+    expect(hosts).toHaveLength(1);
 });

@@ -89,9 +89,6 @@ export interface ExtensionBackend {
     grantFor(extension: InstalledExtension): string;
 }
 
-// The /x paths an extension's backend answers MCP at itself (`contributes.tools` with a `path`, or a cli card's `mcp`).
-const declaredToolPaths = (extension: InstalledExtension): readonly string[] => backendToolPathsOf(extension.manifest);
-
 // An /x path as the backend host routes it: segments decoded and empty ones dropped, so neither `%6Dcp` nor `//mcp`
 // reads as a different path here than it does there.
 const namespacePath = (pathname: string): { readonly extension: string; readonly rest: string } | undefined => {
@@ -150,7 +147,6 @@ interface SpawnedHost {
     // Resolves on the host's listening line, its readiness signal (backend-proxy.ts forwardHostOutput).
     readonly listening: Promise<void>;
 }
-
 
 // A server bundle's content digest: the code the host would load. A bundle it cannot read hashes as absent, which a
 // later converge that can read it tells apart.
@@ -282,7 +278,7 @@ export const createExtensionBackend = (
             if (server === undefined) {
                 continue;
             }
-            tools.set(extension.id, declaredToolPaths(extension));
+            tools.set(extension.id, backendToolPathsOf(extension.manifest));
             if (!satisfiesEngines(extension.manifest.engines.intentic, extensionApiVersion)) {
                 reported.push({
                     id: extension.id,

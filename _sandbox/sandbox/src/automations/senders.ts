@@ -23,20 +23,10 @@ const named = (rule: NonNullable<Automation["senders"]>["rules"][number], author
 // The lane for this sender, or undefined when they are not admitted at all. No `senders` means everyone the trigger's
 // filters admit, wearing the automation's own role, which is what a listener did before rules existed.
 export const senderLane = (automation: Automation, author: ListenerMessage["author"]): SenderLane | undefined => {
-    const senders = automation.senders;
-    if (senders === undefined) {
-        return { actsAs: automation.actsAs, runAs: automation.runAs, requireApproval: false };
-    }
-    const rule = senders.rules.find((candidate) => named(candidate, author));
+    const { senders, actsAs, runAs } = automation;
+    const rule = senders?.rules.find((candidate) => named(candidate, author));
     if (rule !== undefined) {
-        return { actsAs: rule.actsAs, runAs: rule.runAs ?? automation.runAs, requireApproval: rule.requireApproval === true };
+        return { actsAs: rule.actsAs, runAs: rule.runAs ?? runAs, requireApproval: rule.requireApproval === true };
     }
-    switch (senders.others) {
-        case "ignore":
-            return undefined;
-        case "hold":
-            return { actsAs: automation.actsAs, runAs: automation.runAs, requireApproval: true };
-        case "allow":
-            return { actsAs: automation.actsAs, runAs: automation.runAs, requireApproval: false };
-    }
+    return senders?.others === "ignore" ? undefined : { actsAs, runAs, requireApproval: senders?.others === "hold" };
 };

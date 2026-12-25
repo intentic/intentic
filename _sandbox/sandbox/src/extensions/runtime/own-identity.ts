@@ -6,11 +6,9 @@ import {
 } from "@intentic/sandbox-contract/extension-protocol";
 import { canonicalBytes, EXTENSION_SIGN_PAYLOAD_MAX_BYTES, extensionSignDomain, extensionSignProblem, s2sVerify } from "@intentic/sandbox-contract/s2s";
 import type { S2sSigV2, SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
-import type { Context } from "hono";
-import type { AppEnv } from "../../app-env.js";
-import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
+import { ownDoor } from "./calling-extension.js";
 
 // (2026-11-28) THIS SANDBOX'S IDENTITY for an extension's own code (`api.identity`, the contract's extension-protocol.ts):
 // its public document, and a signature as this sandbox over a record of the extension's own. The key never leaves the
@@ -20,8 +18,6 @@ import { readBoundedJson } from "../../http/bounded-body.js";
 // rejected: a key once handed out cannot be taken back by the daemon. Reached by every extension token undeclared in
 // `permissions.daemon` (extension-manifest's EXTENSION_OWN_ROUTES); the sign door also checks `permissions.identity`
 // declares `sign`.
-
-type OwnCaller = (c: Context<AppEnv>) => Promise<InstalledExtension | Response>;
 
 const MINUTE_MS = 60_000;
 
@@ -44,7 +40,7 @@ const signWindows = () => {
     };
 };
 
-export const createExtensionIdentityDoors = (services: Pick<Services, "s2sIdentity" | "logger">, ownCaller: OwnCaller, now: () => number = Date.now) => {
+export const createExtensionIdentityDoors = (services: Services, now: () => number = Date.now) => {
     const admit = signWindows();
 
     // Signs under the current key set and answers it with the document that verifies it. A rotation between the two
@@ -61,21 +57,11 @@ export const createExtensionIdentityDoors = (services: Pick<Services, "s2sIdenti
 
     return {
         // The public document, as GET /s2s/identity serves it to anyone.
-        document: async (c: Context<AppEnv>): Promise<Response> => {
-            const extension = await ownCaller(c);
-            if (extension instanceof Response) {
-                return extension;
-            }
-            return c.json(await services.s2sIdentity.document());
-        },
+        document: ownDoor(services, async (c) => c.json(await services.s2sIdentity.document())),
 
         // `{ purpose, payload }` signed as this sandbox: 403 undeclared, 400 for a purpose outside its pattern or a body
         // that is not `{ purpose, payload }` JSON, 413 past the cap, 429 past the minute's count.
-        sign: async (c: Context<AppEnv>): Promise<Response> => {
-            const extension = await ownCaller(c);
-            if (extension instanceof Response) {
-                return extension;
-            }
+        sign: ownDoor(services, async (c, extension) => {
             if (!declaredReachOf(extension.manifest.permissions).identity.includes("sign")) {
                 return c.json({ error: `extension "${extension.id}" did not declare permissions.identity ["sign"], so it signs nothing as this sandbox` }, 403);
             }
@@ -106,6 +92,6 @@ export const createExtensionIdentityDoors = (services: Pick<Services, "s2sIdenti
             const { sig, document } = await signed(domain, bytes);
             services.logger.debug({ extension: identity, domain, bytes: bytes.length }, "an extension had a record signed as this sandbox");
             return c.json({ domain, sig, fingerprint: document.fingerprint, document } satisfies ExtensionIdentitySigned);
-        },
+        }),
     };
 };

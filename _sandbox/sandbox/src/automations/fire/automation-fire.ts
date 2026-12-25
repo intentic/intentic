@@ -2,7 +2,7 @@ import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/auto
 import type { Services } from "../../composition.js";
 import type { OutboxSink } from "../../extensions/listener/listener-outbox.js";
 import type { AutomationRecord } from "../automations-store.js";
-import { opt } from "../../opt.js";
+import { present } from "../../opt.js";
 import { perDaemon } from "../durable/daemon-memory.js";
 import { admitFire, admitThenLetGo, queuedFire } from "../durable/fire-admission.js";
 import { channelAnswerSink } from "../../extensions/listener/listener-outbox.js";
@@ -197,10 +197,8 @@ export const fireOnThread = async (
     }
     const settled = await fireAutomation(services, automation, {
         ...options,
-        ...(seat.conversationId !== undefined ? { conversationId: seat.conversationId } : {}),
-        ...(seat.sessionId !== undefined ? { sessionId: seat.sessionId } : {}),
         // Snapshotted with a hold and journalled with the fire, so a later release or re-fire settles this same thread.
-        ...(seat.key !== undefined ? { thread: seat.key } : {}),
+        ...present({ conversationId: seat.conversationId, sessionId: seat.sessionId, thread: seat.key }),
     });
     if (seat.key !== undefined) {
         await services.threadSessions.settle(seat.key, settled.sessionId, Date.now());
@@ -217,12 +215,7 @@ const heldWakeOptions = (held: AutomationApproval, sink: OutboxSink | undefined)
     cleared: "both",
     held: held.id,
     lane: { actsAs: held.actsAs, runAs: held.runAs, requireApproval: false },
-    ...(held.payload !== undefined ? { payload: held.payload } : {}),
-    ...(held.observed !== undefined ? { observed: held.observed } : {}),
-    ...(held.origin !== undefined ? { origin: held.origin } : {}),
-    ...opt("inputs", held.inputs),
-    ...(held.title !== undefined ? { title: held.title } : {}),
-    ...(sink !== undefined ? { stream: sink.stream } : {}),
+    ...present({ payload: held.payload, observed: held.observed, origin: held.origin, inputs: held.inputs, title: held.title, stream: sink?.stream }),
 });
 
 // Runs a held wake with its snapshot (`cleared: "both"`, guard already ran), then settles its thread so the next
@@ -242,7 +235,7 @@ export const runHeldWake = async (services: Services, automation: AutomationReco
 // The release store awaits this before deleting the hold or spending the owner's yes.
 export const recordHeldWake = async (services: Services, held: ReleasedWake): Promise<void> => {
     await admitFire(services, queuedFire(held.automationId, mintConversationId(held.automationId, Date.now()), {
-        ...heldWakeOptions(held, undefined), ...opt("conversationId", held.conversationId),
-        ...opt("sessionId", held.sessionId), ...opt("thread", held.thread),
+        ...heldWakeOptions(held, undefined),
+        ...present({ conversationId: held.conversationId, sessionId: held.sessionId, thread: held.thread }),
     }));
 };

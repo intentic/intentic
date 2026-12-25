@@ -12,15 +12,10 @@ const tableOf = (prefix: string): Record<string, unknown> => {
     return JSON.parse(quoted.slice(1, -1).replaceAll(`'\\''`, "'")) as Record<string, unknown>;
 };
 
-test("the prefix is an `env` command, so it may follow nice, choom or nsenter, and it keeps the caller's NODE_OPTIONS", () => {
-    const prefix = heavyEnvPrefix(mergeHeavyRules(), { queueRun: "/usr/local/bin/queue-run" });
-    expect(prefix.startsWith("env INTENTIC_HEAVY='")).toBe(true);
-    expect(prefix).toMatch(/ NODE_OPTIONS="--require \S+heavy-hook\.cjs \$\{NODE_OPTIONS:-\}" /u);
-});
-
-test("the table carries the merged rules, the queue, and the toolchain class", () => {
-    const table = tableOf(heavyEnvPrefix(mergeHeavyRules({ limit: 3 }), { queueRun: "/usr/local/bin/queue-run" }));
-    expect(table).toEqual({
+test("the prefix is an `env` command, so it may follow nice, choom or nsenter, carrying the merged rules, the queue and the toolchain class", () => {
+    const prefix = heavyEnvPrefix(mergeHeavyRules({ limit: 3 }), { queueRun: "/usr/local/bin/queue-run" });
+    expect(prefix).toMatch(/^env INTENTIC_HEAVY='.* NODE_OPTIONS="--require \S+heavy-hook\.cjs \$\{NODE_OPTIONS:-\}" /u);
+    expect(tableOf(prefix)).toEqual({
         rules: mergeHeavyRules({ limit: 3 }),
         queue: true,
         queueRun: "/usr/local/bin/queue-run",
@@ -55,16 +50,13 @@ test("the variables carry the same table as the prefix, and keep what the shell 
     const variables = heavyEnvVariables(rules, { queueRun: "/usr/local/bin/queue-run" }, { PATH: "/usr/bin:/bin", NODE_OPTIONS: "--max-old-space-size=4096" });
     expect(JSON.parse(variables["INTENTIC_HEAVY"] ?? "{}")).toEqual(tableOf(heavyEnvPrefix(rules, { queueRun: "/usr/local/bin/queue-run" })));
     expect(variables["NODE_OPTIONS"]).toMatch(/^--require \S+heavy-hook\.cjs --max-old-space-size=4096$/u);
+    expect(heavyEnvVariables(rules, { queueRun: undefined }, {})["NODE_OPTIONS"]).toMatch(/^--require \S+heavy-hook\.cjs$/u);
     // State the mode: the wrappers exist only in the image, and without them PATH is the shell's own.
     if (existsSync(HEAVY_SHIMS_DIR)) {
         expect(variables["PATH"]).toBe(`${HEAVY_SHIMS_DIR}:/usr/bin:/bin`);
     } else {
         expect(variables["PATH"]).toBeUndefined();
     }
-});
-
-test("a shell with no NODE_OPTIONS of its own gets the hook alone", () => {
-    expect(heavyEnvVariables(mergeHeavyRules(), { queueRun: undefined }, {})["NODE_OPTIONS"]).toMatch(/^--require \S+heavy-hook\.cjs$/u);
 });
 
 // (2026-11-19) A repository's declared class is caught by its script whatever interpreter runs it, through wrappers

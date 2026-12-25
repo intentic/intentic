@@ -5,7 +5,7 @@ import type { RestartResume } from "../agent/run/turn/recovery/restart-resume-po
 import { consumeEntry, type JournalEntry, resumeBars, spendAttempt } from "../store/journals/turn-journal.js";
 import type { Services } from "../composition.js";
 import { defineInFlight } from "../seams/restart/in-flight.js";
-import { opt } from "../opt.js";
+import { opt, present } from "../opt.js";
 import { channelAnswerSink } from "../extensions/listener/listener-outbox.js";
 import { fireOnThread } from "./fire/automation-fire.js";
 import { resumable } from "./scheduler.js";
@@ -31,20 +31,17 @@ const refireOptions = (entry: JournalledFire): ThreadFireOptions => {
         // Its own journal row, so the re-fire runs under it rather than admitting a second.
         admission: { ...entry, attempts },
         attempts,
-        ...opt("observed", entry.observed),
-        ...opt("late", entry.late),
-        ...opt("held", entry.held),
-        ...opt("allowedTools", entry.allowedTools),
-        ...opt("payload", entry.payload),
-        ...opt("origin", entry.origin),
-        ...opt("inputs", entry.inputs),
-        ...opt("title", entry.title),
-        ...opt(
-            "lane",
-            entry.lane === undefined
-                ? undefined
-                : { actsAs: entry.lane.actsAs, ...opt("runAs", entry.lane.runAs), requireApproval: queued(entry) && entry.lane.requireApproval },
-        ),
+        ...present({
+            observed: entry.observed,
+            late: entry.late,
+            held: entry.held,
+            allowedTools: entry.allowedTools,
+            payload: entry.payload,
+            origin: entry.origin,
+            inputs: entry.inputs,
+            title: entry.title,
+            lane: entry.lane && { actsAs: entry.lane.actsAs, ...opt("runAs", entry.lane.runAs), requireApproval: queued(entry) && entry.lane.requireApproval },
+        }),
     };
 };
 

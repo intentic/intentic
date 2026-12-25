@@ -1,75 +1,26 @@
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
+import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
+import { automationConfig } from "../harness/route-stores.testing.js";
 import { senderLane } from "./senders.js";
 
-const automation = (extra: Partial<Automation> = {}): Automation => ({
-    id: "guest",
-    trigger: { kind: "listener", provider: "discord" },
-    prompt: "answer",
-    models: [{ provider: "claude", model: "claude-sonnet-4-6" }],
-    enabled: true,
-    ...extra,
-});
-
 const mark = { id: "u-mark", name: "Mark" };
-const martha = { id: "u-martha", name: "Martha" };
 const bob = { id: "u-bob", name: "Bob", groups: ["r-staff"] };
 
-test("no sender rules admits everyone, wearing the automation's own role", () => {
-    expect(senderLane(automation({ actsAs: "customer-service" }), bob)).toEqual({ actsAs: "customer-service", requireApproval: false });
-    expect(senderLane(automation(), bob)).toEqual({ actsAs: undefined, requireApproval: false });
-});
+const ROLE = { actsAs: "guest", runAs: "reception" };
 
-test("the first rule naming the sender decides, and an absent actsAs is no role at all", () => {
-    const guest = automation({
-        actsAs: "customer-service",
-        senders: {
-            rules: [{ ids: [mark.id] }, { ids: [martha.id, mark.id], actsAs: "customer-service" }],
-            others: "ignore",
-        },
-    });
-    // Mark is named by both; the first rule wins and gives him the unpinned agent, not the guest's role.
-    expect(senderLane(guest, mark)).toEqual({ actsAs: undefined, requireApproval: false });
-    expect(senderLane(guest, martha)).toEqual({ actsAs: "customer-service", requireApproval: false });
-});
-
-test("a rule matches by group as well as by id, never by display name", () => {
-    const guest = automation({ senders: { rules: [{ groups: ["r-staff"], actsAs: "staff" }], others: "ignore" } });
-    expect(senderLane(guest, bob)).toEqual({ actsAs: "staff", requireApproval: false });
-    // Same display name as a staff member, no matching id or group: a stranger.
-    expect(senderLane(guest, { id: "u-impostor", name: "Bob" })).toBeUndefined();
-});
-
-test("a rule naming an id its source vouches the sender has gone by still matches: a contact whose sandbox moved", () => {
-    const guest = automation({ senders: { rules: [{ ids: ["ops-old.example"], actsAs: "staff" }], others: "ignore" } });
-    const moved = { id: "ops-new.example", name: "ops" };
-    expect(senderLane(guest, { ...moved, aliases: ["c-ops", "ops-old.example"] })).toEqual({ actsAs: "staff", requireApproval: false });
-    expect(senderLane(guest, { ...moved, aliases: ["c-ops"] })).toBeUndefined();
-});
-
-test("everyone else gets what `others` says", () => {
-    const rules = [{ ids: [mark.id] }];
-    expect(senderLane(automation({ actsAs: "guest", senders: { rules, others: "ignore" } }), bob)).toBeUndefined();
-    expect(senderLane(automation({ actsAs: "guest", senders: { rules, others: "hold" } }), bob)).toEqual({ actsAs: "guest", requireApproval: true });
-    expect(senderLane(automation({ actsAs: "guest", senders: { rules, others: "allow" } }), bob)).toEqual({
-        actsAs: "guest",
-        requireApproval: false,
-    });
-});
-
-test("a rule can hold its own people for a person", () => {
-    const guest = automation({ senders: { rules: [{ ids: [martha.id], actsAs: "guest", requireApproval: true }], others: "allow" } });
-    expect(senderLane(guest, martha)).toEqual({ actsAs: "guest", requireApproval: true });
-});
-
-test("a lane acts as its rule's service, else the automation's, and never loses the automation's to an unnamed sender", () => {
-    const guest = automation({
-        runAs: "reception",
-        senders: {
-            rules: [{ ids: [mark.id], runAs: "staff" }, { ids: [martha.id] }],
-            others: "allow",
-        },
-    });
-    expect(senderLane(guest, mark)).toEqual({ actsAs: undefined, runAs: "staff", requireApproval: false });
-    expect(senderLane(guest, martha)).toEqual({ actsAs: undefined, runAs: "reception", requireApproval: false });
-    expect(senderLane(guest, bob)).toEqual({ actsAs: undefined, runAs: "reception", requireApproval: false });
+// A rule's sender wears the rule's role, no role at all when it names none, and acts as the rule's service, else the
+// automation's. Everybody else gets what `others` says, wearing the automation's own.
+test.each([
+    ["no rules at all", undefined, bob, { ...ROLE, requireApproval: false }],
+    ["the first of two rules naming them", { rules: [{ ids: [mark.id], runAs: "staff" }, { ids: [mark.id], actsAs: "staff" }], others: "ignore" }, mark, { actsAs: undefined, runAs: "staff", requireApproval: false }],
+    ["a rule by their group", { rules: [{ groups: ["r-staff"], actsAs: "staff" }], others: "ignore" }, bob, { actsAs: "staff", runAs: "reception", requireApproval: false }],
+    ["a rule that holds its people", { rules: [{ ids: [mark.id], actsAs: "staff", requireApproval: true }], others: "allow" }, mark, { actsAs: "staff", runAs: "reception", requireApproval: true }],
+    // A contact whose sandbox moved: its source vouches for the id it had.
+    ["a rule by an id they have gone by", { rules: [{ ids: ["ops-old"], actsAs: "staff" }], others: "ignore" }, { id: "ops-new", name: "ops", aliases: ["ops-old"] }, { actsAs: "staff", runAs: "reception", requireApproval: false }],
+    // A stranger wearing a staff member's display name.
+    ["others: ignore", { rules: [{ groups: ["r-staff"] }, { ids: [mark.id] }], others: "ignore" }, { id: "u-impostor", name: "Bob" }, undefined],
+    ["others: hold", { rules: [{ ids: [mark.id] }], others: "hold" }, bob, { ...ROLE, requireApproval: true }],
+    ["others: allow", { rules: [{ ids: [mark.id] }], others: "allow" }, bob, { ...ROLE, requireApproval: false }],
+] as [string, Automation["senders"], ListenerMessage["author"], ReturnType<typeof senderLane>][])("the lane of a sender under %s", (_case, senders, author, lane) => {
+    expect(senderLane(automationConfig("desk", { ...ROLE, ...(senders === undefined ? {} : { senders }) }), author)).toEqual(lane);
 });

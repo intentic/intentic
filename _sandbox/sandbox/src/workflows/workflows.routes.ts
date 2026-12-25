@@ -118,7 +118,7 @@ export const createWorkflowsRoutes = (services: Services) => {
             }
             // Already over: pressing Stop on it is a no-op, not an error about timing.
             if (run.state === "running") {
-                await abandonRun(services, run, Date.now());
+                await abandonRun(services, run);
             }
             return { ok: true as const };
         }),

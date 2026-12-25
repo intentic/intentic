@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentOrigin } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../composition.js";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import type { JournalledFire } from "../../store/journals/turn-journal.js";
 import type { AutomationRecord } from "../automations-store.js";
 import type { FireOptions } from "../fire/fire-options.js";
@@ -61,24 +61,22 @@ export const journalledFire = (
         readonly thread: string | undefined;
         readonly sessionId: string | undefined;
     },
-): JournalledFire => {
-    const row: JournalledFire = { kind: "automation", automationId, conversationId, startedAt: Date.now(), attempts };
-    return {
-        ...row,
-        ...opt("payload", carried.payload),
-        ...opt("origin", carried.origin),
-        ...opt("inputs", carried.inputs === undefined ? undefined : [...carried.inputs]),
-        ...opt("title", carried.title),
-        ...opt(
-            "lane",
-            carried.lane === undefined
-                ? undefined
-                : { ...opt("actsAs", carried.lane.actsAs), ...opt("runAs", carried.lane.runAs), requireApproval: carried.lane.requireApproval },
-        ),
-        ...opt("thread", carried.thread),
-        ...opt("sessionId", carried.sessionId),
-    };
-};
+): JournalledFire => ({
+    kind: "automation",
+    automationId,
+    conversationId,
+    startedAt: Date.now(),
+    attempts,
+    ...present({
+        payload: carried.payload,
+        origin: carried.origin,
+        inputs: carried.inputs && [...carried.inputs],
+        title: carried.title,
+        lane: carried.lane && { ...present({ actsAs: carried.lane.actsAs, runAs: carried.lane.runAs }), requireApproval: carried.lane.requireApproval },
+        thread: carried.thread,
+        sessionId: carried.sessionId,
+    }),
+});
 
 // A fire's row at admission, before it waits for its lane: keyed on its own id, since several may wait on one
 // conversation. `conversationId` is the caller's, or one minted for it (`minted`, so a replay still mints its own seat).
@@ -88,13 +86,15 @@ export const queuedFire = (automationId: string, conversationId: string, options
     }),
     id: options.held === undefined ? randomUUID() : heldFireId(options.held),
     state: "queued",
-    ...opt("minted", options.conversationId === undefined ? true : undefined),
-    ...opt("cleared", options.cleared),
-    ...opt("observed", options.observed),
-    ...opt("late", options.late),
-    ...opt("held", options.held),
-    ...opt("inboxIds", options.inboxIds === undefined ? undefined : [...options.inboxIds]),
-    ...opt("allowedTools", options.allowedTools === undefined ? undefined : [...options.allowedTools]),
+    ...present({
+        minted: options.conversationId === undefined ? true : undefined,
+        cleared: options.cleared,
+        observed: options.observed,
+        late: options.late,
+        held: options.held,
+        inboxIds: options.inboxIds && [...options.inboxIds],
+        allowedTools: options.allowedTools && [...options.allowedTools],
+    }),
 });
 
 // Writes a fire's admission row.

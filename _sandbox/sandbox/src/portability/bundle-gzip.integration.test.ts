@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { gunzipSync } from "node:zlib";
 import { alreadyCompressed, levelledGzip } from "./bundle-gzip.js";
 
@@ -41,9 +40,8 @@ test("bytes packed under an already-compressed name go in stored, the rest defla
     gzip.end();
     await ended;
     const encoded = Buffer.concat(out);
+    // gunzip checks the CRC and the length in the trailer too.
     expect(gunzipSync(encoded).equals(Buffer.concat([text, text, text]))).toBe(true);
-    // The system's own gzip agrees: header, CRC and length all check out.
-    expect(execFileSync("gzip", ["-dc"], { input: encoded, maxBuffer: 16 * 1024 * 1024 }).equals(Buffer.concat([text, text, text]))).toBe(true);
     expect(encoded.length).toBeGreaterThan(text.length);
     expect(encoded.length).toBeLessThan(text.length * 1.05);
 });

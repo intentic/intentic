@@ -46,35 +46,43 @@ export interface HealthWatch {
     readonly id: string;
     readonly identity: string;
     readonly fromRef: string | undefined;
+    // When it started, which its record says too: what tells it from a watch over a later swap.
+    readonly at: string;
     readonly autoRevert: boolean;
 }
 
 // The update record's writer and the revert, from extension-updates.ts, which owns both.
 export interface HealthVerdicts {
+    // Whether the watch started then is still the one on the record: a revert drops it, another update replaces it.
+    readonly watching: (identity: string, at: string) => Promise<boolean>;
     // Ends the watch on the record: a verdict, or undefined to drop it.
     readonly record: (identity: string, health: ExtensionHealth | undefined) => Promise<void>;
     readonly revert: (services: Services, id: string) => Promise<{ readonly ref: string }>;
 }
 
-const healthProbe = (services: Services, verdicts: HealthVerdicts, { id, identity, fromRef, autoRevert }: HealthWatch) => {
+const healthProbe = (services: Services, verdicts: HealthVerdicts, { id, identity, fromRef, at, autoRevert }: HealthWatch) => {
     const record = (health: ExtensionHealth | undefined): Promise<void> => verdicts.record(identity, health);
+    const reverted = async (): Promise<boolean> => {
+        try {
+            await verdicts.revert(services, id);
+            return true;
+        } catch (error) {
+            services.logger.warn({ err: error, extension: id }, "extension update: auto-revert failed");
+            return false;
+        }
+    };
     return async (final: boolean): Promise<boolean> => {
+        if (!(await verdicts.watching(identity, at))) {
+            return false;
+        }
         const problem = await healthProblem(services, id);
         if (problem === "stop") {
             await record(undefined);
             return false;
         }
         if (problem !== undefined) {
-            if (autoRevert) {
-                try {
-                    await verdicts.revert(services, id);
-                    await record({ state: "unhealthy", detail: problem, fromRef, at: new Date().toISOString(), autoReverted: true });
-                    return false;
-                } catch (error) {
-                    services.logger.warn({ err: error, extension: id }, "extension update: auto-revert failed");
-                }
-            }
-            await record({ state: "unhealthy", detail: problem, fromRef, at: new Date().toISOString() });
+            const autoReverted = autoRevert && (await reverted());
+            await record({ state: "unhealthy", detail: problem, fromRef, at: new Date().toISOString(), ...(autoReverted ? { autoReverted } : {}) });
             return false;
         }
         if (final) {

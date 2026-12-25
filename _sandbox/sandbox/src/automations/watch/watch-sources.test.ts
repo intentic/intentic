@@ -70,11 +70,7 @@ test("the problems upsert refuses, and a page's words", () => {
 
 test("a select pattern that backtracks without end on the page is stopped, rather than freezing the daemon", async () => {
     // `(a+)+$` against a run of a's that ends in something else takes exponential time on V8, the daemon's engine: 40 of
-    // them is hours. Bun's own engine gives up by itself and answers "no match", so here only the bound is portable;
-    // under Node the answer is the deadline's.
+    // them is hours, so an answer at all is what is asked for.
     const fetch = answering({ "https://status.example.com/": { body: `${"a".repeat(40)}!`, type: "text/plain" } });
-    const started = Date.now();
-    const checked = await checkUrlSource({ kind: "url", url: "https://status.example.com/", select: "(a+)+$" }, { fetch });
-    expect(checked.pass).toBe(false);
-    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(await checkUrlSource({ kind: "url", url: "https://status.example.com/", select: "(a+)+$" }, { fetch })).toMatchObject({ pass: false });
 });

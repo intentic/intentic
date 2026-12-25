@@ -47,7 +47,7 @@ const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 
 export interface TurnDoorDeps {
     readonly tickets: TurnTickets;
-    // The calling extension, from its token (own.routes.ts ownCaller), or the refusal to answer with.
+    // The calling extension, from its token (calling-extension.ts ownCaller), or the refusal to answer with.
     readonly caller: (c: Context<AppEnv>) => Promise<InstalledExtension | Response>;
     readonly capabilities: Pick<Services["capabilities"], "get">;
     // Every stored secret's value masked to its reference.
@@ -77,13 +77,16 @@ const POWER_WORDS = {
     jobs: "start no background jobs",
 } as const satisfies Record<ExtensionTurnPower, string>;
 
-// The caller, its body read by `schema`, its ticket read and held to the caller and the declared power; or the refusal.
-const standingOf = async <S extends z.ZodType<{ readonly turn?: string; readonly job?: string }>>(
+type Door = (c: Context<AppEnv>) => Promise<Response>;
+
+// A door of one power: the caller, its body read by `schema`, its ticket read and held to the caller and the declared
+// power, or the refusal, before `answer` runs.
+const door = <S extends z.ZodType<{ readonly turn?: string; readonly job?: string }>>(
     deps: TurnDoorDeps,
-    c: Context<AppEnv>,
     power: ExtensionTurnPower,
     schema: S,
-): Promise<Standing<z.output<S>> | Response> => {
+    answer: (c: Context<AppEnv>, standing: Standing<z.output<S>>) => Promise<Response>,
+): Door => async (c) => {
     const extension = await deps.caller(c);
     if (extension instanceof Response) {
         return extension;
@@ -105,7 +108,7 @@ const standingOf = async <S extends z.ZodType<{ readonly turn?: string; readonly
     if (ticket === undefined || ticket.extension !== extension.id) {
         return refused(c, "no call of this extension's tools, nor a job one started, is running under that ticket: it ended, or was never this extension's");
     }
-    return { extension, ticket, asked: asked.data };
+    return answer(c, { extension, ticket, asked: asked.data });
 };
 
 const ErrorWordsSchema = z.looseObject({ message: z.string() });
@@ -189,17 +192,9 @@ const workEnd = async (reported: Promise<DaemonJobEnd>, gone: AbortSignal): Prom
         ),
     ]);
 
-type Door = (c: Context<AppEnv>) => Promise<Response>;
-
 // POST /extension/turn/browser: the turn's own signed-in browser, for an account it holds, on that account's sites.
-const browserDoor =
-    (deps: TurnDoorDeps): Door =>
-    async (c) => {
-        const standing = await standingOf(deps, c, "browser", ExtensionBrowserCallSchema);
-        if (standing instanceof Response) {
-            return standing;
-        }
-        const { ticket, asked } = standing;
+const browserDoor = (deps: TurnDoorDeps): Door =>
+    door(deps, "browser", ExtensionBrowserCallSchema, async (c, { ticket, asked }) => {
         const account = ticket.grants.accounts.find((held) => held.id === asked.account);
         if (account === undefined) {
             return refused(c, `the turn that made this call holds no account "${asked.account}"; it holds ${heldNames(ticket.grants.accounts.map((held) => held.id))}`);
@@ -213,17 +208,11 @@ const browserDoor =
             return refused(c, answer.refusal, answer.withheld === true ? 409 : 403);
         }
         return c.json({ result: await deps.mask(answer.result) });
-    };
+    });
 
 // POST /extension/turn/owner-browser: the owner's own browser the turn holds, through its peer door.
-const ownerBrowserDoor =
-    (deps: TurnDoorDeps): Door =>
-    async (c) => {
-        const standing = await standingOf(deps, c, "owner-browser", ExtensionOwnerBrowserCallSchema);
-        if (standing instanceof Response) {
-            return standing;
-        }
-        const { ticket, asked } = standing;
+const ownerBrowserDoor = (deps: TurnDoorDeps): Door =>
+    door(deps, "owner-browser", ExtensionOwnerBrowserCallSchema, async (c, { ticket, asked }) => {
         if (!ticket.grants.browsers.includes(asked.browser)) {
             return refused(c, `the turn that made this call holds no browser of the owner's called "${asked.browser}"; it holds ${heldNames(ticket.grants.browsers)}`);
         }
@@ -240,7 +229,7 @@ const ownerBrowserDoor =
             });
             return await deps.mask(resultOf(answer));
         });
-    };
+    });
 
 // A lane of the extension's own, by name; its `most` is the first start's.
 interface ExtensionLane {
@@ -296,12 +285,7 @@ const jobDoors = (deps: TurnDoorDeps) => {
         return { lanes: known, name };
     };
     const live = new Map<string, LiveJob>();
-    const start: Door = async (c) => {
-        const standing = await standingOf(deps, c, "jobs", ExtensionJobStartSchema);
-        if (standing instanceof Response) {
-            return standing;
-        }
-        const { extension, ticket, asked } = standing;
+    const start = door(deps, "jobs", ExtensionJobStartSchema, async (c, { extension, ticket, asked }) => {
         const seed = ticket.conversationId === undefined ? undefined : deps.seedOf(ticket.conversationId);
         if (seed === undefined) {
             return refused(c, "the turn that made this call has no conversation to file a job in, or wake when it ends: do the work in the call", 409);
@@ -348,25 +332,21 @@ const jobDoors = (deps: TurnDoorDeps) => {
             live.delete(filed.id);
         });
         return jobStream(c, frames, { kind: "filed", id: filed.id, job: minted.ticket, ahead }, settled.promise, gone);
-    };
-    const report: Door = async (c) => {
-        const standing = await standingOf(deps, c, "jobs", ExtensionJobReportSchema);
-        if (standing instanceof Response) {
-            return standing;
-        }
+    });
+    const report = door(deps, "jobs", ExtensionJobReportSchema, async (c, { extension, ticket, asked }) => {
         const id = c.req.param("id") ?? "";
         const job = live.get(id);
-        if (standing.ticket.job !== id || job === undefined || job.extension !== standing.extension.id) {
+        if (ticket.job !== id || job === undefined || job.extension !== extension.id) {
             return refused(c, `no job "${id}" of this extension is running under that ticket: it ended, was stopped, or is another's`, 404);
         }
-        if (standing.asked.say !== undefined) {
-            job.say(standing.asked.say);
+        if (asked.say !== undefined) {
+            job.say(asked.say);
         }
-        if (standing.asked.end !== undefined) {
-            job.end(standing.asked.end);
+        if (asked.end !== undefined) {
+            job.end(asked.end);
         }
         return c.json({ ok: true });
-    };
+    });
     return { start, report };
 };
 

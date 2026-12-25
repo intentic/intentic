@@ -140,7 +140,7 @@ export const createGateRoute =
 // Whether `work` settled within `ms`. The deadline runs up to three hours, so its timer is cleared the moment the race
 // ends either way, never left armed for hours behind a run that finished in seconds, and unref'd so it never keeps a
 // stopping daemon up.
-export const settledWithin = async (work: Promise<unknown>, ms: number): Promise<boolean> => {
+const settledWithin = async (work: Promise<unknown>, ms: number): Promise<boolean> => {
     const deadline = new AbortController();
     try {
         return await Promise.race([work.then(() => true), sleep(ms, { signal: deadline.signal, unref: true }).then(() => false)]);

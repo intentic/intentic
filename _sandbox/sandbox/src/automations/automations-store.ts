@@ -273,7 +273,7 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 
 // Which check a watch state was recorded for. Edit a watch to read another page or another repository and what the old
 // check saw says nothing about the new one: compared against it, the first check of the new one would read as a change.
-export const watchConditionOf = (automation: Pick<Automation, "guard" | "source">): string =>
+const watchConditionOf = (automation: Pick<Automation, "guard" | "source">): string =>
     sha256(JSON.stringify({ guard: automation.guard ?? null, source: automation.source ?? null })).slice(0, 16);
 
 // The digest a watch compares by: of the whole value, since the value itself is kept only up to WATCH_VALUE_MAX.

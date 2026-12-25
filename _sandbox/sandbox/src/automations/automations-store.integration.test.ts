@@ -30,37 +30,15 @@ test("upsert appends, then edits by id keeping the run history", async () => {
     expect(await store.list()).toHaveLength(2);
 });
 
-test("setEnabled changes only the switch on the current record", async () => {
-    const { store } = tempStore();
-    await store.upsert(
-        automationConfig("support", {
-            trigger: { kind: "listener", provider: "webchat", allowedOrigins: ["https://example.com"] },
-            prompt: "answer support questions",
-            webchat: { antiBot: "turnstile", turnstileSecret: "secret" },
-            allowedTools: ["Read"],
-        }),
-    );
-    await store.recordRun("support", { at: 1, outcome: "completed" });
-    const before = await store.get("support");
-    if (before === undefined) {
-        throw new Error("the automation just upserted must read back");
-    }
-
-    expect(await store.setEnabled("missing", false)).toBe("missing");
-    expect(await store.setEnabled("support", false)).toBe("changed");
-    expect(await store.get("support")).toEqual({ ...before, enabled: false });
-    // Already off: said as such, so a caller telling somebody it switched off does not tell them twice.
-    expect(await store.setEnabled("support", false)).toBe("unchanged");
-});
-
 // The sandbox's own switch-off for failing (run-fire.ts quarantineIfSpinning) is kept with its reason, which is what keeps
 // it among the failing; a switch-on by any door ends it, and a switch that moved nothing writes nothing.
 test("a switch-off for failing keeps its mark until the automation is switched on, by the switch or by a save", async () => {
     const { store } = tempStore();
     const mark = { at: 5, failures: 3 };
     await store.upsert(automationConfig("nightly"));
+    expect(await store.setEnabled("missing", false)).toBe("missing");
     expect(await store.setEnabled("nightly", false, mark)).toBe("changed");
-    expect((await store.get("nightly"))?.quarantined).toEqual(mark);
+    expect(await store.get("nightly")).toEqual({ ...automationConfig("nightly"), enabled: false, quarantined: mark, runs: [] });
     // Already off: neither moved nor re-marked.
     expect(await store.setEnabled("nightly", false, { at: 9, failures: 4 })).toBe("unchanged");
     expect((await store.get("nightly"))?.quarantined).toEqual(mark);
@@ -79,51 +57,24 @@ test("a switch-off for failing keeps its mark until the automation is switched o
     expect(Object.keys((await store.get("nightly")) ?? {})).not.toContain("quarantined");
 });
 
-test("recordRun prepends newest-first, caps the history, and drops runs for removed automations", async () => {
-    const { store } = tempStore();
-    await store.upsert(automationConfig("inbox"));
-    for (let i = 1; i <= 25; i++) {
-        await store.recordRun("inbox", { at: i, outcome: "completed" });
-    }
-    const runs = (await store.get("inbox"))?.runs ?? [];
-    expect(runs).toHaveLength(20);
-    expect(runs[0]?.at).toBe(25);
-    // Recording a run for an id that no longer exists is a no-op, not a throw.
-    await store.recordRun("gone", { at: 1, outcome: "error", detail: "boom" });
-    expect(await store.remove("inbox")).toBe(true);
-    expect(await store.remove("inbox")).toBe(false);
-});
-
-test("recording a run leaves the tracked manifest untouched and writes only the ledger", async () => {
+test("runs are kept newest first and capped, in the ledger alone, and go with their automation: one re-created under its id starts with none", async () => {
     const { store, path, runsPath } = tempStore();
     await store.upsert(automationConfig("inbox"));
-    const manifestBefore = await readFile(path, "utf8");
-
-    await store.recordRun("inbox", { at: 1, outcome: "completed", conversationId: "cnv_1" });
-
-    expect(await readFile(path, "utf8")).toBe(manifestBefore);
-    expect(manifestBefore).not.toContain("cnv_1");
-    expect(JSON.parse(await readFile(runsPath, "utf8"))).toEqual({ inbox: [{ at: 1, outcome: "completed", conversationId: "cnv_1" }] });
-    expect((await store.get("inbox"))?.runs).toEqual([{ at: 1, outcome: "completed", conversationId: "cnv_1" }]);
-});
-
-test("removing an automation takes its run history with it", async () => {
-    const { store, runsPath } = tempStore();
-    await store.upsert(automationConfig("inbox"));
-    await store.upsert(automationConfig("standup", { trigger: { kind: "schedule", cron: "0 9 * * *" } }));
-    await store.recordRun("inbox", { at: 1, outcome: "completed" });
-    await store.recordRun("standup", { at: 2, outcome: "completed" });
+    await store.upsert(automationConfig("standup"));
+    const manifest = await readFile(path, "utf8");
+    for (let at = 1; at <= 25; at++) {
+        await store.recordRun("inbox", { at, outcome: "completed" });
+    }
+    await store.recordRun("standup", { at: 2, outcome: "completed", conversationId: "cnv_1" });
+    // A run for an id that no longer exists is dropped, not a throw.
+    await store.recordRun("gone", { at: 1, outcome: "error", detail: "boom" });
+    expect((await store.get("inbox"))?.runs.map((run) => run.at)).toEqual(Array.from({ length: 20 }, (_, index) => 25 - index));
+    // The manifest is a tracked file a person edits: a fire never touches it.
+    expect(await readFile(path, "utf8")).toBe(manifest);
 
     expect(await store.remove("inbox")).toBe(true);
-    expect(JSON.parse(await readFile(runsPath, "utf8"))).toEqual({ standup: [{ at: 2, outcome: "completed" }] });
-});
-
-test("an automation re-created under a used id starts with no runs", async () => {
-    const { store } = tempStore();
-    await store.upsert(automationConfig("inbox"));
-    await store.recordRun("inbox", { at: 1, outcome: "error", detail: "boom" });
-    await store.remove("inbox");
-
+    expect(await store.remove("inbox")).toBe(false);
+    expect(JSON.parse(await readFile(runsPath, "utf8"))).toEqual({ standup: [{ at: 2, outcome: "completed", conversationId: "cnv_1" }] });
     await store.upsert(automationConfig("inbox"));
     expect((await store.get("inbox"))?.runs).toEqual([]);
 });

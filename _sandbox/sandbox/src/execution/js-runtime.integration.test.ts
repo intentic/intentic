@@ -5,106 +5,53 @@ import { type JsExecutionPlan, runJs } from "./js-runtime.js";
 
 /* The RUNNER honouring a plan, real `node` subprocesses on purpose: the permission flags ARE the fence, and only the real runtime can vouch for them. */
 
-const NO_ABORT = new AbortController().signal;
-
 const tree = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "js-runtime-"));
     writeFileSync(join(dir, "a.txt"), "hello");
     return dir;
 };
 
-const planFor = (dir: string, overrides: Partial<JsExecutionPlan> = {}): JsExecutionPlan => ({
-    cwd: dir,
-    env: {},
-    readRoots: [dir],
-    writeRoots: [dir],
-    allowSpawn: false,
-    ...overrides,
-});
+const run = (dir: string, code: string, overrides: Partial<JsExecutionPlan> = {}, options: { timeoutMs?: number; signal?: AbortSignal } = {}) =>
+    runJs({ cwd: dir, env: {}, readRoots: [dir], writeRoots: [dir], allowSpawn: false, ...overrides }, code, {
+        timeoutMs: 15_000,
+        signal: new AbortController().signal,
+        placement: undefined,
+        ...options,
+    });
 
-const run = (plan: JsExecutionPlan, code: string, timeoutMs = 15_000) => runJs(plan, code, { timeoutMs, signal: NO_ABORT, placement: undefined });
+// Says, for each thing a script might try, whether the runtime let it.
+const PROBE = `
+    const fs = await import("node:fs/promises");
+    const cp = await import("node:child_process");
+    const tried = async (what, act) => console.log(what, await Promise.resolve().then(act).then(() => "ok", (error) => error.code));
+    await tried("read", () => fs.readFile("a.txt", "utf8"));
+    await tried("write", () => fs.writeFile("b.txt", "x"));
+    await tried("outside", () => fs.readFile("/etc/hostname"));
+    await tried("spawn", () => cp.execSync("echo hi"));`;
 
-test("a script runs as an ES module in the plan's cwd, top-level await and all", async () => {
-    const dir = tree();
-    const result = await run(planFor(dir), 'const fs = await import("node:fs/promises"); console.log(await fs.readFile("a.txt", "utf8"));');
+test.each<[string, Partial<JsExecutionPlan>, readonly string[]]>([
+    ["its own folder", {}, ["read ok", "write ok", "outside ERR_ACCESS_DENIED", "spawn ERR_ACCESS_DENIED"]],
+    ["reads alone", { writeRoots: [] }, ["read ok", "write ERR_ACCESS_DENIED", "outside ERR_ACCESS_DENIED", "spawn ERR_ACCESS_DENIED"]],
+    ["programs of its own", { allowSpawn: true }, ["read ok", "write ok", "outside ERR_ACCESS_DENIED", "spawn ok"]],
+])("the fence is Node's own, refusing inside the process what the plan does not grant: a plan with %s", async (_what, overrides, said) => {
+    const result = await run(tree(), PROBE, overrides);
+    // The flags' own warning is kept out of stderr.
     expect(result).toMatchObject({ exitCode: 0, timedOut: false, stderr: "" });
-    expect(result.stdout.trim()).toBe("hello");
+    expect(result.stdout.trim().split("\n")).toEqual([...said]);
 });
 
-test("the fence is Node's own: a read outside the roots and a spawn are refused inside the process", async () => {
-    const dir = tree();
-    const result = await run(
-        planFor(dir),
-        `const fs = await import("node:fs/promises");
-         await fs.readFile("/etc/hostname").then(() => console.log("read-ok"), (e) => console.log("read:" + e.code));
-         const cp = await import("node:child_process");
-         try { cp.execSync("echo hi"); console.log("spawn-ok"); } catch (e) { console.log("spawn:" + e.code); }`,
-    );
-    expect(result.stdout).toContain("read:ERR_ACCESS_DENIED");
-    expect(result.stdout).toContain("spawn:ERR_ACCESS_DENIED");
-    expect(result.exitCode).toBe(0);
+test("a script gets the plan's env, and one that throws reports its failure as an exit, not as a broken tool", async () => {
+    const result = await run(tree(), "console.log(process.env.JS_RUNTIME_PROBE); throw new Error('deliberate');", { env: { JS_RUNTIME_PROBE: "42" } });
+    expect(result).toMatchObject({ exitCode: 1, timedOut: false, stdout: "42\n", stderr: expect.stringContaining("deliberate") });
 });
 
-test("a read-only plan refuses the write and allows the read", async () => {
-    const dir = tree();
-    const result = await run(
-        planFor(dir, { writeRoots: [] }),
-        `const fs = await import("node:fs/promises");
-         console.log(await fs.readFile("a.txt", "utf8"));
-         await fs.writeFile("b.txt", "x").then(() => console.log("write-ok"), (e) => console.log("write:" + e.code));`,
-    );
-    expect(result.stdout).toContain("hello");
-    expect(result.stdout).toContain("write:ERR_ACCESS_DENIED");
-});
+const RUNAWAY = "await new Promise((resolve) => setTimeout(resolve, 60_000));";
 
-test("a spawn-allowed plan starts programs, and its warning noise is kept out of stderr", async () => {
-    const dir = tree();
-    const result = await run(
-        planFor(dir, { allowSpawn: true }),
-        'const cp = await import("node:child_process"); console.log(cp.execSync("echo spawned").toString());',
-    );
-    expect(result.stdout).toContain("spawned");
-    expect(result.stderr).not.toContain("SecurityWarning");
-});
-
-test("a script that throws reports its failure as an exit, not as a broken tool", async () => {
-    const result = await run(planFor(tree()), 'throw new Error("deliberate");');
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain("deliberate");
-});
-
-test("the plan's env rides into the process; the timeout kills a runaway", async () => {
-    const dir = tree();
-    const withEnv = await run(planFor(dir, { env: { JS_RUNTIME_PROBE: "42" } }), "console.log(process.env.JS_RUNTIME_PROBE);");
-    expect(withEnv.stdout.trim()).toBe("42");
-    const runaway = await run(planFor(dir), "await new Promise((resolve) => setTimeout(resolve, 60_000));", 500);
-    expect(runaway).toMatchObject({ exitCode: undefined, timedOut: true });
-});
-
-test("aborting the turn kills the script the same way", async () => {
-    const controller = new AbortController();
-    const pending = runJs(planFor(tree()), "await new Promise((resolve) => setTimeout(resolve, 60_000));", {
-        timeoutMs: 15_000,
-        signal: controller.signal,
-        placement: undefined,
-    });
-    setTimeout(() => controller.abort(), 100);
-    const result = await pending;
-    expect(result.exitCode).toBeUndefined();
-    expect(result.timedOut).toBe(false);
-});
-
-/* The same Stop, arriving one tick earlier. */
-test("a turn stopped before the script was dispatched kills it immediately, not at the timeout", async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const startedAt = Date.now();
-    const result = await runJs(planFor(tree()), "await new Promise((resolve) => setTimeout(resolve, 60_000));", {
-        timeoutMs: 15_000,
-        signal: controller.signal,
-        placement: undefined,
-    });
-    expect(Date.now() - startedAt).toBeLessThan(10_000);
-    expect(result.exitCode).toBeUndefined();
-    expect(result.timedOut).toBe(false);
+test("a runaway is killed at its timeout, and by a turn stopped before it was dispatched or while it runs", async () => {
+    expect(await run(tree(), RUNAWAY, {}, { timeoutMs: 500 })).toMatchObject({ exitCode: undefined, timedOut: true });
+    expect(await run(tree(), RUNAWAY, {}, { signal: AbortSignal.abort() })).toMatchObject({ exitCode: undefined, timedOut: false });
+    const stop = new AbortController();
+    const running = run(tree(), RUNAWAY, {}, { signal: stop.signal });
+    setTimeout(() => stop.abort(), 50);
+    expect(await running).toMatchObject({ exitCode: undefined, timedOut: false });
 });

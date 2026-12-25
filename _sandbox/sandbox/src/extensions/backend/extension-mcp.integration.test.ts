@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import type { AppEnv } from "../../app-env.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { ExtensionHost } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
+import { bakedExtensions } from "../extensions-slice.testing.js";
 import type { ExtensionBackend } from "./backend-supervisor.js";
 import { createExtensionMcpEndpoint, createExtensionToolsEndpoint, extensionMcpToolsOf } from "./extension-mcp.js";
 
@@ -22,53 +23,30 @@ import { createExtensionMcpEndpoint, createExtensionToolsEndpoint, extensionMcpT
 
 const HOST_TOKEN = "host-token";
 
-// The rest of an extension's manifest, by its name, for those serving tools of their own that say more than that.
-type OwnManifests = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+const card = (id: string, extra: object = {}) => ({
+    id,
+    kind: "cli",
+    catalog: { name: id, icon: "plug", description: id, category: "business" },
+    fields: [{ key: "token", label: "Token", secret: true }],
+    env: { ACME_TOKEN: "${token}" },
+    skill: "SKILL.md",
+    ...extra,
+});
 
-// One baked extension on disk: a cli card `acme` serving MCP at `mcp`, and a plain cli card `plain` that serves none.
-const extensionsDir = (ownServers: readonly string[] = [], manifests: OwnManifests = {}): string => {
-    const root = mkdtempSync(join(tmpdir(), "ext-mcp-"));
-    // Extensions serving tools of their own, no card: one server each, named by the extension's `name`.
-    for (const name of ownServers) {
-        const manifest = manifests[name] ?? {};
-        mkdirSync(join(root, name), { recursive: true });
-        writeFileSync(
-            join(root, name, "intentic-extension.json"),
-            JSON.stringify({ publisher: "test", name, version: "1.0.0", engines: { intentic: "^2.0.0" }, server: "server.js", contributes: { tools: {} }, ...manifest }),
-        );
-    }
-    const dir = join(root, "acme");
-    mkdirSync(dir, { recursive: true });
-    const card = (id: string, extra: Record<string, unknown>) => ({
-        id,
-        kind: "cli",
-        catalog: { name: id, icon: "plug", description: id, category: "business" },
-        fields: [{ key: "token", label: "Token", secret: true }],
-        env: { ACME_TOKEN: "${token}" },
-        skill: "SKILL.md",
-        ...extra,
-    });
-    writeFileSync(
-        join(dir, "intentic-extension.json"),
-        JSON.stringify({
-            publisher: "test",
-            name: "acme",
-            version: "1.0.0",
-            engines: { intentic: "^2.0.0" },
-            server: "server.js",
-            contributes: { capabilities: [card("acme", { mcp: "mcp" }), card("plain", {})] },
-        }),
+// Baked beside whatever serves tools of its own: an extension with a cli card `acme` serving MCP at `mcp`, and a plain
+// cli card `plain` that serves none.
+const hostFor = (capabilities: Capability[], ownServers: Readonly<Record<string, object>> = {}) => {
+    const served: Record<string, object> = { ...ownServers, acme: { contributes: { capabilities: [card("acme", { mcp: "mcp" }), card("plain")] } } };
+    const extensionsDir = bakedExtensions(
+        Object.fromEntries(Object.entries(served).map(([name, manifest]) => [name, { publisher: "test", server: "server.js", contributes: { tools: {} }, ...manifest }])),
     );
-    return root;
-};
-
-const hostFor = (capabilities: Capability[], ownServers: readonly string[] = [], manifests: OwnManifests = {}) =>
-    ({
+    return {
         workspace: { root: mkdtempSync(join(tmpdir(), "ext-mcp-ws-")) },
         files: { read: readWorkspaceFile },
         capabilities: { list: async () => capabilities },
-        config: { extensionsDir: extensionsDir(ownServers, manifests), historyRoot: mkdtempSync(join(tmpdir(), "ext-mcp-history-")) },
-    }) satisfies ExtensionHost;
+        config: { extensionsDir, historyRoot: mkdtempSync(join(tmpdir(), "ext-mcp-history-")) },
+    } satisfies ExtensionHost;
+};
 
 const mountsAt = () => createTurnMounts({ baseUrl: () => "http://127.0.0.1:8787/mcp" });
 
@@ -98,7 +76,7 @@ test("mounts one server per granted card whose extension serves its kind tools, 
 // A card is the grant for its server; an extension's own server (no card) is granted by the role's `extensions`
 // shelf, so a role that was not given the extension does not get its tools mounted.
 test("an extension's card-less server mounts only into a turn whose role's extensions shelf grants it", async () => {
-    const host = hostFor([acme], ["ledger", "notes"]);
+    const host = hostFor([acme], { ledger: {}, notes: {} });
     const names = async (shelf: readonly string[] | undefined): Promise<string[]> =>
         (await extensionMcpToolsOf(host, [acme], mountsAt().lease("conv-a"), shelf)).map((tool) => tool.name).toSorted();
     // Absent: every enabled extension's own server, beside the granted card's.
@@ -113,17 +91,10 @@ test("an extension's card-less server mounts only into a turn whose role's exten
 // (2026-12-01) A card-less server naming what it `needs` mounts only into a turn holding one of them: ChatGPT's kit, which
 // runs in a sandbox browser account or the owner's own browser, and a kit whose tools read its own card's service.
 test("an extension's card-less server that needs a holding mounts only into a turn holding one", async () => {
-    const healthCard = {
-        id: "health",
-        kind: "cli",
-        catalog: { name: "Health", icon: "plug", description: "health", category: "business" },
-        fields: [{ key: "token", label: "Token", secret: true }],
-        env: { HEALTH_TOKEN: "${token}" },
-        skill: "SKILL.md",
-    };
-    const host = hostFor([], ["chat", "kit", "plain-own"], {
+    const host = hostFor([], {
         chat: { permissions: { turn: ["browser", "owner-browser"] }, contributes: { tools: { needs: ["browser", "owner-browser"] } } },
-        kit: { contributes: { capabilities: [healthCard], tools: { needs: ["health"] } } },
+        kit: { contributes: { capabilities: [card("health")], tools: { needs: ["health"] } } },
+        "plain-own": {},
     });
     const account: Capability = { id: "chatgpt", kind: "browser", config: { platform: "chatgpt" } };
     const identity = CapabilitySchema.parse({ id: "me", kind: "identity", config: { email: "me@gmail.com", openAccounts: "off" } });
@@ -159,14 +130,14 @@ test("the door checks the bearer's lease, resolves the card and forwards onto th
         const capabilities = [acme, plain];
         const host = hostFor(capabilities);
         const mounts = mountsAt();
-        const card = (id: string) => ({ name: id, target: { kind: "extension", extension: "test.acme", card: id, path: "mcp" } as const });
+        const mount = (id: string) => ({ name: id, target: { kind: "extension", extension: "test.acme", card: id, path: "mcp" } as const });
         // Turn A is granted billing (and the plain card, which serves no MCP); turn B, another conversation, is granted
         // nothing that serves MCP but holds a bearer of its own through a card of the same kind.
         const turnA = mounts.lease("conv-a");
-        const TOKEN = turnA.open(card("billing")).token ?? "";
-        turnA.open(card("other"));
+        const TOKEN = turnA.open(mount("billing")).token ?? "";
+        turnA.open(mount("other"));
         const turnB = mounts.lease("conv-b");
-        const tokenB = turnB.open(card("payroll")).token ?? "";
+        const tokenB = turnB.open(mount("payroll")).token ?? "";
         const extensionBackend = {
             proxyTarget: () => ({ port: upstream.port, hostToken: HOST_TOKEN }),
             status: () => ({ state: "running", extensions: [] }),

@@ -28,21 +28,22 @@ const quoted = (values: readonly string[]): string => values.map((value) => `"${
 
 export const gateVerdictOf = (run: WorkflowRun): GateVerdict => {
     const { gate } = run.workflow;
+    const blocked = (reason: string): GateVerdict => ({ outcome: "blocked", runId: run.runId, reason });
     if (gate === undefined) {
-        return { outcome: "blocked", runId: run.runId, reason: "This workflow declares no gate." };
+        return blocked("This workflow declares no gate.");
     }
     const step = run.steps.find((entry) => entry.stepId === gate.step);
     if (step === undefined) {
-        return { outcome: "blocked", runId: run.runId, reason: `The run has no step "${gate.step}".` };
+        return blocked(`The run has no step "${gate.step}".`);
     }
     const title = titleOf(run, step);
     if (step.state !== "done") {
         const detail = step.detail === undefined ? "" : ` (${step.detail})`;
-        return { outcome: "blocked", runId: run.runId, reason: `"${title}" ${NEVER_JUDGED[step.state]}${detail}.` };
+        return blocked(`"${title}" ${NEVER_JUDGED[step.state]}${detail}.`);
     }
     const value = valueOf(step.document, gate.field);
     if (value === undefined) {
-        return { outcome: "blocked", runId: run.runId, reason: `"${title}" finished without writing "${gate.field}".` };
+        return blocked(`"${title}" finished without writing "${gate.field}".`);
     }
     return gate.pass.includes(value)
         ? { outcome: "pass", runId: run.runId, value, reason: `${gate.field} is "${value}".` }

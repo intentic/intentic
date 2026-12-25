@@ -17,6 +17,7 @@ import { removeWorkspacePath } from "../workspace/files/workspace-files.js";
 import { statePath } from "../state-paths.js";
 import { testConfig } from "../env.config.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
+import { writeExtension } from "./extensions-slice.testing.js";
 import { approveExtension, extensionApprovals } from "../capabilities/extension-inventory/extension-approvals.js";
 import { extensionDirsOf, prepareExtensionDirs } from "./runtime/extension-state.js";
 
@@ -60,17 +61,20 @@ const MANIFEST = {
 const MODELS = [{ provider: "claude" as const, model: "opus" }];
 
 const settingsFile = (root: string): string => statePath(root, ".intentic/config/extension-settings.json");
+const settingsOn = async (root: string): Promise<Record<string, unknown>> => JSON.parse(await readFile(settingsFile(root), "utf8"));
 
-// A workspace extension on disk plus the state an owner accumulates around one: its approval, a connection added from
-// its card, its own settings (one open, one vaulted), a switch entry, and an automation waking on its listener.
-const withExtension = async (cliConfig: Record<string, string> = { token: "sk-live" }) => {
+const installOf = (id: string) => ({ id, kind: "extension" as const, config: { url: "https://example.test/acme.git", ref: "a".repeat(40) } });
+
+// The extension on disk (authored in the workspace unless `installs` names git installs of it) plus the state an owner
+// accumulates around one: its approval, a connection added from its card, its own settings (one open, one vaulted), a
+// switch entry, and an automation waking on its listener.
+const withExtension = async (cliConfig: Record<string, string> = { token: "card-token" }, installs: readonly string[] = []) => {
     const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "ext-remove-")));
     const historyRoot = mkdtempSync(join(tmpdir(), "ext-remove-history-"));
     await approveExtension(historyRoot, "acme.toolbox", ExtensionManifestSchema.parse(MANIFEST));
-    const dir = join(workspaceExtensionsRoot(workspace.root), "toolbox");
-    await mkdir(join(dir, "skills"), { recursive: true });
-    await writeFile(join(dir, "intentic-extension.json"), JSON.stringify(MANIFEST));
-    await writeFile(join(dir, "skills", "acme.md"), "---\nname: acme\n---\nRun acme.\n");
+    for (const dir of installs.length === 0 ? [join(workspaceExtensionsRoot(workspace.root), "toolbox")] : installs.map((id) => extensionDir(workspace.root, id))) {
+        writeExtension(dir, MANIFEST, { "skills/acme.md": "---\nname: acme\n---\nRun acme.\n" });
+    }
     const settings = settingsFile(workspace.root);
     await mkdir(dirname(settings), { recursive: true });
     await writeFile(settings, JSON.stringify({ "acme.toolbox": { region: "eu" }, "other.pack": { keep: "me" } }));
@@ -82,11 +86,12 @@ const withExtension = async (cliConfig: Record<string, string> = { token: "sk-li
         workspace,
         config: { ...testConfig, historyRoot },
         capabilities: memoryCapabilitiesStore([
+            ...installs.map(installOf),
             { id: "acme", kind: "cli", config: { provider: "acme-cli", ...cliConfig } },
             // A cli from a card nobody here supplies: removal must leave it exactly where it is.
             { id: "unrelated", kind: "cli", config: { provider: "github", token: "gh" } },
         ]),
-        extensionSecretVault: memorySecretVault({ "acme.toolbox": { apiKey: "sk-setting" }, "other.pack": { token: "t" } }),
+        extensionSecretVault: memorySecretVault({ "acme.toolbox": { apiKey: "setting-key" }, "other.pack": { token: "t" } }),
         automations: memoryAutomationsStore([
             { id: "triage", trigger: { kind: "listener", provider: "acme-feed" }, prompt: "look", enabled: true, models: MODELS, runs: [] },
             { id: "nightly", trigger: { kind: "schedule", cron: "0 3 * * *" }, prompt: "sweep", enabled: true, models: MODELS, runs: [] },
@@ -95,10 +100,9 @@ const withExtension = async (cliConfig: Record<string, string> = { token: "sk-li
         // real one or it would assert against a removal that did not happen.
         files: fakeFiles({ remove: removeWorkspacePath }),
     });
-    return { svc, workspace, client: clientFor(createApp(svc)) };
+    const held = async (): Promise<string[]> => (await svc.capabilities.list()).map((capability) => capability.id);
+    return { svc, workspace, held, client: clientFor(createApp(svc)) };
 };
-
-const settingsOn = async (root: string): Promise<Record<string, unknown>> => JSON.parse(await readFile(settingsFile(root), "utf8"));
 
 test("the removal plan names the connections, credentials and stranded automations before anything happens", async () => {
     const { client } = await withExtension();
@@ -141,14 +145,14 @@ test("the plan names the directories its own code kept, once there are any, and 
 });
 
 test("removing takes the connections configured from its cards and forgets the state keyed by its identity", async () => {
-    const { svc, workspace, client } = await withExtension();
+    const { svc, workspace, held, client } = await withExtension();
 
     const removed = await client.extensions.remove({ id: "acme.toolbox" });
     expect(removed).toEqual({ ok: true, connections: ["acme"] });
 
     // The extension is gone from the list, and so is the connection that only had a card while it was here.
     expect((await client.extensions.list()).extensions.some((extension) => extension.id === "acme.toolbox")).toBe(false);
-    expect((await svc.capabilities.list()).map((capability) => capability.id)).toEqual(["unrelated"]);
+    expect(await held()).toEqual(["unrelated"]);
 
     // Both settings halves dropped for this extension only; another extension's row is untouched.
     expect(await settingsOn(workspace.root)).toEqual({ "other.pack": { keep: "me" } });
@@ -166,7 +170,7 @@ test("removing takes the connections configured from its cards and forgets the s
 // A disabled extension is out of the card registry, so without its own card the cli handler cannot tell a credential
 // from a plain field and would report every one of them as a stored secret — the opposite of informing anybody.
 test("a switched-off extension still names exactly which of a connection's fields are credentials", async () => {
-    const { client } = await withExtension({ region: "eu", token: "sk-live" });
+    const { client } = await withExtension({ region: "eu", token: "card-token" });
     await client.extensions.setEnabled({ id: "acme.toolbox", enabled: false });
 
     const plan = await client.extensions.removalPlan({ id: "acme.toolbox" });
@@ -174,20 +178,8 @@ test("a switched-off extension still names exactly which of a connection's field
 });
 
 test("removing a git-installed extension drops its capability entry and its checkout", async () => {
-    const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "ext-remove-installed-")));
+    const { workspace, held, client } = await withExtension({ token: "card-token" }, ["toolbox"]);
     const checkout = extensionDir(workspace.root, "toolbox");
-    await mkdir(join(checkout, "skills"), { recursive: true });
-    await writeFile(join(checkout, "intentic-extension.json"), JSON.stringify(MANIFEST));
-    await writeFile(join(checkout, "skills", "acme.md"), "---\nname: acme\n---\nRun acme.\n");
-    const svc = services({
-        workspace,
-        capabilities: memoryCapabilitiesStore([
-            { id: "toolbox", kind: "extension", config: { url: "https://example.test/acme.git", ref: "a".repeat(40) } },
-            { id: "acme", kind: "cli", config: { provider: "acme-cli", token: "sk-live" } },
-        ]),
-        files: fakeFiles({ remove: removeWorkspacePath }),
-    });
-    const client = clientFor(createApp(svc));
 
     const plan = await client.extensions.removalPlan({ id: "toolbox" });
     expect(plan).toMatchObject({ id: "toolbox", name: "acme.toolbox", source: "installed" });
@@ -196,52 +188,31 @@ test("removing a git-installed extension drops its capability entry and its chec
 
     expect(await client.extensions.remove({ id: "toolbox" })).toEqual({ ok: true, connections: ["acme"] });
     // Both entries gone: the extension's own, and the connection that only had a card while it was installed.
-    expect(await svc.capabilities.list()).toEqual([]);
-    await expect(readFile(join(checkout, "intentic-extension.json"), "utf8")).rejects.toThrow();
+    expect(await held()).toEqual(["unrelated"]);
+    expect(await pathExists(checkout)).toBe(false);
 });
 
 // Two capability ids over one identity: a hand-named install and the copy a Browse update once put beside it. The
 // connection, settings and switch are keyed to the identity, so the copy that stays still owns them.
 test("removing one of two installs of the same extension leaves the other's connections and settings alone", async () => {
-    const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "ext-remove-sibling-")));
-    for (const id of ["toolbox", "acme-toolbox"]) {
-        const checkout = extensionDir(workspace.root, id);
-        await mkdir(join(checkout, "skills"), { recursive: true });
-        await writeFile(join(checkout, "intentic-extension.json"), JSON.stringify(MANIFEST));
-        await writeFile(join(checkout, "skills", "acme.md"), "---\nname: acme\n---\nRun acme.\n");
-    }
-    const settings = settingsFile(workspace.root);
-    await mkdir(dirname(settings), { recursive: true });
-    await writeFile(settings, JSON.stringify({ "acme.toolbox": { region: "eu" } }));
-    const svc = services({
-        workspace,
-        capabilities: memoryCapabilitiesStore([
-            { id: "toolbox", kind: "extension", config: { url: "https://example.test/acme.git", ref: "a".repeat(40) } },
-            { id: "acme-toolbox", kind: "extension", config: { url: "https://example.test/acme.git", ref: "b".repeat(40) } },
-            { id: "acme", kind: "cli", config: { provider: "acme-cli", token: "***" } },
-        ]),
-        extensionSecretVault: memorySecretVault({ "acme.toolbox": { apiKey: "***" } }),
-        files: fakeFiles({ remove: removeWorkspacePath }),
-    });
-    const client = clientFor(createApp(svc));
+    const { svc, workspace, held, client } = await withExtension({ token: "card-token" }, ["toolbox", "acme-toolbox"]);
 
     const plan = await client.extensions.removalPlan({ id: "toolbox" });
-    expect(plan.connections).toEqual([]);
-    expect(plan.settings).toEqual([]);
+    expect(plan).toMatchObject({ connections: [], settings: [], automations: [] });
     expect(plan.keeps).toContain(
         `another copy of acme.toolbox stays installed as "acme-toolbox", so the connections configured from its cards, its settings and its switch stay with that copy`,
     );
 
     expect(await client.extensions.remove({ id: "toolbox" })).toEqual({ ok: true, connections: [] });
-    expect((await svc.capabilities.list()).map((capability) => capability.id)).toEqual(["acme-toolbox", "acme"]);
-    expect(await settingsOn(workspace.root)).toEqual({ "acme.toolbox": { region: "eu" } });
-    expect(await svc.extensionSecretVault.all()).toEqual({ "acme.toolbox": { apiKey: "***" } });
-    await expect(readFile(join(extensionDir(workspace.root, "toolbox"), "intentic-extension.json"), "utf8")).rejects.toThrow();
+    expect(await held()).toEqual(["acme-toolbox", "acme", "unrelated"]);
+    expect(await settingsOn(workspace.root)).toMatchObject({ "acme.toolbox": { region: "eu" } });
+    expect(await svc.extensionSecretVault.all()).toMatchObject({ "acme.toolbox": { apiKey: "setting-key" } });
+    expect(await pathExists(extensionDir(workspace.root, "toolbox"))).toBe(false);
 
     // The last copy going is an ordinary removal again: everything keyed to the identity goes with it.
     expect(await client.extensions.remove({ id: "acme-toolbox" })).toEqual({ ok: true, connections: ["acme"] });
-    expect(await svc.capabilities.list()).toEqual([]);
-    expect(await svc.extensionSecretVault.all()).toEqual({});
+    expect(await held()).toEqual(["unrelated"]);
+    expect(await svc.extensionSecretVault.all()).toEqual({ "other.pack": { token: "t" } });
 });
 
 test("a built-in extension answers a plan that refuses, and refuses the removal itself", async () => {

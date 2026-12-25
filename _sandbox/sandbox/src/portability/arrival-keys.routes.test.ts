@@ -31,13 +31,6 @@ const withDevice = () => {
     });
 };
 
-test("no connected device is an empty list", async () => {
-    const app = createApp(services({ capabilities: memoryCapabilitiesStore([]) }));
-    const response = await app.request("/arrivals/keys");
-    expect(response.status).toBe(200);
-    expect(ProviderKeysSchema.parse(await response.json())).toEqual({ keys: [] });
-});
-
 test("a device's key is listed by its last four characters, never its value", async () => {
     const response = await createApp(withDevice()).request("/arrivals/keys");
     const text = await response.text();

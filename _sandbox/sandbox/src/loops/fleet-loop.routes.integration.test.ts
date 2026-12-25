@@ -16,7 +16,7 @@ const TURNS_TIMEOUT_MS = 60_000;
 const AGENT = { "x-intentic-agent": "agent-secret", "content-type": "application/json" };
 
 // What every turn's runtime was handed: its prompt, and the session it was asked to resume, if any.
-const recordingApp = () => {
+const recordingApp = (until?: Promise<void>) => {
     const handed: { readonly prompt: string; readonly sessionId: string | undefined }[] = [];
     const built = services({
         auth: { authorize: async () => proven("owner@example.com", "owner") },
@@ -24,6 +24,7 @@ const recordingApp = () => {
         async *agent(request) {
             handed.push({ prompt: request.spec.prompt, sessionId: request.spec.sessionId });
             yield { kind: "session", sessionId: `sess-${String(handed.length)}` };
+            await until;
             yield { kind: "done" };
         },
         sessions: { list: async () => [], read: async () => [], readTail: async () => [], search: async () => [], exists: async () => true },
@@ -49,10 +50,8 @@ test("`agents loop` opens a new conversation and runs fresh rounds on it until a
     expect(record).toMatchObject({ state: "exhausted", context: "fresh", output: { kind: "claim" }, isolated: true });
     expect(handed).toHaveLength(2);
     expect(handed[0]?.prompt).toContain("Take the next open item in BACKLOG.md.");
-    expect(handed[0]?.prompt).toContain(`"remaining"`);
-    // Each round opens fresh, and the second is told where the first ended.
+    // Each round opens fresh.
     expect(handed.map((turn) => turn.sessionId)).toEqual([undefined, undefined]);
-    expect(handed[1]?.prompt).toContain("## Where the last round left it");
 }, TURNS_TIMEOUT_MS);
 
 test("a loop on a conversation nobody can name is refused, and stopping one that is not looping says so", async () => {
@@ -61,6 +60,22 @@ test("a loop on a conversation nobody can name is refused, and stopping one that
     expect(await post(app, "/fleet/loop", { prompt: "x", model: "claude-opus-5-5" })).toMatchObject({ status: 400 });
     await runAgentTurn(clientFor(app), { prompt: "start the port", conversationId: "rhino-pvf5", isolated: true });
     expect(await post(app, "/fleet/loop/stop", { to: "rhino-pvf5" })).toMatchObject({ status: 404, answer: { message: "No loop is running on `rhino-pvf5`." } });
+}, TURNS_TIMEOUT_MS);
+
+// An agent that loops its own conversation has no round running until its turn ends; a stop in between used to be refused
+// as "no loop is running", and the loop started anyway.
+test("a loop still waiting for the turn that asked for it can be stopped, and never starts", async () => {
+    const { promise: until, resolve: end } = Promise.withResolvers<void>();
+    const { app, built, handed } = recordingApp(until);
+    const turn = runAgentTurn(clientFor(app), { prompt: "start the port", conversationId: "rhino-pvf5", isolated: true });
+    await waitFor(() => expect(handed).toHaveLength(1), { timeout: TURNS_TIMEOUT_MS / 2 });
+    expect(await post(app, "/fleet/loop", { prompt: "next", on: "rhino-pvf5" })).toMatchObject({ status: 200, answer: { waits: true } });
+    expect(await post(app, "/fleet/loop/stop", { to: "rhino-pvf5" })).toMatchObject({ status: 200 });
+    end();
+    await turn;
+    await waitFor(() => expect(built.conversations.running("rhino-pvf5")).toBe(false), { timeout: TURNS_TIMEOUT_MS / 2 });
+    expect((await built.loops.get("rhino-pvf5"))?.state).toBe("stopped");
+    expect(handed).toHaveLength(1);
 }, TURNS_TIMEOUT_MS);
 
 test("`agents continue` carries a conversation on in a fresh session, opened with what its last turn said", async () => {

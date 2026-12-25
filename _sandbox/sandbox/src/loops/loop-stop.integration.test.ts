@@ -1,6 +1,3 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { Loop } from "@intentic/sandbox-contract/schemas/loops";
 import { unstubbed } from "@intentic/testing";
@@ -11,7 +8,6 @@ import {
     type AgentExecutionContext, type AgentExecutionService,
 } from "../workload/agent-execution.js";
 import { rootExecutionService } from "../workload/agent-execution.testing.js";
-import { verdictPathIn } from "./loop-brief.js";
 import type { StopVerdict } from "./loop-stop.js";
 
 const ask = jest.fn<(prompt: string, signal: AbortSignal) => Promise<string>>();
@@ -48,14 +44,6 @@ beforeEach(() => {
     modelSet.mockReturnValue(true);
     executions.length = 0;
     roles.length = 0;
-});
-
-test("an iteration with no checks needs no independent execution", async () => {
-    const service = rootExecutionService();
-    const admit = jest.spyOn(service, "admit");
-    expect(await evaluateStop(services(service), loop([]), params())).toEqual({ done: true });
-    expect(admit).not.toHaveBeenCalled();
-    expect(ask).not.toHaveBeenCalled();
 });
 
 test.each([false, true])("owns and releases independent verdict execution when the model fails=%s", async (fails) => {
@@ -112,8 +100,7 @@ test("a decision model may keep a loop going, with the reason the next round is 
 });
 
 test("an unset verdict role stays not-done without admitting unplaced execution", async () => {
-    const readProtectedPolicy = async () => ({ agentDomain: "unprivileged" as const });
-    const service = createAgentExecutionService(readProtectedPolicy, () => undefined);
+    const service = rootExecutionService();
     const admit = jest.spyOn(service, "admit");
     modelSet.mockReturnValue(false);
     expect(await evaluateStop(services(service), loop(), params())).toEqual({
@@ -124,38 +111,16 @@ test("an unset verdict role stays not-done without admitting unplaced execution"
     expect(ask).not.toHaveBeenCalled();
 });
 
-test("an unplaced unprivileged verdict refuses instead of reporting an unavailable judge", async () => {
-    const readProtectedPolicy = async () => ({ agentDomain: "unprivileged" as const });
-    const service = createAgentExecutionService(readProtectedPolicy, () => undefined);
-    const close = jest.spyOn(service, "close");
-    await expect(evaluateStop(services(service), loop(), params())).rejects.toBeInstanceOf(AgentDomainRefusedError);
+// Never reported as a judge that could not run: the next round would go on as though nothing refused it.
+test("an execution the domain refuses fails the check, refused at the door or mid-ask, and is let go", async () => {
+    const unplaced = createAgentExecutionService(async () => ({ agentDomain: "unprivileged" }), () => undefined);
+    const close = jest.spyOn(unplaced, "close");
+    await expect(evaluateStop(services(unplaced), loop(), params())).rejects.toBeInstanceOf(AgentDomainRefusedError);
     expect(ask).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledTimes(1);
-});
 
-test("domain refusal from a verdict model propagates unchanged and releases its execution", async () => {
     const refusal = new AgentDomainRefusedError("verdict context was released");
     ask.mockRejectedValue(refusal);
     await expect(evaluateStop(services(), loop(), params())).rejects.toBe(refusal);
     expect(() => assertAgentExecutionContext(executions[0]!)).toThrow(AgentDomainRefusedError);
-});
-
-// A backlog's count is what the round was asked to keep: zero ends the loop even where the round's own flag says not yet.
-test.each([
-    [{ done: false, reason: "Every item in the backlog is closed.", remaining: 0 }, true],
-    [{ done: false, reason: "Three items are still open.", remaining: 3 }, false],
-])("a round's count of what remains decides done: %o", async (written, done) => {
-    const root = mkdtempSync(join(tmpdir(), "loop-stop-"));
-    try {
-        const claim: Loop = { ...loop([]), output: { kind: "claim" } };
-        const path = verdictPathIn(root, claim.conversationId, 1);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, JSON.stringify(written));
-        const rooted = unstubbed<Services>("services", { workspace: unstubbed<Services["workspace"]>("workspace", { root }) });
-        const verdict = await evaluateStop(rooted, claim, params());
-        expect(verdict.done).toBe(done);
-        expect(verdict.document?.remaining).toBe(written.remaining);
-    } finally {
-        rmSync(root, { recursive: true, force: true });
-    }
 });

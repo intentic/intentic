@@ -27,61 +27,36 @@ const definition: SandboxDefinition = {
     settings: { workspaceMap: false, chatPages: false },
 };
 
-test("emit → parse is the identity, dockerfile bytes included", () => {
-    const parsed = parseDefinitionToml(emitDefinitionToml(definition));
-    expect(parsed).toEqual(definition);
+const NOTES = [{ subject: "Repository scratch", detail: "No remote configured." }];
+
+test.each<[string, SandboxDefinition, Parameters<typeof emitDefinitionToml>[1]]>([
+    ["every section", definition, []],
+    ["what the export left out, as comments", definition, NOTES],
+    ["a dockerfile the literal block cannot hold", { ...definition, environment: { dockerfile: "RUN echo '''tricky'''\n" } }, []],
+    ["a dockerfile without a final newline", { ...definition, environment: { dockerfile: "RUN true" } }, []],
+])("emit then parse is the identity, and emitting again gives the same bytes: %s", (_what, given, notes) => {
+    const emitted = emitDefinitionToml(given, notes);
+    expect(parseDefinitionToml(emitted)).toEqual(given);
+    expect(emitDefinitionToml(parseDefinitionToml(emitted), notes)).toBe(emitted);
+    expect(emitted.includes("Repository scratch")).toBe(notes === NOTES);
 });
 
-test("emission is deterministic and stable across a round trip", () => {
-    const first = emitDefinitionToml(definition);
-    expect(emitDefinitionToml(definition)).toBe(first);
-    expect(emitDefinitionToml(parseDefinitionToml(first))).toBe(first);
-});
-
-test("omitted notes ride as comments and change nothing for the parser", () => {
-    const withNotes = emitDefinitionToml(definition, [{ subject: "Repository scratch", detail: "No remote configured." }]);
-    expect(withNotes).toContain("# Left out of this export");
-    expect(parseDefinitionToml(withNotes)).toEqual(definition);
-});
-
-test("a dockerfile the literal block cannot hold falls back to an escaped string and still round-trips", () => {
-    const awkward: SandboxDefinition = {
-        ...definition,
-        environment: { dockerfile: "RUN echo '''tricky'''\n" },
-    };
-    expect(parseDefinitionToml(emitDefinitionToml(awkward))).toEqual(awkward);
-});
-
-test("a dockerfile without a final newline keeps that exact byte shape", () => {
-    const noFinalNewline: SandboxDefinition = {
-        ...definition,
-        environment: { dockerfile: "RUN true" },
-    };
-    const emitted = emitDefinitionToml(noFinalNewline);
-    expect(emitted).toContain('dockerfile = "RUN true"');
-    expect(parseDefinitionToml(emitted)).toEqual(noFinalNewline);
-});
-
-test("not-TOML and TOML-but-not-a-definition each fail with a named reason", () => {
-    expect(() => parseDefinitionToml("= this is not toml")).toThrow(DefinitionFormatError);
-    expect(() => parseDefinitionToml("schemaVersion = 2\n")).toThrow(/schemaVersion/);
-    expect(() => parseDefinitionToml("schemaVersion = 3\n")).toThrow(/schemaVersion/);
+test.each([
+    ["= this is not toml", /not readable as TOML/],
+    ["schemaVersion = 2\n", /schemaVersion/],
     // An unknown capability kind is refused, not guessed at.
-    expect(() => parseDefinitionToml('schemaVersion = 1\n[[capabilities]]\nid = "x"\nkind = "warp-drive"\nconfig = { }\n')).toThrow(
-        DefinitionFormatError,
-    );
-});
-
-test("unknown document and workspace fields are refused instead of silently stripped", () => {
-    expect(() => parseDefinitionToml("schemaVersion = 1\nsurprise = true\n")).toThrow(/surprise/);
-    expect(() => parseDefinitionToml('schemaVersion = 1\n[workspace]\nremote = "https://example.com/workspace.git"\nbranch = "release"\n')).toThrow(
-        /branch/,
-    );
-    expect(() =>
-        parseDefinitionToml(
-            'schemaVersion = 1\n[[capabilities]]\nid = "linear"\nkind = "mcp"\nconfig = { url = "https://mcp.example.com", typo = true }\n',
-        ),
-    ).toThrow(/capabilities\[0\]\.config\.typo/);
+    ['schemaVersion = 1\n[[capabilities]]\nid = "x"\nkind = "warp-drive"\nconfig = { }\n', /capabilities/],
+    // A key the schema would strip is named instead of dropped in silence.
+    ["schemaVersion = 1\nsurprise = true\n", /surprise/],
+    ['schemaVersion = 1\n[workspace]\nremote = "https://example.com/workspace.git"\nbranch = "release"\n', /branch/],
+    [
+        'schemaVersion = 1\n[[capabilities]]\nid = "linear"\nkind = "mcp"\nconfig = { url = "https://mcp.example.com", typo = true }\n',
+        /capabilities\[0\]\.config\.typo/,
+    ],
+])("a document this daemon cannot read is refused, naming why: %j", (toml, why) => {
+    const read = () => parseDefinitionToml(toml);
+    expect(read).toThrow(DefinitionFormatError);
+    expect(read).toThrow(why);
 });
 
 test("diff answers empty for agreement and one line per real difference", () => {
@@ -97,14 +72,28 @@ test("diff answers empty for agreement and one line per real difference", () => 
         secrets: ["OPENAI_API_KEY", "NEW_KEY"],
         settings: { workspaceMap: true },
     };
-    const subjects = definitionDiff(definition, drifted).map((difference) => difference.subject);
-    expect(subjects).toContain("Repository intentic"); // ref changed
-    expect(subjects).toContain("Repository extra"); // in the definition, not here
-    expect(subjects).toContain("Repository clients/site"); // here, not in the definition
-    expect(subjects).toContain("Connection linear"); // here, not in the definition
-    expect(subjects).toContain("Secret NEW_KEY"); // named, no value stored
-    expect(subjects).toContain("Setting workspaceMap");
-    expect(subjects).toContain("Setting chatPages"); // absent in target ⇒ default, differs from false
+    expect(definitionDiff(definition, drifted).map((difference) => difference.subject)).toEqual([
+        "Repository intentic", // ref changed
+        "Repository extra", // in the definition, not here
+        "Repository clients/site", // here, not in the definition
+        "Connection linear", // here, not in the definition
+        "Setting chatPages", // absent in target ⇒ default, differs from false
+        "Setting workspaceMap",
+        "Secret NEW_KEY", // named, no value stored
+    ]);
+});
+
+// The emitter sorts keys and a live store keeps the order they were set in, so a sandbox compared with its own export
+// must not read as drifted.
+test("the same setting or connection with its keys in another order is no difference", () => {
+    const keyed = (commands: Record<string, string>, config: Record<string, string>): SandboxDefinition => ({
+        ...definition,
+        settings: { offload: { commands, sessions: "auto" } } as SandboxDefinition["settings"],
+        capabilities: [{ id: "linear", kind: "mcp", config } as unknown as SandboxDefinition["capabilities"][number]],
+    });
+    const live = keyed({ vitest: "a", "bun-test": "b" }, { url: "https://mcp.linear.app/sse", command: "x" });
+    const exported = keyed({ "bun-test": "b", vitest: "a" }, { command: "x", url: "https://mcp.linear.app/sse" });
+    expect(definitionDiff(live, exported)).toEqual([]);
 });
 
 test("the workspace section drifts in three directions, and a definition without one is not silence", () => {
@@ -128,45 +117,17 @@ test("a setting spelled at its default is no drift against one that omits it", (
     expect(definitionDiff(definition, explicit)).toEqual([]);
 });
 
-test("settingsDefinition is settings-only: non-defaults in, every other section empty", async () => {
-    const services = { sandboxSettings: { get: async () => ({ chatPages: false, documentSearch: true }) } };
-    const scoped = await settingsDefinition(services as unknown as Parameters<typeof settingsDefinition>[0]);
-    expect(scoped.settings).toEqual({ chatPages: false });
-    // A runner's tree arrives through the parent's git door, never by cloning a remote.
-    expect(scoped.workspace).toBeUndefined();
-    expect(scoped.repositories).toEqual([]);
-    expect(scoped.capabilities).toEqual([]);
-    expect(scoped.secrets).toEqual([]);
-    expect(scoped.environment).toEqual({});
-    // The settings-only definition still round-trips through the ordinary emitter and parser.
-    expect(parseDefinitionToml(emitDefinitionToml(scoped))).toEqual(scoped);
-});
-
-test("a runner is never handed where this sandbox sends its work, and never reads it as drift", async () => {
+test("a runner is handed the settings that differ from their defaults and nothing else, never where this sandbox sends its work", async () => {
     const offload = { commands: { "bun-test": "runner-omen" }, sessions: "auto" as const, landCheck: "runner-omen" };
-    const services = { sandboxSettings: { get: async () => ({ chatPages: false, offload }) } };
+    const services = { sandboxSettings: { get: async () => ({ chatPages: false, documentSearch: true, offload }) } };
     const scoped = await settingsDefinition(services as unknown as Parameters<typeof settingsDefinition>[0]);
-    expect(scoped.settings).toEqual({ chatPages: false });
+    // A runner's tree arrives through the parent's git door, never by cloning a remote.
     const bare = { schemaVersion: 1 as const, environment: {}, repositories: [], capabilities: [], secrets: [] };
-    expect(settingsDrift({ ...bare, settings: { offload } }, { ...bare, settings: {} })).toEqual([]);
-});
-
-test("settingsDrift names each differing key once, with defaults meaning agreement", () => {
-    const scoped = (settings: SandboxDefinition["settings"]): SandboxDefinition => ({
-        schemaVersion: 1,
-        environment: {},
-        repositories: [],
-        capabilities: [],
-        secrets: [],
-        settings,
-    });
-    // Agreement holds two ways: both omit the key, or one states the default the other omits.
-    expect(settingsDrift(scoped({}), scoped({}))).toEqual([]);
-    expect(settingsDrift(scoped({ documentSearch: true }), scoped({}))).toEqual([]);
-    const lines = settingsDrift(scoped({ chatPages: false }), scoped({}));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]?.subject).toBe("Setting chatPages");
-    expect(lines[0]?.detail).toContain("false");
+    expect(scoped).toEqual({ ...bare, settings: { chatPages: false } });
+    // One line per differing key; a default stated on one side only is agreement, and `offload` is the parent's own.
+    expect(settingsDrift({ ...bare, settings: { chatPages: false, documentSearch: true, offload } }, { ...bare, settings: {} })).toEqual([
+        { subject: "Setting chatPages", detail: "This sandbox runs false; the runner has true." },
+    ]);
 });
 
 describe("a definition from an earlier release", () => {

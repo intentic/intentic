@@ -15,7 +15,7 @@ import { rebuildNeeded } from "../environment/overlay.js";
 import { forgetExtensionApproval, revokeExtensionApproval } from "../capabilities/extension-inventory/extension-approvals.js";
 import { displayOf, forgetExtensionDev } from "../capabilities/extension-inventory/extension-dev.js";
 import { forgetExtensionEnablement } from "../capabilities/extension-inventory/extension-enablement.js";
-import { reconcileListenerProcesses } from "./extension-processes.js";
+import { reconcileListenerProcesses, stopExtensionProcesses } from "./extension-processes.js";
 import { forgetExtensionSettings, readAllExtensionSettings } from "./extension-settings.js";
 import { forgetUpdateState, previousVersionOf } from "./extension-updates.js";
 import { forgetExtensionUsage } from "./extension-usage.js";
@@ -130,7 +130,7 @@ const deletedDirsOf = async (services: Services, extension: InstalledExtension):
     if (extension.source !== "installed") {
         return [];
     }
-    const kept = await previousVersionOf(services, extension.id, undefined);
+    const kept = await previousVersionOf(services, extension.id);
     return [
         {
             path: relative(root, extensionDir(root, extension.id)),
@@ -266,9 +266,7 @@ export const removeExtension = async (
 
     // Stops every declared process, not just the running ones the plan named: a process that came up between the read
     // and the click is exactly the one that would otherwise outlive its own code.
-    for (const process of extension.manifest.contributes?.processes ?? []) {
-        services.serviceProcesses.stop(extensionProcessKey(extension.id, process.name));
-    }
+    stopExtensionProcesses(services, extension.id, extension.manifest);
     await tearDownExtension(services, ctx, extension);
     // Keyed by this install's id rather than the identity, so it goes whether or not a sibling stays.
     await forgetExtensionDev(root, extension.id);
@@ -310,9 +308,7 @@ export const unapproveExtension = async (services: Services, id: string): Promis
     if (!(await revokeExtensionApproval(services.config.historyRoot, id))) {
         return false;
     }
-    for (const process of running?.manifest.contributes?.processes ?? []) {
-        services.serviceProcesses.stop(extensionProcessKey(id, process.name));
-    }
+    stopExtensionProcesses(services, id, running?.manifest);
     void reconcileListenerProcesses(services);
     services.extensionBackend.restart();
     return true;

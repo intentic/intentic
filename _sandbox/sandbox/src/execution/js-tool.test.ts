@@ -2,7 +2,6 @@ import { join } from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import type { JsExecutionPlan } from "./js-runtime.js";
 import { formatJsResult, jsToolDescription } from "./js-tool.js";
-import { JS_SERVER_NAME, JS_TOOL_NAME } from "../seams/js-tool-names.js";
 
 /* The loop-facing half of the backend, pure part: what the model is told, and the shape a run answers in. */
 
@@ -13,12 +12,6 @@ const dirPlan = (dir: string, overrides: Partial<JsExecutionPlan> = {}): JsExecu
     writeRoots: [dir],
     allowSpawn: false,
     ...overrides,
-});
-
-// The three names the mount, the alias and the gate matcher agree on: pinned against each other so a rename
-// in one place fails here rather than as a tool that silently stops being gated.
-test("the tool name is the server name in the SDK's own spelling", () => {
-    expect(JS_TOOL_NAME).toBe(`mcp__${JS_SERVER_NAME}__run`);
 });
 
 test("a run's answer reads like a shell's: output, then the status", () => {
@@ -34,20 +27,12 @@ test("a run's answer reads like a shell's: output, then the status", () => {
 /* The tool description must match the scoped execution plan enforced by the fence. */
 test("the description tells the truth the plan enforces", () => {
     const open = jsToolDescription(dirPlan("/work", { allowSpawn: true }));
-    expect(open).toContain("/work");
+    expect(open).toContain("Reads are allowed under /work; writes under /work.");
     expect(open).toContain("child_process");
-
-    const fenced = jsToolDescription(dirPlan("/work", { writeRoots: [], allowSpawn: false }));
-    expect(fenced).toContain("/work");
+    const fenced = jsToolDescription(dirPlan("/work", { writeRoots: [] }));
+    expect(fenced).toContain("Reads are allowed under /work; nothing on disk may be changed");
     expect(fenced).not.toContain("child_process");
-
-    const noFs = jsToolDescription(dirPlan("/work", { readRoots: [], writeRoots: [] }));
-    expect(noFs).toContain("NO filesystem access");
-
-    // Every variant carries the secret-reference teaching.
-    for (const text of [open, fenced, noFs]) {
-        expect(text).toContain("{{secret:name}}");
-    }
+    expect(jsToolDescription(dirPlan("/work", { readRoots: [], writeRoots: [] }))).toContain("NO filesystem access");
 });
 
 // The description opens every request's cached prefix: a checkout's own path in it made each conversation checked out

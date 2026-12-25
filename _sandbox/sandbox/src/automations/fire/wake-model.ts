@@ -5,6 +5,7 @@ import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { ladderPinsNow, pinsNow, textPins } from "../../agent/models/role-model.js";
 import { pinnedRunModel } from "../../agent/models/run-role-model.js";
 import type { Services } from "../../composition.js";
+import { present } from "../../opt.js";
 import type { AutomationRecord } from "../automations-store.js";
 import type { TurnStream } from "./fire-options.js";
 
@@ -17,10 +18,7 @@ export const pinFields = (
 ): Pick<Required<AgentTurn>, "agent" | "model"> & Partial<Pick<AgentTurn, "effort" | "thinking" | "fast" | "harness">> => ({
     agent: pin.provider,
     model: pin.model,
-    ...(pin.effort !== undefined ? { effort: pin.effort } : {}),
-    ...(pin.thinking !== undefined ? { thinking: pin.thinking } : {}),
-    ...(pin.fast !== undefined ? { fast: pin.fast } : {}),
-    ...(pin.harness !== undefined ? { harness: pin.harness } : {}),
+    ...present({ effort: pin.effort, thinking: pin.thinking, fast: pin.fast, harness: pin.harness }),
 });
 
 // Whether a rung's runtime keeps a turn to its tool list (AgentCapabilities.toolAllowlist); a rung naming no loop runs on

@@ -1,5 +1,5 @@
 import { mkdtempSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -10,6 +10,7 @@ import { extensionDir } from "../capabilities/extension-dirs.js";
 import { extensionSecretsDocument, fileSecretVault, type SecretVault } from "../capabilities/credentials/secret-vault.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { extensionEnvOf } from "./extension-env.js";
+import { writeExtension } from "./extensions-slice.testing.js";
 import { writeExtensionSettings } from "./extension-settings.js";
 
 // Vault sits off the workspace root under AGENT_AUTH_DIR, matching production.
@@ -28,55 +29,26 @@ const stubServices = (root: string, vault: SecretVault, capabilities: Capability
         logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined }),
     });
 
-const installExtension = async (root: string, id: string, manifest: object): Promise<void> => {
-    const dir = extensionDir(root, id);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "intentic-extension.json"), JSON.stringify(manifest));
-};
-
-test("injects the env var for a set secret setting, skips unset and non-env settings", async () => {
+test("the shell gets an env var for each setting that names one and holds a value, a secret kept in the vault and an emptied one gone", async () => {
     const root = mkdtempSync(join(tmpdir(), "ext-env-"));
-    await installExtension(root, "acme.tap", {
-        publisher: "acme",
+    writeExtension(extensionDir(root, "acme.tap"), {
         name: "tap",
-        version: "1.0.0",
-        engines: { intentic: "^0.2.0" },
         contributes: {
             settings: [
                 { key: "token", type: "string", title: "Token", secret: true, env: "ACME_TOKEN" },
                 { key: "region", type: "string", title: "Region", env: "ACME_REGION" },
+                { key: "zone", type: "string", title: "Zone", env: "ACME_ZONE" },
                 { key: "verbose", type: "boolean", title: "Verbose" },
             ],
         },
     });
     const vault = newVault();
+    const services = stubServices(root, vault, [{ id: "acme.tap", kind: "extension", config: { url: "https://x/y.git", ref: "a".repeat(40) } }]);
     await writeExtensionSettings(root, vault, "acme.tap", { token: "s3cr3t", region: "eu", verbose: true }, new Set(["token"]));
-
     expect(await vault.get("acme.tap")).toEqual({ token: "s3cr3t" });
-    expect(JSON.parse(await readFile(join(root, ".intentic/config/extension-settings.json"), "utf8"))).toEqual({
-        "acme.tap": { region: "eu", verbose: true },
-    });
+    expect(JSON.parse(await readFile(join(root, ".intentic/config/extension-settings.json"), "utf8"))).toEqual({ "acme.tap": { region: "eu", verbose: true } });
+    expect(await extensionEnvOf(services)).toEqual({ ACME_TOKEN: "s3cr3t", ACME_REGION: "eu" });
 
-    const env = await extensionEnvOf(
-        stubServices(root, vault, [{ id: "acme.tap", kind: "extension", config: { url: "https://x/y.git", ref: "a".repeat(40) } }]),
-    );
-    expect(env).toEqual({ ACME_TOKEN: "s3cr3t", ACME_REGION: "eu" });
-});
-
-test("an empty secret contributes no env var (cleared)", async () => {
-    const root = mkdtempSync(join(tmpdir(), "ext-env-"));
-    await installExtension(root, "acme.tap", {
-        publisher: "acme",
-        name: "tap",
-        version: "1.0.0",
-        engines: { intentic: "^0.2.0" },
-        contributes: { settings: [{ key: "token", type: "string", title: "Token", secret: true, env: "ACME_TOKEN" }] },
-    });
-    const vault = newVault();
     await writeExtensionSettings(root, vault, "acme.tap", { token: "" }, new Set(["token"]));
-
-    const env = await extensionEnvOf(
-        stubServices(root, vault, [{ id: "acme.tap", kind: "extension", config: { url: "https://x/y.git", ref: "a".repeat(40) } }]),
-    );
-    expect(env).toEqual({});
+    expect(await extensionEnvOf(services)).toEqual({});
 });

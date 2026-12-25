@@ -11,6 +11,7 @@ import { opt } from "../../opt.js";
 import { defineInFlight } from "../../seams/restart/in-flight.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
+import { owedDrain } from "../owed-drain.js";
 import { fireRequestBody } from "./backend-fires.js";
 import { BACKEND_HOST_HEADER } from "./backend-host-config.js";
 import { backendDown } from "./extension-mcp.js";
@@ -211,51 +212,8 @@ const drainPass = async (deps: FireDeps, now: number): Promise<number | undefine
     return due.length === 0 ? undefined : Math.min(...due);
 };
 
-// One drain per daemon, found by its automations store as the channel replies' is: a kick during a pass runs one more
-// pass after it, and a timer wakes it when the next owed fire falls due.
-interface Drainer {
-    running: Promise<void> | undefined;
-    again: boolean;
-    timer: ReturnType<typeof setTimeout> | undefined;
-}
-const drainers = new WeakMap<object, Drainer>();
-const drainerOf = (deps: Pick<Services, "automations">): Drainer => {
-    const found = drainers.get(deps.automations);
-    if (found !== undefined) {
-        return found;
-    }
-    const made: Drainer = { running: undefined, again: false, timer: undefined };
-    drainers.set(deps.automations, made);
-    return made;
-};
-
-/** Tries what is owed now and keeps trying until nothing is. Never rejects: a failed pass is logged and tried again. */
-const drainOwedFires = (deps: FireDeps): Promise<void> => {
-    const drainer = drainerOf(deps);
-    if (drainer.running !== undefined) {
-        drainer.again = true;
-        return drainer.running;
-    }
-    clearTimeout(drainer.timer);
-    drainer.timer = undefined;
-    const run = async (): Promise<void> => {
-        let due: number | undefined;
-        do {
-            drainer.again = false;
-            due = await drainPass(deps, Date.now()).catch((error: Error) => {
-                deps.logger.warn({ err: error }, "owed extension fires: a pass failed, tried again shortly");
-                return Date.now() + BACKOFF_FIRST_MS;
-            });
-        } while (drainer.again);
-        drainer.running = undefined;
-        if (due !== undefined) {
-            drainer.timer = setTimeout(() => void drainOwedFires(deps), Math.max(0, due - Date.now()));
-            drainer.timer.unref();
-        }
-    };
-    drainer.running = run();
-    return drainer.running;
-};
+const drain = owedDrain("owed extension fires: a pass failed, tried again shortly", BACKOFF_FIRST_MS);
+const drainOwedFires = (deps: FireDeps): Promise<void> => drain(deps, (now) => drainPass(deps, now));
 
 // A fire as the automation made it, before it is tried.
 export interface ExtensionFireAsked {

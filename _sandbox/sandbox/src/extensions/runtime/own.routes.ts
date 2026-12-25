@@ -1,7 +1,6 @@
 import { serialLock } from "@intentic/base/async";
 import { declaredReachOf, type ExtensionDeclaredEvent, extensionIdOf } from "@intentic/extension-manifest";
 import {
-    EXTENSION_EVENTS_HEARTBEAT_MS,
     EXTENSION_EVENTS_KINDS_PARAM,
     EXTENSION_RUN_CLOSING_MAX,
     type ExtensionEvent,
@@ -9,22 +8,21 @@ import {
     type ExtensionOwnSettings,
 } from "@intentic/sandbox-contract/extension-protocol";
 import type { Context } from "hono";
-import { stream } from "hono/streaming";
 import type { AppEnv } from "../../app-env.js";
-import { callingExtension } from "../../auth/grants.js";
 import type { Services } from "../../composition.js";
 import { subscribeRefChanges } from "../../git/remote/ref-watch.js";
 import { subscribeRepoChanges } from "../../workspace/watch/repo-watch.js";
 import { subscribeUnwatchedWrites, subscribeWorkspaceChanges } from "../../workspace/watch/workspace-watch.js";
 import { extensionSettingsDocument, type ExtensionSettings, onExtensionSettingsWritten, readAllExtensionSettings } from "../extension-settings.js";
-import { type InstalledExtension, installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
+import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { opt } from "../../opt.js";
 import { subscribeCiFeed } from "../../seams/ci-feed-bus.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import { onRuntimeChange } from "../../seams/runtime-feed.js";
+import { ownDoor } from "./calling-extension.js";
 import { extensionThatStarted } from "./extension-conversations.js";
-import { createExtensionDoors } from "./own-doors.js";
+import { createExtensionDoors, heldOpen } from "./own-doors.js";
 import { createExtensionIdentityDoors } from "./own-identity.js";
 import { createExtensionSleepDoors } from "./own-sleep.js";
 
@@ -35,16 +33,6 @@ import { createExtensionSleepDoors } from "./own-sleep.js";
 // extension token reaches both without declaring them (extension-manifest's EXTENSION_OWN_ROUTES), and each answers only
 // about the extension the token was minted for, resolved here again so the check holds on a loopback daemon where no
 // grant middleware runs.
-
-// The calling extension, or the refusal to answer with.
-export const ownCaller = async (services: Services, c: Context<AppEnv>): Promise<InstalledExtension | Response> => {
-    const caller = callingExtension(services.extensionBackend.verifyExtensionToken, (name) => c.req.header(name));
-    if (caller === undefined) {
-        return c.json({ error: "these routes answer an extension's own token only" }, 403);
-    }
-    const extension = (await installedExtensions(services)).find((candidate) => candidate.id === caller.id);
-    return extension ?? c.json({ error: `no installed extension "${caller.id}"` }, 404);
-};
 
 // Its stored values, keyed by its identity like everything else of its settings, secrets rehydrated from the vault.
 const settingsOf = async (services: Services, extension: InstalledExtension): Promise<ExtensionSettings> =>
@@ -157,35 +145,18 @@ const declaredKinds = (
 ];
 
 export const createExtensionOwnRoutes = (services: Services) => ({
-    settings: async (c: Context<AppEnv>): Promise<Response> => {
-        const extension = await ownCaller(services, c);
-        if (extension instanceof Response) {
-            return extension;
-        }
-        return c.json({ settings: await settingsOf(services, extension) } satisfies ExtensionOwnSettings);
-    },
+    settings: ownDoor(services, async (c, extension) => c.json({ settings: await settingsOf(services, extension) } satisfies ExtensionOwnSettings)),
 
     // One ndjson frame per line until the extension lets go: a heartbeat on a fixed beat, the workspace's file, ref and
     // repository changes as the editor's own stream carries them, and its own settings' changed keys, however they
     // changed (the settings route, an agent, a hand edit of the tracked file).
-    events: async (c: Context<AppEnv>): Promise<Response> => {
-        const extension = await ownCaller(services, c);
-        if (extension instanceof Response) {
-            return extension;
-        }
+    events: ownDoor(services, async (c, extension) => {
         const identity = extensionIdOf(extension.manifest);
         const kinds = askedKinds(c, extension);
         if (kinds instanceof Response) {
             return kinds;
         }
-        c.header("content-type", "application/x-ndjson");
-        return stream(c, async (ndjson) => {
-            // Frames go out in order, one write at a time; a write to a stream the extension already closed is dropped.
-            let tail: Promise<unknown> = Promise.resolve();
-            const send = (event: ExtensionEvent): void => {
-                // allow(silent-catch): the only failure is a reader that went away, which the abort below also ends
-                tail = tail.then(() => ndjson.writeln(JSON.stringify(event))).catch(() => undefined);
-            };
+        return heldOpen<ExtensionEvent>(c, async (send) => {
             let known = await settingsOf(services, extension);
             // Re-read and compare rather than trust the trigger: a write that changed nothing, or another extension's,
             // tells this one nothing.
@@ -226,19 +197,13 @@ export const createExtensionOwnRoutes = (services: Services) => ({
                 subscribeRepoChanges((repos) => send({ kind: "repos", repos })),
                 ...declaredKinds(services, identity, kinds, send),
             ];
-            send({ kind: "heartbeat" });
-            // allow(product-polling): a heartbeat on a held-open stream, so a proxy or the reader's own idle deadline never cuts a quiet one; it ends with the stream.
-            const beat = setInterval(() => send({ kind: "heartbeat" }), EXTENSION_EVENTS_HEARTBEAT_MS);
-            try {
-                await new Promise<void>((resolve) => ndjson.onAbort(resolve));
-            } finally {
-                clearInterval(beat);
+            return () => {
                 for (const stop of stops) {
                     stop();
                 }
-            }
+            };
         });
-    },
+    }),
 });
 
 // What an extension's own code asks about itself (its settings with their secrets, its event stream) and the two doors
@@ -247,9 +212,9 @@ export const createExtensionOwnRoutes = (services: Services) => ({
 // declaration.
 export const extensionOwnRawRoutes = defineRawRoutes((services: Services) => {
     const extensionOwnRoutes = createExtensionOwnRoutes(services);
-    const doors = createExtensionDoors(services, (c: Context<AppEnv>) => ownCaller(services, c));
-    const sleep = createExtensionSleepDoors(services, (c: Context<AppEnv>) => ownCaller(services, c));
-    const identity = createExtensionIdentityDoors(services, (c: Context<AppEnv>) => ownCaller(services, c));
+    const doors = createExtensionDoors(services);
+    const sleep = createExtensionSleepDoors(services);
+    const identity = createExtensionIdentityDoors(services);
     return {
         "GET /extension/settings": extensionOwnRoutes.settings,
         "GET /extension/events": extensionOwnRoutes.events,

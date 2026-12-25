@@ -3,7 +3,7 @@ import { type AutomationTemplateContribution, extensionIdOf, type ListenerContri
 import { installedExtensions } from "../capabilities/extension-inventory/installed-extensions.js";
 import type { ExtensionHost, InstalledExtension } from "../capabilities/extension-inventory/installed-extensions.js";
 import { type DeclaredKind, declaredKindsOf, sourceProblemAmong } from "./watch/watch-kinds.js";
-import { opt } from "../opt.js";
+import { present } from "../opt.js";
 import { S2S_LISTENER_PROVIDER } from "../s2s/heard.js";
 import { PHONE_SOURCE } from "../phones/rules/phone-source.js";
 
@@ -48,17 +48,15 @@ const CI_SOURCE: TriggerSource = {
         "needed: summarize briefly.",
 };
 
-// Provider name for what other sandboxes send this one (s2s/): narrowed by contact and
-// scope. Its event types carry a dot (`contact.request`), as the messages wire names them; an extension's listener could
-// not declare those (its event types are `[a-z0-9_]`), but a core source is checked only against its own list.
-export const S2S_PROVIDER = S2S_LISTENER_PROVIDER;
-
+// What other sandboxes send this one (s2s/): narrowed by contact and scope. Its event types carry a dot
+// (`contact.request`), as the messages wire names them; an extension's listener could not declare those (its event types
+// are `[a-z0-9_]`), but a core source is checked only against its own list.
 // (2026-11-27) A received message, report or contact request starts no agent by itself: an automation on this source is
 // the only thing that hears one. A stranger can send it only a contact request, so its wakes answer to the contact floor
 // (`strangers`), and a trigger narrowed to what only an accepted contact sends answers to the team chat's
 // (guard/actions.ts).
 const S2S_SOURCE: TriggerSource = {
-    provider: S2S_PROVIDER,
+    provider: S2S_LISTENER_PROVIDER,
     label: "Messages from sandboxes",
     icon: "envelope",
     // Nothing to connect: every sandbox has an address, and its contacts are made on the Messages tab.
@@ -111,22 +109,24 @@ const templateOf = (extension: InstalledExtension, contribution: AutomationTempl
 
 // A pack's listener declaration as the catalogue's source row. Every optional field is declared by the pack, never
 // assumed: only a source that vouches for `author.id` gets to offer sender rules.
-const sourceOf = (extension: InstalledExtension, listener: ListenerContribution): TriggerSource => ({
-    provider: listener.provider,
-    label: listener.automation.label,
-    ...(extension.manifest.logo !== undefined ? { logo: extension.manifest.logo } : {}),
-    ...(extension.manifest.icon !== undefined ? { icon: extension.manifest.icon } : {}),
-    events: listener.events.map((event) => ({ value: event.type, label: event.label })),
-    ...opt("strangers", listener.strangers),
-    channel: listener.automation.channel,
-    ...(listener.automation.branchField !== undefined ? { branchField: listener.automation.branchField } : {}),
-    ...(listener.automation.mentionLabel !== undefined ? { mentionLabel: listener.automation.mentionLabel } : {}),
-    ...(listener.automation.sender !== undefined ? { sender: listener.automation.sender } : {}),
-    ...(listener.automation.senderGroup !== undefined ? { senderGroup: listener.automation.senderGroup } : {}),
-    starterPrompt: listener.automation.starterPrompt,
+const sourceOf = ({ manifest, enabled }: InstalledExtension, { provider, events, strangers, automation }: ListenerContribution): TriggerSource => ({
+    provider,
+    label: automation.label,
+    events: events.map((event) => ({ value: event.type, label: event.label })),
+    channel: automation.channel,
+    ...present({
+        logo: manifest.logo,
+        icon: manifest.icon,
+        strangers,
+        branchField: automation.branchField,
+        mentionLabel: automation.mentionLabel,
+        sender: automation.sender,
+        senderGroup: automation.senderGroup,
+    }),
+    starterPrompt: automation.starterPrompt,
     // `requires` comes from the pack's own capability entries; none declared means nothing to connect.
-    requires: (extension.manifest.contributes?.capabilities ?? []).map((capability) => capability.id),
-    enabled: extension.enabled,
+    requires: (manifest.contributes?.capabilities ?? []).map((capability) => capability.id),
+    enabled,
 });
 
 // One source per provider, first wins: an extension can never shadow the daemon's own (ci, s2s, phone).
@@ -141,7 +141,7 @@ export const automationCatalog = async (services: ExtensionHost): Promise<Automa
     // (each with its source, since their moves). The daemon's own sources (CI, s2s, phone) offer none.
     const templates: AutomationTemplate[] = [];
     const providers = new Set(sources.map((source) => source.provider));
-    const ids = new Set(templates.map((template) => template.id));
+    const ids = new Set<string>();
 
     // Lists installed packs regardless of enabled: a stored automation outlives a disabled pack's source.
     for (const extension of installed) {

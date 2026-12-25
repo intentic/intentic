@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,6 +13,7 @@ import type { Services } from "../../composition.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { ExtensionBackend } from "../backend/backend-supervisor.js";
 import { createExtensionToolsEndpoint } from "../backend/extension-mcp.js";
+import { bakedExtensions } from "../extensions-slice.testing.js";
 import { createTurnTickets, toolGrantsOf, type TurnTicket } from "./tool-grants.js";
 
 // (2026-11-26) What an extension tool's call is told of its turn: what the turn's lease holds, read when the call is
@@ -20,31 +21,15 @@ import { createTurnTickets, toolGrantsOf, type TurnTicket } from "./tool-grants.
 
 // One extension on disk, `test.acme`, contributing the cli card kind `acme`.
 const host = (capabilities: readonly Capability[]) => {
-    const root = mkdtempSync(join(tmpdir(), "tool-grants-"));
-    mkdirSync(join(root, "acme"), { recursive: true });
-    writeFileSync(
-        join(root, "acme", "intentic-extension.json"),
-        JSON.stringify({
-            publisher: "test",
-            name: "acme",
-            version: "1.0.0",
-            engines: { intentic: "^2.0.0" },
-            server: "server.js",
-            contributes: {
-                tools: { perCard: "acme" },
-                capabilities: [
-                    {
-                        id: "acme",
-                        kind: "cli",
-                        catalog: { name: "Acme", icon: "plug", description: "Acme", category: "business" },
-                        fields: [{ key: "token", label: "Token", secret: true }],
-                        env: { ACME_TOKEN: "${token}" },
-                        skill: "SKILL.md",
-                    },
-                ],
-            },
-        }),
-    );
+    const card = {
+        id: "acme",
+        kind: "cli",
+        catalog: { name: "Acme", icon: "plug", description: "Acme", category: "business" },
+        fields: [{ key: "token", label: "Token", secret: true }],
+        env: { ACME_TOKEN: "${token}" },
+        skill: "SKILL.md",
+    };
+    const extensionsDir = bakedExtensions({ acme: { publisher: "test", server: "server.js", contributes: { tools: { perCard: "acme" }, capabilities: [card] } } });
     return {
         workspace: { root: mkdtempSync(join(tmpdir(), "tool-grants-ws-")) },
         files: { read: readWorkspaceFile },
@@ -52,7 +37,7 @@ const host = (capabilities: readonly Capability[]) => {
             list: async () => [...capabilities],
             get: async (id: string) => capabilities.find((entry) => entry.id === id),
         }),
-        config: { extensionsDir: root, historyRoot: mkdtempSync(join(tmpdir(), "tool-grants-history-")) },
+        config: { extensionsDir, historyRoot: mkdtempSync(join(tmpdir(), "tool-grants-history-")) },
         // A browser card's sign-in and home pages, an identity's mail provider: what the sites are read from.
         accountSignInUrls: async (capability: Capability) =>
             capability.id === "chatgpt" ? ["https://chatgpt.com/auth/login", "https://chatgpt.com/"] : capability.kind === "identity" ? ["https://accounts.google.com/"] : [],

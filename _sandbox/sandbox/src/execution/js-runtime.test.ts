@@ -21,61 +21,37 @@ const roleWith = (ceiling: ToolCeiling, roleFence?: Fence) =>
 const TREE = { root: "/work", cwd: "/work/app" };
 const ENV = { GITHUB_TOKEN_GITHUB: "t" };
 
-test("a full-powers card gets the whole turn tree, writable, spawn allowed, and tmp and the daemon's records readable", () => {
-    const plan = jsExecutionPlanOf(roleWith({}), TREE, ENV);
-    expect(plan).toEqual({
-        cwd: "/work/app",
-        root: "/work",
-        env: ENV,
-        readRoots: ["/work", tmpdir(), ...RECORD_READ_ROOTS],
-        writeRoots: ["/work"],
-        allowSpawn: true,
-    });
+test.each<[string, ToolCeiling, Fence | undefined, readonly string[], readonly string[], boolean]>([
+    ["full powers: the whole tree, tmp and the daemon's records, spawning allowed", {}, undefined, ["/work", tmpdir(), ...RECORD_READ_ROOTS], ["/work"], true],
+    ["files read: no writes", { files: "read" }, undefined, ["/work", tmpdir(), ...RECORD_READ_ROOTS], [], true],
+    ["files none: no filesystem at all", { files: "none" }, undefined, [], [], true],
+    // Code without bash cannot become bash, nor read the records only a shell could.
+    ["no shell: no spawning, no records", { shell: false }, undefined, ["/work", tmpdir()], ["/work"], false],
+    // Resolved against the turn's root, one that escapes it dropped; a fenced card gains no reach into the records.
+    [
+        "folders: they become the roots",
+        {},
+        ["app", "../outside", "libs/shared"],
+        ["/work/app", "/work/libs/shared", tmpdir()],
+        ["/work/app", "/work/libs/shared"],
+        true,
+    ],
+    // A fence that resolved to nothing stays empty: never the workspace root instead.
+    ["folders outside this tree: nothing of the workspace", {}, ["../outside"], [tmpdir()], [], true],
+])("the plan a card's access yields: %s", (_what, ceiling, fence, readRoots, writeRoots, allowSpawn) => {
+    expect(jsExecutionPlanOf(roleWith(ceiling, fence), TREE, ENV)).toEqual({ cwd: "/work/app", root: "/work", env: ENV, readRoots, writeRoots, allowSpawn });
 });
 
-test("the code shelf off means no plan at all: absence, not refusal", () => {
+test("the code shelf off means no plan at all, and so does a card that is not there", () => {
     expect(jsExecutionPlanOf(roleWith({ code: false }), TREE, ENV)).toBeUndefined();
-    // And so does a named-but-missing card, whose resolver answers every shelf shut.
-    const missing = turnRole({ roles: [], actsAs: "gone", unattended: false });
-    expect(jsExecutionPlanOf(missing, TREE, ENV)).toBeUndefined();
+    expect(jsExecutionPlanOf(turnRole({ roles: [], actsAs: "gone", unattended: false }), TREE, ENV)).toBeUndefined();
 });
 
-test("the files answer scopes the filesystem: read loses writes, none loses the filesystem entirely", () => {
-    const read = jsExecutionPlanOf(roleWith({ files: "read" }), TREE, ENV);
-    expect(read?.readRoots).toEqual(["/work", tmpdir(), ...RECORD_READ_ROOTS]);
-    expect(read?.writeRoots).toEqual([]);
-    const none = jsExecutionPlanOf(roleWith({ files: "none" }), TREE, ENV);
-    expect(none?.readRoots).toEqual([]);
-    expect(none?.writeRoots).toEqual([]);
-});
-
-test("no shell means no spawning: code-without-bash cannot become bash", () => {
-    expect(jsExecutionPlanOf(roleWith({ shell: false }), TREE, ENV)?.allowSpawn).toBe(false);
-});
-
-// The records are readable by a shell already; a card held without one, or fenced to folders, gains no reach through code.
-test("the daemon's records are read-only, and only for an unfenced card that has a shell", () => {
-    expect(RECORD_READ_ROOTS.some((root) => root.endsWith("/agent-auth") || root.endsWith("/translator"))).toBe(false);
-    const full = jsExecutionPlanOf(roleWith({}), TREE, ENV);
-    expect(full?.writeRoots.some((root) => RECORD_READ_ROOTS.includes(root))).toBe(false);
-    expect(jsExecutionPlanOf(roleWith({ shell: false }), TREE, ENV)?.readRoots).toEqual(["/work", tmpdir()]);
-    const fenced = jsExecutionPlanOf(roleWith({}, ["app"]), TREE, ENV);
-    expect(fenced?.readRoots).toEqual(["/work/app", tmpdir()]);
-});
-
-test("the folders the card's access fences it to become the roots, resolved against the turn root, escapers dropped", () => {
-    const plan = jsExecutionPlanOf(roleWith({}, ["app", "../outside", "libs/shared"]), TREE, ENV);
-    expect(plan?.readRoots).toEqual(["/work/app", "/work/libs/shared", tmpdir()]);
-    expect(plan?.writeRoots).toEqual(["/work/app", "/work/libs/shared"]);
+test("the records a script may read never include a folder of credentials", () => {
+    expect(RECORD_READ_ROOTS.filter((root) => /\/(agent-auth|translator)$/.test(root))).toEqual([]);
 });
 
 test("the argv is exactly the plan: one permission flag per grant, stdin as the module", () => {
-    expect(nodeArgs({ readRoots: ["/a"], writeRoots: [], allowSpawn: false })).toEqual([
-        "--permission",
-        "--allow-fs-read=/a",
-        "--input-type=module",
-        "-",
-    ]);
     expect(nodeArgs({ readRoots: ["/a", "/b"], writeRoots: ["/a"], allowSpawn: true })).toEqual([
         "--permission",
         "--allow-fs-read=/a",

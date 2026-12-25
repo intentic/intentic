@@ -6,7 +6,7 @@ import type { Services } from "../composition.js";
 import { reposOf } from "../conversations/registry/agents-store.js";
 import { type AutomationRecord, automationsDocument } from "./automations-store.js";
 import type { ScheduleMark } from "./schedule-coverage.js";
-import { nextDueAfter, nextRunOf, sandboxZone, zoneOf } from "./schedule-zone.js";
+import { nextDueAfter, nextRunOf, sandboxZone, soonest, zoneOf } from "./schedule-zone.js";
 import { type DueAt, nudgedPass } from "../workload/nudged-pass.js";
 import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
 import { onSettingsFileChange } from "../settings/settings-store.js";
@@ -30,32 +30,30 @@ export interface AutomationsScheduler {
 
 // The soonest one-time wake, 0 when none is armed: one of the promised wakes every sleep keeps
 // (bootstrap/promised-wakes.ts). Held apart from `nextCronWakeAt` because it reads the instant off the trigger.
-export const nextOneTimeWakeAt = async (services: Services): Promise<number> => {
+export const nextOneTimeWakeAt = async (services: Services): Promise<number> =>
     // Reads the moment off the trigger rather than through `nextRunOf`: a one-time wake IS an instant, so it needs no
     // zone, and routing it through the cron path would make this depend on a setting it has no business reading.
-    const due = (await services.automations.list()).flatMap((automation) =>
-        automation.enabled && automation.trigger.kind === "once" ? [automation.trigger.at] : [],
-    );
-    return due.length === 0 ? 0 : Math.min(...due);
-};
+    soonest((await services.automations.list()).flatMap(({ enabled, trigger }) => (enabled && trigger.kind === "once" ? trigger.at : []))) ?? 0;
 
 // The soonest moment a cron fires, for the sleep alarm and anyone restarting through it (bootstrap/promised-wakes.ts);
 // 0 when none is armed. One-time wakes carry their instant directly; a cron needs its next run on the sandbox's clock.
 export const nextCronWakeAt = async (services: Services): Promise<number> => {
     const zone = await sandboxZone(services);
-    const due = (await services.automations.list()).flatMap((automation) =>
-        automation.trigger.kind === "schedule" ? [nextRunOf(automation, zone) ?? 0].filter((at) => at > 0) : [],
-    );
-    return due.length === 0 ? 0 : Math.min(...due);
+    const schedules = (await services.automations.list()).filter(({ trigger }) => trigger.kind === "schedule");
+    return soonest(schedules.flatMap((automation) => nextRunOf(automation, zone) ?? [])) ?? 0;
 };
 
 // The soonest a held wake's countdown ends, for whoever must not sleep through it (bootstrap/promised-wakes.ts); 0 when none
 // counts down. The sandbox told its owner a `holdForSeconds` hold would go ahead by itself, and only its own clock lets it:
 // a hold that waits on a person (`requireApproval`) has no moment and is not counted.
-export const nextCountdownWakeAt = async (services: Services): Promise<number> => {
-    const due = (await services.heldWakes.list()).flatMap((held) => (held.autoRunAt === undefined ? [] : [held.autoRunAt]));
-    return due.length === 0 ? 0 : Math.min(...due);
-};
+export const nextCountdownWakeAt = async (services: Services): Promise<number> =>
+    soonest((await services.heldWakes.list()).flatMap(({ autoRunAt }) => autoRunAt ?? [])) ?? 0;
+
+// A detached fire's failure, logged rather than lost: nothing awaits it.
+const loggedAs =
+    (services: Pick<Services, "logger">, message: string, automation?: string) =>
+    (error: unknown): void =>
+        services.logger.error({ err: error, automation }, message);
 
 // Past this, a one-time wake did not merely wait out a poll: nothing was running when its moment came, and the woken
 // turn is told so, because "your 3pm reminder" delivered at 9pm has to say which of the two times it means.
@@ -87,7 +85,7 @@ export const resumable = (automation: Pick<Automation, "enabled" | "trigger" | "
 // Deliberately not gated on the poll window the cron path uses: a moment that passed while the sandbox was down still
 // fires, late and saying so. A cron's missed moments are the boot's catch-up instead (`catchUp`), since a cron has
 // many and is owed only one of them.
-const fireOnceWake = async (services: Services, automation: AutomationRecord, at: number, now: number, sandbox: Zone): Promise<void> => {
+const fireOnceWake = (services: Services, automation: AutomationRecord, at: number, now: number, sandbox: Zone): void => {
     if (at > now) {
         return;
     }
@@ -98,44 +96,24 @@ const fireOnceWake = async (services: Services, automation: AutomationRecord, at
     const retire = async (): Promise<void> => {
         await services.automations.setEnabled(automation.id, false);
     };
-    void fireAutomation(services, automation, { ...late, accepted: retire }).catch((error: unknown) =>
-        services.logger.error({ err: error, automation: automation.id }, "one-time automation run failed"),
-    );
+    void fireAutomation(services, automation, { ...late, accepted: retire }).catch(loggedAs(services, "one-time automation run failed", automation.id));
 };
 
 // One enabled automation's clock, per poll: a one-time wake fires the moment it is due or already overdue, a cron
 // fires when its next run measured from the last poll falls inside this one. Every other trigger has its own
 // dispatcher and nothing to do here. Answers the moment a cron fired for, which is how far its clock is now covered.
-const fireIfDue = async (services: Services, automation: AutomationRecord, windowStart: number, now: number, sandbox: Zone): Promise<number | undefined> => {
+const fireIfDue = (services: Services, automation: AutomationRecord, windowStart: number, now: number, sandbox: Zone): number | undefined => {
     if (automation.trigger.kind === "once") {
-        await fireOnceWake(services, automation, automation.trigger.at, now, sandbox);
+        fireOnceWake(services, automation, automation.trigger.at, now, sandbox);
         return undefined;
     }
-    if (automation.trigger.kind !== "schedule") {
+    const due = nextRunOf(automation, sandbox, windowStart);
+    if (due === undefined || due > now) {
         return undefined;
     }
-    // A cron hand-edited into invalidity only silences its own automation, never the tick.
-    let due: Date | null;
-    try {
-        due = new Cron(automation.trigger.cron, cronOptions(zoneOf(automation.trigger, sandbox))).nextRun(new Date(windowStart));
-    } catch {
-        // allow(silent-catch): an invalid cron silences only its own automation, never the tick.
-        return undefined;
-    }
-    if (due === null || due.getTime() > now) {
-        return undefined;
-    }
-    void fireAutomation(services, automation).catch((error: unknown) =>
-        services.logger.error({ err: error, automation: automation.id }, "automation run failed"),
-    );
-    return due.getTime();
+    void fireAutomation(services, automation).catch(loggedAs(services, "automation run failed", automation.id));
+    return due;
 };
-
-// A detached fire's failure, logged rather than lost: nothing awaits it.
-const loggedAs =
-    (services: Pick<Services, "logger">, message: string, automation?: string) =>
-    (error: unknown): void =>
-        services.logger.error({ err: error, automation }, message);
 
 // What a pass changes about the schedules' coverage marks (schedule-coverage.ts); undefined drops a mark.
 type MarkChanges = Record<string, ScheduleMark | undefined>;
@@ -143,7 +121,7 @@ type MarkChanges = Record<string, ScheduleMark | undefined>;
 // The marks that follow from the manifest alone, as of `at`: a schedule seen on with no live mark is armed from then (a
 // new one, or one switched back on, owes nothing from before); one seen off is marked off; a mark whose automation is
 // gone or no longer a schedule is dropped. Empty when nothing moved, which is every ordinary poll.
-export const armingMarks = (automations: readonly AutomationRecord[], marks: Readonly<Record<string, ScheduleMark>>, at: number) => {
+const armingMarks = (automations: readonly AutomationRecord[], marks: Readonly<Record<string, ScheduleMark>>, at: number) => {
     const changes: MarkChanges = {};
     const schedules = new Set<string>();
     for (const automation of automations) {
@@ -171,7 +149,7 @@ export const armingMarks = (automations: readonly AutomationRecord[], marks: Rea
 // undefined when none is owed. Accounted for is the later of its coverage mark and its newest run; with neither (an
 // automation this build has never seen armed and that never ran) nothing is owed, so nothing fires unasked. One seen
 // switched off owes nothing either: switching it back on is not asking for what it skipped.
-export const missedMoment = (automation: AutomationRecord, mark: ScheduleMark | undefined, horizon: number, sandbox: Zone): number | undefined => {
+const missedMoment = (automation: AutomationRecord, mark: ScheduleMark | undefined, horizon: number, sandbox: Zone): number | undefined => {
     if (automation.trigger.kind !== "schedule" || mark?.off === true) {
         return undefined;
     }
@@ -194,9 +172,9 @@ export const missedMoment = (automation: AutomationRecord, mark: ScheduleMark | 
 };
 
 // A repair of the main tree waits for lands to stop moving it, and no longer than this once its countdown is over.
-export const LAND_QUIET_MS = 5 * 60_000;
+const LAND_QUIET_MS = 5 * 60_000;
 
-export const LAND_QUIET_CAP_MS = 60 * 60_000;
+const LAND_QUIET_CAP_MS = 60 * 60_000;
 
 // The newest land any conversation made, epoch ms; 0 when none has.
 const lastLandAt = (services: Services): number =>
@@ -210,7 +188,7 @@ const lastLandAt = (services: Services): number =>
 
 // Whether a held wake past its countdown may start: one woken by the workspace repairs the main tree, which only lands
 // move, so it waits out lands; any other waits out every live turn, since it would start work under someone.
-export const heldWakeQuiet = (
+const heldWakeQuiet = (
     trigger: Trigger["kind"] | undefined,
     now: number,
     fleet: { readonly lastLand: number; readonly liveTurns: number; readonly autoRunAt: number },
@@ -222,15 +200,15 @@ const fleetFor = (services: Services, trigger: Trigger["kind"] | undefined, auto
         ? { lastLand: lastLandAt(services), liveTurns: 0, autoRunAt }
         : { lastLand: 0, liveTurns: services.conversations.liveSessionIds().length, autoRunAt };
 
-// Releases countdown holds past deadline once quiet (heldWakeQuiet); removed before running so it can't re-fire. A
-// retired one-time wake still releases: it was switched off by the very fire now waiting in the queue.
-// A countdown still running reports its end to `due`, so the pass is woken on it rather than up to a poll late; one past
-// it that waits for quiet is woken by the turn settling or the land that brings it (createAutomationsScheduler.nudge).
 // The instant a held wake waiting for quiet gets it by the clock alone: a repair's lands falling quiet, or its cap. A wake
 // waiting for live turns gets it from the last one settling, which nudges (undefined).
 const quietAt = (trigger: Trigger["kind"] | undefined, fleet: { readonly lastLand: number; readonly autoRunAt: number }): number | undefined =>
     trigger === "workspace" ? Math.min(fleet.lastLand + LAND_QUIET_MS, fleet.autoRunAt + LAND_QUIET_CAP_MS) : undefined;
 
+// Releases countdown holds past deadline once quiet (heldWakeQuiet); removed before running so it can't re-fire. A
+// retired one-time wake still releases: it was switched off by the very fire now waiting in the queue.
+// A countdown still running reports its end to `due`, so the pass is woken on it rather than up to a poll late; one past
+// it that waits for quiet is woken by the turn settling or the land that brings it (createAutomationsScheduler.nudge).
 const releaseCountdownHolds = async (services: Services, now: number, due: DueAt): Promise<void> => {
     // `list` shows a countdown only on a hold the daemon minted, and the release checks it again as it takes the hold out.
     for (const held of await services.heldWakes.list()) {
@@ -329,7 +307,7 @@ export const createAutomationsScheduler = (services: Services): AutomationsSched
                 if (automation.expiresAt !== undefined) {
                     due(automation.expiresAt);
                 }
-                const fired = await fireIfDue(services, automation, windowStart, now, sandbox);
+                const fired = fireIfDue(services, automation, windowStart, now, sandbox);
                 if (fired !== undefined) {
                     changes[automation.id] = { coveredUntil: fired };
                 }

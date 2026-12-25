@@ -9,7 +9,7 @@ import { pathExists } from "@intentic/base/fs";
 import type { ArrivalItem, ArrivalReport } from "@intentic/sandbox-contract/state/arrival";
 import { BundleManifestSchema, type BundleManifest } from "@intentic/sandbox-contract/state/definition";
 import type { NeedsAction } from "@intentic/sandbox-contract/policy/needs-action";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit } from "@intentic/base/git";
 import { extract, type Header } from "tar-stream";
 import { convertDocument, fold, isJsonObject, nested, retype } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -178,9 +178,8 @@ const countLabel = (tally: Tally | undefined): string =>
 // than the one applied — placement and the allow check happen here, not per caller.
 const walkBundle = async (
     source: Readable,
-    onManifest: (manifest: BundleManifest) => void,
     visit: (placed: Placed, header: Header, stream: Readable) => Promise<void>,
-): Promise<void> => {
+): Promise<Pick<BundleIndex, "manifest" | "refused">> => {
     const ex = extract();
     let manifest: BundleManifest | undefined;
     let repos: ReadonlySet<string> = new Set();
@@ -194,7 +193,6 @@ const walkBundle = async (
         });
 
     const refused: string[] = [];
-    const refuse = (name: string): void => void refused.push(name);
     // Every symlink the bundle declares, kept or refused: the packer stores a link as a leaf and never descends it, so
     // an entry beneath one is a crafted path through it, refused before anything is written.
     const links = new Set<string>();
@@ -208,7 +206,6 @@ const walkBundle = async (
             }
             manifest = parsed.data;
             repos = new Set(parsed.data.repos);
-            onManifest(parsed.data);
             return;
         }
         // Manifest must be the first entry written; anything else means this isn't the format, or was repacked.
@@ -228,7 +225,7 @@ const walkBundle = async (
             !allowed(placed, header.type === "directory", true) ||
             (header.type === "symlink" && !linkStaysInside(placed.relPath, header.linkname))
         ) {
-            refuse(header.name);
+            refused.push(header.name);
             await drain(stream);
             return;
         }
@@ -247,11 +244,8 @@ const walkBundle = async (
     if (manifest === undefined) {
         throw new BundleFormatError("the archive carried no bundle manifest");
     }
-    refusedOut.set(source, refused);
+    return { manifest, refused };
 };
-
-// The walk's refusals, kept off the signature via a WeakMap since callers read it at different moments.
-const refusedOut = new WeakMap<Readable, string[]>();
 
 // Spools the upload and indexes it in one pass: `pipe()` to both the spool file and the tar walk shares one read of the
 // network stream, instead of indexing then re-reading the whole bundle off disk.
@@ -264,44 +258,42 @@ export const spoolBundle = async (body: ReadableStream<Uint8Array>, historyRoot:
     // Mode 0600 like every credential-bearing file this daemon writes; a bundle with secrets is exactly that.
     const toDisk = createWriteStream(spool, { mode: 0o600 });
     source.pipe(gunzip);
-    const written = pipeline(source, toDisk);
+    // An upload cut short, or a disk that filled, ends the walk with it: a pipe alone would leave the walk waiting for
+    // bytes that never come.
+    let cut: unknown;
+    const written = pipeline(source, toDisk).catch((error: unknown) => {
+        cut = error;
+        gunzip.destroy(error instanceof Error ? error : new Error(String(error)));
+    });
 
-    let manifest: BundleManifest | undefined;
     const tallies = new Map<string, Tally>();
     let remaining = limit;
     try {
-        await walkBundle(
-            gunzip,
-            (parsed) => {
-                manifest = parsed;
-            },
-            async (placed, header, stream) => {
-                if (header.type === "file") {
-                    const tally = tallies.get(placed.item) ?? { files: 0, bytes: 0 };
-                    tally.files += 1;
-                    tally.bytes += header.size ?? 0;
-                    remaining -= header.size ?? 0;
-                    tallies.set(placed.item, tally);
-                }
-                await new Promise<void>((resolve, reject) => {
-                    stream.on("end", resolve);
-                    stream.on("error", reject);
-                    stream.resume();
-                });
-            },
-        );
+        const { manifest, refused } = await walkBundle(gunzip, async (placed, header, stream) => {
+            if (header.type === "file") {
+                const tally = tallies.get(placed.item) ?? { files: 0, bytes: 0 };
+                tally.files += 1;
+                tally.bytes += header.size ?? 0;
+                remaining -= header.size ?? 0;
+                tallies.set(placed.item, tally);
+            }
+            await drain(stream);
+        });
         await written;
+        if (cut !== undefined) {
+            throw cut;
+        }
+        if (remaining < 0) {
+            throw new BundleFormatError("that bundle unpacks to more than this sandbox accepts in one upload");
+        }
+        return { spool, index: { manifest, tallies, refused } };
     } catch (error) {
+        const failure = cut ?? error;
+        source.destroy();
+        await written;
         await rm(spool, { force: true });
-        throw error;
+        throw failure;
     }
-    if (manifest === undefined || remaining < 0) {
-        await rm(spool, { force: true });
-        throw new BundleFormatError(
-            manifest === undefined ? "the archive carried no bundle manifest" : "that bundle unpacks to more than this sandbox accepts in one upload",
-        );
-    }
-    return { spool, index: { manifest, tallies, refused: refusedOut.get(gunzip) ?? [] } };
 };
 
 // Checklist rows in landing order: workspace tree first (a repo unpacked before it would land under files not there
@@ -320,10 +312,7 @@ export const bundleItems = (index: BundleIndex): ArrivalItem[] => {
             "Workspace files",
             "Everything in /work that is not one of the repositories below, and the workspace repo's own history",
         ),
-        ...index.manifest.repos.toSorted().flatMap((id) => {
-            const item = row(repoItem(id), "repo", `Repository ${id}`, "Its working tree and its full git history");
-            return item === undefined ? [] : [item];
-        }),
+        ...index.manifest.repos.toSorted().map((id) => row(repoItem(id), "repo", `Repository ${id}`, "Its working tree and its full git history")),
         row(HISTORY_ITEM, "history", "Sandbox history", "Transcripts, checkpoint timelines and ledgers, the part nothing else can reproduce"),
     ].filter((item): item is ArrivalItem => item !== undefined);
 };
@@ -370,12 +359,7 @@ export const bundleActions = (manifest: BundleManifest, includeSecrets: boolean)
 // exist: 38 per repo on the first bundle this was measured on, all reported `prunable` by `git worktree list`, and
 // each one would refuse a later `git worktree add` at the same path — which is exactly what re-attaching does. The
 // branches are safe either way; they live in the git dir that did travel.
-const healGitPointers = async (
-    workspaceRoot: string,
-    historyRoot: string,
-    landed: ReadonlySet<string>,
-    git: GitRunner = defaultGit,
-): Promise<string[]> => {
+const healGitPointers = async (workspaceRoot: string, historyRoot: string, landed: ReadonlySet<string>): Promise<string[]> => {
     const healed: string[] = [];
     const gitsDir = join(historyRoot, "gits");
     // No gits/ means no git dir arrived; an unreadable one throws, since read as empty every repo would land pointerless.
@@ -389,7 +373,7 @@ const healGitPointers = async (
         await writeFile(join(tree, ".git"), `gitdir: ${repoGitDir(historyRoot, repo)}\n`);
         // Best-effort and after the pointer is written, which is what makes the repo addressable at all. A prune that
         // fails must not fail an arrival that has already put every byte down.
-        await git(tree, ["worktree", "prune"]).catch(() => undefined);
+        await defaultGit(tree, ["worktree", "prune"]).catch(() => undefined);
         healed.push(repo);
     }
     return healed;
@@ -421,18 +405,7 @@ const destinationOf = (
     return resolveWithin(placed.root === "workspace" ? roots.workspaceRoot : roots.historyRoot, placed.relPath);
 };
 
-// Both databases the bundle carried, each into this sandbox's own once every file is down; the messages only where an
-// adopter was given.
-const adoptArrivedDatabases = async (
-    arrived: ArrivedDatabases,
-    adoptConversations: (snapshot: string) => Promise<void>,
-    adoptMessages: ((snapshot: string) => Promise<void>) | undefined,
-): Promise<void> => {
-    await adoptArrived(arrived.conversations, adoptConversations);
-    await adoptArrived(arrived.messages, adoptMessages ?? (async () => {}));
-};
-
-// The conversations the bundle carried, into this sandbox's own database once every file of theirs is down.
+// One database the bundle carried, into this sandbox's own once every file is down.
 const adoptArrived = async (arrived: string, adopt: (snapshot: string) => Promise<void>): Promise<void> => {
     if (!(await pathExists(arrived))) {
         return;
@@ -448,14 +421,14 @@ const adoptArrived = async (arrived: string, adopt: (snapshot: string) => Promis
 // index couldn't decide: whether the owner consented to this bundle's credential values.
 // The conversations database arrives as a snapshot and lands row by row through `adoptConversations`, never as a file
 // written over the live one, whose WAL a byte copy would tear; the message store's, opened, through `adoptMessages`,
-// which seals it under this sandbox's at-rest key (none given refuses it).
+// which seals it under this sandbox's at-rest key.
 export const applyBundle = async (
     held: HeldBundle,
     roots: { readonly workspaceRoot: string; readonly historyRoot: string },
     selection: { readonly items: readonly string[]; readonly includeSecrets: boolean },
     limit: number,
     adoptConversations: (snapshot: string) => Promise<void>,
-    adoptMessages?: (snapshot: string) => Promise<void>,
+    adoptMessages: (snapshot: string) => Promise<void>,
 ): Promise<ArrivalReport> => {
     const wanted = new Set(selection.items);
     const arrivedDatabases: ArrivedDatabases = { conversations: `${held.spool}.db`, messages: `${held.spool}.s2s.db` };
@@ -503,41 +476,36 @@ export const applyBundle = async (
         }
     };
 
-    await walkBundle(
-        createReadStream(held.spool).pipe(createGunzip()),
-        () => {},
-        async (placed, header, stream) => {
-            const skip = (): Promise<void> =>
-                new Promise((resolve, reject) => {
-                    stream.on("end", resolve);
-                    stream.on("error", reject);
-                    stream.resume();
-                });
-            if (!wanted.has(placed.item)) {
-                return skip();
+    const spooled = createGunzip();
+    // A spool that cannot be read ends the walk with its error, which a pipe alone would not.
+    const read = pipeline(createReadStream(held.spool), spooled).catch(() => undefined);
+    await walkBundle(spooled, async (placed, header, stream) => {
+        if (!wanted.has(placed.item)) {
+            return drain(stream);
+        }
+        // Second consent: writes a credential path only if the owner allowed it coming in, not whoever packed it.
+        if (!allowed(placed, header.type === "directory", selection.includeSecrets)) {
+            withheld += 1;
+            return drain(stream);
+        }
+        const target = destinationOf(placed, header, roots, arrivedDatabases);
+        if (target === undefined || !(await landsInside(placed.root, target, header))) {
+            if (!refused.includes(header.name)) {
+                refused.push(header.name);
             }
-            // Second consent: writes a credential path only if the owner allowed it coming in, not whoever packed it.
-            if (!allowed(placed, header.type === "directory", selection.includeSecrets)) {
-                withheld += 1;
-                return skip();
-            }
-            const target = destinationOf(placed, header, roots, arrivedDatabases);
-            if (target === undefined || !(await landsInside(placed.root, target, header))) {
-                if (!refused.includes(header.name)) {
-                    refused.push(header.name);
-                }
-                return skip();
-            }
-            // Sockets, fifos and device nodes have no meaning on the other side of an arrival.
-            if (header.type !== "directory" && header.type !== "symlink" && header.type !== "file") {
-                return skip();
-            }
-            await writeEntry(target, header, stream);
-            landed.add(placed.item);
-        },
-    );
+            return drain(stream);
+        }
+        // Sockets, fifos and device nodes have no meaning on the other side of an arrival.
+        if (header.type !== "directory" && header.type !== "symlink" && header.type !== "file") {
+            return drain(stream);
+        }
+        await writeEntry(target, header, stream);
+        landed.add(placed.item);
+    });
+    await read;
 
-    await adoptArrivedDatabases(arrivedDatabases, adoptConversations, adoptMessages);
+    await adoptArrived(arrivedDatabases.conversations, adoptConversations);
+    await adoptArrived(arrivedDatabases.messages, adoptMessages);
     const repos = [...landed].flatMap((item) => (item.startsWith("repo:") ? [item.slice("repo:".length)] : []));
     // Workspace repo's pointer heals with the workspace files, the row its git dir travels under (see `place`).
     const healed = await healGitPointers(roots.workspaceRoot, roots.historyRoot, new Set(landed.has(FILES_ITEM) ? [...repos, "root"] : repos));

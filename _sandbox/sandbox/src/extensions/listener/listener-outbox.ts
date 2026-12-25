@@ -11,6 +11,7 @@ import { defineInFlight } from "../../seams/restart/in-flight.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openEntries } from "../../store/open-document.js";
 import type { TurnStream } from "../../automations/fire/fire-options.js";
+import { owedDrain } from "../owed-drain.js";
 import { deliverThroughGateway, type GatewayFailure, GatewayDeliveryError } from "./listener-deliver.js";
 
 // How a reply reaches its gateway: deliverThroughGateway, a stand-in in a test.
@@ -177,59 +178,20 @@ const drainPass = async (services: Services, deliver: DeliverToGateway, now: num
     for (const { reply, reason } of dropped) {
         gaveUp(services, reply, reason);
     }
-    return left.length === 0 ? undefined : Math.min(...left.map((entry) => entry.nextAt));
-};
-
-// One drain per daemon: a kick during a pass runs one more pass after it, and a timer wakes it when the next reply falls due.
-interface Drainer {
-    running: Promise<void> | undefined;
-    again: boolean;
-    timer: ReturnType<typeof setTimeout> | undefined;
-}
-
-// One per daemon, found by its automations store, as the automation dispatchers keep theirs: a restart test's second
-// daemon on the same history starts with none of the first's.
-const drainersOfStore = new WeakMap<object, Drainer>();
-const drainersOf = {
-    of: (services: Pick<Services, "automations">): Drainer => {
-        const found = drainersOfStore.get(services.automations);
-        if (found !== undefined) {
-            return found;
-        }
-        const made: Drainer = { running: undefined, again: false, timer: undefined };
-        drainersOfStore.set(services.automations, made);
-        return made;
-    },
-};
-
-// Tries what is owed now, and keeps trying until nothing is. Answers once this pass (and any it was asked for meanwhile)
-// is done; never rejects, a pass that failed is logged and tried again on the backoff.
-export const drainOwedReplies = (services: Services, deliver: DeliverToGateway = deliverThroughGateway): Promise<void> => {
-    const drainer = drainersOf.of(services);
-    if (drainer.running !== undefined) {
-        drainer.again = true;
-        return drainer.running;
+    // Only the oldest reply owed to a place is waited for: one behind it is due already, and is not tried before it.
+    const next = new Map<string, number>();
+    for (const entry of left) {
+        const place = placeOf(entry);
+        next.set(place, next.get(place) ?? entry.nextAt);
     }
-    clearTimeout(drainer.timer);
-    drainer.timer = undefined;
-    const run = async (): Promise<void> => {
-        let due: number | undefined;
-        do {
-            drainer.again = false;
-            due = await drainPass(services, deliver, Date.now()).catch((error: Error) => {
-                services.logger.warn({ err: error }, "channel reply outbox: a pass failed, tried again shortly");
-                return Date.now() + BACKOFF_FIRST_MS;
-            });
-        } while (drainer.again);
-        drainer.running = undefined;
-        if (due !== undefined) {
-            drainer.timer = setTimeout(() => void drainOwedReplies(services, deliver), Math.max(0, due - Date.now()));
-            drainer.timer.unref();
-        }
-    };
-    drainer.running = run();
-    return drainer.running;
+    return next.size === 0 ? undefined : Math.min(...next.values());
 };
+
+const drain = owedDrain("channel reply outbox: a pass failed, tried again shortly", BACKOFF_FIRST_MS);
+
+// Tries what is owed now, and keeps trying until nothing is.
+export const drainOwedReplies = (services: Services, deliver: DeliverToGateway = deliverThroughGateway): Promise<void> =>
+    drain(services, (now) => drainPass(services, deliver, now));
 
 // Owes `text` to the channel (and thread) the origin names, journalled before this answers, and starts trying it. An
 // origin with no channel has nowhere to go. (2026-11-26) A Visitor chat's reply goes to its extension's gateway like any

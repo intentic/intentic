@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sandboxContract, sandboxRouteFor } from "@intentic/sandbox-contract";
@@ -21,6 +21,7 @@ import { removeWorkspacePath } from "../workspace/files/workspace-files.js";
 import { fakeFiles } from "../workspace/workspace-slice.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import { provenTurnHeaders } from "../seams/workload-stamp.testing.js";
+import { writeExtension } from "./extensions-slice.testing.js";
 import { readExtensionDev, worktreesRootOf } from "../capabilities/extension-inventory/extension-dev.js";
 
 // Dev mode over the daemon's HTTP surface, the way the `extension` CLI and the Extensions tab drive it: the checkout is
@@ -40,24 +41,21 @@ const MANIFEST = {
     contributes: { processes: [{ name: "probe", command: "node dist/probe.js", autoStart: true }] },
 };
 
-const writeExtension = async (dir: string, body: object, bundle: string | undefined): Promise<void> => {
-    await mkdir(join(dir, "dist"), { recursive: true });
-    await writeFile(join(dir, "intentic-extension.json"), JSON.stringify(body));
-    if (bundle !== undefined) {
-        await writeFile(join(dir, "dist", "extension.js"), bundle);
-    }
-};
-
 // `null` for a checkout not built yet.
-const checkoutAt = async (
-    dir: string,
-    body: object = MANIFEST,
-    bundle: string | null = "export const activate = () => {}; // dev",
-): Promise<void> => {
-    await writeExtension(dir, body, bundle ?? undefined);
+const checkoutAt = (dir: string, body: object = MANIFEST, bundle: string | null = "export const activate = () => {}; // dev"): void => {
+    writeExtension(dir, body, bundle === null ? {} : { "dist/extension.js": bundle });
     execFileSync("git", ["-C", dir, "init", "-q"]);
     execFileSync("git", ["-C", dir, "remote", "add", "origin", URL]);
 };
+
+// What a refused call says, and the code it says it under.
+const refusalOf = async (call: Promise<unknown>): Promise<{ readonly code: string; readonly message: string }> =>
+    call.then(
+        () => {
+            throw new Error("the call was not refused");
+        },
+        ({ code, message }: { code: string; message: string }) => ({ code, message }),
+    );
 
 // The supervisor's own rules, kept: start() leaves a running key alone, so a process only moves if it is stopped first.
 const liveProcesses = (seed: Record<string, string>) => {
@@ -105,7 +103,7 @@ const setup = async () => {
     const workspace = workspacePaths(realpathSync(mkdtempSync(join(tmpdir(), "ext-dev-routes-"))));
     const historyRoot = realpathSync(mkdtempSync(join(tmpdir(), "ext-dev-routes-history-")));
     const pinned = extensionDir(workspace.root, ID);
-    await writeExtension(pinned, MANIFEST, "export const activate = () => {}; // pinned");
+    writeExtension(pinned, MANIFEST, { "dist/extension.js": "export const activate = () => {}; // pinned" });
     const probe = extensionProcessKey(ID, "probe");
     const serviceProcesses = liveProcesses({ [probe]: pinned });
     const svc = services({
@@ -117,7 +115,11 @@ const setup = async () => {
         files: fakeFiles({ remove: removeWorkspacePath }),
     });
     const app = createApp(svc);
-    return { workspace, historyRoot, pinned, probe, serviceProcesses, svc, app, client: clientFor(app) };
+    // Where the checkout is, in the workspace and in a conversation's own copy of it.
+    const checkout = join(workspace.root, "extensions", "maintenance");
+    const ownOf = (conversation: string): string => join(worktreesRootOf(historyRoot), conversation, "extensions", "maintenance");
+    const dev = async () => (await readExtensionDev(workspace.root))[ID];
+    return { workspace, pinned, probe, checkout, ownOf, dev, serviceProcesses, svc, app, client: clientFor(app) };
 };
 
 test("dev mode is reachable by the agent token the CLI carries", () => {
@@ -132,9 +134,8 @@ test("dev mode is reachable by the agent token the CLI carries", () => {
 });
 
 test("pointing an install at its checkout by name finds it by address, serves it, and the way back restores the pinned copy", async () => {
-    const { workspace, pinned, probe, serviceProcesses, app, client } = await setup();
-    const checkout = join(workspace.root, "extensions", "maintenance");
-    await checkoutAt(checkout);
+    const { pinned, probe, checkout, dev, serviceProcesses, app, client } = await setup();
+    checkoutAt(checkout);
 
     const pinnedBundle = await app.request(`/extensions/${ID}/bundle`);
     expect(pinnedBundle.headers.get("etag")).toBe(PINNED_HEAD.slice(0, 7));
@@ -145,7 +146,7 @@ test("pointing an install at its checkout by name finds it by address, serves it
         name: "intentic.maintenance",
         dev: { path: "extensions/maintenance", uncommitted: 2, revision: expect.stringMatching(/^[0-9a-f]{12}$/) },
     });
-    expect((await readExtensionDev(workspace.root))[ID]).toMatchObject({ path: checkout });
+    expect(await dev()).toMatchObject({ path: checkout });
 
     // The row keeps naming the pinned commit, beside where it actually runs from.
     const row = (await client.extensions.list()).extensions.find((extension) => extension.id === ID);
@@ -165,7 +166,7 @@ test("pointing an install at its checkout by name finds it by address, serves it
     expect(serviceProcesses.started).toContainEqual({ key: probe, cwd: checkout });
 
     expect(await client.extensions.devClear({ id: "intentic.maintenance" })).toEqual({ id: ID, name: "intentic.maintenance", cleared: true });
-    expect(await readExtensionDev(workspace.root)).toEqual({});
+    expect(await dev()).toBeUndefined();
     expect((await client.extensions.list()).extensions.find((extension) => extension.id === ID)?.dev).toBeUndefined();
     const back = await app.request(`/extensions/${ID}/bundle`);
     expect(await back.text()).toContain("// pinned");
@@ -176,19 +177,19 @@ test("pointing an install at its checkout by name finds it by address, serves it
 });
 
 test("from an isolated conversation, its own copy of the checkout is the one run", async () => {
-    const { workspace, historyRoot, app } = await setup();
-    await checkoutAt(join(workspace.root, "extensions", "maintenance"));
-    const own = join(worktreesRootOf(historyRoot), "conv-1", "extensions", "maintenance");
-    await checkoutAt(own);
+    const { checkout, ownOf, dev, app } = await setup();
+    checkoutAt(checkout);
+    const own = ownOf("conv-1");
+    checkoutAt(own);
     const client = clientAs(app, "conv-1");
 
     expect((await client.extensions.devSet({ id: "maintenance" })).dev).toMatchObject({ path: "extensions/maintenance", conversation: "conv-1" });
-    expect((await readExtensionDev(workspace.root))[ID]).toMatchObject({ path: own, conversation: "conv-1" });
+    expect(await dev()).toMatchObject({ path: own, conversation: "conv-1" });
 
     // A /work path from that conversation's shell names its own copy too.
-    await clientAs(app, "conv-1").extensions.devClear({ id: ID });
-    await client.extensions.devSet({ id: ID, path: join(workspace.root, "extensions", "maintenance") });
-    expect((await readExtensionDev(workspace.root))[ID]?.path).toBe(own);
+    await client.extensions.devClear({ id: ID });
+    await client.extensions.devSet({ id: ID, path: checkout });
+    expect((await dev())?.path).toBe(own);
 
     const listed = await client.extensions.devList();
     expect(listed.extensions).toEqual([
@@ -203,27 +204,17 @@ test("from an isolated conversation, its own copy of the checkout is the one run
 });
 
 test("a conversation that holds an install's dev checkout is not replaced, reloaded or cleared by another", async () => {
-    const { workspace, historyRoot, app, client } = await setup();
-    const ownA = join(worktreesRootOf(historyRoot), "conv-a", "extensions", "maintenance");
-    const ownB = join(worktreesRootOf(historyRoot), "conv-b", "extensions", "maintenance");
-    await checkoutAt(ownA);
-    await checkoutAt(ownB);
+    const { ownOf, dev, app, client } = await setup();
+    checkoutAt(ownOf("conv-a"));
+    checkoutAt(ownOf("conv-b"));
     const a = clientAs(app, "conv-a");
     const b = clientAs(app, "conv-b");
     await a.extensions.devSet({ id: ID });
 
     for (const attempt of [() => b.extensions.devSet({ id: ID }), () => b.extensions.devReload({ id: ID }), () => b.extensions.devClear({ id: ID })]) {
-        await attempt().then(
-            () => {
-                throw new Error("another conversation changed a checkout it does not hold");
-            },
-            (error: Error & { code?: string }) => {
-                expect(error.code).toBe("PRECONDITION_FAILED");
-                expect(error.message).toContain("conv-a");
-            },
-        );
+        expect(await refusalOf(attempt())).toEqual({ code: "PRECONDITION_FAILED", message: expect.stringContaining("conv-a") });
     }
-    expect((await readExtensionDev(workspace.root))[ID]).toMatchObject({ path: ownA, conversation: "conv-a" });
+    expect(await dev()).toMatchObject({ path: ownOf("conv-a"), conversation: "conv-a" });
 
     // The holder moves it freely; the owner (no conversation behind the call) can always let go; then it is free to take.
     await a.extensions.devReload({ id: ID });
@@ -233,49 +224,42 @@ test("a conversation that holds an install's dev checkout is not replaced, reloa
 
 test("with no checkout of its source, it refuses and says what to clone where", async () => {
     const { client } = await setup();
-    expect(await errorCode(client.extensions.devSet({ id: "maintenance" }))).toBe("PRECONDITION_FAILED");
-    await client.extensions.devSet({ id: "maintenance" }).catch((error: Error) => {
-        expect(error.message).toContain(`git clone ${URL} extensions/maintenance`);
+    expect(await refusalOf(client.extensions.devSet({ id: "maintenance" }))).toEqual({
+        code: "PRECONDITION_FAILED",
+        message: expect.stringContaining(`git clone ${URL} extensions/maintenance`),
     });
     expect((await client.extensions.devList()).extensions[0]).toEqual({ id: ID, name: "intentic.maintenance", commit: PINNED_HEAD });
 });
 
 test("a checkout that is no stand-in is refused; one that only needs building is written and held", async () => {
-    const { workspace, client } = await setup();
+    const { workspace, checkout, dev, client } = await setup();
     const other = join(workspace.root, "extensions", "other");
-    await checkoutAt(other, { ...MANIFEST, publisher: "acme", name: "other" });
-    await client.extensions.devSet({ id: ID, path: other }).then(
-        () => {
-            throw new Error("a checkout of another extension was accepted");
-        },
-        (error: Error & { code?: string }) => {
-            expect(error.code).toBe("PRECONDITION_FAILED");
-            expect(error.message).toBe("extensions/other holds acme.other, not intentic.maintenance, so it keeps running its pinned version");
-        },
-    );
-    expect(await readExtensionDev(workspace.root)).toEqual({});
+    checkoutAt(other, { ...MANIFEST, publisher: "acme", name: "other" });
+    expect(await refusalOf(client.extensions.devSet({ id: ID, path: other }))).toEqual({
+        code: "PRECONDITION_FAILED",
+        message: "extensions/other holds acme.other, not intentic.maintenance, so it keeps running its pinned version",
+    });
+    expect(await dev()).toBeUndefined();
 
-    const unbuilt = join(workspace.root, "extensions", "maintenance");
-    await checkoutAt(unbuilt, MANIFEST, null);
+    checkoutAt(checkout, MANIFEST, null);
     const held = await client.extensions.devSet({ id: ID, path: "extensions/maintenance" });
     expect(held.dev.held).toContain("is not built yet");
     expect(held.dev.revision).toBeUndefined();
 
     // Built, then reloaded: the hold lifts, and the reload is stamped so an open app re-reads the list.
-    await writeFile(join(unbuilt, "dist", "extension.js"), "export const activate = () => {};");
+    writeExtension(checkout, MANIFEST, { "dist/extension.js": "export const activate = () => {};" });
     const reloaded = await client.extensions.devReload({ id: "maintenance" });
     expect(reloaded.dev.held).toBeUndefined();
     expect(reloaded.dev.revision).toMatch(/^[0-9a-f]{12}$/);
-    expect((await readExtensionDev(workspace.root))[ID]?.reloadedAt).toEqual(expect.any(String));
+    expect((await dev())?.reloadedAt).toEqual(expect.any(String));
 });
 
 test("reload restarts what runs from the checkout, and is refused for an install running its pinned version", async () => {
-    const { workspace, probe, serviceProcesses, client } = await setup();
+    const { probe, checkout, serviceProcesses, client } = await setup();
     expect(await errorCode(client.extensions.devReload({ id: ID }))).toBe("PRECONDITION_FAILED");
     expect(await errorCode(client.extensions.devSet({ id: "intentic.discord" }))).toBe("NOT_FOUND");
 
-    const checkout = join(workspace.root, "extensions", "maintenance");
-    await checkoutAt(checkout);
+    checkoutAt(checkout);
     await client.extensions.devSet({ id: ID });
     expect(serviceProcesses.started).toEqual([{ key: probe, cwd: checkout }]);
     await client.extensions.devReload({ id: ID });
@@ -288,9 +272,8 @@ test("reload restarts what runs from the checkout, and is refused for an install
 });
 
 test("removing an install in dev mode deletes the pinned copy and the pointer, never the checkout", async () => {
-    const { workspace, pinned, svc, client } = await setup();
-    const checkout = join(workspace.root, "extensions", "maintenance");
-    await checkoutAt(checkout);
+    const { pinned, checkout, dev, svc, client } = await setup();
+    checkoutAt(checkout);
     await client.extensions.devSet({ id: ID });
 
     const plan = await client.extensions.removalPlan({ id: ID });
@@ -306,5 +289,5 @@ test("removing an install in dev mode deletes the pinned copy and the pointer, n
     expect(await svc.capabilities.list()).toEqual([]);
     await expect(readFile(join(pinned, "intentic-extension.json"), "utf8")).rejects.toThrow();
     expect(JSON.parse(await readFile(join(checkout, "intentic-extension.json"), "utf8"))).toMatchObject({ name: "maintenance" });
-    expect(await readExtensionDev(workspace.root)).toEqual({});
+    expect(await dev()).toBeUndefined();
 });

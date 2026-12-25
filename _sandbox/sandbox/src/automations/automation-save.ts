@@ -202,9 +202,10 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
     // catalogue the composer draws from.
     // A source with no event types narrows to none, so the provider is checked first and the event type only
     // when one was named.
+    const catalog = await automationCatalog(services);
     if (automation.trigger.kind === "listener") {
         const { provider, eventType } = automation.trigger;
-        const events = triggerSourceEvents(await automationCatalog(services)).get(provider);
+        const events = triggerSourceEvents(catalog).get(provider);
         if (events === undefined) {
             throw new ORPCError("BAD_REQUEST", {
                 message: `unknown listener provider "${provider}", install the extension that declares it`,
@@ -214,8 +215,8 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
             throw new ORPCError("BAD_REQUEST", { message: `provider "${provider}" has no event type "${eventType}"` });
         }
     }
-    refuseMisplacedSenders(automation, await automationCatalog(services));
-    refuseUnanswerable(automation, await automationCatalog(services));
+    refuseMisplacedSenders(automation, catalog);
+    refuseUnanswerable(automation, catalog);
 };
 
 // Saves an automation already checked, and brings into being what it needs: its door's credential, the Visitor chat's

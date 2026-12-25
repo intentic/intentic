@@ -148,10 +148,11 @@ const adoptMessagesInto =
 export const createArrivals = (services: Services): Arrivals => {
     let pending: Held | undefined;
 
-    // Drops the previous hold before the next is held; a spool is a file, so this and `plan` are async.
-    const release = async (): Promise<boolean> => {
+    // Puts `next` in the one hold and drops what it replaces, answering whether there was any; a spool is a file, so
+    // this and `plan` are async.
+    const replace = async (next: Held | undefined): Promise<boolean> => {
         const held = pending;
-        pending = undefined;
+        pending = next;
         if (held?.kind === "bundle") {
             await dropSpool(held.held.spool);
         }
@@ -204,10 +205,11 @@ export const createArrivals = (services: Services): Arrivals => {
     };
 
     const hold = async (make: (token: string) => Held | Promise<Held>): Promise<ArrivalPlan> => {
-        await release();
+        await replace(undefined);
         const token = randomUUID();
         const held = await make(token);
-        pending = held;
+        // Not empty by now when another file was read meanwhile: the later one stands, and the other's spool goes.
+        await replace(held);
         return { token, ...(await describe(held)) };
     };
 
@@ -263,6 +265,6 @@ export const createArrivals = (services: Services): Arrivals => {
                 services.history.notifyUserWrite();
             }
         },
-        abandon: release,
+        abandon: () => replace(undefined),
     };
 };

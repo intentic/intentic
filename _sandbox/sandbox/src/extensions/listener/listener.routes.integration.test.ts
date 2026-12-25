@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentOrigin } from "@intentic/sandbox-contract/schemas/agent";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
@@ -50,8 +49,9 @@ const GRANTS: Readonly<Record<string, ExtensionGrant>> = {
 // The listener routes touch automations/heldWakes/capabilities/activity/workspace/logger; `unstubbed` keeps the
 // fake that small. The dispatch route drives fireAutomation, so heldWakes + a payload-guard-free automation are enough.
 // The shipped _extensions tree (testConfig) is what says which extension contributes the discord card.
-const fakeServices = (root: string, appends: ActivityEvent[] = [], config = testConfig): Services =>
-    unstubbed<Services>("services", {
+const fakeServices = (config = testConfig): Services => {
+    const root = mkdtempSync(join(tmpdir(), "listen-route-"));
+    return unstubbed<Services>("services", {
         // Heard by nobody: what reacts to a wake's settled run is composition's to subscribe.
         events: createDomainEvents(() => {}),
         // Real actors under a wake's detached run (turn-runs.ts): the archived check, and the run it holds while live.
@@ -71,10 +71,11 @@ const fakeServices = (root: string, appends: ActivityEvent[] = [], config = test
         senders: fileSendersStore(join(root, "senders.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: unstubbed<Services["activity"]>("activity", { append: async (e) => void appends.push(e as ActivityEvent), list: async () => [] }),
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         logger: unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} }),
     });
+};
 
 const fakeWake = (prompts: string[], events: AgentEvent[] = [{ kind: "done" }]): TurnStarter["stream"] =>
     async function* (input) {
@@ -116,61 +117,16 @@ const postJson = (app: Hono, path: string, body: unknown, token = "discord-token
 const getState = (app: Hono, provider: string, token?: string) =>
     app.request(`/listeners/${provider}/state`, { headers: token === undefined ? {} : { "x-intentic-extension": token } });
 
-test("state returns the provider's enabled listener automations and its connector configs (secrets included)", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
-    await services.automations.upsert(listenerAutomation("st-live"));
-    await services.automations.upsert(listenerAutomation("st-off", { enabled: false }));
-    await services.automations.upsert(automationConfig("st-cron", { prompt: "p" }));
-    await services.capabilities.upsert({ id: "discord", kind: "cli", config: { provider: "discord", botToken: "SECRET" } });
-    const res = await getState(appFor(services, fakeWake([])), "discord", "discord-token");
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { automations: Automation[]; connectors: Array<{ id: string; config: unknown }> };
-    expect(body.automations.map((automation) => automation.id)).toEqual(["st-live"]);
-    // The gateway needs the bot token to connect: /state hands it the full config (to its own extension's token only).
-    expect(body.connectors).toEqual([{ id: "discord", config: { provider: "discord", botToken: "SECRET" } }]);
-});
-
-test("dispatch?stream=1 holds an ndjson turn-stream, framing deltas + end per matched automation", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
-    await services.automations.upsert(listenerAutomation("s-live"));
-    const prompts: string[] = [];
-    const app = appFor(services, fakeWake(prompts, [{ kind: "delta", text: "Hel" }, { kind: "delta", text: "lo" }, { kind: "done" }]));
-    const res = await postJson(app, "/listeners/discord/dispatch?stream=1", message({ id: "s1", mentioned: true }));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("application/x-ndjson");
-    const frames = (await res.text())
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line));
-    expect(frames).toContainEqual({ automationId: "s-live", delta: "Hel" });
-    expect(frames).toContainEqual({ automationId: "s-live", delta: "lo" });
-    expect(frames).toContainEqual({ automationId: "s-live", end: true });
-    expect(prompts[0]).toContain("wake:s-live");
-});
-
-test("dispatch (no stream) wakes the matching automation and returns ok", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
-    await services.automations.upsert(listenerAutomation("d-plain"));
-    const prompts: string[] = [];
-    const app = appFor(services, fakeWake(prompts));
-    const res = await postJson(app, "/listeners/discord/dispatch", message({ id: "d1" }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-    await waitFor(async () => expect((await services.automations.get("d-plain"))?.runs).toHaveLength(1), SETTLES);
-    expect(prompts[0]).toContain("wake:d-plain");
-});
-
-test("a message whose provider mismatches the route path is rejected", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
-    const res = await postJson(appFor(services, fakeWake([])), "/listeners/discord/dispatch", message({ provider: "slack" }));
-    expect(res.status).toBe(400);
+test("a message whose provider is not the route's, or that is no message, is refused", async () => {
+    const app = appFor(fakeServices(), fakeWake([]));
+    expect((await postJson(app, "/listeners/discord/dispatch", message({ provider: "slack" }))).status).toBe(400);
+    expect((await postJson(app, "/listeners/discord/dispatch", { nonsense: true })).status).toBe(400);
 });
 
 // A chunked body declares no length, so the old header check let it through to be read whole. This one never ends: only
 // a read that counts what arrives can answer it, and it must stop pulling soon after the cap.
 test("dispatch refuses an oversized chunked body with 413, reading little past the cap", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     const prompts: string[] = [];
     let pulled = 0;
     const body = new ReadableStream<Uint8Array>({
@@ -192,7 +148,7 @@ test("dispatch refuses an oversized chunked body with 413, reading little past t
 });
 
 test("failure records an error run on the provider's listener automations", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("f-live"));
     const res = await postJson(appFor(services, fakeWake([])), "/listeners/discord/failure", { detail: "Discord rejected the bot token" });
     expect(res.status).toBe(200);
@@ -200,7 +156,7 @@ test("failure records an error run on the provider's listener automations", asyn
 });
 
 test("status ingests the gateway snapshot for the activity probe to read, and refuses a malformed one", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     const app = appFor(services, fakeWake([]));
     const snapshot = {
         connections: [{ capabilityId: "discord", provider: "discord", gateway: "ready" }],
@@ -216,7 +172,7 @@ test("status ingests the gateway snapshot for the activity probe to read, and re
 // at all (whatever its globs say), or an impostor declaring discord's listener while the shipped discord extension owns
 // it, is refused before anything is read or written.
 test("every listener route refuses a caller that is not this provider's own extension", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("rf-live"));
     await services.capabilities.upsert({ id: "discord", kind: "cli", config: { provider: "discord", botToken: "SECRET" } });
     const prompts: string[] = [];
@@ -237,17 +193,23 @@ test("every listener route refuses a caller that is not this provider's own exte
     expect((await services.automations.list()).find((automation) => automation.id === "rf-live")?.runs).toEqual([]);
 });
 
-// Owning a provider's listener is not owning its cards either: the connectors /state returns are the ones whose cli
-// contribution the calling extension itself declares, so a declarer that is not the card's extension is handed none.
-test("state hands an extension only the connectors of cards it contributes", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
-    await services.automations.upsert(listenerAutomation("own-live"));
-    await services.capabilities.upsert({ id: "discord", kind: "cli", config: { provider: "discord", botToken: "SECRET" } });
+// The gateway needs the bot token to connect, so /state hands it whole, but only for the cards the calling extension
+// itself contributes: owning a provider's listener is not owning its cards either.
+test("state answers the provider's enabled listener automations, and the connectors of cards its caller contributes, secrets included", async () => {
+    const services = fakeServices();
+    await services.automations.upsert(listenerAutomation("st-live"));
+    await services.automations.upsert(listenerAutomation("st-off", { enabled: false }));
+    await services.automations.upsert(listenerAutomation("st-slack", { trigger: { kind: "listener", provider: "slack" } }));
+    await services.automations.upsert(automationConfig("st-cron", { prompt: "p" }));
+    const discord = { id: "discord", kind: "cli" as const, config: { provider: "discord", botToken: "SECRET" } };
+    for (const capability of [discord, { id: "pg", kind: "cli" as const, config: { provider: "postgres", url: "u" } }, { id: "reddit", kind: "browser" as const, config: { platform: "reddit" } }]) {
+        await services.capabilities.upsert(capability);
+    }
+    expect(await (await getState(appFor(services, fakeWake([])), "discord", "discord-token")).json()).toEqual({
+        automations: [expect.objectContaining({ id: "st-live" })],
+        connectors: [{ id: discord.id, config: discord.config }],
+    });
     expect((await listenerStateOf(services, "discord", "evil.discord-lookalike")).connectors).toEqual([]);
-    const own = await getState(appFor(services, fakeWake([])), "discord", "discord-token");
-    expect(((await own.json()) as { connectors: unknown[] }).connectors).toEqual([
-        { id: "discord", config: { provider: "discord", botToken: "SECRET" } },
-    ]);
 });
 
 // A streamed dispatch's frames, one per ndjson line.
@@ -260,7 +222,7 @@ const framesOf = async (res: Response): Promise<ListenerDispatchFrame[]> => {
 // What a channel shows while its turn works: the conversation it opened, each step, the checklist, and the turn's own
 // words only, a subagent's narration staying in the conversation.
 test("dispatch?stream=1 frames the turn's progress and only the turn's own words", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("p-live"));
     const events: AgentEvent[] = [
         { kind: "tool_call", id: "t1", name: "Read", category: "read", status: "in_progress", target: "src/a.ts" },
@@ -272,7 +234,11 @@ test("dispatch?stream=1 frames the turn's progress and only the turn's own words
         { kind: "delta", text: "Fixed." },
         { kind: "done" },
     ];
-    const frames = await framesOf(await postJson(appFor(services, fakeWake([], events)), "/listeners/discord/dispatch?stream=1", message({ id: "p1", mentioned: true })));
+    const prompts: string[] = [];
+    const answered = await postJson(appFor(services, fakeWake(prompts, events)), "/listeners/discord/dispatch?stream=1", message({ id: "p1", mentioned: true }));
+    expect(answered.headers.get("content-type")).toContain("application/x-ndjson");
+    const frames = await framesOf(answered);
+    expect(prompts[0]).toContain("wake:p-live");
     expect(frames.find((frame) => frame.opened !== undefined)?.opened?.conversationId).toEqual(expect.any(String));
     expect(frames).toContainEqual({ automationId: "p-live", step: { id: "t1", tool: "Read", kind: "read", status: "running", target: "src/a.ts" } });
     expect(frames).toContainEqual({ automationId: "p-live", step: { id: "t1", tool: "Read", kind: "read", status: "done", target: "src/a.ts" } });
@@ -286,7 +252,7 @@ test("dispatch?stream=1 frames the turn's progress and only the turn's own words
 });
 
 test("a wake held for a person's approval tells the channel so, rather than going quiet", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("h-live", { requireApproval: true }));
     const prompts: string[] = [];
     const frames = await framesOf(await postJson(appFor(services, fakeWake(prompts)), "/listeners/discord/dispatch?stream=1", message({ id: "h1", mentioned: true })));
@@ -299,7 +265,7 @@ test("a wake held for a person's approval tells the channel so, rather than goin
 });
 
 test("a message naming its automation wakes that one alone, still held to its filters", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("intake-a"));
     await services.automations.upsert(listenerAutomation("intake-b"));
     const app = appFor(services, fakeWake([]));
@@ -338,7 +304,7 @@ const stopApp = (services: Services, origin: AgentOrigin | undefined, stopped: s
 };
 
 test("stop lets a person the automation answers stop its turn, and refuses anyone it holds or ignores", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(
         listenerAutomation("stop-live", { senders: { rules: [{ ids: ["u-mark"] }, { ids: ["u-guest"], requireApproval: true }], others: "ignore" } }),
     );
@@ -353,7 +319,7 @@ test("stop lets a person the automation answers stop its turn, and refuses anyon
 });
 
 test("stop refuses a conversation another provider's channel started, or none at all", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("stop-elsewhere"));
     const stopped: string[] = [];
     const slackOrigin = { automationId: "stop-elsewhere", provider: "slack", channelId: "c1" };
@@ -369,7 +335,7 @@ test("stop refuses a conversation another provider's channel started, or none at
 // A gateway retries a message until the daemon admits it, naming it by one key: a retry whose first try was admitted
 // (its answer lost on the way back) must not wake the automation a second time.
 test("a dispatch retried under the same key is admitted once", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("k-once"));
     const prompts: string[] = [];
     const app = appFor(services, fakeWake(prompts));
@@ -379,15 +345,15 @@ test("a dispatch retried under the same key is admitted once", async () => {
             headers: { "content-type": "application/json", "x-intentic-extension": "discord-token", [LISTENER_DISPATCH_KEY_HEADER]: key },
             body: JSON.stringify(message({ id: "k1", content: "only-once-please" })),
         });
-    expect((await retried("key-1")).status).toBe(200);
-    expect((await retried("key-1")).status).toBe(200);
+    expect(await (await retried("key-1")).json()).toEqual({ ok: true });
+    expect(await (await retried("key-1")).json()).toEqual({ ok: true });
     await waitFor(async () => expect((await services.automations.get("k-once"))?.runs).toHaveLength(1), SETTLES);
     expect(prompts.join("\n").split("only-once-please")).toHaveLength(2);
 });
 
 // The stream's status is the gateway's word that the message is safe: it may stop keeping its own copy then.
 test("a streamed dispatch answers only once the message is in the daemon's durable inbox", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("k-stream"));
     // The history volume is the shared test config's, so the message is told apart from other runs' by its own id.
     const id = `k2-${randomUUID()}`;
@@ -400,7 +366,7 @@ test("a streamed dispatch answers only once the message is in the daemon's durab
 
 // A message whose live stream died with the gateway, replayed plain: its answer is owed to its thread, as a held wake's.
 test("a replayed dispatch asking for a channel answer owes the turn's words to the message's thread", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")));
+    const services = fakeServices();
     await services.automations.upsert(listenerAutomation("k-replay"));
     // Told apart from other runs' replies on the shared test history by its own words.
     const answer = `late answer ${randomUUID()}`;
@@ -429,7 +395,7 @@ const withVisitorChat = (): typeof testConfig => {
 };
 
 test("identity answers only the owner of a listener strangers reach, and a token that does not verify is a 401", async () => {
-    const app = appFor(fakeServices(mkdtempSync(join(tmpdir(), "listen-route-")), [], withVisitorChat()), fakeWake([]));
+    const app = appFor(fakeServices(withVisitorChat()), fakeWake([]));
     const ask = { kind: "google", clientId: "site-client", idToken: "not-a-jwt" };
     expect((await postJson(app, "/listeners/discord/identity", ask)).status).toBe(403);
     expect((await postJson(app, "/listeners/webchat/identity", ask, "discord-token")).status).toBe(403);

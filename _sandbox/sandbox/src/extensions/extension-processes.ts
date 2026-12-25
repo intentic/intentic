@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
-import { declaredReachOf, type ProcessContribution } from "@intentic/extension-manifest";
+import { declaredReachOf, type ExtensionManifest, type ProcessContribution } from "@intentic/extension-manifest";
 import { EXTENSION_PROCESS_ENV } from "@intentic/sandbox-contract/extension-protocol";
 import type { Services } from "../composition.js";
 import { extensionRuntimeAbsent } from "../capabilities/extension-inventory/extension-readiness.js";
@@ -39,6 +39,29 @@ export const startExtensionProcess = async (services: Services, extension: Insta
     });
 };
 
+const processesOf = (manifest: ExtensionManifest | undefined): readonly ProcessContribution[] => manifest?.contributes?.processes ?? [];
+
+// Every declared process of one install, running or not: stopping a key nothing holds is a no-op.
+export const stopExtensionProcesses = (services: Pick<Services, "serviceProcesses">, id: string, manifest: ExtensionManifest | undefined): void => {
+    for (const process of processesOf(manifest)) {
+        services.serviceProcesses.stop(extensionProcessKey(id, process.name));
+    }
+};
+
+// The keys these extensions declare. The dashed ids make a bare prefix match ambiguous, so one of these is spared where
+// what an extension no longer declares is stopped by its prefix.
+const claimedBy = (extensions: readonly InstalledExtension[]): ReadonlySet<string> =>
+    new Set(extensions.flatMap(({ id, manifest }) => processesOf(manifest).map((process) => extensionProcessKey(id, process.name))));
+
+const stopUnclaimed = (services: Services, ids: readonly string[], claimed: ReadonlySet<string>): void => {
+    const prefixes = ids.map((id) => extensionProcessKey(id, ""));
+    for (const { key } of services.serviceProcesses.list()) {
+        if (!claimed.has(key) && prefixes.some((prefix) => key.startsWith(prefix))) {
+            services.serviceProcesses.stop(key);
+        }
+    }
+};
+
 // Combines both halves of the spawn gate: runtime presence, and, for a listener extension, its provider being wanted.
 // Also used in reverse by the health watch: a process not running is only suspicious if this gate would start it.
 export const processesDesired = async (services: Services, extension: InstalledExtension): Promise<boolean> => {
@@ -64,10 +87,8 @@ export const startAutoStartProcesses = async (services: Services, extension: Ins
     if (!(await processesDesired(services, extension))) {
         return;
     }
-    for (const process of extension.manifest.contributes?.processes ?? []) {
-        if (process.autoStart === true) {
-            await startExtensionProcess(services, extension, process);
-        }
+    for (const process of processesOf(extension.manifest).filter(({ autoStart }) => autoStart === true)) {
+        await startExtensionProcess(services, extension, process);
     }
 };
 
@@ -98,15 +119,11 @@ const pokeListenerGateway = async (services: Services, key: string): Promise<voi
 export const reconcileListenerProcesses = async (services: Services): Promise<void> => {
     try {
         for (const extension of await enabledExtensions(services)) {
-            const listener = extension.manifest.contributes?.listener;
-            if (listener === undefined) {
+            if (extension.manifest.contributes?.listener === undefined) {
                 continue;
             }
             const desired = await processesDesired(services, extension);
-            for (const process of extension.manifest.contributes?.processes ?? []) {
-                if (process.autoStart !== true) {
-                    continue;
-                }
+            for (const process of processesOf(extension.manifest).filter(({ autoStart }) => autoStart === true)) {
                 const key = extensionProcessKey(extension.id, process.name);
                 if (desired) {
                     await startExtensionProcess(services, extension, process);
@@ -144,25 +161,14 @@ const pendingTurns = keyedLock<"pending">();
 export const whilePendingSettles = <T>(task: () => Promise<T>): Promise<T> => pendingTurns("pending", task);
 
 // Stops whatever a workspace extension left running once it waits for approval again, including a process it has
-// since renamed. A key another extension declares is spared: the dashed ids make a bare prefix match ambiguous.
+// since renamed.
 export const stopPendingExtensionProcesses = (services: Services): Promise<void> => whilePendingSettles(() => stopPending(services));
 
 const stopPending = async (services: Services): Promise<void> => {
     try {
         const inventory = await extensionInventory(services);
-        if (inventory.pending.length === 0) {
-            return;
-        }
-        const prefixes = inventory.pending.map((extension) => extensionProcessKey(extension.id, ""));
-        const claimed = new Set(
-            inventory.extensions.flatMap((extension) =>
-                (extension.manifest.contributes?.processes ?? []).map((process) => extensionProcessKey(extension.id, process.name)),
-            ),
-        );
-        for (const service of services.serviceProcesses.list()) {
-            if (!claimed.has(service.key) && prefixes.some((prefix) => service.key.startsWith(prefix))) {
-                services.serviceProcesses.stop(service.key);
-            }
+        if (inventory.pending.length > 0) {
+            stopUnclaimed(services, inventory.pending.map(({ id }) => id), claimedBy(inventory.extensions));
         }
     } catch (error) {
         services.logger.warn({ err: error }, "stopping pending extensions' processes failed");
@@ -172,7 +178,7 @@ const stopPending = async (services: Services): Promise<void> => {
 // Moves what installs have running onto the directory each runs from now: dev mode pointed one at its source checkout,
 // or back at the pinned copy. Idempotent, so the route that made the switch and the watcher that saw the pointer file
 // change can both call it: a process already where it belongs is left alone. One the extension no longer declares (a
-// checkout that renamed it) is stopped, sparing a key another extension declares, as above. `restart` names installs
+// checkout that renamed it) is stopped. `restart` names installs
 // whose running processes restart even in place (a rebuild), and `autoStart` those whose autoStart processes come up
 // too; the watcher passes neither, so a process the owner stopped stays stopped.
 export const followExtensionDirs = async (
@@ -181,13 +187,9 @@ export const followExtensionDirs = async (
 ): Promise<void> => {
     try {
         const inventory = await extensionInventory(services);
-        const claimed = new Set(
-            [...inventory.extensions, ...inventory.pending].flatMap((extension) =>
-                (extension.manifest.contributes?.processes ?? []).map((process) => extensionProcessKey(extension.id, process.name)),
-            ),
-        );
+        const claimed = claimedBy([...inventory.extensions, ...inventory.pending]);
         for (const extension of inventory.extensions.filter((candidate) => candidate.source === "installed")) {
-            stopUndeclared(services, extension, claimed);
+            stopUnclaimed(services, [extension.id], claimed);
             await moveProcesses(services, extension, options.restart?.has(extension.id) === true);
             if (extension.enabled && options.autoStart?.has(extension.id) === true) {
                 await startAutoStartProcesses(services, extension);
@@ -198,20 +200,10 @@ export const followExtensionDirs = async (
     }
 };
 
-// A running process of this install that no enumerated extension declares any more.
-const stopUndeclared = (services: Services, extension: InstalledExtension, claimed: ReadonlySet<string>): void => {
-    const prefix = extensionProcessKey(extension.id, "");
-    for (const service of services.serviceProcesses.list()) {
-        if (service.key.startsWith(prefix) && !claimed.has(service.key)) {
-            services.serviceProcesses.stop(service.key);
-        }
-    }
-};
-
 // Restarts each running declared process that was started somewhere else than its directory now, or every running one
 // when `restart`; one the switch would not start again stays stopped.
 const moveProcesses = async (services: Services, extension: InstalledExtension, restart: boolean): Promise<void> => {
-    for (const process of extension.manifest.contributes?.processes ?? []) {
+    for (const process of processesOf(extension.manifest)) {
         const key = extensionProcessKey(extension.id, process.name);
         const status = services.serviceProcesses.statusOf(key);
         const inPlace = status?.cwd === processCwd(extension, process);
@@ -230,7 +222,7 @@ const moveProcesses = async (services: Services, extension: InstalledExtension, 
 export const extensionProcessIndex = async (services: ExtensionHost): Promise<Map<string, { extensionId: string; processName: string }>> => {
     const index = new Map<string, { extensionId: string; processName: string }>();
     for (const extension of await cachedInstalledExtensions(services)) {
-        for (const process of extension.manifest.contributes?.processes ?? []) {
+        for (const process of processesOf(extension.manifest)) {
             index.set(extensionProcessKey(extension.id, process.name), { extensionId: extension.id, processName: process.name });
         }
     }

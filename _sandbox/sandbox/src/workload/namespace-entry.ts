@@ -21,26 +21,24 @@ export interface AgentDomainEntry {
 // This object is an in-process capability, not a wire shape. Its identity is the generation: a serialized object or a
 // reused numeric PID cannot recreate it. Only this module mints one; the WeakMap checks issuance and retirement.
 export interface NamespaceEntryReference { readonly pid: number }
-type EntryState = { readonly reference: NamespaceEntryReference; active: boolean } & (
+type Entered =
     | { readonly kind: "domain"; readonly entry: AgentDomainEntry }
     | { readonly kind: "sandbox"; readonly entry: SandboxEntry }
-    | { readonly kind: "mount" }
-);
-type DomainState = Extract<EntryState, { readonly kind: "domain" }>;
-type SandboxState = Extract<EntryState, { readonly kind: "sandbox" }>;
-type MountState = Extract<EntryState, { readonly kind: "mount" }>;
+    | { readonly kind: "mount" };
+type EntryState = { readonly reference: NamespaceEntryReference; active: boolean } & Entered;
 const issued = new WeakMap<NamespaceEntryReference, EntryState>();
-const domains = new Map<number, DomainState>();
-const sandboxes = new Map<number, SandboxState>();
-const mounts = new Map<number, MountState>();
+// The live entry on each PID.
+const entries = new Map<number, EntryState>();
 const retiredDomains = new Set<number>();
 
-const referenceFor = (pid: number): NamespaceEntryReference => {
+const register = (pid: number, entered: Entered): NamespaceEntryReference => {
     if (!Number.isSafeInteger(pid) || pid <= 0) { throw new Error("namespace anchor must be a positive integer PID"); }
-    if (domains.has(pid) || sandboxes.has(pid) || mounts.has(pid)) {
-        throw new Error(`namespace anchor ${String(pid)} is already registered`);
-    }
-    return Object.freeze({ pid });
+    if (entries.has(pid)) { throw new Error(`namespace anchor ${String(pid)} is already registered`); }
+    const reference = Object.freeze({ pid });
+    const state: EntryState = { reference, active: true, ...entered };
+    issued.set(reference, state);
+    entries.set(pid, state);
+    return reference;
 };
 const checkedReference = (reference: NamespaceEntryReference): EntryState => {
     const state = issued.get(reference);
@@ -48,62 +46,33 @@ const checkedReference = (reference: NamespaceEntryReference): EntryState => {
     return state;
 };
 
-export const registerAgentDomainEntry = (anchorPid: number, entry: AgentDomainEntry): NamespaceEntryReference => {
-    const reference = referenceFor(anchorPid);
-    const state: DomainState = { reference, active: true, kind: "domain", entry: Object.freeze({ ...entry }) };
-    issued.set(reference, state);
-    domains.set(anchorPid, state);
-    return reference;
-};
-export const forgetAgentDomainEntry = (anchorPid: number): void => {
-    const state = domains.get(anchorPid);
-    if (state !== undefined) { state.active = false; }
-    domains.delete(anchorPid);
-    retiredDomains.add(anchorPid);
-};
-export const isAgentDomainEntry = (anchorPid: number): boolean => domains.has(anchorPid);
+export const registerAgentDomainEntry = (anchorPid: number, entry: AgentDomainEntry): NamespaceEntryReference =>
+    register(anchorPid, { kind: "domain", entry: Object.freeze({ ...entry }) });
 
-export const registerSandboxEntry = (anchorPid: number, entry: SandboxEntry): NamespaceEntryReference => {
-    const reference = referenceFor(anchorPid);
-    const state: SandboxState = { reference, active: true, kind: "sandbox", entry: Object.freeze({ ...entry }) };
-    issued.set(reference, state);
-    sandboxes.set(anchorPid, state);
-    return reference;
-};
-export const forgetSandboxEntry = (anchorPid: number): void => {
-    const state = sandboxes.get(anchorPid);
-    if (state !== undefined) { state.active = false; }
-    sandboxes.delete(anchorPid);
-};
+export const registerSandboxEntry = (anchorPid: number, entry: SandboxEntry): NamespaceEntryReference =>
+    register(anchorPid, { kind: "sandbox", entry: Object.freeze({ ...entry }) });
 
 // Only a daemon creating a fresh plain-root anchor may call this. It does NOT clear a retired-domain tombstone:
 // numeric callers still refuse, while this explicitly issued root reference can safely name the fresh generation.
-export const registerMountEntry = (anchorPid: number): NamespaceEntryReference => {
-    const reference = referenceFor(anchorPid);
-    const state: MountState = { reference, active: true, kind: "mount" };
-    issued.set(reference, state);
-    mounts.set(anchorPid, state);
-    return reference;
-};
+export const registerMountEntry = (anchorPid: number): NamespaceEntryReference => register(anchorPid, { kind: "mount" });
 
-// A disposer holding an old reference cannot retire a replacement entry that happens to have the same PID.
+// A disposer holding an old reference cannot retire a replacement entry that happens to have the same PID: an active
+// entry is the one on its PID, since registering refuses a PID until its entry is retired.
 export const forgetNamespaceEntry = (reference: NamespaceEntryReference): void => {
     const state = issued.get(reference);
     if (state === undefined || !state.active) { return; }
     state.active = false;
-    if (state.kind === "domain" && domains.get(reference.pid) === state) { forgetAgentDomainEntry(reference.pid); }
-    if (state.kind === "sandbox" && sandboxes.get(reference.pid) === state) { forgetSandboxEntry(reference.pid); }
-    if (state.kind === "mount" && mounts.get(reference.pid) === state) { mounts.delete(reference.pid); }
+    entries.delete(reference.pid);
+    if (state.kind === "domain") { retiredDomains.add(reference.pid); }
 };
 
 // Numeric entry remains for callers not yet migrated. It deliberately refuses retired domain PIDs instead of guessing
 // that a recycled PID now stands for a root anchor. Callers that need generation-safe reuse must carry the reference.
 const entryOf = (target: number | NamespaceEntryReference): EntryState | undefined => {
     if (typeof target !== "number") { return checkedReference(target); }
-    const domain = domains.get(target);
-    if (domain !== undefined) { return domain; }
-    if (retiredDomains.has(target)) { throw new Error(`agent domain anchor ${String(target)} is not registered`); }
-    return sandboxes.get(target);
+    const state = entries.get(target);
+    if (state?.kind !== "domain" && retiredDomains.has(target)) { throw new Error(`agent domain anchor ${String(target)} is not registered`); }
+    return state;
 };
 const pidOf = (target: number | NamespaceEntryReference): number => typeof target === "number" ? target : target.pid;
 
@@ -182,7 +151,7 @@ export const nsenterPrefix = (target: number | NamespaceEntryReference, cwd: str
     const state = entryOf(target);
     if (state?.kind === "domain") {
         const entrant = agentEntrant(state.reference, cwd, "", []);
-        return `${[entrant.command, ...entrant.args.slice(0, -1)].map(shellQuote).join(" ")  } `;
+        return `${[entrant.command, ...entrant.args.slice(0, -1)].map(shellQuote).join(" ")} `;
     }
     if (state?.kind === "sandbox") {
         return `nsenter ${sandboxJoin(state.reference.pid, state.entry).join(" ")} --wdns=${shellQuote(cwd)} -- ${NO_NEW_PRIVS.join(" ")} ${NO_INHERITED_CWD.join(" ")} `;

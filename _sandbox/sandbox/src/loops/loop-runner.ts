@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { errorMessage } from "@intentic/base/errors";
 import { type AgentTurn, profileOf } from "@intentic/sandbox-contract/schemas/agent";
 import type { Loop, LoopDocument, LoopIteration, LoopRecord, LoopState } from "@intentic/sandbox-contract/schemas/loops";
 import { notResumedDetail, type RestartResume } from "../agent/run/turn/recovery/restart-resume-policy.js";
@@ -10,7 +11,7 @@ import { briefForIteration, loopDirIn } from "./loop-brief.js";
 import { treeDigest } from "./loop-progress.js";
 import { type IterationOutcome, runIteration } from "./loop-round.js";
 import { evaluateStop, type StopVerdict } from "./loop-stop.js";
-import { opt } from "../opt.js";
+import { opt, present } from "../opt.js";
 
 // Runs a conversation's turn, checks whether the goal is met, and reruns it if not. Daemon-side so a loop survives a
 // closed browser; drives an ordinary AgentTurn so it gets the same fleet card, worktree, and cost ledger a composer's
@@ -32,6 +33,21 @@ export const stopLoop = (conversations: Pick<ConversationActors, "holdings">, co
     const live = conversations.holdings(LOOPS).get(conversationId);
     live?.abort.abort();
     return live !== undefined;
+};
+
+// Stops the conversation's loop whichever way it stands: one still waiting for the turn that asked for it has no pump
+// yet, so its record is closed and it never starts. False when nothing was looping.
+export const endLoop = async (services: Pick<Services, "conversations" | "loops">, conversationId: string): Promise<boolean> => {
+    if (stopLoop(services.conversations, conversationId)) {
+        return true;
+    }
+    const record = await services.loops.get(conversationId);
+    if (record?.state !== "running") {
+        return false;
+    }
+    await services.loops.settle(conversationId, "stopped", Date.now());
+    publish(services, record, "stopped", record.iterations.length);
+    return true;
 };
 
 // Lets go of this loop's entry, and only this loop's: one a dispose already took may have been replaced by another.
@@ -85,8 +101,6 @@ export interface LoopSettlement {
     readonly document?: LoopDocument;
 }
 
-// Drives one loop to completion; never rejects, since a failed loop has its own error state and every caller would just
-// convert a rejection back into one.
 // A spend ceiling cannot hold on a runtime that reports tokens but no cost (Codex, Cursor): counting its missing price
 // as $0 would let the loop spend past the ceiling unseen, so such a turn ends the loop, saying why. A turn with no usage
 // at all spent nothing a ceiling could count.
@@ -112,6 +126,8 @@ const stalledEnding = (stalls: number, failure: string | undefined) => ({
             : `${stalls} iterations in a row changed nothing, the last one failed: ${failure}`,
 });
 
+// Drives one loop to completion; never rejects, since a failed loop has its own error state and every caller would just
+// convert a rejection back into one.
 export const runLoop = async (services: Services, record: LoopRecord): Promise<LoopSettlement> => {
     const { conversationId } = record;
     const loops = services.conversations.holdings(LOOPS);
@@ -174,9 +190,7 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
                 // skips interactive prompt decorations.
                 unattended: true,
                 runRole: `loop-iteration`,
-                ...(sessionId !== undefined ? { sessionId } : {}),
-                ...(record.worktreeBase !== undefined ? { worktreeBase: record.worktreeBase } : {}),
-                ...(record.autoLand !== undefined ? { autoLand: record.autoLand } : {}),
+                ...present({ sessionId, worktreeBase: record.worktreeBase, autoLand: record.autoLand }),
             };
             const outcome = await runIteration(services, turn, continuing, abort.signal);
             if (outcome === "archived") {
@@ -187,12 +201,10 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
             if (continuing) {
                 sessionId = outcome.sessionId ?? sessionId;
             }
-            const after = await treeDigest(tree);
-            const changed = before !== after;
+            const changed = before !== (await treeDigest(tree));
             stalls = changed ? 0 : stalls + 1;
-            const cost = outcome.usage?.costUsd;
             ended = unpricedEnding(record, outcome.usage);
-            spentUsd += cost ?? 0;
+            spentUsd += outcome.usage?.costUsd ?? 0;
             // Runs even after an errored iteration: a turn can fail on its closing frame after already meeting the
             // goal, and skipping the check here would redo finished work.
             const verdict = await evaluateStop(services, record, {
@@ -211,7 +223,7 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
             await services.loops.recordIteration(conversationId, entry);
             previous = entry;
             if (done) {
-                ended = { state: "done", ...(verdict.detail !== undefined ? { detail: verdict.detail } : {}) };
+                ended = { state: "done", ...opt("detail", verdict.detail) };
                 break;
             }
             if (refused) {
@@ -225,7 +237,7 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
         }
     } catch (error) {
         // Only the loop's own machinery lands here (a failed digest, a store write), never an iteration's own failure.
-        ended = { state: "error", detail: error instanceof Error ? error.message : "loop failed" };
+        ended = { state: "error", detail: errorMessage(error) };
         services.logger.error({ err: error, conversationId }, "loop failed");
     } finally {
         // Must run on every path: a leaked entry here blocks this conversation from ever looping again.
@@ -238,11 +250,10 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
     publish(services, record, settled.state, iteration, abort.signal);
     return {
         state: settled.state,
-        ...(settled.detail !== undefined ? { detail: settled.detail } : {}),
         iterations: iteration,
         report,
         costUsd: spentUsd,
-        ...(document !== undefined ? { document } : {}),
+        ...present({ detail: settled.detail, document }),
     };
 };
 
@@ -262,15 +273,14 @@ export const resumeCapped = async <R extends { readonly resumed: number }>(
         readonly restart: (counted: R) => void;
         readonly stop: (candidate: R, detail: string) => Promise<void>;
     },
-): Promise<R[]> => {
+): Promise<void> => {
     if (!policy.resume) {
         const detail = notResumedDetail(policy);
         for (const candidate of candidates) {
             await run.stop(candidate, detail);
         }
-        return [];
+        return;
     }
-    const resumed: R[] = [];
     for (const candidate of candidates) {
         const counted = await run.count(candidate);
         if (counted === undefined) {
@@ -278,25 +288,19 @@ export const resumeCapped = async <R extends { readonly resumed: number }>(
         }
         if (counted.resumed > RESUME_MAX) {
             await run.abandon(counted);
-            continue;
+        } else {
+            run.restart(counted);
         }
-        resumed.push(counted);
-        run.restart(counted);
     }
-    return resumed;
 };
 
 export const resumeLoops = async (
     services: Services,
     policy: RestartResume,
-    ownedByWorkflow: ReadonlySet<string> = new Set(),
-    candidates?: readonly LoopRecord[],
-): Promise<string[]> => {
-    const stranded = (candidates ?? (await services.loops.list())).filter(
-        (record) =>
-            record.state === "running" && !loopRunning(services.conversations, record.conversationId) && !ownedByWorkflow.has(record.conversationId),
-    );
-    const resumed = await resumeCapped(stranded, policy, {
+    candidates: readonly LoopRecord[],
+): Promise<void> => {
+    const stranded = candidates.filter((record) => !loopRunning(services.conversations, record.conversationId));
+    await resumeCapped(stranded, policy, {
         count: (record) => services.loops.countResume(record.conversationId),
         stop: async (record, detail) => {
             await services.loops.settle(record.conversationId, "stopped", Date.now(), detail);
@@ -310,5 +314,4 @@ export const resumeLoops = async (
         },
         restart: (record) => void runLoop(services, record),
     });
-    return resumed.map((record) => record.conversationId);
 };

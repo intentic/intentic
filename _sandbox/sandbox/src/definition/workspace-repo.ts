@@ -15,15 +15,16 @@ import { parseExtensionManifest, workspaceExtensionsRoot } from "../capabilities
 import type { Services } from "../composition.js";
 import { extensionEnablementDocument } from "../capabilities/extension-inventory/extension-enablement.js";
 import { defaultBranchOf } from "../git/ops/publish-file.js";
-import { pushBranch, remoteState } from "../git/remote/remote.js";
+import { pushBranch } from "../git/remote/remote.js";
 import { ROOT_BASELINE_CONFIG, ROOT_FRESH_CONFIG } from "../git/remote/root-repo.js";
 import { AGENT_GIT_AUTHOR } from "../git-identity.js";
 import { rootPathIsExcluded } from "../workspace/layout/git-layout.js";
 import { type Conversion, isJsonObject } from "../store/evolution/conversions.js";
 import type { DocumentSpec } from "../store/evolution/documents.js";
 import { openDocument, openEntries } from "../store/open-document.js";
+import { present } from "../opt.js";
 import { discoverRepos } from "../workspace/layout/repo-discovery.js";
-import { DEFINITION_SOURCES } from "./definition.js";
+import { checkoutRemote, DEFINITION_SOURCES } from "./definition.js";
 
 // Publishes /work and adopts a published workspace into a fresh one. The exclude list tracks only owner-authored
 // content (notes, skills, roles, automations, approvals, extensions). A foreign tree is preflighted and rewritten
@@ -49,27 +50,15 @@ const gitRefusal = (error: unknown, fallback: string): string => {
     return lines.length === 0 ? fallback : lines.join(" ");
 };
 
-// A repo's remote URL, or undefined; every failure here (no remote, unreadable URL) is an ordinary state, not an
-// exception.
-const remoteUrlOf = async (dir: string, git: GitRunner): Promise<{ remote?: string; branch?: string }> => {
-    const state = await remoteState(dir, {}, git);
-    const branch = state.branch === undefined || state.branch === "" ? undefined : state.branch;
-    if (state.remote === undefined) {
-        return branch === undefined ? {} : { branch };
-    }
-    const url = (await git(dir, ["remote", "get-url", state.remote]).catch(() => undefined))?.stdout.trim();
-    return { ...(url === undefined || url === "" ? {} : { remote: url }), ...(branch === undefined ? {} : { branch }) };
-};
-
 // Whether /work is already published, the one fact the apply's applicability turns on.
 export const workspaceRemoteUrl = async (root: string, git: GitRunner = defaultGit): Promise<string | undefined> =>
-    (await remoteUrlOf(root, git)).remote;
+    (await checkoutRemote(root, git)).url;
 
 // Where /work stands and could go: published or not, and which hosts could publish it. Read-only.
-export const workspaceRemote = async (services: Services, git: GitRunner = defaultGit): Promise<WorkspaceRemote> => ({
-    ...(await remoteUrlOf(services.workspace.root, git)),
-    hosts: (await forgeAccounts(services.capabilities)).map((host) => host.host),
-});
+export const workspaceRemote = async (services: Services, git: GitRunner = defaultGit): Promise<WorkspaceRemote> => {
+    const { url, branch } = await checkoutRemote(services.workspace.root, git);
+    return { ...present({ remote: url, branch }), hosts: (await forgeAccounts(services.capabilities)).map((host) => host.host) };
+};
 
 // Whether a definition may materialize a workspace here: the exact baseline sha (in protected git config) must match
 // HEAD with no worktree changes, or an unborn repo must carry the fresh marker. Commit count alone is not provenance.
@@ -363,7 +352,7 @@ const repoNameFrom = (name: string): string => {
 
 export const publishWorkspace = async (services: Services, input: WorkspacePublish, git: GitRunner = defaultGit): Promise<WorkspacePublishResult> => {
     const root = services.workspace.root;
-    const { remote: existing } = await remoteUrlOf(root, git);
+    const existing = await workspaceRemoteUrl(root, git);
     if (existing !== undefined) {
         throw new WorkspaceRemoteError(`this workspace is already published at ${existing}`);
     }

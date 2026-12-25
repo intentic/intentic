@@ -41,8 +41,10 @@ const STOP_BODY_MAX = 4_096;
 // An identity ask is a client id and one ID token.
 const IDENTITY_BODY_MAX = 16_384;
 
+type ListenerContext = Context<AppEnv, "/listeners/:provider">;
+
 // The calling extension when it owns this provider's listener; a Response refusing it otherwise.
-const listenerCaller = async (services: Services, c: Context<AppEnv, "/listeners/:provider">): Promise<ExtensionGrant | Response> => {
+const listenerCaller = async (services: Services, c: ListenerContext): Promise<ExtensionGrant | Response> => {
     const caller = callingExtension(services.extensionBackend.verifyExtensionToken, (name) => c.req.header(name));
     if (caller === undefined) {
         return c.json({ error: "the listener routes answer an extension's own token only" }, 403);
@@ -54,6 +56,14 @@ const listenerCaller = async (services: Services, c: Context<AppEnv, "/listeners
     const owner = (await listenerOwnership(services)).owners.get(provider);
     return owner === caller.id ? caller : c.json({ error: `extension "${caller.id}" does not own this provider's listener` }, 403);
 };
+
+// A route answered only to the extension that owns the provider in its path.
+const owned =
+    (services: Services, answer: (c: ListenerContext, provider: string, caller: ExtensionGrant) => Promise<Response>) =>
+    async (c: ListenerContext): Promise<Response> => {
+        const caller = await listenerCaller(services, c);
+        return caller instanceof Response ? caller : answer(c, c.req.param("provider"), caller);
+    };
 
 // One message dispatched with its turns' frames streamed back as ndjson. The frames go into a pipe the response reads,
 // and the response is answered only once the message is admitted: its 200 is the gateway's word that the message is
@@ -103,25 +113,16 @@ const streamedDispatch = async (services: Services, message: ListenerMessage, ke
 export const createListenerRoutes = (services: Services) => ({
     // Reconcile feed: enabled listener automations plus the calling extension's own connector configs (bot tokens
     // included); polled to connect.
-    state: async (c: Context<AppEnv, "/listeners/:provider">): Promise<Response> => {
-        const caller = await listenerCaller(services, c);
-        if (caller instanceof Response) {
-            return caller;
-        }
+    state: owned(services, async (c, provider, caller) => {
         // Held to the contract's feed shape, which the gateway parses with (connector-runtime's daemon client).
-        const state: ListenerState = await listenerStateOf(services, c.req.param("provider"), caller.id);
+        const state: ListenerState = await listenerStateOf(services, provider, caller.id);
         return c.json(state);
-    },
+    }),
 
     // One inbound event routed to matching listener automations; plain calls answer once it is admitted.
     // `?stream=1` holds an ndjson response, one frame stream per matched automation, closed once every turn ends.
     // A request naming a key the daemon admitted lately is answered without admitting it again (dispatch-keys.ts).
-    dispatch: async (c: Context<AppEnv, "/listeners/:provider">): Promise<Response> => {
-        const caller = await listenerCaller(services, c);
-        if (caller instanceof Response) {
-            return caller;
-        }
-        const provider = c.req.param("provider");
+    dispatch: owned(services, async (c, provider) => {
         // Counted as it arrives: a chunked body declares no length, and would otherwise be read whole first.
         const body = await readBoundedJson(c.req.raw, PAYLOAD_MAX);
         if (body.kind === "tooLarge") {
@@ -144,45 +145,32 @@ export const createListenerRoutes = (services: Services) => ({
             return c.json({ ok: true });
         }
         return streamedDispatch(services, message, key);
-    },
+    }),
 
     // Fatal source failure (bad credential, missing intent), surfaced on the provider's automations and activity feed.
-    failure: async (c: Context<AppEnv, "/listeners/:provider">): Promise<Response> => {
-        const caller = await listenerCaller(services, c);
-        if (caller instanceof Response) {
-            return caller;
-        }
-        const provider = c.req.param("provider");
+    failure: owned(services, async (c, provider) => {
         const body = (await c.req.json().catch(() => undefined)) as { detail?: unknown } | undefined;
         await reportListenerFailure(services, provider, typeof body?.detail === "string" ? body.detail : "listener failure");
         return c.json({ ok: true });
-    },
+    }),
 
     // A person in the channel pressing Stop: the turn stops only for someone the automation's sender rules let talk to
     // it unreleased, and only on a conversation this provider's channel started.
-    stop: async (c: Context<AppEnv, "/listeners/:provider">): Promise<Response> => {
-        const caller = await listenerCaller(services, c);
-        if (caller instanceof Response) {
-            return caller;
-        }
+    stop: owned(services, async (c, provider) => {
         const read = await readBoundedJson(c.req.raw, STOP_BODY_MAX);
         const body = read.kind === "ok" ? ListenerStopSchema.safeParse(read.value) : undefined;
         if (body === undefined || !body.success) {
             return c.json({ error: "invalid stop body" }, 400);
         }
-        const answer: ListenerStopAnswer = await stopChannelTurn(services, c.req.param("provider"), body.data);
+        const answer: ListenerStopAnswer = await stopChannelTurn(services, provider, body.data);
         return c.json(answer);
-    },
+    }),
 
     // (2026-11-26) Who a stranger who signed in is, as the sandbox knows them: a Google ID token verified against the
     // site's own client id, and whether that address is the owner's or a member's. Only for a listener anyone on the
     // internet reaches (its `strangers` declaration), and only to the extension that owns it.
-    identity: async (c: Context<AppEnv, "/listeners/:provider">): Promise<Response> => {
-        const caller = await listenerCaller(services, c);
-        if (caller instanceof Response) {
-            return caller;
-        }
-        if ((await strangersOf(services, c.req.param("provider"))) === undefined) {
+    identity: owned(services, async (c, provider) => {
+        if ((await strangersOf(services, provider)) === undefined) {
             return c.json({ error: "only a listener anyone on the internet reaches asks who a stranger is" }, 403);
         }
         const read = await readBoundedJson(c.req.raw, IDENTITY_BODY_MAX);
@@ -192,15 +180,10 @@ export const createListenerRoutes = (services: Services) => ({
         }
         const verified = await verifyVisitor(services, ask.data);
         return verified === undefined ? c.json({ error: "the token did not verify" }, 401) : c.json(verified);
-    },
+    }),
 
     // Gateway's periodic live status, into the map /activity/status reads; the daemon can't probe it directly.
-    status: async (c: Context<AppEnv, "/listeners/:provider">): Promise<Response> => {
-        const caller = await listenerCaller(services, c);
-        if (caller instanceof Response) {
-            return caller;
-        }
-        const provider = c.req.param("provider");
+    status: owned(services, async (c, provider) => {
         let body: ListenerStatus;
         try {
             body = ListenerStatusSchema.parse(await c.req.json());
@@ -209,12 +192,11 @@ export const createListenerRoutes = (services: Services) => ({
         }
         setListenerStatus(provider, body, Date.now());
         return c.json({ ok: true });
-    },
+    }),
 });
 
 // Realtime-listener control for an extension's gateway process: reconciles via /state, POSTs inbound events to
 // /dispatch, reports failures/status.
-// Reached with the per-boot panel token, like every other panel-process call.
 export const listenerRawRoutes = defineRawRoutes((services: Services) => {
     const listenerRoutes = createListenerRoutes(services);
     return {

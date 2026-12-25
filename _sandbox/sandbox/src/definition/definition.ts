@@ -13,7 +13,7 @@ import {
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { DEV_VERSION, isNewer } from "@intentic/sandbox-contract/state/versions";
 import { SETTINGS_HISTORY } from "@intentic/sandbox-contract/schemas/settings-history";
-import { defaultGit } from "@intentic/base/git";
+import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { parse } from "smol-toml";
 import { ArrivalFormatError } from "../arrival-error.js";
 import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
@@ -26,6 +26,7 @@ import type { Services } from "../composition.js";
 import { baseImageOf, customPath, pinnedBase } from "../environment/overlay.js";
 import { remoteState } from "../git/remote/remote.js";
 import { discoverRepos } from "../workspace/layout/repo-discovery.js";
+import { opt, present } from "../opt.js";
 import { stateRelPath } from "../state-paths.js";
 
 // Derives a sandbox's declarable shape from its live manifests, emits it as sandbox.toml, and parses it back for
@@ -150,36 +151,29 @@ export const sweepVaults = async (services: Pick<Services, "vaultManifestSecrets
     await Promise.all([services.vaultManifestSecrets(), services.vaultExtensionSettingSecrets()]);
 };
 
-// The remote a checkout can be referenced by, or why not; a broken git dir reports unreferenceable rather than failing.
-// Shared by repos and the workspace, which differ only in how the refusal reads.
-type Unreferenceable = { readonly problem: "none" | "unreadable"; readonly remoteName?: string };
-const referenceOf = async (dir: string): Promise<{ remote: string; ref?: string } | Unreferenceable> => {
-    const state = await remoteState(dir);
-    if (state.remote === undefined) {
-        return { problem: "none" };
-    }
-    const url = (await defaultGit(dir, ["remote", "get-url", state.remote]).catch(() => undefined))?.stdout.trim();
-    if (url === undefined || url === "") {
-        return { problem: "unreadable", remoteName: state.remote };
-    }
-    return { remote: url, ...(state.branch !== undefined && state.branch !== "" ? { ref: state.branch } : {}) };
+// Where a checkout stands: its remote by name, that remote's URL and the branch, each absent when git has none to read.
+export const checkoutRemote = async (
+    dir: string,
+    git: GitRunner = defaultGit,
+): Promise<{ readonly name?: string; readonly url?: string; readonly branch?: string }> => {
+    const { remote: name, branch } = await remoteState(dir, {}, git);
+    const url = name === undefined ? undefined : (await git(dir, ["remote", "get-url", name]).catch(() => undefined))?.stdout.trim();
+    return present({ name, url: url || undefined, branch: branch || undefined });
 };
 
-const unreferenceable = (found: { remote: string; ref?: string } | Unreferenceable): found is Unreferenceable => "problem" in found;
-
-// One repo as a reference, or the reason it cannot be one.
+// One repo as a reference, or the reason it cannot be one; a broken git dir is a reason, never a failure.
 const repositoryOf = async (root: string, id: string): Promise<{ repo?: DefinitionRepository; omitted?: NeedsAction }> => {
-    const found = await referenceOf(join(root, id));
-    if (!unreferenceable(found)) {
-        return { repo: { id, ...found } };
+    const { name, url, branch } = await checkoutRemote(join(root, id));
+    if (url !== undefined) {
+        return { repo: { id, remote: url, ...opt("ref", branch) } };
     }
     return {
         omitted: {
             subject: `Repository ${id}`,
             detail:
-                found.problem === "none"
+                name === undefined
                     ? "No remote configured, so a definition has nothing a target could clone. Push it somewhere first, or move it with a bundle."
-                    : `Its "${found.remoteName}" remote has no URL this daemon can read; fix the remote or move it with a bundle.`,
+                    : `Its "${name}" remote has no URL this daemon can read; fix the remote or move it with a bundle.`,
         },
     };
 };
@@ -187,27 +181,44 @@ const repositoryOf = async (root: string, id: string): Promise<{ repo?: Definiti
 // Refusal here is how an owner discovers the [workspace] feature: unpublished /work reads what publishing would buy and
 // what's missing without it.
 const workspaceOf = async (root: string): Promise<{ workspace?: DefinitionWorkspace; omitted?: NeedsAction }> => {
-    const found = await referenceOf(root);
-    if (!unreferenceable(found)) {
-        return { workspace: found };
+    const { name, url, branch } = await checkoutRemote(root);
+    if (url !== undefined) {
+        return { workspace: { remote: url, ...opt("ref", branch) } };
     }
     return {
         omitted: {
             subject: "The workspace itself",
             detail:
-                found.problem === "none"
+                name === undefined
                     ? "/work has no remote, so this definition carries none of the workspace's own content: notes, skills, roles, automations, workflow and loop designs, approvals, workspace extensions. Publish the workspace to add a [workspace] section, or move it with a bundle."
-                    : `The workspace's "${found.remoteName}" remote has no URL this daemon can read; fix it, or move the workspace with a bundle.`,
+                    : `The workspace's "${name}" remote has no URL this daemon can read; fix it, or move the workspace with a bundle.`,
         },
     };
 };
 
-const canon = (value: unknown): string => JSON.stringify(value) ?? "null";
+// One spelling per value whatever order its keys were written in: an emitted definition sorts them, a live store keeps
+// the order they were set in, and the two are the same value.
+const canon = (value: unknown): string =>
+    JSON.stringify(value, (_key, held: unknown) => (isRecord(held) ? Object.fromEntries(Object.entries(held).toSorted(byName)) : held)) ?? "null";
+const byName = ([left]: readonly [string, unknown], [right]: readonly [string, unknown]): number => (left < right ? -1 : left > right ? 1 : 0);
+
+const settingDefaults = (): Record<string, unknown> => SandboxSettingsSchema.parse({});
 
 // Only settings differing from schema defaults; an unmentioned flag keeps the target's own default.
 const settledSettings = (current: Record<string, unknown>): Record<string, unknown> => {
-    const defaults = SandboxSettingsSchema.parse({}) as Record<string, unknown>;
+    const defaults = settingDefaults();
     return Object.fromEntries(Object.entries(current).filter(([key, value]) => canon(value) !== canon(defaults[key])));
+};
+
+// The settings two definitions disagree on, by key. Both sides are read through the schema's defaults, so a flag absent
+// on either runs the default and never reads as drift.
+const settingDifferences = (current: SandboxDefinition, other: SandboxDefinition): { key: string; here: unknown; there: unknown }[] => {
+    const defaults = settingDefaults();
+    const [mine, theirs] = [{ ...defaults, ...present(current.settings) }, { ...defaults, ...present(other.settings) }] as Record<string, unknown>[];
+    return Object.keys({ ...mine, ...theirs })
+        .toSorted()
+        .map((key) => ({ key, here: mine?.[key], there: theirs?.[key] }))
+        .filter(({ here, there }) => canon(here) !== canon(there));
 };
 
 // Derives the definition from live stores, plus omitted: what could not be expressed, as lines the owner can act on.
@@ -298,21 +309,11 @@ export const settingsDefinition = async (services: Services): Promise<SandboxDef
     });
 
 // One line per settings key differing between a runner and its parent; separate from definitionDiff only for wording
-// (parent/runner, not upload). A key absent on either side runs the default.
-export const settingsDrift = (parent: SandboxDefinition, runner: SandboxDefinition): NeedsAction[] => {
-    const defaults = SandboxSettingsSchema.parse({}) as Record<string, unknown>;
-    const parentSettings = parent.settings as Record<string, unknown>;
-    const runnerSettings = runner.settings as Record<string, unknown>;
-    const differences: NeedsAction[] = [];
-    for (const key of [...new Set([...Object.keys(parentSettings), ...Object.keys(runnerSettings)])].filter((name) => !PARENT_ONLY_SETTINGS.has(name)).toSorted()) {
-        const here = parentSettings[key] ?? defaults[key];
-        const there = runnerSettings[key] ?? defaults[key];
-        if (canon(here) !== canon(there)) {
-            differences.push({ subject: `Setting ${key}`, detail: `This sandbox runs ${shortValue(here)}; the runner has ${shortValue(there)}.` });
-        }
-    }
-    return differences;
-};
+// (parent/runner, not upload).
+export const settingsDrift = (parent: SandboxDefinition, runner: SandboxDefinition): NeedsAction[] =>
+    settingDifferences(parent, runner)
+        .filter(({ key }) => !PARENT_ONLY_SETTINGS.has(key))
+        .map(({ key, here, there }) => ({ subject: `Setting ${key}`, detail: `This sandbox runs ${shortValue(here)}; the runner has ${shortValue(there)}.` }));
 
 // Hand-rolled TOML, not a library stringify: byte-identical output (fixed order, sorted keys) plus comment lines.
 // Handles only what the schema can hold (strings, numbers, booleans, arrays, plain objects, one Dockerfile literal);
@@ -349,10 +350,7 @@ const tomlValue = (value: unknown): string => {
 // contains '''.
 const tomlBlock = (value: string): string => {
     // A literal block trims its opening newline but keeps the closing one; a value lacking one would gain a byte.
-    if (!value.endsWith("\n")) {
-        return JSON.stringify(value);
-    }
-    if (value.includes("'''") || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value) || value.includes("\r")) {
+    if (!value.endsWith("\n") || value.includes("'''") || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value) || value.includes("\r")) {
         return JSON.stringify(value);
     }
     return `'''\n${value}'''`;
@@ -485,8 +483,7 @@ export const parseDefinitionToml = (text: string): SandboxDefinition => {
     return parsed.data;
 };
 
-// One line per difference between a definition and this sandbox's derived one; pure over two definitions. Settings
-// compare through schema defaults, so a flag absent on either side runs the default, never reading as drift.
+// One line per difference between a definition and this sandbox's derived one; pure over two definitions.
 
 const shortValue = (value: unknown): string => {
     const spelled = canon(value);
@@ -498,6 +495,28 @@ const trimmed = (value: string | undefined): string => (value ?? "").trim();
 // Shared spelling for a checkout reference; repository and workspace lines both format through this.
 const reference = (found: { readonly remote: string; readonly ref?: string | undefined }): string =>
     `${found.remote}${found.ref === undefined ? "" : ` @ ${found.ref}`}`;
+
+const sameReference = (left: DefinitionWorkspace, right: DefinitionWorkspace): boolean =>
+    left.remote === right.remote && trimmed(left.ref) === trimmed(right.ref);
+
+// One line per entry only one side holds, or both hold and not alike, by its id.
+const entryDifferences = <Entry extends { readonly id: string }>(
+    subject: string,
+    current: readonly Entry[],
+    target: readonly Entry[],
+    words: { readonly missing: (there: Entry) => string; readonly differs: (here: Entry, there: Entry) => string | undefined; readonly extra: string },
+): NeedsAction[] => {
+    const held = new Map(current.map((entry) => [entry.id, entry]));
+    const wanted = new Map(target.map((entry) => [entry.id, entry]));
+    return [
+        ...[...wanted.values()].flatMap((there) => {
+            const here = held.get(there.id);
+            const detail = here === undefined ? words.missing(there) : words.differs(here, there);
+            return detail === undefined ? [] : [{ subject: `${subject} ${there.id}`, detail }];
+        }),
+        ...[...held.keys()].filter((id) => !wanted.has(id)).map((id) => ({ subject: `${subject} ${id}`, detail: words.extra })),
+    ];
+};
 
 export const definitionDiff = (current: SandboxDefinition, target: SandboxDefinition): NeedsAction[] => {
     const differences: NeedsAction[] = [];
@@ -513,68 +532,31 @@ export const definitionDiff = (current: SandboxDefinition, target: SandboxDefini
         });
     }
     // Checked first: an absent [workspace] against a published one is real drift, not agreement by omission.
-    const hereWorkspace = current.workspace;
-    const thereWorkspace = target.workspace;
-    if (hereWorkspace !== undefined && thereWorkspace === undefined) {
-        differences.push({ subject: "Workspace", detail: `This workspace is published at ${reference(hereWorkspace)}; the definition names none.` });
-    } else if (hereWorkspace === undefined && thereWorkspace !== undefined) {
-        differences.push({ subject: "Workspace", detail: `The definition names ${reference(thereWorkspace)}; this workspace has no remote.` });
-    } else if (
-        hereWorkspace !== undefined &&
-        thereWorkspace !== undefined &&
-        (hereWorkspace.remote !== thereWorkspace.remote || trimmed(hereWorkspace.ref) !== trimmed(thereWorkspace.ref))
-    ) {
-        differences.push({
-            subject: "Workspace",
-            detail: `The definition says ${reference(thereWorkspace)}; this workspace is at ${reference(hereWorkspace)}.`,
-        });
+    const [here, there] = [current.workspace, target.workspace];
+    if (here !== undefined && there === undefined) {
+        differences.push({ subject: "Workspace", detail: `This workspace is published at ${reference(here)}; the definition names none.` });
+    } else if (here === undefined && there !== undefined) {
+        differences.push({ subject: "Workspace", detail: `The definition names ${reference(there)}; this workspace has no remote.` });
+    } else if (here !== undefined && there !== undefined && !sameReference(here, there)) {
+        differences.push({ subject: "Workspace", detail: `The definition says ${reference(there)}; this workspace is at ${reference(here)}.` });
     }
-    const currentRepos = new Map(current.repositories.map((repo) => [repo.id, repo]));
-    const targetRepos = new Map(target.repositories.map((repo) => [repo.id, repo]));
-    for (const [id, repo] of targetRepos) {
-        const here = currentRepos.get(id);
-        if (here === undefined) {
-            differences.push({ subject: `Repository ${id}`, detail: `In the definition (${repo.remote}), not in this workspace.` });
-        } else if (here.remote !== repo.remote || trimmed(here.ref) !== trimmed(repo.ref)) {
-            differences.push({
-                subject: `Repository ${id}`,
-                detail: `The definition says ${repo.remote}${repo.ref === undefined ? "" : ` @ ${repo.ref}`}; this workspace has ${here.remote}${here.ref === undefined ? "" : ` @ ${here.ref}`}.`,
-            });
-        }
-    }
-    for (const id of currentRepos.keys()) {
-        if (!targetRepos.has(id)) {
-            differences.push({ subject: `Repository ${id}`, detail: "In this workspace, not in the definition." });
-        }
-    }
-    const currentCapabilities = new Map(current.capabilities.map((capability) => [capability.id, capability]));
-    const targetCapabilities = new Map(target.capabilities.map((capability) => [capability.id, capability]));
-    for (const [id, capability] of targetCapabilities) {
-        const here = currentCapabilities.get(id);
-        if (here === undefined) {
-            differences.push({ subject: `Connection ${id}`, detail: `In the definition (${capability.kind}), not connected here.` });
-        } else if (here.kind !== capability.kind || canon(here.config) !== canon(capability.config)) {
-            differences.push({ subject: `Connection ${id}`, detail: "Configured differently here than in the definition." });
-        }
-    }
-    for (const id of currentCapabilities.keys()) {
-        if (!targetCapabilities.has(id)) {
-            differences.push({ subject: `Connection ${id}`, detail: "Connected here, not in the definition." });
-        }
-    }
-    const defaults = SandboxSettingsSchema.parse({}) as Record<string, unknown>;
-    const currentSettings = current.settings as Record<string, unknown>;
-    const targetSettings = target.settings as Record<string, unknown>;
-    for (const key of [...new Set([...Object.keys(currentSettings), ...Object.keys(targetSettings)])].toSorted()) {
-        const here = currentSettings[key] ?? defaults[key];
-        const there = targetSettings[key] ?? defaults[key];
-        if (canon(here) !== canon(there)) {
-            differences.push({
-                subject: `Setting ${key}`,
-                detail: `The definition says ${shortValue(there)}; this sandbox has ${shortValue(here)}.`,
-            });
-        }
-    }
+    differences.push(
+        ...entryDifferences("Repository", current.repositories, target.repositories, {
+            missing: (repo) => `In the definition (${repo.remote}), not in this workspace.`,
+            differs: (mine, theirs) =>
+                sameReference(mine, theirs) ? undefined : `The definition says ${reference(theirs)}; this workspace has ${reference(mine)}.`,
+            extra: "In this workspace, not in the definition.",
+        }),
+        ...entryDifferences("Connection", current.capabilities, target.capabilities, {
+            missing: (capability) => `In the definition (${capability.kind}), not connected here.`,
+            differs: (mine, theirs) => (canon(mine) === canon(theirs) ? undefined : "Configured differently here than in the definition."),
+            extra: "Connected here, not in the definition.",
+        }),
+        ...settingDifferences(current, target).map((setting) => ({
+            subject: `Setting ${setting.key}`,
+            detail: `The definition says ${shortValue(setting.there)}; this sandbox has ${shortValue(setting.here)}.`,
+        })),
+    );
     const currentSecrets = new Set(current.secrets);
     for (const name of target.secrets) {
         if (!currentSecrets.has(name)) {

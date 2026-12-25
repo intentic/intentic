@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ExtensionManifest, ExtensionManifestSchema, type ExtensionTurnPower } from "@intentic/extension-manifest";
-import { type ExtensionJobFrame, ExtensionJobFrameSchema, type ToolCallGrants } from "@intentic/sandbox-contract/extension-protocol";
+import { ExtensionJobFrameSchema, type ToolCallGrants } from "@intentic/sandbox-contract/extension-protocol";
 import { CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
+import { waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
 import { z } from "zod";
 import { backgroundJobOf, jobStatusPath, stopBackgroundJob } from "../../agent/tools/jobs/background-jobs.js";
@@ -16,6 +17,7 @@ import { untilFileAppears } from "../../agent/tools/file-appears.js";
 import type { AppEnv } from "../../app-env.js";
 import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { framesOf } from "../runtime/own-doors.testing.js";
 import { createTurnTickets, type TurnTicket } from "./tool-grants.js";
 import { createTurnDoors } from "./tool-turn-doors.js";
 
@@ -140,132 +142,88 @@ describe("the owner's browser", () => {
     });
 });
 
-// The frames a job's stream says, read as they come until `until` is true of what was read; the stream is left open, as
-// a backend whose job runs on holds it, unless `letGo`, which closes it as a backend that stopped does.
-const framesUntil = async (answer: Response, until: (frames: readonly ExtensionJobFrame[]) => boolean, letGo = false): Promise<ExtensionJobFrame[]> => {
-    const frames: ExtensionJobFrame[] = [];
-    const reader = answer.body?.getReader();
-    if (reader === undefined) {
-        return frames;
-    }
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (!until(frames)) {
-        const chunk = await reader.read();
-        if (chunk.done) {
-            break;
-        }
-        const parts = (buffer + decoder.decode(chunk.value, { stream: true })).split("\n");
-        buffer = parts.pop() ?? "";
-        frames.push(...parts.filter((line) => line.trim() !== "").map((line) => ExtensionJobFrameSchema.parse(JSON.parse(line))));
-    }
-    if (letGo) {
-        await reader.cancel();
-    } else {
-        reader.releaseLock();
-    }
-    return frames;
-};
-
 const JOB = { command: "draw cat", description: "Drawing: a cat", started: "Drawing a cat." };
+
+// A job the kit's backend started for its call, once the daemon filed it: what its stream has said so far, and a report
+// on it. `stop` closes the stream, as a backend that let go does.
+const filing = async ({ post, mint }: ReturnType<typeof setup>, lane?: object) => {
+    const stream = framesOf(await post("/extension/jobs", "kit", { turn: mint(), ...JOB, lane }), ExtensionJobFrameSchema);
+    await waitFor(() => expect(stream.frames).not.toHaveLength(0));
+    const [filed] = stream.frames;
+    const job = filed?.kind === "filed" ? backgroundJobOf(actors, "conv-doors", filed.id) : undefined;
+    if (filed?.kind !== "filed" || job === undefined) {
+        throw new Error(`the job was not filed: ${JSON.stringify(stream.frames)}`);
+    }
+    const said = () => stream.frames.map((frame) => frame.kind);
+    return {
+        ...stream,
+        filed,
+        job,
+        said,
+        begun: async () => waitFor(() => expect(said()).toContain("begin")),
+        report: async (body: object) => post(`/extension/jobs/${filed.id}`, "kit", { job: filed.job, ...body }),
+        ended: async () => {
+            await untilFileAppears(jobStatusPath(job), 2_000);
+            return await jobReport(actors, job);
+        },
+    };
+};
 
 describe("a background job", () => {
     test("is filed in the call's conversation, begins at once, and ends with what the backend reports", async () => {
-        const { post, mint, tickets } = setup();
-        const answer = await post("/extension/jobs", "kit", { turn: mint(), ...JOB });
-        const frames = await framesUntil(answer, (read) => read.some((frame) => frame.kind === "begin"));
-        const filed = frames[0];
-        if (filed?.kind !== "filed") {
-            throw new Error(`the job was not filed: ${JSON.stringify(frames)}`);
-        }
+        const world = setup();
+        const { filed, frames, begun, report, ended } = await filing(world);
+        await begun();
         expect(frames).toEqual([{ kind: "filed", id: filed.id, job: filed.job, ahead: 0 }, { kind: "begin" }]);
         // The job's own ticket stands on the same grants, in the same conversation.
-        expect(tickets.read(filed.job)).toMatchObject({ extension: "test.kit", conversationId: "conv-doors", grants: GRANTS, job: filed.id });
-        const job = backgroundJobOf(actors, "conv-doors", filed.id);
-        if (job === undefined) {
-            throw new Error("the conversation holds no such job");
-        }
-        expect((await post(`/extension/jobs/${filed.id}`, "kit", { job: filed.job, say: "sent to ChatGPT" })).status).toBe(200);
-        expect((await post(`/extension/jobs/${filed.id}`, "kit", { job: filed.job, end: { ok: true, output: "Saved cat.png (s3cret)" } })).status).toBe(200);
-        await untilFileAppears(jobStatusPath(job), 2_000);
-        expect(await jobReport(actors, job)).toMatchObject({ running: false, exitCode: 0, outputTail: "Saved cat.png ({{secret:token}})\n" });
+        expect(world.tickets.read(filed.job)).toMatchObject({ extension: "test.kit", conversationId: "conv-doors", grants: GRANTS, job: filed.id });
+        expect((await report({ say: "sent to ChatGPT" })).status).toBe(200);
+        expect((await report({ end: { ok: true, output: "Saved cat.png (s3cret)" } })).status).toBe(200);
+        expect(await ended()).toMatchObject({ running: false, exitCode: 0, outputTail: "Saved cat.png ({{secret:token}})\n" });
         // Once the job ended its ticket reaches nothing.
-        expect((await post(`/extension/jobs/${filed.id}`, "kit", { job: filed.job, say: "late" })).status).toBe(403);
+        expect((await report({ say: "late" })).status).toBe(403);
     });
 
     test("ends failed when the backend lets go of it first", async () => {
-        const { post, mint } = setup();
-        const answer = await post("/extension/jobs", "kit", { turn: mint(), ...JOB });
-        const [filed] = await framesUntil(answer, (read) => read.length > 0, true);
-        const job = filed?.kind === "filed" ? backgroundJobOf(actors, "conv-doors", filed.id) : undefined;
-        if (job === undefined) {
-            throw new Error("the job was not filed");
-        }
-        await untilFileAppears(jobStatusPath(job), 2_000);
-        expect(await jobReport(actors, job)).toMatchObject({ exitCode: 1, outputTail: expect.stringContaining("let go of this job before it ended") });
+        const { stop, ended } = await filing(setup());
+        await stop();
+        expect(await ended()).toMatchObject({ exitCode: 1, outputTail: expect.stringContaining("let go of this job before it ended") });
     });
 
     test("stopped by the agent, its stream says so and its end is the stop's", async () => {
-        const { post, mint } = setup();
-        const answer = await post("/extension/jobs", "kit", { turn: mint(), ...JOB });
-        const [filed] = await framesUntil(answer, (read) => read.length > 0);
-        const job = filed?.kind === "filed" ? backgroundJobOf(actors, "conv-doors", filed.id) : undefined;
-        if (job === undefined || filed?.kind !== "filed") {
-            throw new Error("the job was not filed");
-        }
+        const { job, said, report } = await filing(setup());
         expect(await stopBackgroundJob(actors, job, "agent")).toBe(true);
-        expect(await framesUntil(answer, (read) => read.some((frame) => frame.kind === "stopped"))).toContainEqual({ kind: "stopped" });
+        await waitFor(() => expect(said()).toContain("stopped"));
         // The work's end after the stop is read by nobody: the stop already wrote it.
-        await post(`/extension/jobs/${filed.id}`, "kit", { job: filed.job, end: { ok: true, output: "late words" } });
+        await report({ end: { ok: true, output: "late words" } });
         expect(await jobReport(actors, job)).toMatchObject({ exitCode: 143 });
     });
 
     test("waits its turn in its lane: up to the lane's most at once once one went well, never two of one key", async () => {
-        const { post, mint } = setup();
-        const start = async (key: string) => {
-            const answer = await post("/extension/jobs", "kit", { turn: mint(), ...JOB, lane: { name: "brave", key, most: 2 } });
-            return { answer, frames: await framesUntil(answer, (read) => read.length > 0) };
-        };
-        const begins = async (answer: Response) => await framesUntil(answer, (read) => read.some((frame) => frame.kind === "begin"));
+        const world = setup();
+        const start = async (key: string) => filing(world, { name: "brave", key, most: 2 });
+        const end = { ok: true, output: "done" };
         // A lane runs one at a time until a run of it has gone well (job-lanes.ts), so one goes first.
         const warm = await start("chat-0");
-        const warmed = warm.frames[0];
-        if (warmed?.kind !== "filed") {
-            throw new Error("the warming job was not filed");
-        }
-        await post(`/extension/jobs/${warmed.id}`, "kit", { job: warmed.job, end: { ok: true, output: "done" } });
+        await warm.report({ end });
+        await warm.ended();
         const first = await start("chat-1");
-        const filed = first.frames[0];
-        if (filed?.kind !== "filed") {
-            throw new Error("the first job was not filed");
-        }
-        const firstBegun = first.frames.some((frame) => frame.kind === "begin") || (await begins(first.answer)).length > 0;
-        expect(firstBegun).toBe(true);
+        await first.begun();
         // A second in the same chat waits behind the first; a third in another chat has room beside it.
         const second = await start("chat-1");
-        expect(second.frames[0]).toMatchObject({ kind: "filed", ahead: 1 });
+        expect(second.filed.ahead).toBe(1);
         const third = await start("chat-2");
-        expect(third.frames.some((frame) => frame.kind === "begin") || (await begins(third.answer)).some((frame) => frame.kind === "begin")).toBe(true);
-        // What the second's stream holds so far: a begin would already be there, since lanes admit as soon as they can.
-        const reader = second.answer.body?.getReader();
-        const pending = await Promise.race([reader?.read().then(() => "a frame"), new Promise((resolve) => setTimeout(() => resolve("nothing yet"), 50))]);
-        expect(pending).toBe("nothing yet");
-        reader?.releaseLock();
-        await post(`/extension/jobs/${filed.id}`, "kit", { job: filed.job, end: { ok: true, output: "done" } });
-        expect((await begins(second.answer)).map((frame) => frame.kind)).toContain("begin");
+        await third.begun();
+        expect(second.said()).toEqual(["filed"]);
+        await first.report({ end });
+        await second.begun();
     });
 
     test("is refused for a call with no conversation, or another extension's job", async () => {
-        const { post, mint } = setup();
-        const none = await post("/extension/jobs", "kit", { turn: mint({ conversationId: undefined }), ...JOB });
-        expect(none.status).toBe(409);
-        const answer = await post("/extension/jobs", "kit", { turn: mint(), ...JOB });
-        const [filed] = await framesUntil(answer, (read) => read.length > 0);
-        if (filed?.kind !== "filed") {
-            throw new Error("the job was not filed");
-        }
-        const foreign = await post(`/extension/jobs/${filed.id}`, "kit", { job: mint(), end: { ok: true, output: "x" } });
-        expect(foreign.status).toBe(404);
-        await post(`/extension/jobs/${filed.id}`, "kit", { job: filed.job, end: { ok: true, output: "done" } });
+        const world = setup();
+        expect((await world.post("/extension/jobs", "kit", { turn: world.mint({ conversationId: undefined }), ...JOB })).status).toBe(409);
+        const { filed, stop } = await filing(world);
+        expect((await world.post(`/extension/jobs/${filed.id}`, "kit", { job: world.mint(), end: { ok: true, output: "x" } })).status).toBe(404);
+        await stop();
     });
 });

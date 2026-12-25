@@ -1,5 +1,4 @@
 import { mkdtempSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
@@ -12,6 +11,7 @@ import { guardrailsFake } from "../guardrails/guardrails.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import { unapproveExtension } from "./extension-removal.js";
+import { writeExtension } from "./extensions-slice.testing.js";
 import { settlePendingExtensions } from "./unasked-extensions.js";
 
 // The owner's Comfort answering for workspace extensions (`capabilities.extensions` allowed), and the three it leaves for
@@ -26,9 +26,7 @@ const comfortWith = async (...manifests: readonly object[]) => {
     const base = mkdtempSync(join(tmpdir(), "unasked-extensions-"));
     const workspace = workspacePaths(join(base, "work"));
     for (const manifest of manifests) {
-        const dir = join(workspaceExtensionsRoot(workspace.root), ExtensionManifestSchema.parse(manifest).name);
-        await mkdir(dir, { recursive: true });
-        await writeFile(join(dir, "intentic-extension.json"), JSON.stringify(manifest));
+        writeExtension(join(workspaceExtensionsRoot(workspace.root), ExtensionManifestSchema.parse(manifest).name), manifest);
     }
     return services({ workspace, config: { ...testConfig, historyRoot: join(base, "history") }, guardrails: await guardrailsFake({ posture: "comfort" }) });
 };

@@ -11,7 +11,7 @@ import { statePath } from "../../state-paths.js";
 import { runCheck, shellArgv } from "../../workload/run-check.js";
 import { type AutomationRecord, sawSame, WATCH_VALUE_MAX, watchDigest } from "../automations-store.js";
 import { watchSourceSentence } from "@intentic/sandbox-contract/schemas/automations";
-import { opt } from "../../opt.js";
+import { opt, present } from "../../opt.js";
 import { checkWatchSource } from "./contributed-check.js";
 import { guardCapabilityEnv } from "./guard-env.js";
 import { catalogWatchKinds } from "./watch-kinds.js";
@@ -76,8 +76,7 @@ const guardEnv = async (services: Services, automation: AutomationRecord, payloa
         // A guard runs at the workspace root, where refs/ is reference material its scanners skip.
         [WORKSPACE_ROOT_EXCLUDE_ENV]: REFERENCE_DIR,
         AUTOMATION_STATE: stateFile,
-        ...(automation.watch?.value !== undefined ? { AUTOMATION_LAST: automation.watch.value } : {}),
-        ...(payload !== undefined ? { AUTOMATION_PAYLOAD: payload } : {}),
+        ...present({ AUTOMATION_LAST: automation.watch?.value, AUTOMATION_PAYLOAD: payload }),
     };
 };
 
@@ -170,15 +169,20 @@ const remember = (services: Services, id: string, now: number, change: (previous
         return { ...kept, armedAt: previous?.armedAt ?? now, checkedAt: now, ...change(previous) };
     });
 
-// A passed check replayed after a crash may have died just before committing its baseline.
-export const rememberFiredCondition = async (services: Services, automation: AutomationRecord, value: string | undefined, now: number): Promise<void> => {
-    if (value === undefined) {
-        return;
-    }
-    await remember(services, automation.id, now, (before) => ({
-        value, digest: watchDigest(value), firedAt: now,
+// The baseline a fired check leaves: what it saw, and since when it has seen that.
+const rememberFired = (services: Services, id: string, value: string, now: number): Promise<void> =>
+    remember(services, id, now, (before) => ({
+        value,
+        digest: watchDigest(value),
+        firedAt: now,
         changedAt: before !== undefined && sawSame(before, value) ? (before.changedAt ?? now) : now,
     }));
+
+// A passed check replayed after a crash may have died just before committing its baseline.
+export const rememberFiredCondition = async (services: Services, automation: AutomationRecord, value: string | undefined, now: number): Promise<void> => {
+    if (value !== undefined) {
+        await rememberFired(services, automation.id, value, now);
+    }
 };
 
 // The source's check, or the guard command's, run once.
@@ -203,9 +207,9 @@ export const checkCondition = async (services: Services, automation: AutomationR
         return { kind: "skip", detail: checked.detail, ...opt("broken", checked.broken) };
     }
     const value = checked.output;
-    const outside = conditionOutside(automation);
-    const digest = watchDigest(value);
-    if (automation.fireOn === "change") {
+    const comparing = automation.fireOn === "change";
+    if (comparing) {
+        const digest = watchDigest(value);
         if (previous?.value === undefined) {
             await remember(services, automation.id, now, () => ({ value, digest, changedAt: now }));
             return {
@@ -218,18 +222,10 @@ export const checkCondition = async (services: Services, automation: AutomationR
             await remember(services, automation.id, now, () => ({ digest }));
             return { kind: "quiet", detail: `Unchanged: still ${firstLine(value) === "" ? "empty" : `"${firstLine(value)}"`}.` };
         }
-        const commit = () => remember(services, automation.id, now, () => ({ value, digest, changedAt: now, firedAt: now }));
-        const observed = observedOf(value, previous.value, outside);
-        return { kind: "go", value, commit, ...(observed === undefined ? {} : { observed }), ...(outside === undefined ? {} : { outside }) };
     }
-    const commit = () => remember(services, automation.id, now, (before) => ({
-        value,
-        digest,
-        changedAt: before !== undefined && sawSame(before, value) ? (before.changedAt ?? now) : now,
-        firedAt: now,
-    }));
-    const observed = observedOf(value, undefined, outside);
-    return { kind: "go", value, commit, ...(observed === undefined ? {} : { observed }), ...(outside === undefined ? {} : { outside }) };
+    const outside = conditionOutside(automation);
+    const observed = observedOf(value, comparing ? previous?.value : undefined, outside);
+    return { kind: "go", value, commit: () => rememberFired(services, automation.id, value, now), ...present({ observed, outside }) };
 };
 
 // How long ago, in the unit a person reads it in.

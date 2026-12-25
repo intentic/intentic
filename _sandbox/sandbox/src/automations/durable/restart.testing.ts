@@ -5,28 +5,17 @@ import { join } from "node:path";
 import { ListenerDeliverSchema } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { unstubbed } from "@intentic/testing";
 import { type RestartResume, restartResume } from "../../agent/run/turn/recovery/restart-resume-policy.js";
-import { fileCapabilitiesStore } from "../../capabilities/capabilities-store.js";
 import type { Services } from "../../composition.js";
-import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
-import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import type { TurnStarter } from "../../seams/turn-starter.js";
 import { drivenBy } from "../../seams/turn-starter.testing.js";
-import { fileThreadSessionsStore } from "../../sessions/thread-sessions.js";
-import { conversationsDbPath, openConversationsDb } from "../../store/conversations-db.js";
-import { type JournalledFire, sqliteTurnJournal } from "../../store/journals/turn-journal.js";
+import type { JournalledFire } from "../../store/journals/turn-journal.js";
+import { automationServices } from "../automation-daemon.testing.js";
 import { fileAutomationsStore } from "../automations-store.js";
 import { automationInboxesInFlight, interruptedFiresInFlight, recoverCutFires } from "../fire-resume.js";
 import { settingsResume } from "../../agent/run/turn/recovery/cut-turns.testing.js";
 import { recoverKinds } from "../../seams/restart/in-flight.testing.js";
-import { fileHeldWakesStore } from "../held-wakes-store.js";
-import { fileScheduleCoverageStore } from "../schedule-coverage.js";
-import { fileSendersStore } from "../senders-store.js";
-import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import { createDomainEvents } from "../../seams/domain-events.js";
 
 // One daemon over a sandbox's state, for a restart test: every store opened fresh on `root`, so a second call over the
 // same root is the daemon after a restart, with nothing of the first one's memory (durable/daemon-memory.ts keys
@@ -124,32 +113,14 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
         recordWatch: (id, next) => alive("recordWatch", () => store.recordWatch(id, next)),
         onSaved: (listener) => store.onSaved(listener),
     };
-    const logger = unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} });
-    const services = unstubbed<Services>("services", {
-        // Heard by nobody: what reacts to a wake's settled run is composition's to subscribe.
-        events: createDomainEvents(() => {}),
-        agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined, ids: () => [] }),
-        // Real actors under a wake's detached run (turn-runs.ts): the archived check, and the run it holds while live.
-        conversations: unstubbed<Services["conversations"]>("conversations", { ...memoryFleet().conversations, liveSessionIds: () => [], sessionIdOf: () => undefined }),
-        automations,
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
-        guardrails: guardrailsAt(),
-        capabilities: fileCapabilitiesStore(join(root, "capabilities.json")),
-        threadSessions: fileThreadSessionsStore(join(root, "thread-sessions.json"), () => false),
-        senders: fileSendersStore(join(root, "senders.json")),
-        blocks: memoryBlocks(),
-        heldWakes: fileHeldWakesStore(join(root, "history")),
+    const services = automationServices({
+        root,
         // The one extension installed is the chat's, whose gateway takes the answers no live stream carried.
-        config: unstubbed<Services["config"]>("config", { historyRoot: join(root, "history"), extensionsDir: gateway.extensionsDir }),
-        files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile }),
-        serviceProcesses: unstubbed<Services["serviceProcesses"]>("serviceProcesses", { portOf: () => gateway.port() }),
-        scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
-        turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
-        transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
-        pushSender: unstubbed<Services["pushSender"]>("pushSender", { notifyIfAway: async () => ({ delivered: 0, failed: 0 }) }),
-        workspace: unstubbed<Services["workspace"]>("workspace", { root }),
-        logger,
+        extensionsDir: gateway.extensionsDir,
+        over: {
+            automations,
+            serviceProcesses: unstubbed<Services["serviceProcesses"]>("serviceProcesses", { portOf: () => gateway.port() }),
+        },
     });
     const driven = drivenBy(services, wake);
     // A message steered into a running turn is refused, so it waits for a fire of its own like one the turn cannot take.

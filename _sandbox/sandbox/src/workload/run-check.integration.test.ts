@@ -46,18 +46,14 @@ describe.skipIf(!linux.runs)(linux.title("a deadline ends the whole command"), (
     // The copies this replaced killed only the shell: the sleep lived on and held the output pipe past the deadline.
     test("a command past its deadline is ended with everything its shell started", async () => {
         const cwd = scratch();
-
         const ran = await runCheck(base("sleep 31 & echo $! > child.pid; wait", cwd, { timeoutMs: 500 }));
-
         expect(ran).toMatchObject({ exitCode: undefined, ended: "timeout" });
         expect(await endedWithin(pidIn(cwd, "child.pid"))).toBe(true);
     });
 
     test("a grandchild that ignores SIGTERM is killed once the grace runs out", async () => {
         const cwd = scratch();
-
         const ran = await runCheck(base(`sh -c 'trap "" TERM; echo $$ > grandchild.pid; exec sleep 31' & wait`, cwd, { timeoutMs: 500 }));
-
         expect(ran.ended).toBe("timeout");
         expect(await endedWithin(pidIn(cwd, "grandchild.pid"))).toBe(true);
     });
@@ -81,46 +77,26 @@ describe.skipIf(!linux.runs)(linux.title("a deadline ends the whole command"), (
 });
 
 describe("what a command said", () => {
-    test("its exit code and both streams come back as printed", async () => {
-        expect(await runCheck(base("echo out; echo err >&2; exit 3", scratch()))).toEqual({
-            exitCode: 3,
-            stdout: "out\n",
-            stderr: "err\n",
-            truncated: false,
-        });
-    });
-
-    test("interleaved, both streams arrive in one transcript", async () => {
-        const ran = await runCheck(base("echo one; sleep 0.1; echo two >&2", scratch(), { interleave: true }));
-
-        expect(ran).toEqual({ exitCode: 0, stdout: "one\ntwo\n", stderr: "", truncated: false });
+    test.each<[string, string, Partial<CheckSpec>, Awaited<ReturnType<typeof runCheck>>]>([
+        ["its exit code and both streams, as printed", "echo out; echo err >&2; exit 3", {}, { exitCode: 3, stdout: "out\n", stderr: "err\n", truncated: false }],
+        ["both streams in one transcript", "echo one; sleep 0.1; echo two >&2", { interleave: true }, { exitCode: 0, stdout: "one\ntwo\n", stderr: "", truncated: false }],
+        ["its head past the cap, run on to its own exit", "printf '%05000d' 7; exit 4", { captureBytes: 5 }, { exitCode: 4, stdout: "00000", stderr: "", truncated: true }],
+        ["its tail past the cap", "printf '%05000d' 7; echo END", { captureBytes: 6, keep: "tail" }, { exitCode: 0, stdout: "07END\n", stderr: "", truncated: true }],
+    ])("comes back: %s", async (_what, command, overrides, outcome) => {
+        expect(await runCheck(base(command, scratch(), overrides))).toEqual(outcome);
     });
 
     test("stdin is handed over and closed", async () => {
         expect((await runCheck(base("cat", scratch(), { stdin: "the script" }))).stdout).toBe("the script");
     });
 
-    test("past the cap the head is kept and the command runs on to its own exit", async () => {
-        const ran = await runCheck(base("head -c 5000 /dev/zero | tr '\\0' a; echo; exit 4", scratch(), { captureBytes: 10 }));
-
-        expect(ran).toEqual({ exitCode: 4, stdout: "aaaaaaaaaa", stderr: "", truncated: true });
-    });
-
-    test("kept by its tail, the end survives", async () => {
-        const ran = await runCheck(base("head -c 5000 /dev/zero | tr '\\0' a; echo END", scratch(), { captureBytes: 6, keep: "tail" }));
-
-        expect(ran).toEqual({ exitCode: 0, stdout: "aaEND\n", stderr: "", truncated: true });
-    });
-
     test("an overflow the caller reads as failure ends the command", async () => {
         const ran = await runCheck(base("yes", scratch(), { captureBytes: 4096, killOnOverflow: true }));
-
         expect(ran).toMatchObject({ exitCode: undefined, truncated: true, ended: "overflow" });
     });
 
     test("a program that is not there says why it never started", async () => {
         const ran = await runCheck({ ...base("", scratch()), argv: ["intentic-no-such-program"] });
-
         expect(ran.exitCode).toBeUndefined();
         expect(ran.spawnError).toContain("intentic-no-such-program");
     });
@@ -146,7 +122,6 @@ const kernel = requires(
 describe.skipIf(!kernel.runs)(kernel.title("a command runs in the class its caller names"), () => {
     test("ranked for the OOM killer and niced as its class, not as the daemon", async () => {
         const ran = await runCheck(base("sleep 0.2; nice; cat /proc/$$/oom_score_adj", scratch()));
-
         expect(ran.stdout).toBe(`19\n${String(OOM_SCORE.command)}\n`);
     });
 });

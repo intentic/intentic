@@ -13,7 +13,7 @@ import { createExtensionMcpEndpoint, createExtensionToolsEndpoint } from "../ext
 import { createInboxEndpoint } from "../extensions/turn/inbox-mcp.js";
 import { turnTickets } from "../extensions/turn/tool-grants.js";
 import { createTurnDoors } from "../extensions/turn/tool-turn-doors.js";
-import { ownCaller } from "../extensions/runtime/own.routes.js";
+import { ownCaller } from "../extensions/runtime/calling-extension.js";
 import { createMcpRemoteEndpoint } from "../capabilities/mcp-oauth/mcp-remote.js";
 import { reachAllows } from "../secrets/credential-reach.js";
 import { HOST_PEER, hostPeerRoutes } from "../hosts/host-peer.js";

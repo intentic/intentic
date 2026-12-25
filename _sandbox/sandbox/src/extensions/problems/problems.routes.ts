@@ -19,7 +19,7 @@ import { STOP_WAIT_MS } from "../../agent/run/frames/stop-grace.js";
 import { startsUnasked } from "../../capabilities/extension-inventory/declared-roles.js";
 import { actingContext, sayAtAgentDoor } from "../../agent/routes/agent.routes.js";
 import { type AppEnv, buildOrpcContext, type OrpcContext } from "../../app-env.js";
-import { installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
+import { type InstalledExtension, installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { archiveOnPress } from "../../conversations/registry/archive-press.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
@@ -27,7 +27,7 @@ import { opt } from "../../opt.js";
 import { BACKEND_HOST_HEADER } from "../backend/backend-host-config.js";
 import { backendDown } from "../backend/extension-mcp.js";
 import { bodyOf } from "../runtime/own-doors.js";
-import { ownCaller } from "../runtime/own.routes.js";
+import { ownDoor } from "../runtime/calling-extension.js";
 import { type AttemptTurn, createProblems, type ProblemsDeps, type ProblemSource } from "./problems.js";
 
 /* THE DOORS OF `api.problems` (problems.ts), reached by every extension's own token undeclared in `permissions.daemon`
@@ -110,19 +110,15 @@ export const pressedFix = (services: Services) => {
 
 export const problemRawRoutes = defineRawRoutes((services: Services) => {
     const problems = createProblems(problemsDeps(services));
-    // The calling extension, which may start agents, or the refusal to answer with.
-    const finder = async (c: Context<AppEnv>) => {
-        const extension = await ownCaller(services, c);
-        return extension instanceof Response || sandboxRouteAllowed(extension.manifest.permissions?.daemon ?? [], "POST", "/agent")
-            ? extension
-            : c.json({ error: `extension "${extension.id}" did not declare "POST /agent" in permissions.daemon, so it puts no agent on anything` }, 403);
-    };
+    // A door for the calling extension, which may start agents.
+    const finderDoor = (answer: (c: Context<AppEnv>, extension: InstalledExtension) => Promise<Response>) =>
+        ownDoor(services, async (c, extension) =>
+            sandboxRouteAllowed(extension.manifest.permissions?.daemon ?? [], "POST", "/agent")
+                ? answer(c, extension)
+                : c.json({ error: `extension "${extension.id}" did not declare "POST /agent" in permissions.daemon, so it puts no agent on anything` }, 403),
+        );
     return {
-        "POST /extension/problems/attempts": async (c) => {
-            const extension = await finder(c);
-            if (extension instanceof Response) {
-                return extension;
-            }
+        "POST /extension/problems/attempts": finderDoor(async (c) => {
             const asked = await bodyOf(c, ExtensionAttemptAskSchema);
             if (!asked.success) {
                 return c.json({ error: `not a problem to put an agent on: ${asked.error.issues[0]?.message ?? "the body does not parse"}` }, 400);
@@ -137,18 +133,14 @@ export const problemRawRoutes = defineRawRoutes((services: Services) => {
                 return c.json({ kind: "refused", reason: errorMessage(error) } satisfies ExtensionAttempt);
             }
             return c.json((await problems.start(problem, job, mode, (turn) => sayAs(services, context, press, turn))) satisfies ExtensionAttempt);
-        },
-        "POST /extension/problems/owed": async (c) => {
-            const extension = await finder(c);
-            if (extension instanceof Response) {
-                return extension;
-            }
+        }),
+        "POST /extension/problems/owed": finderDoor(async (c, extension) => {
             const asked = await bodyOf(c, ExtensionOwedChangedSchema);
             if (!asked.success) {
                 return c.json({ error: "this carries { job }, the job its agents run as" }, 400);
             }
             problems.owedChanged({ id: extension.id, extension: extensionIdOf(extension.manifest), job: asked.data.job });
             return c.json({ ok: true });
-        },
+        }),
     };
 });

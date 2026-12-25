@@ -16,7 +16,7 @@ import { bundleRevisionOf, devSummaryOf } from "../capabilities/extension-invent
 import { approveAndConverge } from "./extension-approve.js";
 import { createExtensionDevRoutes } from "./extension-dev.routes.js";
 import { writeExtensionEnablement } from "../capabilities/extension-inventory/extension-enablement.js";
-import { reconcileListenerProcesses, startAutoStartProcesses, startExtensionProcess } from "./extension-processes.js";
+import { reconcileListenerProcesses, startAutoStartProcesses, startExtensionProcess, stopExtensionProcesses } from "./extension-processes.js";
 import { planExtensionRemoval, removeExtension } from "./extension-removal.js";
 import { type ExtensionSettings, readAllExtensionSettings, writeExtensionSettings } from "./extension-settings.js";
 import { extensionReadiness, extensionRuntimeAbsent, RUNTIME_ABSENT_DETAIL } from "../capabilities/extension-inventory/extension-readiness.js";
@@ -102,7 +102,7 @@ const updateLifecycleOf = async (
         ...opt("update", record?.update),
         ...opt("advisory", record?.advisory),
         ...opt("health", record?.health),
-        ...opt("previous", await previousVersionOf(services, id, undefined)),
+        ...opt("previous", await previousVersionOf(services, id)),
         updatePolicy: policyOf(policies, identity),
         updatePolicyOwn: ownsUpdateAnswer(policies, identity),
     };
@@ -155,6 +155,23 @@ const settingsAfter = (
     return next;
 };
 
+const named = (extensions: readonly InstalledExtension[], id: string): InstalledExtension => {
+    const extension = extensions.find((candidate) => candidate.id === id);
+    if (extension === undefined) {
+        throw new ORPCError("NOT_FOUND", { message: "no extension with that id" });
+    }
+    return extension;
+};
+
+// An update verb's failure is its answer: why the version asked for could not be read, taken or gone back to.
+const answered = async <T>(verb: Promise<T>): Promise<T> => {
+    try {
+        return await verb;
+    } catch (error) {
+        throw new ORPCError("BAD_REQUEST", { message: errorMessage(error) });
+    }
+};
+
 export const createExtensionsRoutes = (services: Services) => {
     const i = implement(extensionsContract).$context<OrpcContext>();
     const root = services.workspace.root;
@@ -164,21 +181,23 @@ export const createExtensionsRoutes = (services: Services) => {
         requireMaintainer(services, context.headers, "only a sandbox maintainer can do this");
     // Every id-addressed route that configures or runs an extension resolves here: a disabled one still renders its row,
     // one waiting for approval is not found until approved.
-    const find = async (id: string): Promise<InstalledExtension> => {
-        const extension = (await installedExtensions(services)).find((e) => e.id === id);
-        if (extension === undefined) {
-            throw new ORPCError("NOT_FOUND", { message: "no extension with that id" });
-        }
-        return extension;
-    };
+    const find = async (id: string): Promise<InstalledExtension> => named(await installedExtensions(services), id);
     // For the routes that only read an extension's files, stop it, or delete it: one still waiting for approval too.
     const findAny = async (id: string): Promise<InstalledExtension> => {
         const inventory = await extensionInventory(services);
-        const extension = [...inventory.extensions, ...inventory.pending].find((e) => e.id === id);
-        if (extension === undefined) {
-            throw new ORPCError("NOT_FOUND", { message: "no extension with that id" });
-        }
-        return extension;
+        return named([...inventory.extensions, ...inventory.pending], id);
+    };
+    // An extension's settings as declared and stored, whichever of the two routes asks.
+    const settingsOf = async (id: string) => {
+        const { manifest } = await find(id);
+        const declared = manifest.contributes?.settings ?? [];
+        const identity = extensionIdOf(manifest);
+        return {
+            identity,
+            declaredKeys: new Set(declared.map((setting) => setting.key)),
+            secretKeys: new Set(declared.filter((setting) => setting.secret === true).map((setting) => setting.key)),
+            stored: (await readAllExtensionSettings(root, services.extensionSecretVault))[identity] ?? {},
+        };
     };
     // The pending row as the list sends it: the folder, and the powers a yes allows.
     const pendingRow = (extension: PendingExtension) => ({
@@ -334,10 +353,7 @@ export const createExtensionsRoutes = (services: Services) => {
             return { ok: true, connections: [...removed.connections], ...(removed.rebuildNeeded ? { rebuildNeeded: true } : {}) } as const;
         }),
         settings: i.settings.handler(async ({ input }) => {
-            const { manifest } = await find(input.id);
-            const declared = manifest.contributes?.settings ?? [];
-            const secretKeys = new Set(declared.filter((setting) => setting.secret === true).map((setting) => setting.key));
-            const stored = (await readAllExtensionSettings(root, services.extensionSecretVault))[extensionIdOf(manifest)] ?? {};
+            const { secretKeys, stored } = await settingsOf(input.id);
             // Strip secret values from the wire; report which secret keys hold a value so the UI can show "set".
             const settings: Record<string, string | number | boolean> = {};
             const secretsSet: string[] = [];
@@ -353,19 +369,15 @@ export const createExtensionsRoutes = (services: Services) => {
             return { settings, secretsSet };
         }),
         setSettings: i.setSettings.handler(async ({ input }) => {
-            const { manifest } = await find(input.id);
+            const { identity, declaredKeys, secretKeys, stored } = await settingsOf(input.id);
             // Only declared keys persist; the manifest is the schema, the honesty rule views/commands also follow.
-            const declared = manifest.contributes?.settings ?? [];
-            const secretKeys = new Set(declared.filter((setting) => setting.secret === true).map((setting) => setting.key));
-            const declaredKeys = new Set(declared.map((setting) => setting.key));
             const undeclared = Object.keys(input.settings).filter((key) => !declaredKeys.has(key));
             if (undeclared.length > 0) {
                 throw new ORPCError("BAD_REQUEST", { message: `undeclared setting keys: ${undeclared.join(", ")}` });
             }
-            const stored = (await readAllExtensionSettings(root, services.extensionSecretVault))[extensionIdOf(manifest)] ?? {};
             const next = settingsAfter(stored, input, declaredKeys, secretKeys);
             // Split lands here: secret values go to the vault, the rest to the file; `next` holds rehydrated values.
-            await writeExtensionSettings(root, services.extensionSecretVault, extensionIdOf(manifest), next, secretKeys, (id, keys) =>
+            await writeExtensionSettings(root, services.extensionSecretVault, identity, next, secretKeys, (id, keys) =>
                 services.logger.warn(`extension settings: "${id}" declares ${keys.join(`, `)} secret but stores a non-string`),
             );
             return { ok: true } as const;
@@ -391,32 +403,17 @@ export const createExtensionsRoutes = (services: Services) => {
                 throw error;
             }
         }),
-        updatePreview: i.updatePreview.handler(async ({ input }) => {
-            try {
-                const preview = await previewExtensionUpdate(services, input.id, input.ref);
-                return { ...preview, modelRoles: [...preview.modelRoles] };
-            } catch (error) {
-                throw new ORPCError("BAD_REQUEST", { message: errorMessage(error) });
-            }
-        }),
+        updatePreview: i.updatePreview.handler(({ input }) => answered(previewExtensionUpdate(services, input.id, input.ref))),
         // Update/revert change code against the owner's repos and credentials; gated like install, skipped loopback.
         applyUpdate: i.applyUpdate.handler(async ({ input, context }) => {
             await authorizeOperator(context);
-            try {
-                const applied = await applyExtensionUpdate(services, input.id, input.ref);
-                return { ok: true, ref: applied.ref, ...(applied.rebuildNeeded ? { rebuildNeeded: true } : {}) } as const;
-            } catch (error) {
-                throw new ORPCError("BAD_REQUEST", { message: errorMessage(error) });
-            }
+            const applied = await answered(applyExtensionUpdate(services, input.id, input.ref));
+            return { ok: true, ref: applied.ref, ...(applied.rebuildNeeded ? { rebuildNeeded: true } : {}) } as const;
         }),
         revert: i.revert.handler(async ({ input, context }) => {
             await authorizeOperator(context);
-            try {
-                const reverted = await revertExtensionUpdate(services, input.id);
-                return { ok: true, ref: reverted.ref } as const;
-            } catch (error) {
-                throw new ORPCError("BAD_REQUEST", { message: errorMessage(error) });
-            }
+            const reverted = await answered(revertExtensionUpdate(services, input.id));
+            return { ok: true, ref: reverted.ref } as const;
         }),
         // Decides what may happen unattended; gated for the same reason as the verbs above.
         setUpdatePolicy: i.setUpdatePolicy.handler(async ({ input, context }) => {
@@ -455,9 +452,7 @@ export const createExtensionsRoutes = (services: Services) => {
             if (input.enabled) {
                 await startAutoStartProcesses(services, extension);
             } else {
-                for (const process of extension.manifest.contributes?.processes ?? []) {
-                    services.serviceProcesses.stop(extensionProcessKey(input.id, process.name));
-                }
+                stopExtensionProcesses(services, input.id, extension.manifest);
             }
             // A listener gateway is wanted only while its provider is: an enabled automation, a connected capability.
             void reconcileListenerProcesses(services);

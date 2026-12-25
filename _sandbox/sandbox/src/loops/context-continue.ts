@@ -56,7 +56,7 @@ export interface ContinuationPlace {
 }
 
 /** What the fresh session is told: why it opened, what the stopped turn said was left, and how many more may follow. */
-export const continuationPrompt = (closing: string, place?: ContinuationPlace): string => {
+const continuationPrompt = (closing: string, place?: ContinuationPlace): string => {
     const said = closing.length > CLOSING_CHARS ? `…${closing.slice(-CLOSING_CHARS)}` : closing;
     const why =
         place === undefined
@@ -83,7 +83,7 @@ export type ContextContinueDecision =
     | { readonly kind: "spent"; readonly max: number };
 
 /** The decision for the `count`th context stop in a row under a setting of `max`. */
-export const decideContextContinue = (count: number, max: number): ContextContinueDecision => {
+const decideContextContinue = (count: number, max: number): ContextContinueDecision => {
     if (max <= 0) {
         return { kind: "offer" };
     }

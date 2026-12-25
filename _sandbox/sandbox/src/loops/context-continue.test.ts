@@ -7,8 +7,6 @@ import {
     CONTEXT_CONTINUE_SOURCE,
     type ContextContinueDeps,
     contextStopOf,
-    continuationPrompt,
-    decideContextContinue,
     onRunSettled,
 } from "./context-continue.js";
 
@@ -37,19 +35,6 @@ describe("contextStopOf", () => {
     ])("leaves any other ending alone: %s", (closing) => {
         expect(contextStopOf(closing)).toBe(false);
     });
-});
-
-test("the cap counts continuations in a row, and zero only offers", () => {
-    expect(decideContextContinue(1, 0)).toEqual({ kind: "offer" });
-    expect(decideContextContinue(1, 2)).toEqual({ kind: "continue", count: 1, max: 2 });
-    expect(decideContextContinue(2, 2)).toEqual({ kind: "continue", count: 2, max: 2 });
-    expect(decideContextContinue(3, 2)).toEqual({ kind: "spent", max: 2 });
-});
-
-test("the fresh session is handed what the stopped turn said was left, and its place in the run", () => {
-    const prompt = continuationPrompt(STOPPED_ON_CONTEXT, { count: 1, max: 3 });
-    expect(prompt).toContain("continuation 1 of at most 3");
-    expect(prompt).toContain("> Steps 8-11 are still open on purpose.");
 });
 
 // One conversation of its own, idle, on Claude.
@@ -104,7 +89,8 @@ test("allowed, it carries on in a fresh session as the sandbox, then stands down
     expect(started[0]?.sessionId).toBeUndefined();
     expect(started[0]?.speaker).toEqual({ kind: "sandbox", source: CONTEXT_CONTINUE_SOURCE });
     expect(started[0]?.agent).toBe("claude");
-    expect(started[0]?.prompt).toContain("I stopped before them");
+    expect(started[0]?.prompt).toContain("> Steps 8-11 are still open on purpose.");
+    expect(started[0]?.prompt).toContain("continuation 1 of at most 2");
     // The continuation stopping the same way counts on; a third in a row is the owner's.
     expect(await onRunSettled(deps, settledOf("continued-1"))).toEqual({ kind: "continue", count: 2, max: 2 });
     expect(await onRunSettled(deps, settledOf("continued-2"))).toEqual({ kind: "spent", max: 2 });

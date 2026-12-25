@@ -1,44 +1,28 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdir } from "node:fs/promises";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../composition.js";
-import { fakeFiles } from "../workspace/workspace-slice.testing.js";
-import { services } from "../harness/route-services.testing.js";
-import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.testing.js";
 import { testConfig } from "../env.config.testing.js";
-import { workspacePaths } from "../workspace/workspace.js";
-import { exportsDir, isReadyExport, listExports, openExport, removeExport, startExport, sweepStaleExports } from "./exports.js";
+import { ExportBusyError, exportsDir, listExports, openExport, removeExport, startExport, sweepStaleExports } from "./exports.js";
+import { fill, makeRoots, PACKED_AT, removeRoots, type Volumes, volumeServices } from "./portability.testing.js";
 
 // An export outlives the request that made it: its state lives in the directory, readable by any later reader. The UI
 // trusts only what the directory says.
 
-const roots: string[] = [];
-const makeRoots = async (): Promise<{ work: string; history: string }> => {
-    const dir = await mkdtemp(join(tmpdir(), "intentic-exports-"));
-    roots.push(dir);
-    const work = join(dir, "work");
-    const history = join(dir, "history");
-    await mkdir(work, { recursive: true });
-    await mkdir(history, { recursive: true });
-    return { work, history };
-};
-const cleanup = async (): Promise<void> => {
-    for (const dir of roots.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
-    }
-};
+afterEach(removeRoots);
 
-const exportServices = (work: string, history: string, overrides: Partial<Pick<Services, "vaultManifestSecrets">> = {}): Services =>
-    services({
-        workspace: workspacePaths(work),
-        config: { ...testConfig, workspaceRoot: work, historyRoot: history, sandbox: { ...testConfig.sandbox, name: "intentic-sandbox-demo" } },
-        capabilities: memoryCapabilitiesStore(),
-        files: fakeFiles({ read: async (absPath) => readFile(absPath, "utf8").catch(() => undefined) }),
-        vaultManifestSecrets: async () => [],
-        vaultExtensionSettingSecrets: async () => [],
-        ...overrides,
-    } as Parameters<typeof services>[0]);
+const start = (source: Volumes, options: Partial<Parameters<typeof startExport>[1]> = {}, overrides: Partial<Services> = {}): Promise<string> =>
+    startExport(
+        volumeServices(source, {
+            config: {
+                ...testConfig,
+                workspaceRoot: source.work,
+                historyRoot: source.history,
+                sandbox: { ...testConfig.sandbox, name: "intentic-sandbox-demo" },
+            },
+            ...overrides,
+        }),
+        { secrets: false, now: PACKED_AT, ...options },
+    );
 
 // Polls the directory for the named export's status, since the pack runs detached; checking the named entry, not the
 // whole list, avoids a false idle read.
@@ -49,138 +33,74 @@ const settled = async (history: string, name: string): Promise<void> => {
     }, SETTLES);
 };
 
-test("an export survives the request that started it: it is named at once and finishes on its own", async () => {
+test("an export survives the request that started it: named at once, finished on its own, and only it can be downloaded", async () => {
     const source = await makeRoots();
-    await writeFile(join(source.work, "file.txt"), "content");
-
-    const name = await startExport(exportServices(source.work, source.history), { secrets: false, now: 1_700_000_000_000 });
-    // Named immediately, before any byte is packed, so the card can render a packing row right away.
-    expect(name).toMatch(/^intentic-demo-.*\.tar\.gz$/);
+    await fill(source.history, { "session-secret": "signing-key" });
+    const name = await start(source);
+    // Named and listed before a byte is packed, so the card can render a packing row right away.
+    expect(name).toBe("intentic-demo-2023-11-14-22-13-20.tar.gz");
+    expect((await listExports(source.history)).map((entry) => entry.name)).toEqual([name]);
 
     await settled(source.history, name);
-    const [entry] = await listExports(source.history);
-    expect(entry?.name).toBe(name);
-    expect(entry?.status).toBe("ready");
-    expect(entry?.bytes).toBeGreaterThan(0);
-    expect(await isReadyExport(source.history, name)).toBe(true);
-    await cleanup();
-});
-
-test("status is the filename, so any reader derives the same answer without being told", async () => {
-    const source = await makeRoots();
-    const dir = exportsDir(source.history);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "intentic-a-2026-01-01-00-00-00.tar.gz"), "done");
-    await writeFile(join(dir, "intentic-b-2026-01-02-00-00-00.tar.gz.part"), "half");
-    const errorLog = "the disk filled up";
-    await writeFile(join(dir, "intentic-c-2026-01-03-00-00-00.tar.gz.failed"), `${errorLog}\n`);
-
-    const byName = new Map((await listExports(source.history)).map((entry) => [entry.name, entry]));
-    expect(byName.get("intentic-a-2026-01-01-00-00-00.tar.gz")?.status).toBe("ready");
-    expect(byName.get("intentic-b-2026-01-02-00-00-00.tar.gz")?.status).toBe("packing");
-    const failed = byName.get("intentic-c-2026-01-03-00-00-00.tar.gz");
-    expect(failed?.status).toBe("failed");
-    // The failure reason travels with the marker file itself.
-    expect(failed?.error).toContain(errorLog);
-    await cleanup();
-});
-
-test("a bundle carrying secrets says so in its own filename, on any machine it ends up on", async () => {
-    const source = await makeRoots();
-    const name = await startExport(exportServices(source.work, source.history), { secrets: true, now: 1_700_000_000_000 });
-    expect(name).toContain("-with-secrets");
-    await settled(source.history, name);
-    expect((await listExports(source.history))[0]?.secrets).toBe(true);
-    await cleanup();
-});
-
-test("a secrets-off export whose credential sweep fails ends failed and says why, never packing the unswept manifest", async () => {
-    const source = await makeRoots();
-    const refused = { vaultManifestSecrets: async (): Promise<readonly string[]> => { throw new Error("the vault could not be written"); } };
-
-    const name = await startExport(exportServices(source.work, source.history, refused), { secrets: false, now: 1_700_000_000_000 });
-    await settled(source.history, name);
-
-    const [entry] = await listExports(source.history);
-    expect(entry?.status).toBe("failed");
-    expect(entry?.error).toBe("the vault could not be written\n");
-    await cleanup();
-});
-
-test("an export that carries secrets packs past a failed sweep, since every vault travels with it anyway", async () => {
-    const source = await makeRoots();
-    const refused = { vaultManifestSecrets: async (): Promise<readonly string[]> => { throw new Error("the vault could not be written"); } };
-
-    const name = await startExport(exportServices(source.work, source.history, refused), { secrets: true, now: 1_700_000_000_000 });
-    await settled(source.history, name);
-
-    expect((await listExports(source.history))[0]?.status).toBe("ready");
-    await cleanup();
-});
-
-test("a second export is refused while one is packing rather than racing it", async () => {
-    const source = await makeRoots();
-    const dir = exportsDir(source.history);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "intentic-busy-2026-01-01-00-00-00.tar.gz.part"), "half");
-    await expect(startExport(exportServices(source.work, source.history), { secrets: false, now: 1 })).rejects.toThrow(
-        "an export is already being packed",
-    );
-    await cleanup();
-});
-
-test("a .part left by a daemon that died is swept to failed, not left packing forever", async () => {
-    // A .part alone can't tell a live pack from a dead one; sweeping is what catches a stale one.
-    const source = await makeRoots();
-    const dir = exportsDir(source.history);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "intentic-x-2026-01-01-00-00-00.tar.gz.part"), "half");
-
-    await sweepStaleExports(source.history);
-    const [entry] = await listExports(source.history);
-    expect(entry?.status).toBe("failed");
-    expect(entry?.error).toContain("restarted");
-    await cleanup();
-});
-
-test("download resolves through the listing, so a name cannot walk onto another file", async () => {
-    const source = await makeRoots();
-    await writeFile(join(source.history, "session-secret"), "signing-key");
-    const name = await startExport(exportServices(source.work, source.history), { secrets: false, now: 1_700_000_000_000 });
-    await settled(source.history, name);
-
-    expect(await openExport(source.history, name)).toEqual(expect.any(Object));
+    expect(await listExports(source.history)).toEqual([{ name, status: "ready", bytes: expect.any(Number), createdAt: expect.any(Number), secrets: false }]);
+    const opened = await openExport(source.history, name);
+    const bytes = new Uint8Array(await new Response(opened?.body).arrayBuffer());
+    expect(bytes.length).toBe(opened?.size as number);
+    expect([...bytes.subarray(0, 2)]).toEqual([0x1f, 0x8b]);
     // Neither a traversal nor a real file outside the export directory is reachable by naming it.
     expect(await openExport(source.history, "../session-secret")).toBeUndefined();
     expect(await openExport(source.history, "session-secret")).toBeUndefined();
-    expect(await isReadyExport(source.history, "../session-secret")).toBe(false);
-    await cleanup();
 });
 
-test("deleting an export takes every trace of it, whatever state it was in", async () => {
-    const source = await makeRoots();
-    const dir = exportsDir(source.history);
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "intentic-a-2026-01-01-00-00-00.tar.gz.failed"), "nope\n");
-    expect(await removeExport(source.history, "intentic-a-2026-01-01-00-00-00.tar.gz")).toBe(true);
-    expect(await listExports(source.history)).toEqual([]);
+test("status is the filename, so any reader derives the same answer, a daemon that died mid-pack leaves a failure, and a delete takes every trace", async () => {
+    const { history } = await makeRoots();
+    const statuses = async () => (await listExports(history)).map(({ name, status, error }) => [name, status, error]).toSorted();
+    await fill(exportsDir(history), {
+        "a.tar.gz": "done",
+        "b.tar.gz.part": "half",
+        "c.tar.gz.failed": "the disk filled up\n",
+        "notes.txt": "not an export",
+    });
+    expect(await statuses()).toEqual([
+        ["a.tar.gz", "ready", undefined],
+        ["b.tar.gz", "packing", undefined],
+        ["c.tar.gz", "failed", "the disk filled up\n"],
+    ]);
+
+    // A .part alone can't tell a live pack from a dead one; the boot sweep is what catches a stale one.
+    await sweepStaleExports(history);
+    expect(await statuses()).toContainEqual(["b.tar.gz", "failed", expect.stringContaining("restarted")]);
+
+    for (const name of ["a.tar.gz", "b.tar.gz", "c.tar.gz"]) {
+        expect(await removeExport(history, name)).toBe(true);
+    }
+    expect(await readdir(exportsDir(history))).toEqual(["notes.txt"]);
     // A missing name answers false, letting the route 404 rather than claim a delete.
-    expect(await removeExport(source.history, "intentic-a-2026-01-01-00-00-00.tar.gz")).toBe(false);
-    await cleanup();
+    expect(await removeExport(history, "a.tar.gz")).toBe(false);
 });
 
-test("a finished bundle is a real bundle: the restore side reads what the export side wrote", async () => {
-    // End-to-end: packs to a file, then opens it and checks the bytes are the gzipped tar the restorer expects.
+// A secrets-off export would hold whatever the sweep could not move out; one with secrets carries every vault anyway.
+test("an export whose credential sweep fails ends failed and says why, unless it carries the secrets and says so in its name", async () => {
+    const refused = { vaultManifestSecrets: () => Promise.reject(new Error("the vault could not be written")) };
     const source = await makeRoots();
-    await writeFile(join(source.work, "file.txt"), "content");
-    const name = await startExport(exportServices(source.work, source.history), { secrets: false, now: 1_700_000_000_000 });
-    await settled(source.history, name);
+    const without = await start(source, {}, refused);
+    await settled(source.history, without);
+    expect(await listExports(source.history)).toMatchObject([{ status: "failed", secrets: false, error: "the vault could not be written\n" }]);
 
-    const opened = await openExport(source.history, name);
-    expect(opened?.size).toBeGreaterThan(0);
-    const first = await opened?.body.getReader().read();
-    // gzip's magic bytes; what restoreBundle expects when it gunzips this on the way back in.
-    expect(first?.value?.[0]).toBe(0x1f);
-    expect(first?.value?.[1]).toBe(0x8b);
-    await cleanup();
+    const withSecrets = await start(source, { secrets: true, now: PACKED_AT + 60_000 }, refused);
+    expect(withSecrets).toContain("-with-secrets");
+    await settled(source.history, withSecrets);
+    expect(await listExports(source.history)).toContainEqual(expect.objectContaining({ name: withSecrets, status: "ready", secrets: true }));
+});
+
+test("one export packs at a time: a second is refused, even one started in the same instant", async () => {
+    const source = await makeRoots();
+    const starts = await Promise.allSettled([start(source), start(source)]);
+    expect(starts.map((started) => started.status).toSorted()).toEqual(["fulfilled", "rejected"]);
+    expect(starts.find((started) => started.status === "rejected")?.reason).toBeInstanceOf(ExportBusyError);
+    const [name] = starts.flatMap((started) => (started.status === "fulfilled" ? [started.value] : []));
+    await settled(source.history, name as string);
+
+    await fill(exportsDir(source.history), { "intentic-busy.tar.gz.part": "half" });
+    await expect(start(source, { now: PACKED_AT + 60_000 })).rejects.toThrow(ExportBusyError);
 });

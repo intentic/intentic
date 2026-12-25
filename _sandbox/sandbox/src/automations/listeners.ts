@@ -186,7 +186,7 @@ const overMinute = doorMinute();
 // Per sender per automation; a person typing fast stays well under it, a script looping on a channel does not.
 export const LISTENER_RATE_MAX = 30;
 // Wakes per UTC day per automation; a listener trigger names no ceiling of its own, so the webhook's default holds.
-export const LISTENER_DAILY_MAX = FIRE_DAILY_MAX_DEFAULT;
+const LISTENER_DAILY_MAX = FIRE_DAILY_MAX_DEFAULT;
 
 // Where a message's conversation lives: its thread inside the channel when it names one, else the channel itself.
 const roomOf = (message: ListenerMessage): string => (message.thread === undefined ? message.channelId : `${message.channelId}/${message.thread}`);

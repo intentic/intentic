@@ -1,51 +1,7 @@
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import type { AutomationRecord } from "../../automations/automations-store.js";
-import type { Services } from "../../composition.js";
-import { automationRecord } from "../../harness/route-stores.testing.js";
 import { listenerContribution } from "./listener.testing.js";
 import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
-import { listenerProcessesDesired, listenerState, resolveListenerOwners } from "./listener-state.js";
-
-const services = (automations: AutomationRecord[], capabilities: Capability[]): Pick<Services, "automations" | "capabilities"> =>
-    ({
-        automations: { list: async () => automations },
-        capabilities: { list: async () => capabilities },
-    }) as unknown as Pick<Services, "automations" | "capabilities">;
-
-const listenerAutomation = (id: string, extra: Partial<AutomationRecord> = {}): AutomationRecord =>
-    automationRecord(id, { trigger: { kind: "listener", provider: "discord" }, ...extra });
-
-test("listenerState returns the provider's enabled listener automations and its connector configs", async () => {
-    const state = await listenerState(
-        services(
-            [
-                listenerAutomation("live"),
-                listenerAutomation("off", { enabled: false }),
-                listenerAutomation("other", { trigger: { kind: "listener", provider: "slack" } }),
-                automationRecord("cron", { prompt: "p" }),
-            ],
-            [
-                { id: "discord", kind: "cli", config: { provider: "discord", botToken: "SECRET" } },
-                { id: "pg", kind: "cli", config: { provider: "postgres", url: "u" } },
-                { id: "reddit", kind: "browser", config: { platform: "reddit" } },
-            ],
-        ),
-        "discord",
-    );
-    expect(state.automations.map((automation) => automation.id)).toEqual(["live"]);
-    expect(state.connectors).toEqual([{ id: "discord", config: { provider: "discord", botToken: "SECRET" } }]);
-});
-
-test("listenerProcessesDesired wants the gateway for a connector alone, an automation alone, and neither for empty state", async () => {
-    expect(listenerProcessesDesired(await listenerState(services([], []), "discord"))).toBe(false);
-    expect(
-        listenerProcessesDesired(
-            await listenerState(services([], [{ id: "discord", kind: "cli", config: { provider: "discord", botToken: "" } }]), "discord"),
-        ),
-    ).toBe(true);
-    expect(listenerProcessesDesired(await listenerState(services([listenerAutomation("a")], []), "discord"))).toBe(true);
-});
+import { resolveListenerOwners } from "./listener-state.js";
 
 const declaring = (id: string, provider: string): InstalledExtension => {
     const [publisher = "acme", name = id] = id.split(".");

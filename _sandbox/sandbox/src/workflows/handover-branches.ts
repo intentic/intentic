@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { RepoBase } from "@intentic/sandbox-contract/schemas/agent";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit } from "@intentic/base/git";
 import { branchSha } from "../git/agent-refs.js";
 
 // Which repos a finished step actually left work in: a handover names a branch (`agent/<conversation>`) so the next
@@ -19,9 +19,9 @@ const mainDirOf = (root: string, repo: string): string => (repo === "root" ? roo
 
 // Whether the branch carries anything the base does not, the reviewer's own diff question. A throw here keeps the
 // branch, unlike the rest of the module: existence is already proven, so failure means hard to measure, not missing.
-const carriesCommits = async (dir: string, base: string, tip: string, git: GitRunner): Promise<boolean> => {
+const carriesCommits = async (dir: string, base: string, tip: string): Promise<boolean> => {
     try {
-        const { stdout } = await git(dir, ["rev-list", "--count", `${base}..${tip}`]);
+        const { stdout } = await defaultGit(dir, ["rev-list", "--count", `${base}..${tip}`]);
         return Number(stdout.trim()) > 0;
     } catch {
         return true;
@@ -30,21 +30,16 @@ const carriesCommits = async (dir: string, base: string, tip: string, git: GitRu
 
 // Repos that genuinely hold `branch`, in the given order, checked in parallel (one `for-each-ref`, one `rev-list` per
 // repo at most). Dropped silently: absence usually means the step never touched that repo.
-export const resolvedBranches = async (
-    root: string,
-    repos: readonly RepoBase[],
-    branch: string,
-    git: GitRunner = defaultGit,
-): Promise<readonly HandoverBranch[]> => {
+export const resolvedBranches = async (root: string, repos: readonly RepoBase[], branch: string): Promise<readonly HandoverBranch[]> => {
     const checked = await Promise.all(
         repos.map(async ({ repo, base }): Promise<HandoverBranch | undefined> => {
             const dir = mainDirOf(root, repo);
             // Undefined means neither the live nor parked spelling of the branch exists in this repo.
-            const tip = await branchSha(dir, branch, git).catch(() => undefined);
+            const tip = await branchSha(dir, branch, defaultGit).catch(() => undefined);
             if (tip === undefined) {
                 return undefined;
             }
-            return (await carriesCommits(dir, base, tip, git)) ? { repo, base, branch } : undefined;
+            return (await carriesCommits(dir, base, tip)) ? { repo, base, branch } : undefined;
         }),
     );
     return checked.filter((entry): entry is HandoverBranch => entry !== undefined);

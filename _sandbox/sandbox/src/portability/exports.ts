@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
+import { errnoCode, errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { BundleExport } from "@intentic/sandbox-contract/schemas/environment";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import type { Services } from "../composition.js";
@@ -132,8 +132,11 @@ export const startExport = async (services: Services, options: { readonly secret
     const stem = exportName(services.config.sandbox.name, options.secrets, options.now);
     const part = join(dir, `${stem}${PACKING}`);
 
-    // Written before returning, so the listing shows the export at once, not after the first bytes arrive.
-    await writeFile(part, "");
+    // Written before returning, so the listing shows the export at once, not after the first bytes arrive. Made new: two
+    // starts in the same second share a name, and both packing into one file would leave neither's bundle.
+    await writeFile(part, "", { flag: "wx" }).catch((error: unknown) => {
+        throw errnoCode(error) === "EEXIST" ? new ExportBusyError("an export is already being packed") : error;
+    });
     publishRuntimeChange("bundles");
 
     void (async () => {

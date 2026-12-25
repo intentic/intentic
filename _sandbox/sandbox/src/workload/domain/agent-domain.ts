@@ -11,21 +11,21 @@ export const AGENT_UID = 1500;
 export const AGENT_GID = 1500;
 // allow(route-literal): the agent user's home directory, not Home's frame.
 export const AGENT_HOME = "/home/agent";
-export const DOMAIN_READY = "agent-domain-ready";
+const DOMAIN_READY = "agent-domain-ready";
 const USER_READY = "agent-user-ready";
 const INIT_LEASE = "/run/intentic-domain";
 const LEASE_STAGE = "/mnt/intentic-domain-lease";
 
 // PID 1 is daemon-owned and outlives a released turn while its descendants run. Its lease mount remains root-only,
 // outside the masked history tree. Count after sleep exits: the transient sleep must not keep the namespace alive.
-export const domainInitScript = [
+const domainInitScript = [
     `held="$1"`, `trap 'exit 0' TERM INT`, `printf '%s\\n' ${DOMAIN_READY}`,
     `while :; do`, `  sleep 1`, `  [ -e "$held" ] && continue`,
     `  set -- /proc/[0-9]*`, `  [ "$#" -le 1 ] && exit 0`, `done`,
 ].join("\n");
 
 // The privileged daemon writes the maps. No setuid helper or outside uid zero is mapped into the domain.
-export const agentUsernsArgv = (): string[] => [
+const agentUsernsArgv = (): string[] => [
     "--user", `--map-users=0:${String(AGENT_UID)}:1`, "--map-users=1:100000:65536",
     `--map-groups=0:${String(AGENT_GID)}:1`, "--map-groups=1:100000:65536",
     "sh", "-c", `printf '%s\\n' ${USER_READY}; exec sleep infinity`,
@@ -125,7 +125,7 @@ const dependencies: AgentDomainDependencies = {
 // remain independent: losing either holder tears down the other even after a ready marker was emitted.
 const ready = async (child: DomainProcess, marker: string): Promise<void> => { await namespaceHolderReady(child, marker); };
 
-export const domainMountArgv = (view: AgentDomainView, userNamespace: string, lease: string): string[] => {
+const domainMountArgv = (view: AgentDomainView, userNamespace: string, lease: string): string[] => {
     const trailer = `exec unshare --pid --fork --kill-child=SIGKILL --mount-proc sh -c ${shellQuote(domainInitScript)} anchor ${shellQuote(join(INIT_LEASE, "held"))}`;
     return ["--mount", "--propagation", "private", "sh", "-c", [
         "set -eu",

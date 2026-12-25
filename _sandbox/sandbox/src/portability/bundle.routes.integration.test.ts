@@ -77,23 +77,6 @@ test("an unauthenticated caller gets 401, indistinguishable from an unreachable 
     expect((await app.request("/bundles", { method: "POST" })).status).toBe(401);
 });
 
-test("starting an export answers with its name at once, and the list carries it from that moment", async () => {
-    const { app } = await appOn();
-    const started = await app.request("/bundles", { method: "POST" });
-    expect(started.status).toBe(200);
-    const { name } = await jsonOf<{ name: string }>(started);
-    expect(name).toMatch(/\.tar\.gz$/);
-
-    // Visible immediately: what a browser that navigates away and comes back would read.
-    const listed = await jsonOf<{ exports: ExportRow[] }>(await app.request("/bundles"));
-    expect(listed.exports.map((entry) => entry.name)).toContain(name);
-
-    await waitFor(async () => {
-        const now = await jsonOf<{ exports: ExportRow[] }>(await app.request("/bundles"));
-        expect(now.exports.find((entry) => entry.name === name)?.status).toBe("ready");
-    }, SETTLES);
-});
-
 test("a second start while one is packing is a 409, not a race", async () => {
     const { app, history } = await appOn();
     await mkdir(exportsDir(history), { recursive: true });
@@ -130,28 +113,18 @@ test("download needs a ticket for THAT bundle, and serves it with a real length"
     await response.arrayBuffer();
 });
 
-test("a ticket for an export that does not exist is refused at the mint, not at the download", async () => {
+test("naming an export that does not exist is a 404, at the mint and at the delete", async () => {
     const { app } = await appOn();
     expect((await app.request("/bundles/ticket?name=nope.tar.gz", { method: "POST" })).status).toBe(404);
-});
-
-test("deleting an unknown export is a 404 rather than a silent success", async () => {
-    const { app } = await appOn();
     expect((await app.request("/bundles?name=nope.tar.gz", { method: "DELETE" })).status).toBe(404);
 });
 
-// Inbound arrivals now live at /arrivals, one route for all four sources, but these guards stayed: taking a bundle in
-// is the export's other direction, and both assert an unreadable body is refused at the read, before anything is
-// written.
-test("a body that is not any arrival this daemon reads is a 400, not a half-written workspace", async () => {
-    const { app } = await appOn();
-    // Four bytes of nothing: not gzip, so read as a definition, and not a valid one.
-    expect((await app.request("/arrivals/plan", { method: "POST", body: new Uint8Array([1, 2, 3, 4]) })).status).toBe(400);
-});
-
-test("an empty arrival body is refused before anything is touched", async () => {
+// One route takes in every source; what it cannot read is refused at the read, before anything is written.
+test("a body that is empty, or is not any arrival this daemon reads, is a 400", async () => {
     const { app } = await appOn();
     expect((await app.request("/arrivals/plan", { method: "POST" })).status).toBe(400);
+    // Four bytes of nothing: not gzip, so read as a definition, and not a valid one.
+    expect((await app.request("/arrivals/plan", { method: "POST", body: new Uint8Array([1, 2, 3, 4]) })).status).toBe(400);
 });
 
 // Never minted, or already consumed: the file was fine but the preview went stale, unlike "not a bundle".
