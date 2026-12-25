@@ -107,8 +107,9 @@ none; mail to the review address is forwarded to that account. Its agents run on
 terms allow for nobody in the EEA, so it is for the reviewers only. **Open Demo at least every 14 days until the review
 ends**: a free sandbox's disk is deleted after 14 days unopened (`HOSTED_IDLE_DAYS`).
 
-Checked on 2026-12-24 with Demo on v1.471.0: an agent wrote a file, read it back and answered, and the Apps tab stays open.
-Update Demo to the first release after v1.471.0 (see [the bundle](#before-production-review)), never back: on v1.469.0 a Gemini key fails at an agent's second step ("missing a thought_signature").
+Checked on 2026-12-24: an agent wrote a file, read it back and answered, and the Apps tab stays open. Demo runs v1.474.0
+since 2026-12-25; never take it back: v1.471.0 sends every follow-up from the phone to Claude, which Demo does not have, and
+v1.469.0 fails a Gemini key at an agent's second step ("missing a thought_signature").
 A new chat opens on Gemini 3.5 Flash Lite, which the free key serves 500 times a day. Its stronger models (Helium, Hydrogen,
 3.8 Flash) stop at 20, about four agent turns, so a reviewer who picks one can run out (AI Studio, Rate Limit, read
 2026-12-24). The form has a required box saying these details open every feature, so try a task there again before sending
@@ -202,11 +203,12 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
 
 ## Before production review
 
-1. **The bundle.** A new one is needed, from the first release after v1.471.0, with Demo updated to that release first.
-   Version code 4 (v1.471.0, a draft on the internal track) must not go to review: after the first sign-in a new agent offers
-   Claude, which Demo does not have. Demo on v1.471.0 also sends every follow-up message from the phone to Claude, and it
-   fails. Older bundles are worse: in version code 3 a paired phone stays unconnected when the app opens, and version code 2
-   has no way to report AI output, which Play requires inside the app. On the new pair, check a first sign-in and a follow-up.
+1. **The bundle.** Done 2026-12-25: 1.0.0, version code 5, built from v1.474.0, is a draft on the internal track. Do not send
+   an older one: version code 4 offers Claude to a new agent after the first sign-in, in version code 3 a paired phone stays
+   unconnected when the app opens, and version code 2 has no way to report AI output, which Play requires inside the app.
+   Checked with Demo on v1.474.0: after a first sign-in a new agent offers Gemini, and a follow-up that names no model, as the
+   app sends it, stays on Gemini (sent from a browser; send one from a phone before the review). A fix to the app after
+   v1.474.0 needs a new bundle.
 2. **The platform and the web editor.** Done 2026-12-24: v1.469.0 is live on `app.intentic.dev`, sells no hosted plan inside
    the app (`nativeApp.ts`, `sellsPlans`; Play requires its own billing for digital services) and has the page that pairs a
    phone. `intentic-platform` and its standby take message reports, mailed to `ADMIN_EMAILS` and refused where there are none.
