@@ -9253,11 +9253,11 @@
             "checked": "Checked",
             "notCovered": "Not covered",
             "agentRead": "Have my agent read it",
-            "checksHold": "checks hold",
+            "checksHold": "Checks passed",
             "reviewed": "Reviewed",
             "notReviewed": "None",
-            "humanReview": "human review",
-            "stars": "star | stars",
+            "humanReview": "Human review",
+            "stars": "Stars",
             "folderInRepository": "Folder in that repository",
             "trustHint": {
                 "scanTitle": "Every file, through fixed rules",
@@ -9441,6 +9441,7 @@
             "removalHintNone": "Uninstalls it, along with everything configured for it.",
             "remove": "Remove…",
             "removeTitle": "Remove this extension",
+            "requires": "Requires",
             "requiresApp": "Intentic {range}",
             "sandboxAccess": "Sandbox access",
             "showsBackgroundWork": "Shows background work",
@@ -9453,18 +9454,11 @@
             "routeChanges": "Changes",
             "routeAny": "Reads and changes",
             "callCount": "{count} call | {count} calls",
-            "status": "status",
-            "needsYou": "Needs you",
-            "on": "On",
-            "off": "Off",
             "reachNone": "None",
-            "reachLabel": "sandbox access",
-            "reachDeclared": "route declared | routes declared",
-            "reachUsed": "routes used",
-            "onNewRelease": "on a new release",
-            "fits": "Fits",
-            "doesntFit": "Doesn't fit",
-            "versionLabel": "version",
+            "reachDeclared": "{count} route | {count} routes",
+            "reachUsed": "{used} of {count} route used | {used} of {count} routes used",
+            "onNewRelease": "New releases",
+            "versionLabel": "Version",
             "neverCalledExplainer": {
                 "title": "Never called is not unneeded",
                 "opened": "Opened",
@@ -9496,8 +9490,7 @@
         "accessDiff": {
             "newAccess": "New access",
             "removedAccess": "Removed access",
-            "noNewAccess": "No new access",
-            "unchanged": "{count} unchanged"
+            "noNewAccess": "No new access"
         },
         "extensionUpdateOffer": {
             "blockedByRegistry": "Blocked by its registry",
@@ -9524,7 +9517,8 @@
             "reviewed": "Reviewed",
             "notReviewed": "Not reviewed",
             "agentsReview": "Agent's review",
-            "askAgent": "Ask an agent",
+            "newVersion": "New version",
+            "askAgent": "Review with an agent",
             "needsApp": "Needs app {engines}"
         },
         "extensionUpdatePolicy": {

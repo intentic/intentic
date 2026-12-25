@@ -1,21 +1,23 @@
 <script setup lang="ts">
-import { BrandMark, Card, type IconName, toneInk, ui } from "@intentic/ui";
+import { BrandMark, Card, toneInk, ui } from "@intentic/ui";
 
 // One extension's page, installed or listed, opened where the list it was picked from stood. It reads as a profile: the
-// way back, then one card that says who it is and answers the questions a reader opens it with at a glance (is it
-// working, what may it reach, is it safe, which build), each figure a press that lands on the card holding the rest.
-// What is wrong or waiting runs the full width under it. Below, two columns: what the reader changes on one side, what it
-// is on the other, stacked on a narrow pane with whichever the caller says leads.
+// way back, then one card, and in it one text column: who it is, what waits on the reader (a release on offer, an
+// install's yes), and the few facts a reader opens the page with, every line starting under the name so nothing but the
+// mark stands left of it. A fact wears no icon and no box, and one that is as it should be (it is on, it fits this app)
+// is not said: the switch and the badge already are. What is wrong runs the full width under the card. Below, two
+// columns: what the reader changes on one side, what it is on the other, stacked on a narrow pane with whichever the
+// caller says leads.
 
-export interface ProfileStat {
-    /** Its key, and the id of the card a press lands on when `target` is set. */
+export interface ProfileFact {
+    /** Its key. */
     readonly id: string;
-    readonly icon?: IconName | undefined;
-    readonly value: string;
     readonly label: string;
-    readonly tone?: `success` | `warning` | `danger` | `info` | undefined;
-    /** The label is an identifier (a commit), drawn in the code face. */
-    readonly mono?: boolean | undefined;
+    readonly value: string;
+    /** The commit behind the value, in the code face. */
+    readonly commit?: string | undefined;
+    /** Only where the value is a verdict. */
+    readonly tone?: `success` | `warning` | undefined;
     /** Passed out of total, drawn as a row of segments beside the value. */
     readonly meter?: { readonly passed: number; readonly total: number } | undefined;
     /** The id of the element a press brings into view. */
@@ -23,7 +25,7 @@ export interface ProfileStat {
 }
 
 const {
-    stats = [],
+    facts = [],
     idle = false,
     asideLeads = false,
 } = defineProps<{
@@ -40,17 +42,15 @@ const {
     icon?: string | undefined;
     art?: string | undefined;
     idle?: boolean;
-    stats?: readonly ProfileStat[];
+    facts?: readonly ProfileFact[];
     /** On a narrow pane, the side column comes before the main one. */
     asideLeads?: boolean;
 }>();
 
 const emit = defineEmits<{ back: [] }>();
 
-const reveal = (target: string | undefined): void => {
-    if (target !== undefined) {
-        document.getElementById(target)?.scrollIntoView({ block: `start` });
-    }
+const reveal = (target: string): void => {
+    document.getElementById(target)?.scrollIntoView({ block: `start` });
 };
 </script>
 
@@ -61,10 +61,10 @@ const reveal = (target: string | undefined): void => {
                 <Icon name="arrow-left" class="text-2xs" /> {{ back }}
             </button>
 
-            <Card class="overflow-hidden p-0">
-                <div class="flex flex-wrap items-start gap-x-3.5 gap-y-3 p-4">
-                    <BrandMark :size="44" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
-                    <div class="min-w-0 flex-1 basis-56">
+            <Card class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3.5 p-4">
+                <BrandMark :size="44" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
+                <div class="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-3">
+                    <div class="min-w-0 flex-1 basis-40">
                         <div class="flex flex-wrap items-center gap-2">
                             <h2 class="min-w-0 break-words text-base font-medium" :class="idle ? `text-muted` : `text-content`">
                                 {{ name }}
@@ -73,49 +73,47 @@ const reveal = (target: string | undefined): void => {
                             <slot name="badge" />
                         </div>
                         <p v-if="description" class="mt-0.5 max-w-prose text-sm leading-relaxed text-muted">{{ description }}</p>
-                        <p class="mt-1 flex flex-wrap gap-x-3 text-2xs text-subtle">
+                        <p class="mt-1 flex flex-wrap items-baseline gap-x-3 text-2xs text-subtle">
                             <span class="font-mono">{{ id }}</span>
                             <span v-if="origin">{{ origin }}</span>
                         </p>
                     </div>
-                    <!-- The verb for the whole entry: its switch, or the install. -->
-                    <div v-if="$slots[`actions`]" class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+                    <!-- The verb for the whole entry: its switch, or the install. As tall as the name's line, so it sits level with it. -->
+                    <div v-if="$slots[`actions`]" class="ml-auto flex min-h-6 shrink-0 flex-wrap items-center justify-end gap-2">
                         <slot name="actions" />
                     </div>
                 </div>
 
-                <!-- Whatever the verb above waits on (a yes to an unaudited install, the install's own progress). -->
-                <div v-if="$slots[`hero`]" class="px-4 pb-4"><slot name="hero" /></div>
+                <!-- Under the name rather than the mark, except on a pane too narrow to give the gutter away. -->
+                <div class="col-span-2 flex min-w-0 flex-col @md:col-span-1 @md:col-start-2">
+                    <!-- What waits on the reader: a release on offer, a yes to an unaudited install, the install's own progress. -->
+                    <div v-if="$slots[`hero`]" class="mt-4 border-t border-line pt-4"><slot name="hero" /></div>
 
-                <!-- Every cell draws its own top and left hairline and the row is pulled a pixel left, so the card clips
-                     the left one at the start of each line however the cells wrap. -->
-                <div v-if="stats.length > 0" class="-ml-px flex flex-wrap">
-                    <component
-                        :is="stat.target === undefined ? `div` : `button`"
-                        v-for="stat in stats"
-                        :key="stat.id"
-                        :type="stat.target === undefined ? undefined : `button`"
-                        class="flex min-w-28 flex-1 flex-col gap-0.5 border-l border-t border-line px-4 py-2.5 text-left"
-                        :class="stat.target === undefined ? `` : `transition-colors hover:bg-content/5`"
-                        @click="reveal(stat.target)"
-                    >
-                        <span
-                            class="flex items-center gap-1.5 text-sm font-medium"
-                            :class="stat.tone === undefined ? `text-content` : toneInk(stat.tone)"
-                        >
-                            <Icon v-if="stat.icon" :name="stat.icon" class="shrink-0" />
-                            <span :class="stat.meter === undefined ? `truncate` : `shrink-0`">{{ stat.value }}</span>
-                            <span v-if="stat.meter" class="ml-0.5 flex gap-0.5" aria-hidden="true">
-                                <span
-                                    v-for="segment in stat.meter.total"
-                                    :key="segment"
-                                    class="h-1.5 w-2 rounded-sm"
-                                    :class="segment <= stat.meter.passed ? `bg-success` : `bg-warning`"
-                                />
-                            </span>
-                        </span>
-                        <span class="truncate text-2xs text-subtle" :class="stat.mono ? `font-mono` : ``">{{ stat.label }}</span>
-                    </component>
+                    <dl v-if="facts.length > 0" class="mt-4 flex flex-wrap gap-x-10 gap-y-3 border-t border-line pt-4">
+                        <div v-for="fact in facts" :key="fact.id" class="flex min-w-0 flex-col gap-0.5">
+                            <dt class="text-2xs text-subtle">{{ fact.label }}</dt>
+                            <dd class="flex items-center gap-2 text-xs" :class="fact.tone === undefined ? `text-content` : toneInk(fact.tone)">
+                                <button
+                                    v-if="fact.target"
+                                    type="button"
+                                    class="cursor-pointer text-left underline-offset-2 hover:underline"
+                                    @click="reveal(fact.target)"
+                                >
+                                    {{ fact.value }}
+                                </button>
+                                <span v-else>{{ fact.value }}</span>
+                                <span v-if="fact.commit" class="font-mono text-muted">{{ fact.commit }}</span>
+                                <span v-if="fact.meter" class="flex gap-0.5" aria-hidden="true">
+                                    <span
+                                        v-for="segment in fact.meter.total"
+                                        :key="segment"
+                                        class="h-1.5 w-2 rounded-sm"
+                                        :class="segment <= fact.meter.passed ? `bg-success` : `bg-warning`"
+                                    />
+                                </span>
+                            </dd>
+                        </div>
+                    </dl>
                 </div>
             </Card>
         </div>

@@ -1,5 +1,4 @@
 import { routeOfPower } from "@intentic/extension-manifest";
-import type { IconName } from "@intentic/ui";
 import { isAgentRunsPower } from "../../../../models/jobs/agentRunJobs";
 
 // A list of powers (the sentences an update or an approval puts to the owner) as what they reach. Routes with the same
@@ -13,19 +12,12 @@ export type AccessLine =
           readonly key: string;
           /** `GET`, `POST`…, or empty for a route declared without one. */
           readonly method: string;
-          readonly glyph: IconName;
           /** Up to and including the last `/`. */
           readonly parent: string;
           readonly leaves: readonly string[];
       }
     | { readonly kind: `agent-runs`; readonly key: string; readonly sentence: string }
     | { readonly kind: `other`; readonly key: string; readonly sentence: string };
-
-// A read only looks; anything else may change what it touches, and a route with no method may do either. The same marks
-// the extension's Sandbox access section draws its routes with (ExtensionReach.vue).
-const READS = new Set([`GET`, `HEAD`]);
-const routeGlyph = (method: string): IconName => (method === `` ? `arrows-h` : READS.has(method) ? `eye` : `pencil`);
-export const readsOnly = (method: string): boolean => READS.has(method);
 
 export const accessLinesOf = (powers: readonly string[]): AccessLine[] => {
     const runs: AccessLine[] = [];
@@ -54,7 +46,7 @@ export const accessLinesOf = (powers: readonly string[]): AccessLine[] => {
             return entry;
         }
         const { parent, method, leaves } = groups.get(entry) ?? { parent: entry, method: ``, leaves: [] };
-        return { kind: `routes`, key: entry, method, glyph: routeGlyph(method), parent, leaves };
+        return { kind: `routes`, key: entry, method, parent, leaves };
     });
     return [...runs, ...lines];
 };

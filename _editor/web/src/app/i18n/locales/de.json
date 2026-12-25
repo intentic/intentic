@@ -9253,11 +9253,11 @@
             "checked": "Geprüft",
             "notCovered": "Nicht abgedeckt",
             "agentRead": "Von meinem Agenten lesen lassen",
-            "checksHold": "Prüfungen bestanden",
+            "checksHold": "Bestandene Prüfungen",
             "reviewed": "Geprüft",
             "notReviewed": "Keine",
-            "humanReview": "menschliche Prüfung",
-            "stars": "Stern | Sterne",
+            "humanReview": "Menschliche Prüfung",
+            "stars": "Sterne",
             "folderInRepository": "Ordner in diesem Repository",
             "trustHint": {
                 "scanTitle": "Jede Datei, nach festen Regeln",
@@ -9441,6 +9441,7 @@
             "removalHintNone": "Deinstalliert sie samt allem, was dafür konfiguriert wurde.",
             "remove": "Entfernen…",
             "removeTitle": "Diese Erweiterung entfernen",
+            "requires": "Benötigt",
             "requiresApp": "Intentic {range}",
             "sandboxAccess": "Sandbox-Zugriff",
             "showsBackgroundWork": "Zeigt Hintergrundarbeit",
@@ -9453,17 +9454,10 @@
             "routeChanges": "Ändert",
             "routeAny": "Liest und ändert",
             "callCount": "{count} Aufruf | {count} Aufrufe",
-            "status": "Status",
-            "needsYou": "Braucht Sie",
-            "on": "An",
-            "off": "Aus",
             "reachNone": "Keiner",
-            "reachLabel": "Sandbox-Zugriff",
-            "reachDeclared": "Route deklariert | Routen deklariert",
-            "reachUsed": "Routen genutzt",
-            "onNewRelease": "bei neuer Version",
-            "fits": "Passt",
-            "doesntFit": "Passt nicht",
+            "reachDeclared": "{count} Route | {count} Routen",
+            "reachUsed": "{used} von {count} Route genutzt | {used} von {count} Routen genutzt",
+            "onNewRelease": "Neue Versionen",
             "versionLabel": "Version",
             "neverCalledExplainer": {
                 "title": "Nie aufgerufen heißt nicht unnötig",
@@ -9496,8 +9490,7 @@
         "accessDiff": {
             "newAccess": "Neuer Zugriff",
             "removedAccess": "Entfallener Zugriff",
-            "noNewAccess": "Kein neuer Zugriff",
-            "unchanged": "{count} unverändert"
+            "noNewAccess": "Kein neuer Zugriff"
         },
         "extensionUpdateOffer": {
             "blockedByRegistry": "Von seiner Registry blockiert",
@@ -9524,7 +9517,8 @@
             "reviewed": "Geprüft",
             "notReviewed": "Nicht geprüft",
             "agentsReview": "Prüfung des Agenten",
-            "askAgent": "Agenten fragen",
+            "newVersion": "Neue Version",
+            "askAgent": "Mit einem Agenten prüfen",
             "needsApp": "Braucht App {engines}"
         },
         "extensionUpdatePolicy": {

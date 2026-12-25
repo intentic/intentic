@@ -6,9 +6,8 @@ import { useOperation, useOperationProgress } from "../../../../workbench/operat
 import { drawerScope, extensionBusy, previewKey } from "../extensionWork";
 import { useExtensionUpdates } from "../useExtensionUpdates";
 
-// The release on offer for one installed extension, shared by the three places its page draws it: the Update button
-// beside the name, the offer under it (what changes, how far the apply is), and the alerts (a failure, a rebuild still
-// owed). One press updates. The page reads the release as it opens, so what it would approve is on screen before the
+// The release on offer for one installed extension, shared by the three places its page draws it: the offer in
+// its card (what changes, how far the apply is), the Update button on it, and the alerts (a failure, a rebuild still owed). One press updates. The page reads the release as it opens, so what it would approve is on screen before the
 // press and the button is named for it; a press before that read is back waits for it, takes a release that asks for
 // nothing new at once, and stops on one that does, which then reads "Approve & update" over what it asks for.
 //

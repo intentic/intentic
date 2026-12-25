@@ -38,7 +38,7 @@ defineProps<{
             </div>
         </div>
         <!-- Starts where the name does (the band's width plus the text's inset), so it reads as the head's own. -->
-        <div v-if="$slots[`default`]" class="flex flex-col gap-1 border-t border-line-subtle py-2.5 pr-3 pl-14 text-2xs">
+        <div v-if="$slots[`default`]" class="flex flex-col gap-1 border-t border-line-subtle py-2.5 pr-3 pl-14.5 text-2xs">
             <slot />
         </div>
     </div>

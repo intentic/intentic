@@ -17,19 +17,18 @@ describe(`accessLinesOf`, () => {
                 kind: `routes`,
                 key: `GET /system/devices/*/stacks/*/`,
                 method: `GET`,
-                glyph: `eye`,
                 parent: `/system/devices/*/stacks/*/`,
                 leaves: [`stats`, `config`, `files`],
             },
-            { kind: `routes`, key: `GET /ci/`, method: `GET`, glyph: `eye`, parent: `/ci/`, leaves: [`runs`] },
+            { kind: `routes`, key: `GET /ci/`, method: `GET`, parent: `/ci/`, leaves: [`runs`] },
         ]);
     });
 
     test(`a change stands apart from the reads under the same parent, and one route asked by both halves is one leaf`, () => {
         const lines = accessLinesOf([sandbox(`GET /ci/runs/*/logs`), daemon(`GET /ci/runs/*/logs`), daemon(`POST /ci/runs/*/rerun`)]);
-        expect(lines.map((line) => (line.kind === `routes` ? [line.method, line.glyph, line.leaves] : line.kind))).toEqual([
-            [`GET`, `eye`, [`logs`]],
-            [`POST`, `pencil`, [`rerun`]],
+        expect(lines.map((line) => (line.kind === `routes` ? [line.method, line.leaves] : line.kind))).toEqual([
+            [`GET`, [`logs`]],
+            [`POST`, [`rerun`]],
         ]);
     });
 

@@ -8390,11 +8390,11 @@
             "checked": "Sprawdzone",
             "notCovered": "Niesprawdzone",
             "agentRead": "Niech mój agent go przeczyta",
-            "checksHold": "kontroli zaliczonych",
+            "checksHold": "Zaliczone kontrole",
             "reviewed": "Przejrzane",
             "notReviewed": "Brak",
-            "humanReview": "przegląd człowieka",
-            "stars": "gwiazdka | gwiazdki | gwiazdek",
+            "humanReview": "Przegląd człowieka",
+            "stars": "Gwiazdki",
             "folderInRepository": "Folder w tym repozytorium",
             "trustHint": {
                 "scanTitle": "Każdy plik, według stałych reguł",
@@ -8578,6 +8578,7 @@
             "removalHintNone": "Odinstalowuje je razem ze wszystkim, co dla niego skonfigurowano.",
             "remove": "Usuń…",
             "removeTitle": "Usuń to rozszerzenie",
+            "requires": "Wymaga",
             "requiresApp": "Intentic {range}",
             "sandboxAccess": "Dostęp do sandboksa",
             "showsBackgroundWork": "Pokazuje pracę w tle",
@@ -8590,18 +8591,11 @@
             "routeChanges": "Zmienia",
             "routeAny": "Odczytuje i zmienia",
             "callCount": "{count} wywołanie | {count} wywołania | {count} wywołań",
-            "status": "stan",
-            "needsYou": "Wymaga uwagi",
-            "on": "Włączone",
-            "off": "Wyłączone",
             "reachNone": "Brak",
-            "reachLabel": "dostęp do sandboksa",
-            "reachDeclared": "trasa zadeklarowana | trasy zadeklarowane | tras zadeklarowanych",
-            "reachUsed": "tras użytych",
-            "onNewRelease": "przy nowym wydaniu",
-            "fits": "Pasuje",
-            "doesntFit": "Nie pasuje",
-            "versionLabel": "wersja",
+            "reachDeclared": "{count} trasa | {count} trasy | {count} tras",
+            "reachUsed": "Użyto {used} z {count} trasy | Użyto {used} z {count} tras | Użyto {used} z {count} tras",
+            "onNewRelease": "Nowe wydania",
+            "versionLabel": "Wersja",
             "neverCalledExplainer": {
                 "title": "Nigdy niewywołana to nie zbędna",
                 "opened": "Otwarty",
@@ -8633,8 +8627,7 @@
         "accessDiff": {
             "newAccess": "Nowy dostęp",
             "removedAccess": "Usunięty dostęp",
-            "noNewAccess": "Brak nowego dostępu",
-            "unchanged": "{count} bez zmian"
+            "noNewAccess": "Brak nowego dostępu"
         },
         "extensionUpdateOffer": {
             "blockedByRegistry": "Zablokowane przez jego rejestr",
@@ -8661,7 +8654,8 @@
             "reviewed": "Sprawdzone",
             "notReviewed": "Niesprawdzone",
             "agentsReview": "Przegląd agenta",
-            "askAgent": "Poproś agenta",
+            "newVersion": "Nowa wersja",
+            "askAgent": "Sprawdź z agentem",
             "needsApp": "Wymaga aplikacji {engines}"
         },
         "extensionUpdatePolicy": {

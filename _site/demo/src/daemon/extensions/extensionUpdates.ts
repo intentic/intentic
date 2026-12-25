@@ -42,6 +42,8 @@ const applyPolicy = (extension: ExtensionSummary): void => {
 interface Offer {
     readonly update: ExtensionUpdate;
     readonly addsRoutes: readonly string[];
+    /** What else it newly asks for, in the manifest's own sentences. */
+    readonly addsPowers?: readonly string[];
 }
 const offers = new Map<string, Offer>();
 // The manifest an apply replaced and the offer it took, so a revert puts both back.
@@ -93,6 +95,23 @@ const seed = (): void => {
         offers.set(offered.id, { update, addsRoutes: STOREFRONT_ADDS });
         offered.update = update;
     }
+    // The other shape an offer takes: new code under the version string it already carries, told apart by its commit, and
+    // one power that is a sentence rather than a route.
+    const recommitted = rows.find((extension) => extension.id === `intentic.maintenance`);
+    if (recommitted !== undefined) {
+        const addsPowers = [`its backend checks "Maintenance chore" watches for the sandbox's automations`];
+        const update: ExtensionUpdate = {
+            ref: `b02f9157ce4d0a83b6f1e29c57d8043ab91e6f2c`,
+            version: recommitted.manifest.version,
+            url: repoOf(recommitted),
+            trust: `listed`,
+            registry: `intentic.dev`,
+            at: new Date(Date.now() - 4 * HOUR).toISOString(),
+            needsReview: `it asks for powers the installed version didn't: ${addsPowers.join(`; `)}`,
+        };
+        offers.set(recommitted.id, { update, addsRoutes: [], addsPowers });
+        recommitted.update = update;
+    }
     const watched = rows.find((extension) => extension.id === `intentic.knowledge`) ?? rows.find((extension) => extension !== offered);
     if (watched !== undefined) {
         const fromRef = `b71f03aa9e5c2d64f80b13e7a92c4d6f1e08b35c`;
@@ -136,7 +155,8 @@ export const previewUpdate = async (id: string): Promise<SandboxHandlerOutput<`e
     const offer = offerOf(extension);
     await wait(CHECK_MS / 2);
     const before = powersOf(extension.manifest);
-    const powers: PowersDiff = { added: offer.addsRoutes.map((route) => `its UI calls the sandbox route ${route}`), removed: [], unchanged: before };
+    const added = [...offer.addsRoutes.map((route) => `its UI calls the sandbox route ${route}`), ...(offer.addsPowers ?? [])];
+    const powers: PowersDiff = { added, removed: [], unchanged: before };
     return {
         ref: offer.update.ref,
         version: offer.update.version ?? extension.manifest.version,

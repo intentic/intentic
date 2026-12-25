@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
-import { Button, formatCount, type IconName, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Button, formatCount, Row, RowGroup, RowNote } from "@intentic/ui";
 import { computed } from "vue";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { tightenBrief } from "../../../../models/sandbox/extensionBrief";
 import type { ExtensionEntry } from "../../../extensions/useExtensionList";
-import { routesOf } from "./extensionRoutes";
+import { changeMethod, routesOf, routeVerb } from "./extensionRoutes";
 import NeverCalledExplainer from "./NeverCalledExplainer.vue";
 import { useT } from "@intentic/ui/i18n";
 
-// The sandbox reach approved at install, one route a line: what it reads, what it changes, and how often it has done
-// either, from a per-route call ledger. A route never called reads quieter, as declared rather than guessed unneeded;
-// why that is not a verdict waits behind the header's (i). With no observations yet (just installed, or never opened),
-// every route reads as declared.
+// The sandbox reach approved at install, one route a line in the columns an update asks for more of it in (AccessLines):
+// whether it reads or changes, where, and how often it has done so, from a per-route call ledger. A route never called
+// reads quieter, as declared rather than guessed unneeded; why that is not a verdict waits behind the header's (i). With
+// no observations yet (just installed, or never opened), every route reads as declared.
 
 const t = useT();
 
@@ -21,16 +21,6 @@ const { entry } = defineProps<{ entry: ExtensionEntry }>();
 const routes = computed(() => routesOf(entry.extension));
 const observed = computed(() => entry.extension.usage !== undefined);
 const anyUnused = computed(() => routes.value.some((route) => route.unused));
-
-// A read only looks; anything else may change what it touches. A route with no method is either.
-const READS = new Set([`GET`, `HEAD`]);
-const iconOf = (method: string): IconName => (method === `` ? `arrows-h` : READS.has(method) ? `eye` : `pencil`);
-const verbOf = (method: string): string => {
-    if (method === ``) {
-        return t(`sandbox.extensionRow.routeAny`);
-    }
-    return `${READS.has(method) ? t(`sandbox.extensionRow.routeReads`) : t(`sandbox.extensionRow.routeChanges`)} · ${method}`;
-};
 
 // Only for a workspace extension, whose manifest the owner can actually edit; needs at least one route used and one
 // never called, so there's something to act on.
@@ -60,9 +50,15 @@ const tighten = (): void => {
                 <template #icon><Icon name="sparkles" /></template>
             </Button>
         </template>
-        <Row v-for="route in routes" :key="route.route" :icon="iconOf(route.method)" :description="verbOf(route.method)">
+        <Row v-for="route in routes" :key="route.route">
             <template #title>
-                <span class="block truncate font-mono text-xs" :class="route.unused ? `text-subtle` : `text-content`">{{ route.path }}</span>
+                <span class="flex min-w-0 items-baseline gap-3 text-xs">
+                    <span class="min-w-16 shrink-0 text-muted">{{ routeVerb(route.method) }}</span>
+                    <span class="min-w-0 truncate font-mono" :class="route.unused ? `text-subtle` : `text-content`">
+                        <span v-if="changeMethod(route.method)" class="text-muted">{{ changeMethod(route.method) }}</span>
+                        {{ route.path }}
+                    </span>
+                </span>
             </template>
             <template v-if="observed" #meta>
                 <span v-if="route.calls > 0">{{ t(`sandbox.extensionRow.callCount`, { count: formatCount(route.calls) }, route.calls) }}</span>

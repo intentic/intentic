@@ -4,8 +4,8 @@ import { Button } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { useUpdateOffer } from "./updateOffer";
 
-// The one press an update takes, beside the extension's name where Browse puts Install, named for what it means once the
-// release is read: "Update", "Approve & update" when it asks for more, "Update anyway" when this app can't run it.
+// The one press an update takes, on the line that names the release (ExtensionUpdateOffer), itself named for what it means
+// once the release is read: "Update", "Approve & update" when it asks for more, "Update anyway" when this app can't run it.
 
 const { extension } = defineProps<{ extension: ExtensionSummary }>();
 
@@ -35,6 +35,7 @@ const loading = computed(() => applying.busy.value || (pressed.value && staging.
         :disabled="busy && !loading"
         @click="press"
     >
+        <!-- Its place is the spinner's while the press runs, so the button keeps its width. -->
         <template #icon><Icon name="arrow-circle-up" /></template>
     </Button>
 </template>

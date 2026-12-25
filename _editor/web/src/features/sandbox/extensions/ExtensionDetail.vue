@@ -2,31 +2,28 @@
 import { extensionApiVersion, satisfiesEngines } from "@intentic/extension-api";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { Button, Notice, type NoticeTone, Row, RowGroup, RowNote, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { Button, Notice, type NoticeTone, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
 import { computed } from "vue";
-import { inTrouble } from "../../extensions/extensionsOwed";
 import type { ExtensionEntry } from "../../extensions/useExtensionList";
 import ExtensionPlaces from "./detail/ExtensionPlaces.vue";
 import ExtensionPublishing from "./detail/ExtensionPublishing.vue";
 import ExtensionReach from "./detail/ExtensionReach.vue";
 import { routesOf } from "./detail/extensionRoutes";
-import ProfileLayout, { type ProfileStat } from "./detail/ProfileLayout.vue";
+import ProfileLayout, { type ProfileFact } from "./detail/ProfileLayout.vue";
 import { devLineOf, sourceWordsOf } from "./extensionDev";
 import ExtensionSettingsForm from "./ExtensionSettingsForm.vue";
 import ExtensionSwitch from "./ExtensionSwitch.vue";
 import ExtensionUpdatePolicy from "./ExtensionUpdatePolicy.vue";
 import ExtensionUpdateAlerts from "./update/ExtensionUpdateAlerts.vue";
-import ExtensionUpdateButton from "./update/ExtensionUpdateButton.vue";
 import ExtensionUpdateOffer from "./update/ExtensionUpdateOffer.vue";
 import { useT } from "@intentic/ui/i18n";
 import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // One installed extension, opened where the Installed list stood. Its card says who it is with its switch beside the
-// name, since on and off is the verb for the whole of it, and answers at a glance whether it works, what it may reach,
-// how it updates, whether it fits this app and which build runs. A release on offer is part of that card, as Browse
-// draws an install: Update beside the switch, what it changes under the name. What is wrong runs the full width under
-// that. Below, what the reader sets (settings, update policy), what it may reach, publishing, and last, removing it, on
-// one side; where it shows up in the editor on the other, first on a narrow pane.
+// name, since on and off is the verb for the whole of it, then the release on offer with its own Update, then what the
+// switch can't say: which build runs, how much of its reach it uses, how it updates. What is wrong runs the full width
+// under that. Below, what the reader sets (settings, update policy), what it may reach, publishing, and last, removing
+// it, on one side; where it shows up in the editor on the other, first on a narrow pane.
 
 const t = useT();
 // Its own answer for the next release and its publishing checks are the page's Advanced side (SandboxExtensions.vue);
@@ -81,93 +78,59 @@ const hasMain = computed(() => manage || routes.value.length > 0 || (workspace.v
 // Where its code comes from, in words, beside its id.
 const sourceWords = computed(() => sourceWordsOf(entry.extension.source));
 
-// A state's own colour, where it has one a figure can wear.
-const toneOf = (variant: StatusVariant): ProfileStat[`tone`] =>
-    variant === `success` || variant === `warning` || variant === `danger` || variant === `info` ? variant : undefined;
-
-// Does it work: its trouble in the host's word where it has one, else on or off.
-const status = computed<ProfileStat>(() => {
-    const label = t(`sandbox.extensionRow.status`);
-    const word = entry.state.badge ? entry.state.label : undefined;
-    if (inTrouble(entry) || registryAlert.value) {
-        return {
-            id: `status`,
-            icon: `exclamation-triangle`,
-            value: word ?? t(`sandbox.extensionRow.needsYou`),
-            label,
-            tone: entry.state.variant === `danger` ? `danger` : `warning`,
-        };
-    }
-    if (!entry.extension.enabled) {
-        return { id: `status`, icon: `circle`, value: t(`sandbox.extensionRow.off`), label };
-    }
-    return {
-        id: `status`,
-        icon: `check-circle`,
-        value: word ?? t(`sandbox.extensionRow.on`),
-        label,
-        tone: word === undefined ? `success` : toneOf(entry.state.variant),
-    };
-});
-
 // What it may reach, and how much of that it has used once anything was observed.
-const reach = computed<ProfileStat>(() => {
+const reach = computed<ProfileFact>(() => {
+    const label = t(`sandbox.extensionRow.sandboxAccess`);
     const count = routes.value.length;
     if (count === 0) {
-        return {
-            id: `reach`,
-            icon: `shield`,
-            value: t(`sandbox.extensionRow.reachNone`),
-            label: t(`sandbox.extensionRow.reachLabel`),
-            tone: `success`,
-        };
-    }
-    if (entry.extension.usage === undefined) {
-        return { id: `reach`, icon: `shield`, value: `${count}`, label: t(`sandbox.extensionRow.reachDeclared`, count), target: `extension-reach` };
+        return { id: `reach`, label, value: t(`sandbox.extensionRow.reachNone`) };
     }
     const used = routes.value.filter((route) => route.calls > 0).length;
-    return { id: `reach`, icon: `shield`, value: `${used} / ${count}`, label: t(`sandbox.extensionRow.reachUsed`), target: `extension-reach` };
+    const value =
+        entry.extension.usage === undefined
+            ? t(`sandbox.extensionRow.reachDeclared`, { count }, count)
+            : t(`sandbox.extensionRow.reachUsed`, { used, count }, count);
+    return { id: `reach`, label, value, target: `extension-reach` };
 });
 
-// The standing answer for the next release. One on offer now is drawn in the card above the figures, so it is not said here too.
+// The standing answer for the next release. One on offer now is drawn in the card above the facts, so it is not said here too.
 const POLICY_WORDS = {
     notify: () => t(`sandbox.extensionUpdatePolicy.notify`),
     agent: () => t(`sandbox.extensionUpdatePolicy.agentPrepared`),
     auto: () => t(`sandbox.extensionUpdatePolicy.auto`),
 } as const;
-const updates = computed<ProfileStat[]>(() => {
-    if (!installed.value) {
-        return [];
-    }
-    const policy = entry.extension.updatePolicy?.updates ?? `notify`;
-    return [
-        {
-            id: `updates`,
-            icon: `arrow-circle-up`,
-            value: POLICY_WORDS[policy](),
-            label: t(`sandbox.extensionRow.onNewRelease`),
-            target: manage && advanced.value ? `extension-updates` : undefined,
-        },
-    ];
-});
 
-const stats = computed<ProfileStat[]>(() => {
+const facts = computed<ProfileFact[]>(() => {
     const range = manifest.value.engines.intentic;
-    const fits = satisfiesEngines(range, extensionApiVersion);
     return [
-        status.value,
-        reach.value,
-        ...updates.value,
         {
-            id: `fits`,
-            icon: fits ? `check-circle` : `exclamation-triangle`,
-            value: fits ? t(`sandbox.extensionRow.fits`) : t(`sandbox.extensionRow.doesntFit`),
-            label: t(`sandbox.extensionRow.requiresApp`, { range }),
-            tone: fits ? `success` : `warning`,
+            id: `version`,
+            label: t(`sandbox.extensionRow.versionLabel`),
+            value: `v${manifest.value.version}`,
+            commit: installed.value ? entry.extension.commit.slice(0, 7) : undefined,
         },
-        installed.value
-            ? { id: `version`, value: `v${manifest.value.version}`, label: entry.extension.commit.slice(0, 7), mono: true }
-            : { id: `version`, value: `v${manifest.value.version}`, label: t(`sandbox.extensionRow.versionLabel`) },
+        // Only where it doesn't fit: a switched-off one has no state of its own to say so before it is turned on.
+        ...(satisfiesEngines(range, extensionApiVersion)
+            ? []
+            : [
+                  {
+                      id: `requires`,
+                      label: t(`sandbox.extensionRow.requires`),
+                      value: t(`sandbox.extensionRow.requiresApp`, { range }),
+                      tone: `warning`,
+                  } satisfies ProfileFact,
+              ]),
+        reach.value,
+        ...(installed.value
+            ? [
+                  {
+                      id: `updates`,
+                      label: t(`sandbox.extensionRow.onNewRelease`),
+                      value: POLICY_WORDS[entry.extension.updatePolicy?.updates ?? `notify`](),
+                      target: manage && advanced.value ? `extension-updates` : undefined,
+                  } satisfies ProfileFact,
+              ]
+            : []),
     ];
 });
 </script>
@@ -183,7 +146,7 @@ const stats = computed<ProfileStat[]>(() => {
         :logo="manifest.logo"
         :icon="manifest.icon"
         :idle="!entry.extension.enabled"
-        :stats="stats"
+        :facts="facts"
         aside-leads
         @back="emit(`back`)"
     >
@@ -192,11 +155,10 @@ const stats = computed<ProfileStat[]>(() => {
             <StatusBadge :variant="entry.state.variant" :label="entry.state.label" :loud="entry.state.attention" />
         </template>
         <template v-if="manage" #actions>
-            <ExtensionUpdateButton v-if="installed" :extension="entry.extension" />
             <ExtensionSwitch :extension="entry.extension" :name="entry.title" :pending="pending" @toggle="(enabled) => emit(`toggle`, entry.extension, enabled)" />
         </template>
 
-        <!-- The release on offer, under the name the Update beside it acts for. -->
+        <!-- The release on offer: what it changes, with the Update that takes it. -->
         <template v-if="manage && installed && entry.extension.update" #hero>
             <ExtensionUpdateOffer :extension="entry.extension" />
         </template>

@@ -9253,11 +9253,11 @@
             "checked": "Vérifié",
             "notCovered": "Non couvert",
             "agentRead": "Le faire lire par mon agent",
-            "checksHold": "vérifications tenues",
+            "checksHold": "Vérifications réussies",
             "reviewed": "Relu",
             "notReviewed": "Aucune",
-            "humanReview": "relecture humaine",
-            "stars": "étoile | étoiles",
+            "humanReview": "Relecture humaine",
+            "stars": "Étoiles",
             "folderInRepository": "Dossier dans ce dépôt",
             "trustHint": {
                 "scanTitle": "Chaque fichier, selon des règles fixes",
@@ -9441,6 +9441,7 @@
             "removalHintNone": "La désinstalle, avec tout ce qui a été configuré pour elle.",
             "remove": "Retirer…",
             "removeTitle": "Supprimer cette extension",
+            "requires": "Requiert",
             "requiresApp": "Intentic {range}",
             "sandboxAccess": "Accès au sandbox",
             "showsBackgroundWork": "Montre le travail de fond",
@@ -9453,18 +9454,11 @@
             "routeChanges": "Modifie",
             "routeAny": "Lit et modifie",
             "callCount": "{count} appel | {count} appels",
-            "status": "état",
-            "needsYou": "Vous attend",
-            "on": "Activée",
-            "off": "Désactivée",
             "reachNone": "Aucun",
-            "reachLabel": "accès au sandbox",
-            "reachDeclared": "route déclarée | routes déclarées",
-            "reachUsed": "routes utilisées",
-            "onNewRelease": "à chaque nouvelle version",
-            "fits": "Compatible",
-            "doesntFit": "Incompatible",
-            "versionLabel": "version",
+            "reachDeclared": "{count} route | {count} routes",
+            "reachUsed": "{used} route utilisée sur {count} | {used} routes utilisées sur {count}",
+            "onNewRelease": "Nouvelles versions",
+            "versionLabel": "Version",
             "neverCalledExplainer": {
                 "title": "Jamais appelée n'est pas inutile",
                 "opened": "Ouvert",
@@ -9496,8 +9490,7 @@
         "accessDiff": {
             "newAccess": "Nouvel accès",
             "removedAccess": "Accès retiré",
-            "noNewAccess": "Aucun nouvel accès",
-            "unchanged": "{count} inchangés"
+            "noNewAccess": "Aucun nouvel accès"
         },
         "extensionUpdateOffer": {
             "blockedByRegistry": "Bloquée par son registre",
@@ -9524,7 +9517,8 @@
             "reviewed": "Relue",
             "notReviewed": "Non relue",
             "agentsReview": "Revue de l'agent",
-            "askAgent": "Demander à un agent",
+            "newVersion": "Nouvelle version",
+            "askAgent": "Relire avec un agent",
             "needsApp": "Requiert l'app {engines}"
         },
         "extensionUpdatePolicy": {

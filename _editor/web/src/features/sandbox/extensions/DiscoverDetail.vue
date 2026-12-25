@@ -4,7 +4,7 @@ import { Button, formatCount, type IconName, Notice, type NoticeModel, Row, RowG
 import { computed, ref } from "vue";
 import type { DiscoverListing, InstallOutcome } from "../../../models/sandbox/discoverListing";
 import DiscoverTrust from "./detail/DiscoverTrust.vue";
-import ProfileLayout, { type ProfileStat } from "./detail/ProfileLayout.vue";
+import ProfileLayout, { type ProfileFact } from "./detail/ProfileLayout.vue";
 import { trustChecksOf, trustScoreOf } from "./detail/trustChecks";
 import { INSTALLS } from "./installsInFlight";
 import { operationAt, useOperationProgress } from "../../../workbench/operations/operations";
@@ -104,10 +104,9 @@ const version = computed(() => {
     const listed = listing.entry.version;
     return listed === undefined ? undefined : /^\d/.test(listed) ? `v${listed}` : listed;
 });
-const stats = computed<ProfileStat[]>(() => [
+const facts = computed<ProfileFact[]>(() => [
     {
         id: `trust`,
-        icon: `shield`,
         value: `${score.value.passed} / ${score.value.total}`,
         label: t(`sandbox.discoverDetail.checksHold`),
         tone: score.value.passed === score.value.total ? `success` : `warning`,
@@ -116,7 +115,6 @@ const stats = computed<ProfileStat[]>(() => [
     },
     {
         id: `human`,
-        icon: `user`,
         value: verified.value ? t(`sandbox.discoverDetail.reviewed`) : t(`sandbox.discoverDetail.notReviewed`),
         label: t(`sandbox.discoverDetail.humanReview`),
         tone: verified.value ? `success` : `warning`,
@@ -127,14 +125,21 @@ const stats = computed<ProfileStat[]>(() => [
         : [
               {
                   id: `stars`,
-                  icon: `star`,
                   value: formatCount(listing.entry.stars),
-                  label: t(`sandbox.discoverDetail.stars`, { count: listing.entry.stars }, listing.entry.stars),
-              } satisfies ProfileStat,
+                  label: t(`sandbox.discoverDetail.stars`),
+              } satisfies ProfileFact,
           ]),
     ...(version.value === undefined
         ? []
-        : [{ id: `version`, value: version.value, label: shortRef.value ?? ``, mono: true, target: `listing-source` } satisfies ProfileStat]),
+        : [
+              {
+                  id: `version`,
+                  label: t(`sandbox.extensionRow.versionLabel`),
+                  value: version.value,
+                  commit: shortRef.value,
+                  target: `listing-source`,
+              } satisfies ProfileFact,
+          ]),
 ]);
 </script>
 
@@ -148,7 +153,7 @@ const stats = computed<ProfileStat[]>(() => [
         :logo="listing.entry.logo"
         :icon="listing.entry.icon"
         :idle="listing.state.kind === `blocked` || listing.state.kind === `unavailable`"
-        :stats="stats"
+        :facts="facts"
         @back="emit(`back`)"
     >
         <template v-if="badge" #badge>
