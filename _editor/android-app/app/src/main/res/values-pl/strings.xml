@@ -203,6 +203,12 @@
     <string name="agents_family_stop_stopped">Zatrzymano: %1$s</string>
     <string name="agents_agents_view_land_confirm_title">Wprowadzić tę pracę do Twoich plików?</string>
     <string name="agents_agents_view_land_confirm_body">%1$s: wszystko, co zmienił, a czego jeszcze nie ma w Twoich plikach, trafi tam teraz.</string>
+    <plurals name="agents_agents_view_land_confirm_files">
+        <item quantity="one">Zmieniono łącznie %1$s plik.</item>
+        <item quantity="few">Zmieniono łącznie %1$s pliki.</item>
+        <item quantity="many">Zmieniono łącznie %1$s plików.</item>
+        <item quantity="other">Zmieniono łącznie %1$s plików.</item>
+    </plurals>
     <string name="agents_agents_view_this_agent">Ten agent</string>
     <plurals name="agents_agents_view_archive_family">
         <item quantity="one">Zarchiwizować %1$s i jego %2$s podagenta?</item>
@@ -220,11 +226,6 @@
     <string name="agents_words_filter_by_messages">Szukaj we wszystkich sesjach…</string>
     <string name="agents_agents_view_filter_agents_by_messages">Szukaj we wszystkich sesjach, także zarchiwizowanych, po słowach lub id</string>
     <string name="agents_agents_view_no_agent_yours_mentions">Żaden Twój agent nie wspomina „%1$s”. To przeszukuje tytuły i to, co obie strony powiedziały na czacie.</string>
-    <string name="agents_agents_view_no_agent_mentions">Żaden agent nie wspomina „</string>
-    <string name="agents_agents_view_those_exact_capitals">” dokładnie z taką wielkością liter.</string>
-    <string name="agents_agents_view_ignore_case">Ignoruj wielkość liter</string>
-    <string name="agents_agents_view_ignore_outer_spaces">Szukaj bez spacji na końcach</string>
-    <string name="ui_search_bar_match_case">Uwzględniaj wielkość liter</string>
     <string name="ui_action_clear">Wyczyść</string>
     <string name="agents_agents_view_everyone">Wszyscy</string>
     <string name="agents_agents_view_mine">Moje</string>
@@ -234,7 +235,6 @@
     <string name="agents_agents_view_archive_every_finished_agent">Zarchiwizuj każdego skończonego agenta</string>
     <string name="ui_action_close">Zamknij</string>
     <string name="ui_action_clear_filter">Wyczyść filtr</string>
-    <string name="ui_search_bar_aa">Aa</string>
     <plurals name="workspace_workspace_search_results_match_count">
         <item quantity="one">%1$s trafienie</item>
         <item quantity="few">%1$s trafienia</item>

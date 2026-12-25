@@ -197,6 +197,11 @@
     <string name="agents_family_stop_stopped">Arrêté : %1$s</string>
     <string name="agents_agents_view_land_confirm_title">Intégrer ce travail dans vos fichiers ?</string>
     <string name="agents_agents_view_land_confirm_body">%1$s : tout ce qu\'il a modifié et qui n\'est pas encore dans vos fichiers y entre maintenant.</string>
+    <plurals name="agents_agents_view_land_confirm_files">
+        <item quantity="one">Il a modifié %1$s fichier au total.</item>
+        <item quantity="many">Il a modifié %1$s fichiers au total.</item>
+        <item quantity="other">Il a modifié %1$s fichiers au total.</item>
+    </plurals>
     <string name="agents_agents_view_this_agent">Cet agent</string>
     <plurals name="agents_agents_view_archive_family">
         <item quantity="one">Archiver %1$s et son %2$s sous-agent ?</item>
@@ -212,11 +217,6 @@
     <string name="agents_words_filter_by_messages">Rechercher dans toutes les sessions…</string>
     <string name="agents_agents_view_filter_agents_by_messages">Rechercher dans toutes les sessions, archivées comprises, par mots ou par id</string>
     <string name="agents_agents_view_no_agent_yours_mentions">Aucun de vos agents ne mentionne « %1$s ». La recherche porte sur les titres et sur ce que les deux côtés ont dit dans le chat.</string>
-    <string name="agents_agents_view_no_agent_mentions">Aucun agent ne mentionne «</string>
-    <string name="agents_agents_view_those_exact_capitals">" » avec exactement ces majuscules."</string>
-    <string name="agents_agents_view_ignore_case">Ignorer la casse</string>
-    <string name="agents_agents_view_ignore_outer_spaces">Rechercher sans les espaces aux extrémités</string>
-    <string name="ui_search_bar_match_case">Respecter la casse</string>
     <string name="ui_action_clear">Vider</string>
     <string name="agents_agents_view_everyone">Tout le monde</string>
     <string name="agents_agents_view_mine">Les miennes</string>
@@ -226,7 +226,6 @@
     <string name="agents_agents_view_archive_every_finished_agent">Archiver tous les agents terminés</string>
     <string name="ui_action_close">Fermer</string>
     <string name="ui_action_clear_filter">Vider le filtre</string>
-    <string name="ui_search_bar_aa">Aa</string>
     <plurals name="workspace_workspace_search_results_match_count">
         <item quantity="one">%1$s résultat</item>
         <item quantity="many">%1$s résultats</item>

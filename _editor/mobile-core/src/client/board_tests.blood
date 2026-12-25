@@ -161,6 +161,23 @@ test "children ride their parent's tray and lift it when they call" {
     assert board.len() == 3
 }
 
+priv fn press(reason: str) -> mobile.wire.AgentPress fails { jsonx.Bad } {
+    jsonx.decode<mobile.wire.AgentPress>("{\"kind\": \"continue\", \"ending\": {\"reason\": \"$reason\"}}")?
+}
+
+test "a card offers continue only where a press would get anywhere" {
+    let died = agent("a", "error")
+    assert one(died).continues is .None
+    died.press = .Some(press("stopped")?)
+    assert one(died).continues == .Some(true)
+    // The same turn fails the same way each time: the conversation offers a way out instead.
+    died.failure_repeats = .Some(2)
+    assert one(died).continues is .None
+    let spent = agent("b", "error")
+    spent.press = .Some(press("limit")?)
+    assert one(spent).continues is .None
+}
+
 test "the menu offers what the web offers" {
     let idle = one(agent("a", "idle"))
     assert idle.can_archive && idle.clearable

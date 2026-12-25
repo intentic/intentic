@@ -523,7 +523,10 @@ data class BoardCard (
 	/// The card stands in, titled from its first words, until the roster's own replaces it.
 	val startedHere: Double? = null,
 	/// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
-	val effort: String? = null
+	val effort: String? = null,
+	/// Its last turn stopped short and [`Request::Continue`] picks it up: the card offers it. Absent where nothing is left to
+	/// continue, where the same turn keeps failing the same way, and on a spent allowance, which only its reset ends.
+	val continues: Boolean? = null
 )
 
 @Serializable

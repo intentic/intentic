@@ -197,6 +197,11 @@
     <string name="agents_family_stop_stopped">Detenido: %1$s</string>
     <string name="agents_agents_view_land_confirm_title">¿Llevar este trabajo a tus archivos?</string>
     <string name="agents_agents_view_land_confirm_body">%1$s: todo lo que cambió y aún no está en tus archivos entra ahora.</string>
+    <plurals name="agents_agents_view_land_confirm_files">
+        <item quantity="one">Cambió %1$s archivo en total.</item>
+        <item quantity="many">Cambió %1$s archivos en total.</item>
+        <item quantity="other">Cambió %1$s archivos en total.</item>
+    </plurals>
     <string name="agents_agents_view_this_agent">Este agente</string>
     <plurals name="agents_agents_view_archive_family">
         <item quantity="one">¿Archivar %1$s y su %2$s subagente?</item>
@@ -212,11 +217,6 @@
     <string name="agents_words_filter_by_messages">Buscar en todas las sesiones…</string>
     <string name="agents_agents_view_filter_agents_by_messages">Buscar en todas las sesiones, también las archivadas, por palabras o id</string>
     <string name="agents_agents_view_no_agent_yours_mentions">Ningún agente tuyo menciona «%1$s». Esto busca en los títulos y en lo que dijo cada parte en el chat.</string>
-    <string name="agents_agents_view_no_agent_mentions">Ningún agente menciona «</string>
-    <string name="agents_agents_view_those_exact_capitals">» con esas mayúsculas exactas.</string>
-    <string name="agents_agents_view_ignore_case">Ignorar mayúsculas</string>
-    <string name="agents_agents_view_ignore_outer_spaces">Buscar sin los espacios de los extremos</string>
-    <string name="ui_search_bar_match_case">Distinguir mayúsculas</string>
     <string name="ui_action_clear">Vaciar</string>
     <string name="agents_agents_view_everyone">Todos</string>
     <string name="agents_agents_view_mine">Mías</string>
@@ -226,7 +226,6 @@
     <string name="agents_agents_view_archive_every_finished_agent">Archivar todos los agentes terminados</string>
     <string name="ui_action_close">Cerrar</string>
     <string name="ui_action_clear_filter">Vaciar el filtro</string>
-    <string name="ui_search_bar_aa">Aa</string>
     <plurals name="workspace_workspace_search_results_match_count">
         <item quantity="one">%1$s coincidencia</item>
         <item quantity="many">%1$s coincidencias</item>

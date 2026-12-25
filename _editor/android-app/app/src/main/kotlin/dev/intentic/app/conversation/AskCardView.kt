@@ -81,6 +81,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     private val picks = HashMap<String, MutableSet<String>>()
     private val typed = HashMap<String, String>()
     private val presses = ArrayList<View>()
+    private var pickOther: (() -> Unit)? = null
     private val status = ui.text("", Ui.Type.META, R.color.danger).apply {
         visibility = View.GONE
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -155,6 +156,9 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             })
         }
     }
+
+    /** Other picked with the caret in its field, for a reader who already chose to answer in their own words. */
+    fun ownWords() = pickOther?.invoke()
 
     private fun send(answer: CardAnswer, then: () -> Unit = {}) {
         presses.forEach { it.isEnabled = false }
@@ -264,11 +268,12 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             go.isEnabled = complete
             go.alpha = if (complete) 1f else 0.5f
         }
-        for (question in ask.card.questions) {
-            if (ask.card.questions.size > 1) {
-                addView(ui.spaced(ui.text(question.header ?: question.question, Ui.Type.LABEL, R.color.muted).apply {
+        ask.card.questions.forEachIndexed { index, question ->
+            // The first is the card's own title; each after it is asked in the same words' size, over its choices.
+            if (index > 0) {
+                addView(ui.spaced(ui.text(ui.coded(question.question), if (callbacks.sheet) Ui.Type.QUESTION else Ui.Type.ITEM).apply {
                     ViewCompat.setAccessibilityHeading(this, true)
-                }, top = 8))
+                }, top = 16))
             }
             if (question.multiSelect) addView(ui.text(context.getString(R.string.chat_chat_question_card_select_all_apply), Ui.Type.META, R.color.subtle))
             val chosen = picks.getOrPut(question.question) { LinkedHashSet() }
@@ -315,6 +320,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             options.forEach { (each, view) -> view.checked = each in chosen }
             own.visibility = if (OTHER in chosen) View.VISIBLE else View.GONE
             presses.addAll(options.map { it.second.view })
+            if (index == 0) pickOther = { if (OTHER in chosen) own.requestFocus() else toggle(OTHER) }
         }
         val dismiss = button(R.string.ui_action_dismiss, Ui.Tier.BORING) {
             val started = picks.values.any { it.isNotEmpty() } || typed.values.any(String::isNotBlank)

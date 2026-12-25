@@ -1068,6 +1068,9 @@ pub struct BoardCard {
     // Redesign area 4b (composer): the effort the composer's rungs light before the reader picks one.
     /// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
     pub effort: Option<String>,
+    /// Its last turn stopped short and [`Request::Continue`] picks it up: the card offers it. Absent where nothing is left to
+    /// continue, where the same turn keeps failing the same way, and on a spent allowance, which only its reset ends.
+    pub continues: Option<bool>,
 }
 
 /// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the

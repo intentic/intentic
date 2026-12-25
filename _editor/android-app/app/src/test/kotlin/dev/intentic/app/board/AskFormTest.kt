@@ -139,4 +139,22 @@ class AskFormTest {
         // The web's Skip, as the notification's Deny: that one call refused, the turn left to go on.
         assertEquals(dev.intentic.app.conversation.AskCardView.SKIP_FEEDBACK, denied.content.feedback)
     }
+
+    @Test
+    fun theChipIsLeftOffWhereTheCardSaysTheSameUnderIt() {
+        fun shown(card: BoardCard, form: AskForm? = null, settled: Boolean = false) = CardWords.chipShown(card, form, settled)
+        val asking = waiting(question(true, option("A")))
+        assertFalse(shown(asking, askForm(asking, fits = always)))
+        assertFalse(shown(asking, AskForm.Sheet("Which checkout?")))
+        // No words yet: the chip is all that says what it waits for. An offer's words do not name themselves one.
+        assertTrue(shown(asking, AskForm.Sheet(null)))
+        assertTrue(shown(waiting(null, Standing.SetupNeeded), AskForm.Other("Use the Stripe test account")))
+        // Pressed here: over, before the core says so. What its family asks still stands.
+        assertFalse(shown(asking, settled = true))
+        assertTrue(shown(asking.copy(familyCalls = 1u), settled = true))
+        val failed = waiting(null, Standing.Error)
+        assertTrue(shown(failed))
+        assertFalse(shown(failed.copy(failure = "Claude Code process exited with code 1")))
+        assertTrue(shown(waiting(null, Standing.Stopped).copy(failure = "Stopped by you")))
+    }
 }

@@ -26,11 +26,12 @@ import dev.intentic.app.ui.padForBars
 
 /**
  * The board's top bar (redesign area 3, the mock's `.appbar`): the open sandbox's logo, its name and a chevron, which
- * open the sandbox sheet; then search, the moon and the account's avatar. The moon (redesign area 3b, the web's
- * `BoardAway.vue`) is "I'm leaving": bare at rest, filled in the accent with a word beside it once pressed, until the
- * owner is back; it shows to whoever may change the setting, once the core has read it. Search turns the bar into the board's filter
- * (`BoardSearch.vue`): titles, ids and what was said in the chats, with Aa for match case, the match count, and a close;
- * with Everyone / Mine under it while the sandbox is shared (`BoardOwnerScope.vue`).
+ * open the sandbox sheet, with a line under the name while its link is not up ([link]); then search, the moon and the
+ * account's avatar. The moon (redesign area 3b, the web's `BoardAway.vue`) is "I'm leaving": bare at rest, filled in the
+ * accent with a word beside it once pressed, until the owner is back; it shows to whoever may change the setting, once
+ * the core has read it. Search turns the bar into the board's filter (`BoardSearch.vue`): titles, ids and what was said
+ * in the chats, with the match count and a close; with Everyone / Mine under it while the sandbox is shared
+ * (`BoardOwnerScope.vue`).
  */
 @SuppressLint("ViewConstructor")
 class BoardHeader(
@@ -38,13 +39,13 @@ class BoardHeader(
     sandboxes: () -> Unit,
     account: () -> Unit,
     moonPressed: (WhenAway) -> Unit,
-    private val changed: (query: String, matchCase: Boolean, mine: Boolean) -> Unit,
+    private val changed: (query: String, mine: Boolean) -> Unit,
 ) : LinearLayout(ui.context) {
-    private var matchCase = false
     private var mine = false
     private var shared = false
     private var sandboxName = ""
     private var sandboxLogo: SandboxLogo? = null
+    private var linkWord: LinkWord? = null
 
     /** The filter is out, in the bar's place. */
     var searching = false
@@ -62,7 +63,13 @@ class BoardHeader(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         layoutParams = LayoutParams(ui.dp(14), ui.dp(14)).apply { marginStart = ui.dp(6) }
     }
-    private val sandbox = ui.row(logo, name, chevron).apply {
+    private val link = ui.text("", Ui.Type.META, R.color.muted).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility = GONE
+    }
+    private val sandbox = ui.row(logo, ui.column(ui.row(name, chevron), link)).apply {
         minimumHeight = ui.dp(48)
         background = ui.press(null, 12f, insetY = 4)
         setPadding(ui.dp(4), 0, ui.dp(8), 0)
@@ -124,21 +131,6 @@ class BoardHeader(
         setPadding(ui.dp(4), 0, ui.dp(4), 0)
         visibility = GONE
     }
-    private val case = ui.text(context.getString(R.string.ui_search_bar_aa), Ui.Type.LABEL, R.color.muted).apply {
-        gravity = Gravity.CENTER
-        minWidth = ui.dp(48)
-        minHeight = ui.dp(48)
-        contentDescription = context.getString(R.string.ui_search_bar_match_case)
-        isClickable = true
-        isFocusable = true
-        accessibilityDelegate = object : AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.toggle(matchCase)
-            }
-        }
-        setOnClickListener { setMatchCase(!matchCase) }
-    }
     private val field = ui.row(
         ImageView(context).apply {
             setImageDrawable(ui.icon(R.drawable.glyph_search, R.color.subtle))
@@ -147,10 +139,9 @@ class BoardHeader(
         },
         input,
         count,
-        case,
     ).apply {
         background = ui.surface(R.color.card, radius = 12, stroke = R.color.line)
-        setPadding(ui.dp(12), 0, 0, 0)
+        setPadding(ui.dp(12), 0, ui.dp(8), 0)
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
     }
     private val close = ui.iconButton(R.drawable.ic_board_close, context.getString(R.string.ui_action_close)) { closeSearch() }.apply {
@@ -195,6 +186,10 @@ class BoardHeader(
 
             override fun afterTextChanged(text: Editable?) = say()
         })
+        // The board filters as it is typed: the keyboard's own search key puts the keyboard away from over what was found.
+        input.setOnEditorActionListener { _, action, _ ->
+            (action == EditorInfo.IME_ACTION_SEARCH).also { if (it) keyboard(false) }
+        }
         paint()
     }
 
@@ -205,7 +200,23 @@ class BoardHeader(
         sandboxLogo = image
         name.text = title
         logo.show(title, image)
-        sandbox.contentDescription = "$title, ${context.getString(R.string.sandbox_sandbox_switcher_sandboxes)}"
+        describe()
+    }
+
+    /** How the link stands while it is not up, under the sandbox's name; null once it is, or while a banner says why not. */
+    fun link(word: LinkWord?) {
+        if (word == linkWord) return
+        linkWord = word
+        if (word != null) {
+            link.text = word.say(context, sandboxName)
+            link.setTextColor(ui.color(if (word.trouble) R.color.warning else R.color.muted))
+        }
+        link.visibility = if (word == null) GONE else VISIBLE
+        describe()
+    }
+
+    private fun describe() {
+        sandbox.contentDescription = listOfNotNull(sandboxName, linkWord?.say(context, sandboxName), context.getString(R.string.sandbox_sandbox_switcher_sandboxes)).joinToString(", ")
     }
 
     /** The account's picture on the avatar (base64, as the core says it), or its glyph for none. */
@@ -257,13 +268,6 @@ class BoardHeader(
             input.setSelection(input.text.length)
         }
 
-    fun setMatchCase(on: Boolean) {
-        if (on == matchCase) return
-        matchCase = on
-        paint()
-        say()
-    }
-
     /** Everyone / Mine is drawn only while somebody else can hold work here; off it, the board is the reader's. */
     fun shared(shared: Boolean) {
         this.shared = shared
@@ -271,11 +275,10 @@ class BoardHeader(
         if (!shared && mine) choose(false)
     }
 
-    /** How many cards the filter kept, while it filters. */
+    /** How many cards the filter kept, while it filters and there is a number to say. */
     fun matches(found: Int?) {
         count.visibility = if (found == null) GONE else VISIBLE
-        count.text = found?.toString().orEmpty()
-        count.contentDescription = found?.let { context.resources.getQuantityString(R.plurals.workspace_workspace_search_results_match_count, it, it) }
+        count.text = found?.let { context.resources.getQuantityString(R.plurals.workspace_workspace_search_results_match_count, it, it) }.orEmpty()
     }
 
     /** Search out: the filter takes the bar's place, its field focused and the keyboard up. */
@@ -287,7 +290,7 @@ class BoardHeader(
         showScope()
         input.requestFocus()
         // Once the field is laid out and focused in its window, which a keyboard asked for at once would not find.
-        input.post { context.getSystemService(InputMethodManager::class.java)?.showSoftInput(input, 0) }
+        input.post { keyboard(true) }
         say()
     }
 
@@ -295,16 +298,20 @@ class BoardHeader(
     fun closeSearch() {
         if (!searching) return
         searching = false
-        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)
+        keyboard(false)
         input.clearFocus()
         query = ""
-        matchCase = false
         mine = false
         paint()
         filter.visibility = GONE
         bar.visibility = VISIBLE
         showScope()
         say()
+    }
+
+    private fun keyboard(up: Boolean) {
+        val keys = context.getSystemService(InputMethodManager::class.java) ?: return
+        if (up) keys.showSoftInput(input, 0) else keys.hideSoftInputFromWindow(input.windowToken, 0)
     }
 
     private fun showScope() {
@@ -319,11 +326,9 @@ class BoardHeader(
         say()
     }
 
-    private fun say() = changed(query, matchCase, mine)
+    private fun say() = changed(query, mine)
 
     private fun paint() {
-        case.setTextColor(ui.color(if (matchCase) R.color.link else R.color.muted))
-        case.background = if (matchCase) ui.press(ui.surface(R.color.primary_tint, radius = 8), 8f, insetX = 8, insetY = 10) else ui.ripple()
         for ((view, on) in listOf(everyone to !mine, only to mine)) {
             view.setTextColor(ui.color(if (on) R.color.content else R.color.muted))
             view.background = ui.press(if (on) ui.raisedFace(radius = 14f) else null, 14f)

@@ -16,7 +16,6 @@ import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
-import android.text.style.BackgroundColorSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
@@ -199,7 +198,8 @@ class Ui(val context: Context) {
 
     /**
      * [text]'s `code` runs, as the web sets them in a label or a list item (the mock's `li code`): the code face at 0.92 of
-     * the words around it, on the boring tier's wash, the backticks gone. Text with none comes back as it is.
+     * the words around it, the backticks gone, and none of the web's wash: a span fills the whole line, its spacing too,
+     * so the box hung below its word. Text with none comes back as it is.
      */
     fun coded(text: String): CharSequence {
         if ('`' !in text) return text
@@ -208,16 +208,15 @@ class Ui(val context: Context) {
             val start = built.length
             built.append(part)
             if (index % 2 == 1 && part.isNotEmpty()) {
-                built.setSpan(Code(codeFace), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                built.setSpan(FaceSpan(codeFace), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 built.setSpan(RelativeSizeSpan(CODE_SIZE), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                built.setSpan(BackgroundColorSpan(color(R.color.button_boring)), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         return built
     }
 
-    // The code face on a run of words: TypefaceSpan takes a Typeface only from API 28.
-    private class Code(private val face: Typeface) : MetricAffectingSpan() {
+    /** Another face on a run of words: TypefaceSpan takes a Typeface only from API 28. */
+    class FaceSpan(private val face: Typeface) : MetricAffectingSpan() {
         override fun updateMeasureState(paint: TextPaint) {
             paint.typeface = face
         }

@@ -187,6 +187,7 @@ agents.familyStop.nothing
 agents.familyStop.stopped
 agents.agentsView.landConfirmTitle
 agents.agentsView.landConfirmBody
+agents.agentsView.landConfirmFiles
 agents.agentsView.thisAgent
 agents.agentsView.archiveFamily
 agents.agentsView.archiveFamilyKept
@@ -195,11 +196,6 @@ agents.agentsView.archiveWithSubagents
 agents.words.filterByMessages
 agents.agentsView.filterAgentsByMessages
 agents.agentsView.noAgentYoursMentions
-agents.agentsView.noAgentMentions
-agents.agentsView.thoseExactCapitals
-agents.agentsView.ignoreCase
-agents.agentsView.ignoreOuterSpaces
-ui.searchBar.matchCase
 ui.action.clear
 agents.agentsView.everyone
 agents.agentsView.mine
@@ -209,7 +205,6 @@ shared.archived
 agents.agentsView.archiveEveryFinishedAgent
 ui.action.close
 ui.action.clearFilter
-ui.searchBar.aa
 workspace.workspaceSearchResults.matchCount
 # Area 1 (board & navigation): the menu and the sandbox switcher.
 shell.mobileMenu.phone

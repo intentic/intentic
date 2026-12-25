@@ -15,18 +15,29 @@ sealed interface BoardRow {
 
     /**
      * [evidence]: what the filter found said in its chat, quoted under its title (`CardEvidence.vue`); [ask]: the
-     * answer it carries while it waits on the reader (redesign area 5), worked out by the board, not per bind.
+     * answer it carries while it waits on the reader (redesign area 5), worked out by the board, not per bind;
+     * [settled]: the reader's press here has dealt with what it waited on, before the core says so.
      */
-    data class Card(val card: BoardCard, val tray: Tray? = null, val evidence: String? = null, val ask: AskForm? = null) : BoardRow
+    data class Card(
+        val card: BoardCard,
+        val tray: Tray? = null,
+        val evidence: Evidence? = null,
+        val ask: AskForm? = null,
+        val settled: Boolean = false,
+    ) : BoardRow
 
-    data class Archive(val count: Int) : BoardRow
+    /** [open]: the archive itself, which its heading shuts; else the cards a filter found in it, under the board's. */
+    data class Archive(val count: Int, val open: Boolean = true) : BoardRow
 
     /**
      * What waits in the reader's other sandboxes, at the head of the Attention lane (redesign area 3): [count] over
-     * [sandboxes] of them, [name] the one when it is only one.
+     * [sandboxes] of them, [name] and [sandbox] the one when it is only one.
      */
-    data class Elsewhere(val count: Int, val name: String?, val sandboxes: Int) : BoardRow
+    data class Elsewhere(val count: Int, val name: String?, val sandboxes: Int, val sandbox: String? = null) : BoardRow
 }
+
+/** What a chat said that the filter found, and where in it the words stand. */
+data class Evidence(val text: String, val marks: List<IntRange>)
 
 /**
  * The agents a card started, riding under it (the web's ChildRows): the ones asking the reader always shown, the rest
@@ -50,23 +61,21 @@ data class Tray(
  */
 data class BoardFilter(
     val query: String = "",
-    val matchCase: Boolean = false,
     val mine: String? = null,
     val hits: Map<String, String?> = emptyMap(),
 ) {
-    /** Runs of spaces read as one, the ends kept: " ui " asks for the word (`searchTermOf`). */
-    val term: String get() = query.replace(WHITESPACE, " ")
+    /** What the daemon is asked for: runs of spaces read as one, none at the ends ([SearchWords]). */
+    val term: String get() = query.trim().replace(WHITESPACE, " ")
 
     /** Two characters besides spaces at least, the daemon's own floor. */
-    val searching: Boolean get() = term.trim().length >= MIN_SEARCH
+    val searching: Boolean get() = term.length >= MIN_SEARCH
+
+    private val words by lazy(LazyThreadSafetyMode.NONE) { SearchWords(query) }
 
     /** The card's own match: its id or branch or session named, its title, what the daemon found said, its model. */
     fun matches(card: BoardCard): Boolean {
         if (!searching) return true
-        if (idMatches(card)) return true
-        val folded = if (matchCase) term else term.lowercase()
-        fun has(text: String?) = text != null && " ${if (matchCase) text else text.lowercase()} ".contains(folded)
-        return has(card.title) || card.id in hits || has(card.model)
+        return card.id in hits || idMatches(card) || card.title?.let(words::found) == true || card.model?.let(words::found) == true
     }
 
     // A one-token query is read as a handle too (`idMatch.ts`): an id, branch or session id named whole, or a piece of
@@ -82,7 +91,7 @@ data class BoardFilter(
             (tail.length >= MIN_PIECE && (tail.contains('-') || tail.contains('_')) && id.contains(tail))
     }
 
-    fun evidence(card: BoardCard): String? = if (searching) hits[card.id] else null
+    fun evidence(card: BoardCard): Evidence? = if (searching) hits[card.id]?.let { Evidence(it, words.marks(it)) } else null
 
     fun owned(card: BoardCard): Boolean = mine == null || card.owner.equals(mine, ignoreCase = true)
 
@@ -99,7 +108,7 @@ data class TrayState(val open: Set<String> = emptySet(), val finished: Set<Strin
 // The web board's order (boardLanes.ts): what needs the person, then what is running, then what is done.
 private val LANES = listOf(BoardLane.Attention, BoardLane.Active, BoardLane.Finished)
 
-/** How many cards the board shows after [filter], hosts and riders alike: the header's match count. */
+/** How many of [cards] [filter] keeps, hosts and riders alike: the header's match count. */
 fun matchCount(cards: List<BoardCard>, filter: BoardFilter): Int = cards.count { filter.owned(it) && filter.matches(it) }
 
 /**
@@ -131,35 +140,47 @@ fun elsewhereOf(waiting: List<SandboxWaiting>, sandboxes: List<SandboxRow>, open
     val asking = waiting.filter { it.sandbox != open && (it.needsYou ?: 0u) > 0u }
     if (asking.isEmpty()) return null
     val count = asking.sumOf { it.needsYou!!.toInt() }
-    val name = if (asking.size == 1) sandboxes.firstOrNull { it.id == asking[0].sandbox }?.name else null
-    return BoardRow.Elsewhere(count, name, asking.size)
+    val only = if (asking.size == 1) sandboxes.firstOrNull { it.id == asking[0].sandbox } else null
+    return BoardRow.Elsewhere(count, only?.name, asking.size, only?.id)
 }
 
 private fun laneRows(cards: List<BoardCard>, filter: BoardFilter, trays: TrayState, archive: Int?): List<BoardRow> {
+    val shown = cardRows(cards, filter, trays)
+    return LANES.flatMap { lane ->
+        val inLane = shown.filter { it.card.lane == lane }
+        val door = if (lane == BoardLane.Finished && !filter.searching) archive?.takeIf { it > 0 } else null
+        if (inLane.isEmpty() && door == null) return@flatMap emptyList()
+        val clearable = if (lane == BoardLane.Finished && !filter.searching) inLane.count { it.card.clearable } else 0
+        listOf(BoardRow.Lane(lane, inLane.size, door, clearable)) + inLane
+    }
+}
+
+// Each card that stands on its own, the filter's own or bringing a rider that is, with its tray.
+private fun cardRows(cards: List<BoardCard>, filter: BoardFilter, trays: TrayState): List<BoardRow.Card> {
     val scoped = cards.filter(filter::owned)
     val byId = scoped.associateBy { it.id }
     val riders = scoped.filter { it.host != null && it.host in byId }.groupBy { it.host!! }
     val matched = scoped.filter(filter::matches).mapTo(HashSet()) { it.id }
-    val top = scoped.filter { (it.host == null || it.host !in byId) && (it.id in matched || riders[it.id].orEmpty().any { rider -> rider.id in matched }) }
-    return LANES.flatMap { lane ->
-        val inLane = top.filter { it.lane == lane }
-        val door = if (lane == BoardLane.Finished && !filter.searching) archive?.takeIf { it > 0 } else null
-        if (inLane.isEmpty() && door == null) return@flatMap emptyList()
-        val clearable = if (lane == BoardLane.Finished && !filter.searching) inLane.count { it.clearable } else 0
-        listOf(BoardRow.Lane(lane, inLane.size, door, clearable)) +
-            inLane.map { card ->
-                val own = riders[card.id].orEmpty().filter { !filter.searching || it.id in matched }
-                BoardRow.Card(card, trayOf(card, own, trays, filter.searching), filter.evidence(card))
-            }
+    return scoped.mapNotNull { card ->
+        if (card.host != null && card.host in byId) return@mapNotNull null
+        val own = riders[card.id].orEmpty()
+        if (card.id !in matched && own.none { it.id in matched }) return@mapNotNull null
+        val shown = if (filter.searching) own.filter { it.id in matched } else own
+        BoardRow.Card(card, trayOf(card, shown, trays, filter.searching), filter.evidence(card))
     }
 }
 
 /** The archive, open in the board's place: its heading, then its cards as the board draws them. */
 fun archiveRows(cards: List<BoardCard>, filter: BoardFilter = BoardFilter(), trays: TrayState = TrayState()): List<BoardRow> {
-    val byId = cards.associateBy { it.id }
-    val riders = cards.filter { it.host != null && it.host in byId }.groupBy { it.host!! }
-    val shown = cards.filter { (it.host == null || it.host !in byId) && filter.owned(it) && filter.matches(it) }
-    return listOf(BoardRow.Archive(shown.size)) + shown.map { BoardRow.Card(it, trayOf(it, riders[it.id].orEmpty(), trays, filter.searching), filter.evidence(it)) }
+    val rows = cardRows(cards, filter, trays)
+    return listOf(BoardRow.Archive(rows.size)) + rows
+}
+
+/** What a filter finds in the archive, under the board's own: its heading and cards, or nothing. */
+fun archiveHits(cards: List<BoardCard>, filter: BoardFilter, trays: TrayState = TrayState()): List<BoardRow> {
+    if (!filter.searching) return emptyList()
+    val found = cardRows(cards, filter, trays)
+    return if (found.isEmpty()) emptyList() else listOf(BoardRow.Archive(found.size, open = false)) + found
 }
 
 // Asks first, then work at hand (running before resting), then the finished, folded (`trayOf` in childFold.ts).

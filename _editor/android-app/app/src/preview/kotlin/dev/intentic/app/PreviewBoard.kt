@@ -14,9 +14,11 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import dev.intentic.app.board.AskSource
 import dev.intentic.app.board.BoardAsks
+import dev.intentic.app.board.SearchWords
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.conversation.Catalog
 import dev.intentic.app.core.AccountChoice
+import dev.intentic.app.core.AgentHit
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BarCounts
 import dev.intentic.app.core.BoardAsk
@@ -49,6 +51,8 @@ import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.NeedsKind
 import dev.intentic.app.core.NeedsRow
 import dev.intentic.app.core.Outcome
+import dev.intentic.app.core.OutcomeAgentHitsInner
+import dev.intentic.app.core.OutcomeCardsInner
 import dev.intentic.app.core.OutcomeDraftInner
 import dev.intentic.app.core.OutcomeModelsInner
 import dev.intentic.app.core.OutcomeRunnersInner
@@ -85,6 +89,9 @@ import java.util.UUID
  * does. `--ez away true` lights the board's moon: the owner said they were leaving an hour ago (redesign area 3b). `--es theme
  * light` (or `dark`, `system`) wears that look for this process, as PreviewLook does, so a cold start can be timed in
  * either look whatever the phone's own setting.
+ *
+ * The board's own requests are answered here too ([FixtureAsks.board]): a card archived, restored or continued moves,
+ * and a search finds what [FixtureAsks.said] quotes, the archive's one card included ("the invoices").
  *
  * The Attention lane holds a waiting card of each kind with its answer (redesign area 5): a question whose choices fit,
  * a plan, work ready to land, a failure, a permission, a question that does not fit and an offer. The board's answers
@@ -145,9 +152,10 @@ class PreviewBoard : Activity() {
             card("p1", "Soft deletes for users", BoardLane.Attention, 6 * minute, "awaiting")
                 .copy(standing = Standing.ApprovalNeeded, ring = ring(active = 1, asking = true), ask = asks.getValue("p1").board),
             card("r1", "Annual pricing copy", BoardLane.Attention, 12 * minute, "ready")
-                .copy(standing = Standing.Updated, unread = true, ring = ring(3, 3, seal = RingSeal.Open), checklistDone = 3u, checklistTotal = 3u),
+                .copy(standing = Standing.Updated, unread = true, ring = ring(3, 3, seal = RingSeal.Open), checklistDone = 3u, checklistTotal = 3u,
+                    diffFiles = 7u, diffInsertions = 64u, diffDeletions = 12u),
             card("a2", "Regenerate the OpenAPI client", BoardLane.Attention, 18 * minute, "error")
-                .copy(standing = Standing.Error, failure = "Claude Code process exited with code 1"),
+                .copy(standing = Standing.Error, failure = "Claude Code process exited with code 1", continues = true),
             // The other kinds of waiting: a permission, a question too wide for the card, an offer (the conversation's).
             card("m1", "Run the staging migration", BoardLane.Attention, 21 * minute, "awaiting")
                 .copy(standing = Standing.Permission, ring = ring(active = 1, asking = true), ask = asks.getValue("m1").board),
@@ -168,7 +176,7 @@ class PreviewBoard : Activity() {
             card("s3", "Read the old adapter", BoardLane.Finished, 9 * minute).copy(host = "w1", parent = "w1"),
             card("w2", null, BoardLane.Active, 14 * minute, "working")
                 .copy(working = true, startedAt = now - 14 * minute, tool = "Bash", activity = "cargo test --manifest-path _editor/mobile-core/Cargo.toml"),
-            card("f1", "Phase 0 skeleton", BoardLane.Finished, 3 * 60 * minute).copy(ring = ring(seal = RingSeal.Closed, filled = 1)),
+            card("f1", "Phase 0 skeleton", BoardLane.Finished, 3 * 60 * minute, "landed").copy(ring = ring(seal = RingSeal.Closed, filled = 1)),
             card("f2", "Fix the flaky upload test", BoardLane.Finished, 2 * 24 * 60 * minute, "stopped").copy(standing = Standing.Stopped),
             card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),
         )
@@ -204,6 +212,7 @@ class PreviewBoard : Activity() {
             Event.Waiting(EventWaitingInner(sandboxes = waiting)),
         ).forEach(AppState::apply)
         FixtureAsks.board = cards
+        FixtureAsks.filed = listOf(card("x1", "Read the invoice exports", BoardLane.Finished, 20 * 24 * 60 * minute).copy(archived = true, archivedAt = now - 12 * 24 * 60 * minute))
         BoardAsks.source = FixtureAsks
         // The core's own first word on the watch of other sandboxes (signed out here: nothing waits) comes once the board
         // shows, after this fixture: what waits is said again past it.
@@ -320,6 +329,11 @@ class PreviewBoard : Activity() {
         is Request.Upload -> Outcome.Uploaded(OutcomeUploadedInner(".intentic/uploads/${request.content.name}"))
         is Request.Draft -> Outcome.Draft(OutcomeDraftInner(drafts[request.content.agent] ?: DraftWords("", emptyList())))
         is Request.KeepDraft -> Outcome.Done.also { drafts[request.content.agent] = request.content.words }
+        Request.ArchivedAgents -> Outcome.Cards(OutcomeCardsInner(FixtureAsks.filed))
+        is Request.Archive -> Outcome.Done.also { FixtureAsks.file(request.content.agents) }
+        is Request.Restore -> Outcome.Done.also { FixtureAsks.unfile(request.content.agents) }
+        is Request.SearchAgents -> Outcome.AgentHits(OutcomeAgentHitsInner(FixtureAsks.said(request.content.query), indexing = false))
+        is Request.Continue -> Outcome.Done.also { FixtureAsks.work(request.content.agent) }
         is Request.Send -> if (request.content.agent == null) started(request.content.text) else null
         else -> null
     }
@@ -523,21 +537,55 @@ object FixtureAsks : AskSource {
             done(null)
             if (agent == null) return@postDelayed
             asks.remove(agent)
-            // Answered: back at work, in Active, on what it does next.
-            board = board.map { card ->
-                if (card.id != agent) {
-                    card
-                } else {
-                    card.copy(
-                        ask = null, standing = null, lane = BoardLane.Active, status = "working", working = true,
-                        startedAt = System.currentTimeMillis().toDouble(), tool = "Edit", activity = "Edit src/billing/plans.ts",
-                    )
-                }
-            }
-            AppState.apply(Event.Board(EventBoardInner(sandbox = "demo", cards = board)))
-            // The core says the counts again with every board.
-            AppState.apply(Event.Counts(EventCountsInner(sandbox = "demo", counts = counted(board))))
+            work(agent)
         }, ANSWER_MS)
+    }
+
+    /** Answered or continued: back at work, in Active, on what it does next. */
+    fun work(agent: String) = say(
+        board.map { card ->
+            if (card.id != agent) {
+                card
+            } else {
+                card.copy(
+                    ask = null, standing = null, failure = null, continues = null, lane = BoardLane.Active, status = "working", working = true,
+                    startedAt = System.currentTimeMillis().toDouble(), tool = "Edit", activity = "Edit src/billing/plans.ts",
+                )
+            }
+        },
+    )
+
+    /** The archive, newest filed first. */
+    var filed: List<BoardCard> = emptyList()
+
+    fun file(agents: List<String>) {
+        val now = System.currentTimeMillis().toDouble()
+        filed = board.filter { it.id in agents }.map { it.copy(archived = true, archivedAt = now, ask = null) } + filed
+        say(board.filter { it.id !in agents })
+    }
+
+    fun unfile(agents: List<String>) {
+        val back = filed.filter { it.id in agents }.map { it.copy(archived = false, archivedAt = null) }
+        filed = filed.filter { it.id !in agents }
+        say(board + back)
+    }
+
+    /** What a chat said that the daemon would quote for [query], by agent. */
+    fun said(query: String): List<AgentHit> {
+        val words = SearchWords(query)
+        return SAID.filterValues(words::found).map { (agent, line) -> AgentHit(agent, line, by_user = false) }
+    }
+
+    private val SAID = mapOf(
+        "n1" to "…the invoices table is billing's too, so the module takes its name from the route and the old invoices move with it, or they stay where they are for now",
+        "x1" to "Each export is one CSV per month; the invoices of 2024 were written by the old job and miss the tax column.",
+    )
+
+    private fun say(cards: List<BoardCard>) {
+        board = cards
+        AppState.apply(Event.Board(EventBoardInner(sandbox = "demo", cards = cards)))
+        // The core says the counts again with every board.
+        AppState.apply(Event.Counts(EventCountsInner(sandbox = "demo", counts = counted(cards))))
     }
 
     private const val READ_MS = 120L

@@ -42,6 +42,24 @@ object CardWords {
         }
     }
 
+    /**
+     * Whether the chip is worth drawing on the card itself: not where the card says the same under it, in the ask it
+     * carries ([form]) or the sentence it failed on, nor once the reader has [settled] it here. TalkBack hears it always.
+     */
+    fun chipShown(card: BoardCard, form: AskForm?, settled: Boolean): Boolean {
+        if (card.familyCalls > 0u) return true
+        if (settled) return false
+        return when (form) {
+            is AskForm.Choices, is AskForm.Plan, is AskForm.Permission -> false
+            is AskForm.Sheet -> form.text.isNullOrBlank()
+            is AskForm.Other -> true
+            null -> card.standing !in FAILED || card.failure.isNullOrBlank()
+        }
+    }
+
+    // Endings whose sentence says the word again; a land's needs its chip, which its line goes on from ([failure]).
+    private val FAILED = setOf(Standing.Error, Standing.Failure, Standing.Held, Standing.Limit)
+
     fun word(context: Context, standing: Standing, kind: FailureKind?): String =
         context.getString(
             when (standing) {
@@ -160,16 +178,7 @@ object CardWords {
             },
         )
 
-    /** The resting glyph's ink: work ready to land or landed reads as done, anything else as at rest. */
-    @ColorRes
-    fun statusInk(status: String): Int =
-        when (status) {
-            "ready", "landed" -> R.color.success
-            "conflict" -> R.color.warning
-            else -> R.color.faint
-        }
-
-    /** The running clock's icon, by the tool the turn is in (`activityIcon`). */
+    /** What a running turn's step is marked by: the tool it is in (`activityIcon`). */
     @DrawableRes
     fun activityIcon(tool: String?): Int =
         when {

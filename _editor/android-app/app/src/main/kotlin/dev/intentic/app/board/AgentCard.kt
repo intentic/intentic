@@ -2,7 +2,10 @@ package dev.intentic.app.board
 
 import android.content.res.ColorStateList
 import android.graphics.drawable.InsetDrawable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -37,17 +40,21 @@ interface CardActs {
     /** Answers [card]'s ask [request] from the card: held for the Undo window, then sent; [said] is the receipt's word. */
     fun answer(card: BoardCard, request: String, answer: CardAnswer, @androidx.annotation.StringRes said: Int)
 
-    /** Opens the answer sheet on [card]'s ask. */
-    fun sheet(card: BoardCard)
+    /** Opens the answer sheet on [card]'s ask; for a question answered in the reader's [ownWords], on its field. */
+    fun sheet(card: BoardCard, ownWords: Boolean = false)
+
+    /** Carries [card]'s last turn on from where it stopped short (`BoardCard.continues`). */
+    fun carryOn(card: BoardCard)
 }
 
 /**
- * One agent's card, as the web's phone card draws it (`AgentCard.vue`, compact fit): its ring and title; a row of its
- * live clock (or its age) and its corner (the standing word, or the resting glyph); the line saying how its last turn
- * failed; the step it is on; what it waits on the reader for, with its fastest answer ([CardAsk]); Land now on work
- * ready to land; its reactions; and the agents it started, in its tray. The head is one TalkBack stop that opens the
- * chat, and its long press is the card's menu; the answer's presses, the land press, each reaction and each tray row are
- * stops of their own.
+ * One agent's card: its ring, its title and how long ago it answered; under them, only where there is something to say,
+ * one line of its standing's word and what stands behind it (the step a running turn is on with its clock, how the last
+ * turn failed, what there is to land); what the filter found said in it; what it waits on the reader for, with its
+ * fastest answer ([CardAsk]); Land now, or Continue on a turn that stopped short; its reactions; and the agents it
+ * started, in its tray. A word the card says again below it is left off ([CardWords.chipShown]). The head is one TalkBack
+ * stop that opens the chat, and its long press is the card's menu; the answer's presses, Land now, Continue, each
+ * reaction and each tray row are stops of their own.
  */
 class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages: AgeText) : LinearLayout(ui.context) {
     private val ring = RingView(context).apply {
@@ -59,26 +66,33 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         setPadding(0, ui.dp(1), 0, 0)
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(10) }
     }
-    // The age in the subtle ink, a running turn's clock in the accent's at medium (the mock's `.age` and `.clock`).
-    private val age = Ui.Type.META
-    private val running = Ui.Type.META.weighted(500)
-    private val clock = ui.text("", age, R.color.subtle).apply {
-        compoundDrawablePadding = ui.dp(5)
+    private val mark = side(topMargin = 3)
+    // Landed work's tick: the one resting state worth a mark, as it is done and out of the reader's hands.
+    private val landed = side(topMargin = 3).apply { setImageDrawable(ui.icon(R.drawable.ic_check, R.color.success)) }
+    private val age = ui.text("", Ui.Type.META, R.color.subtle).apply {
         maxLines = 1
         fontFeatureSettings = "tnum"
-    }
-    private val mark = ImageView(context).apply {
-        layoutParams = LayoutParams(ui.dp(14), ui.dp(14)).apply { marginStart = ui.dp(8) }
-    }
-    private val chip = ui.chip().apply {
-        compoundDrawablePadding = ui.dp(4)
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
     }
-    private val glyph = ui.dot(R.color.faint, size = 10).apply {
-        (layoutParams as LayoutParams).marginStart = ui.dp(8)
+    private val chip = ui.chip().apply { compoundDrawablePadding = ui.dp(4) }
+    private val note = ui.text("", Ui.Type.META, R.color.muted).apply {
+        ellipsize = TextUtils.TruncateAt.END
+        compoundDrawablePadding = ui.dp(6)
+        layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
     }
-    private val failure = line(R.drawable.ic_board_alert)
-    private val step = line(R.drawable.ic_board_arrow)
+    private val clock = ui.text("", Ui.Type.META.weighted(500), R.color.accent).apply {
+        maxLines = 1
+        fontFeatureSettings = "tnum"
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
+    }
+    private val standing = ui.row(chip, note, clock).apply { setPadding(0, ui.dp(Ui.CARD_GAP), 0, 0) }
+    private val evidence = ui.text("", Ui.Type.META, R.color.muted).apply {
+        // A quote is cut to about 160 characters round what was found (`quoteOf`): three lines hold it.
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, ui.dp(Ui.CARD_GAP), 0, 0)
+    }
+    private val foundFace by lazy(LazyThreadSafetyMode.NONE) { ui.face(R.font.public_sans, ui.weight(600)) }
     private val pad = ui.dp(Ui.CARD_PADDING)
     private val head = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -87,14 +101,10 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         isClickable = true
         isLongClickable = true
         isFocusable = true
-        addView(ui.row(ring, title).apply { gravity = Gravity.TOP })
-        addView(
-            ui.row(clock, mark, View(context).apply { layoutParams = LayoutParams(0, 0, 1f) }, chip, glyph).apply {
-                setPadding(0, ui.dp(Ui.CARD_GAP), 0, 0)
-            },
-        )
-        addView(failure)
-        addView(step)
+        // The age sits on the title's own line: the row's baselines, which its text views have and its marks do not.
+        addView(ui.row(ring, title, mark, landed, age).apply { gravity = Gravity.TOP })
+        addView(standing)
+        addView(evidence)
     }
     // Land now: the land pill, its tick before its word (CardLandPresses' accent tier in the success tone).
     private val landing = ui.land(context.getString(R.string.agents_words_land_now)) { card?.let(acts::land) }.apply {
@@ -108,6 +118,9 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
             }
         }
     }
+    private val carryOn = ui.button(context.getString(R.string.ui_action_continue), Ui.Tier.ACCENT) { card?.let(acts::carryOn) }.apply {
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { setMargins(pad, 0, pad, 0) }
+    }
     private val reactions = LinearLayout(context).apply {
         orientation = HORIZONTAL
         setPadding(pad - ui.dp(4), 0, pad, 0)
@@ -120,8 +133,6 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     // A waiting card's answer, made the first time this view shows one (redesign area 5).
     private var ask: CardAsk? = null
     private var card: BoardCard? = null
-    // Whether the clock is styled as a running one now, so a tick restyles it only when that changes.
-    private var clockRuns: Boolean? = null
     // The tray's riders whose corner is a clock, moved on with the card's own.
     private val riderClocks = ArrayList<Pair<BoardCard, TextView>>()
 
@@ -131,63 +142,48 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         background = ui.cardFace()
         addView(head)
         addView(landing)
+        addView(carryOn)
         addView(reactions)
         addView(tray)
-        for (piece in listOf(title, clock, chip, failure, step)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        mark.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        for (piece in listOf(title, age, chip, note, clock, evidence)) piece.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    private fun line(icon: Int): TextView =
-        ui.text("", Ui.Type.META, R.color.muted).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            compoundDrawablePadding = ui.dp(6)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(small(icon, R.color.muted), null, null, null)
-            setPadding(0, ui.dp(Ui.CARD_GAP), 0, 0)
-        }
+    private fun side(topMargin: Int) = ImageView(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LayoutParams(ui.dp(14), ui.dp(14)).apply { setMargins(ui.dp(8), ui.dp(topMargin), 0, 0) }
+    }
 
     private fun small(icon: Int, tint: Int, side: Int = 14) = ui.icon(icon, tint).apply { setBounds(0, 0, ui.dp(side), ui.dp(side)) }
 
-    fun bind(card: BoardCard, tray: Tray?, evidence: String?, now: Long, form: AskForm? = null) {
+    fun bind(row: BoardRow.Card, now: Long) {
+        val card = row.card
         this.card = card
-        bindAsk(card, form)
+        bindAsk(card, row.ask)
         title.text = titleOf(card)
-        ring.show(card.ring, quiet = card.archived, children = tray?.total ?: 0)
-        val chipped = CardWords.chip(context, card)
-        chip.visibility = if (chipped == null) GONE else VISIBLE
-        glyph.visibility = if (chipped == null && !card.working) VISIBLE else GONE
-        if (chipped != null) {
-            chip.text = chipped.text
-            ui.tone(chip, chipped.ink, chipped.wash)
-            chip.setCompoundDrawablesRelative(if (chipped.family) small(R.drawable.ic_board_subagents, chipped.ink, 12) else null, null, null, null)
-        } else {
-            (glyph.background as android.graphics.drawable.GradientDrawable).setColor(ui.color(CardWords.statusInk(card.status)))
-        }
+        ring.show(card.ring, quiet = card.archived, children = row.tray?.total ?: 0)
         mark.visibility = if (card.autoApprove == null) GONE else VISIBLE
         mark.setImageDrawable(ui.icon(R.drawable.ic_board_bolt, if (card.autoApprove == AutoApproveMark.Own) R.color.accent else R.color.subtle))
-        val failed = CardWords.failure(context, card)
-        failure.visibility = if (failed == null) GONE else VISIBLE
-        if (failed != null) {
-            failure.text = failed.text
-            failure.setCompoundDrawablesRelative(small(R.drawable.ic_board_alert, if (failed.danger) R.color.danger else R.color.warning), null, null, null)
-        }
-        // The step it is on, while there is one and no failure speaks: the checklist line or the tool and its target.
-        // Under a filter, what it found said in the chat instead, in quotes.
-        step.text = evidence?.let { "“$it”" } ?: card.activity.orEmpty()
-        step.setCompoundDrawablesRelative(small(if (evidence != null) R.drawable.ic_board_search else R.drawable.ic_board_arrow, R.color.muted), null, null, null)
-        step.visibility = if (evidence == null && (card.activity.isNullOrBlank() || failed != null)) GONE else VISIBLE
+        landed.visibility = if (card.status == "landed") VISIBLE else GONE
+        bindStanding(card, row)
+        evidence.visibility = if (row.evidence == null) GONE else VISIBLE
+        row.evidence?.let { evidence.text = quoted(it) }
         landing.visibility = if (offersLand(card)) VISIBLE else GONE
         landing.contentDescription = "${context.getString(R.string.agents_words_land_now)}, ${title.text}"
+        carryOn.visibility = if (card.continues == true && !card.archived && !row.settled) VISIBLE else GONE
+        carryOn.contentDescription = "${carryOn.text}, ${title.text}"
         bindReactions(card)
-        bindTray(card, tray)
+        bindTray(card, row.tray)
         // The head keeps the card's padding below it only when nothing follows; what follows stands in a 48dp target
         // whose own inset is the gap, and the card ends 13dp under the last plate.
         val asks = ask?.visibility == VISIBLE
-        val follows = asks || landing.visibility == VISIBLE || reactions.visibility == VISIBLE || this.tray.visibility == VISIBLE
+        val lands = landing.visibility == VISIBLE
+        val carries = carryOn.visibility == VISIBLE
+        val hangs = reactions.visibility == VISIBLE || tray.visibility == VISIBLE
+        val follows = asks || lands || carries || hangs
         head.setPadding(pad, pad, pad, if (follows) 0 else pad)
-        // An answer's 32dp plates last stand 8dp inside their targets: 5 more, and the card ends 13 under them.
-        val answerLast = asks && landing.visibility != VISIBLE && reactions.visibility != VISIBLE && this.tray.visibility != VISIBLE
-        setPadding(0, 0, 0, if (answerLast) ui.dp(5) else if (follows) ui.dp(3) else 0)
+        // A 32dp plate last (an answer's, Continue) stands 8dp inside its target: 5 more, and the card ends 13 under it.
+        val plateLast = (asks || carries) && !lands && !hangs
+        setPadding(0, 0, 0, if (plateLast) ui.dp(5) else if (follows) ui.dp(3) else 0)
         head.background = ui.cardPress(bottom = !follows)
         tick(now)
         head.setOnClickListener { acts.open(card) }
@@ -202,7 +198,7 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         }
     }
 
-    // The answer under the meta row: made once, the first time this view shows a waiting card.
+    // The answer under the head: made once, the first time this view shows a waiting card.
     private fun bindAsk(card: BoardCard, form: AskForm?) {
         if (form == null) {
             ask?.visibility = GONE
@@ -216,27 +212,70 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         view.bind(card, form)
     }
 
-    /** Moves the clock on to [now] without rebinding the rest. */
+    // The line under the title, and none at all where the title and its age say everything.
+    private fun bindStanding(card: BoardCard, row: BoardRow.Card) {
+        val chipped = CardWords.chip(context, card)?.takeIf { CardWords.chipShown(card, row.ask, row.settled) }
+        chip.visibility = if (chipped == null) GONE else VISIBLE
+        if (chipped != null) {
+            chip.text = chipped.text
+            ui.tone(chip, chipped.ink, chipped.wash)
+            chip.setCompoundDrawablesRelative(if (chipped.family) small(R.drawable.ic_board_subagents, chipped.ink, 12) else null, null, null, null)
+        }
+        val failed = if (row.settled) null else CardWords.failure(context, card)
+        // What the reader found it by speaks instead of the step it is on, and so does what it asks of them.
+        val step = card.activity?.takeIf { it.isNotBlank() && row.evidence == null && row.ask == null }
+            ?: if (card.working && row.evidence == null) context.getString(R.string.ui_status_working) else null
+        val said: CharSequence? = failed?.text ?: step ?: if (offersLand(card)) written(card) else null
+        val clocked = card.working && card.startedAt != null
+        // Empty, it still holds the clock at the row's end.
+        note.visibility = if (said != null) VISIBLE else if (clocked) INVISIBLE else GONE
+        note.text = said
+        note.maxLines = if (failed != null) 2 else 1
+        note.setCompoundDrawablesRelative(
+            when {
+                failed != null -> small(R.drawable.ic_board_alert, if (failed.danger) R.color.danger else R.color.warning)
+                step != null -> small(CardWords.activityIcon(card.tool), if (card.working) R.color.accent else R.color.muted)
+                else -> null
+            },
+            null, null, null,
+        )
+        (note.layoutParams as LayoutParams).marginStart = if (chipped == null) 0 else ui.dp(8)
+        clock.visibility = if (clocked) VISIBLE else GONE
+        age.visibility = if (clocked) GONE else VISIBLE
+        standing.visibility = if (chipped == null && said == null && !clocked) GONE else VISIBLE
+    }
+
+    // "+64 −12 · 7 files", as the shade says it (Shade.readyBody): how much Land now would put in the reader's files.
+    private fun written(card: BoardCard): CharSequence? {
+        val files = card.diffFiles?.toInt()?.takeIf { it > 0 } ?: return null
+        val text = SpannableStringBuilder()
+        fun lines(count: UInt?, sign: Char, ink: Int) {
+            if (count == null) return
+            if (text.isNotEmpty()) text.append(' ')
+            val start = text.length
+            text.append(sign).append(count.toString())
+            text.setSpan(ForegroundColorSpan(ui.color(ink)), start, text.length, SPAN)
+        }
+        lines(card.diffInsertions, '+', R.color.success)
+        lines(card.diffDeletions, '−', R.color.danger)
+        if (text.isNotEmpty()) text.append(" · ")
+        return text.append(context.resources.getQuantityString(R.plurals.chat_chat_land_strip_files, files, files))
+    }
+
+    // What was said, in quotes, the words it was found by in the content's ink and heavier.
+    private fun quoted(found: Evidence): CharSequence {
+        val text = SpannableStringBuilder("“").append(found.text).append('”')
+        for (mark in found.marks) {
+            text.setSpan(ForegroundColorSpan(ui.color(R.color.content)), mark.first + 1, mark.last + 2, SPAN)
+            text.setSpan(Ui.FaceSpan(foundFace), mark.first + 1, mark.last + 2, SPAN)
+        }
+        return text
+    }
+
+    /** Moves the clocks on to [now] without rebinding the rest. */
     fun tick(now: Long) {
         val card = card ?: return
-        val started = card.startedAt
-        if (card.working && started != null) {
-            clock.text = ages.elapsed((now - started.toLong()) / 1000)
-            if (clockRuns != true) {
-                clockRuns = true
-                ui.style(clock, running)
-                clock.setTextColor(ui.color(R.color.accent))
-            }
-            clock.setCompoundDrawablesRelative(small(CardWords.activityIcon(card.tool), R.color.accent, 12), null, null, null)
-        } else {
-            clock.text = ages.of(ageOf(card.archivedAt ?: card.answeredAt, now))
-            if (clockRuns != false) {
-                clockRuns = false
-                ui.style(clock, age)
-                clock.setTextColor(ui.color(R.color.subtle))
-            }
-            clock.setCompoundDrawablesRelative(null, null, null, null)
-        }
+        if (clock.visibility == VISIBLE) clock.text = clockOf(card, now) else age.text = clockOf(card, now)
         head.contentDescription = describe(card)
         for ((child, corner) in riderClocks) {
             corner.text = clockOf(child, now)
@@ -260,10 +299,10 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
         return listOfNotNull(
             title.text,
             chipped,
-            clock.text,
+            if (clock.visibility == VISIBLE) clock.text else age.text,
             approve,
-            failure.text.takeIf { failure.visibility == VISIBLE },
-            step.text.takeIf { step.visibility == VISIBLE },
+            note.text.takeIf { note.visibility == VISIBLE && it != chipped },
+            evidence.text.takeIf { evidence.visibility == VISIBLE },
             ask?.takeIf { it.visibility == VISIBLE }?.spoken,
             checklist,
         ).joinToString(", ")
@@ -386,6 +425,10 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
 
     private fun titleOf(card: BoardCard): String =
         card.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.agents_agent_status_untitled_agent)
+
+    private companion object {
+        const val SPAN = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+    }
 }
 
 /** A press that is on or off, as TalkBack says a toggle ("checked", "not checked"). */

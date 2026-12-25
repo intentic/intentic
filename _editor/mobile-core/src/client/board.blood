@@ -92,6 +92,7 @@ priv fn card(agent: mobile.wire.AgentSummary, all: [mobile.wire.AgentSummary], f
         diff_deletions: match agent.diff { .Some(diff) => .Some(diff.deletions.to_u32()), .None => .None }
         started_here: .None
         effort: agent.effort.clone()
+        continues: if mobile.chrome.continues(agent) { .Some(true) } else { .None }
     }
 }
 

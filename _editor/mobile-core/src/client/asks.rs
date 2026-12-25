@@ -330,6 +330,7 @@ fn started_card(started: &Started) -> BoardCard {
         diff_deletions: None,
         started_here: Some(started.at),
         effort: None,
+        continues: None,
     }
 }
 

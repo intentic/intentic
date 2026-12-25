@@ -78,7 +78,10 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
     private val gone = HashSet<String>()
     private val built = HashMap<String, Built>()
 
-    private class Built(val item: SheetItem, val view: View)
+    // The card whose question is to open on Other's field, until its ask is read and does.
+    private var ownWordsOf: String? = null
+
+    private class Built(val item: SheetItem, val view: ScrollView)
 
     private val ring = RingView(activity).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(8) }
@@ -114,6 +117,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
     init {
         dialog.setOnDismissListener {
             gone.clear()
+            ownWordsOf = null
             pager.settleNow()
         }
     }
@@ -137,14 +141,19 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
         host.items().firstOrNull()?.let(::viewOf)
     }
 
-    /** Opens on [card]'s first ask (the first waiting, when it waits on none), everything waiting on either side. */
-    fun show(card: BoardCard) {
+    /**
+     * Opens on [card]'s first ask (the first waiting, when it waits on none), everything waiting on either side; with
+     * [ownWords], on Other's field with the keyboard up.
+     */
+    fun show(card: BoardCard, ownWords: Boolean = false) {
         prepare()
         gone.clear()
         items = host.items()
         if (items.isEmpty()) return
         index = items.indexOfFirst { it.card.id == card.id }.coerceAtLeast(0)
+        ownWordsOf = card.id.takeIf { ownWords }
         draw()
+        keyboard(up = ownWords)
         if (!dialog.isShowing) dialog.show()
     }
 
@@ -167,6 +176,13 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
 
     fun dismiss() = dialog.dismiss()
 
+    // The window brings the keyboard with it, since a field focused before its window shows brings none.
+    private fun keyboard(up: Boolean) {
+        val state = if (up) WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+        @Suppress("DEPRECATION")
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or state)
+    }
+
     // Shows the ask at [index]: the head says whose it is and where, the pager holds it with its neighbours, and those
     // not made yet are made once the main thread is idle.
     private fun draw() {
@@ -183,14 +199,19 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
         next.isEnabled = index < items.size - 1
         next.alpha = if (index < items.size - 1) 1f else DISABLED
         head.contentDescription = listOfNotNull(from.text, place.takeIf { several }).joinToString(", ")
-        pager.hold(viewOf(item), items.getOrNull(index - 1)?.let(::madeOf), items.getOrNull(index + 1)?.let(::madeOf))
+        val page = viewOf(item)
+        pager.hold(page, items.getOrNull(index - 1)?.let(::madeOf), items.getOrNull(index + 1)?.let(::madeOf))
+        if (item.ask != null && item.card.id == ownWordsOf) {
+            ownWordsOf = null
+            (page.getChildAt(0) as? AskCardView)?.ownWords()
+        }
         ahead()
     }
 
-    private fun madeOf(item: SheetItem): View? = built[item.key]?.takeIf { it.item == item }?.view
+    private fun madeOf(item: SheetItem): ScrollView? = built[item.key]?.takeIf { it.item == item }?.view
 
     // The page for [item], made now if no idle moment made it yet.
-    private fun viewOf(item: SheetItem): View {
+    private fun viewOf(item: SheetItem): ScrollView {
         madeOf(item)?.let { return it }
         val view = page(item)
         built[item.key] = Built(item, view)
@@ -214,7 +235,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
 
     // One ask, whole, as the deck draws it, in a scroll of its own for a long plan; a card not read yet shows its words
     // and Open chat until its read comes in.
-    private fun page(item: SheetItem): View {
+    private fun page(item: SheetItem): ScrollView {
         val content: View = item.ask?.let { ask -> AskCardView(ui, ask, callbacks(item)) } ?: ui.column(
             ui.text(item.card.ask?.title ?: titleOf(item.card), Ui.Type.QUESTION).apply { ViewCompat.setAccessibilityHeading(this, true) },
             ui.row(ui.button(context.getString(R.string.agents_agent_status_open_chat), Ui.Tier.QUIET) { openChat(item.card) }.apply {

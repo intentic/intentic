@@ -140,6 +140,7 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         diff_deletions: agent.diff.as_ref().map(|diff| diff.deletions as u32),
         started_here: None,
         effort: agent.effort.clone(),
+        continues: super::chrome::continues(agent).then_some(true),
     }
 }
 
@@ -651,6 +652,26 @@ mod tests {
         assert_eq!(card("p").lane, BoardLane::Attention);
         assert_eq!(card("p").standing, Some(Standing::ApprovalNeeded));
         assert_eq!(card("p").family_calls, 1);
+    }
+
+    #[test]
+    fn a_card_offers_continue_only_where_a_press_would_get_anywhere() {
+        let press = |reason: &str| {
+            serde_json::from_value(
+                serde_json::json!({ "kind": "continue", "ending": { "reason": reason } }),
+            )
+            .unwrap()
+        };
+        let mut died = agent("a", "error");
+        assert_eq!(one(&died).continues, None);
+        died.press = press("stopped");
+        assert_eq!(one(&died).continues, Some(true));
+        // The same turn fails the same way each time: the conversation offers a way out instead.
+        died.failure_repeats = Some(2);
+        assert_eq!(one(&died).continues, None);
+        let mut spent = agent("b", "error");
+        spent.press = press("limit");
+        assert_eq!(one(&spent).continues, None);
     }
 
     #[test]

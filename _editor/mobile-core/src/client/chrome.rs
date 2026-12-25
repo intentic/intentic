@@ -385,35 +385,6 @@ pub(crate) fn facts(summary: &AgentSummary, reader: Option<&str>) -> SessionFact
             program: job.input_wait.as_ref().map(|wait| wait.program.clone()),
         })
         .collect();
-    let press = match &summary.press {
-        Some(AgentPress::Continue { ending }) => Some(SessionPress {
-            reason: match ending.reason {
-                EndingReason::Limit => EndingKind::Limit,
-                EndingReason::Outage => EndingKind::Outage,
-                EndingReason::Flagged => EndingKind::Flagged,
-                _ => EndingKind::Stopped,
-            },
-            held: ending.held.is_some(),
-            ran: ending
-                .held
-                .as_ref()
-                .and_then(|held| held.get("ran"))
-                .and_then(|ran| ran.as_bool())
-                .unwrap_or(true),
-            resets_at: ending.resets_at.map(|at| at.millis().0 as f64),
-        }),
-        _ => None,
-    };
-    let way_out = (summary.status == AgentStatus::Error)
-        .then(|| {
-            let workspace = summary
-                .failure_code
-                .as_deref()
-                .is_some_and(|code| WORKSPACE_WALLS.contains(&code));
-            let repeats = summary.failure_repeats.unwrap_or(1);
-            (workspace || repeats >= 2).then_some(WayOut { workspace, repeats })
-        })
-        .flatten();
     let diff = summary.diff.as_ref();
     SessionFacts {
         title: summary.title.clone(),
@@ -438,9 +409,52 @@ pub(crate) fn facts(summary: &AgentSummary, reader: Option<&str>) -> SessionFact
         diff_insertions: diff.map(|diff| diff.insertions as u32),
         diff_deletions: diff.map(|diff| diff.deletions as u32),
         jobs,
-        press,
-        way_out,
+        press: press(summary),
+        way_out: way_out(summary),
     }
+}
+
+/// What Continue does now, when it does anything.
+fn press(summary: &AgentSummary) -> Option<SessionPress> {
+    match &summary.press {
+        Some(AgentPress::Continue { ending }) => Some(SessionPress {
+            reason: match ending.reason {
+                EndingReason::Limit => EndingKind::Limit,
+                EndingReason::Outage => EndingKind::Outage,
+                EndingReason::Flagged => EndingKind::Flagged,
+                _ => EndingKind::Stopped,
+            },
+            held: ending.held.is_some(),
+            ran: ending
+                .held
+                .as_ref()
+                .and_then(|held| held.get("ran"))
+                .and_then(|ran| ran.as_bool())
+                .unwrap_or(true),
+            resets_at: ending.resets_at.map(|at| at.millis().0 as f64),
+        }),
+        _ => None,
+    }
+}
+
+/// Whether Continue would get an agent anywhere, for the board's card, which has no room to say why not: a turn that
+/// keeps failing the same way, or a spent allowance, is its conversation's to explain.
+pub(super) fn continues(summary: &AgentSummary) -> bool {
+    press(summary).is_some_and(|press| press.reason != EndingKind::Limit)
+        && way_out(summary).is_none()
+}
+
+fn way_out(summary: &AgentSummary) -> Option<WayOut> {
+    (summary.status == AgentStatus::Error)
+        .then(|| {
+            let workspace = summary
+                .failure_code
+                .as_deref()
+                .is_some_and(|code| WORKSPACE_WALLS.contains(&code));
+            let repeats = summary.failure_repeats.unwrap_or(1);
+            (workspace || repeats >= 2).then_some(WayOut { workspace, repeats })
+        })
+        .flatten()
 }
 
 /// A pending card in row `index`, as the dock draws it whole; `None` for any other row.

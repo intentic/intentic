@@ -83,6 +83,13 @@ priv fn press(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.Session
     })
 }
 
+/// Whether Continue would get an agent anywhere, for the board's card, which has no room to say why not: a turn that keeps failing the
+/// same way, or a spent allowance, is its conversation's to explain.
+pub fn continues(summary: mobile.wire.AgentSummary) -> bool {
+    let .Some(press) = press(summary) else { return false }
+    !(press.reason is .Limit) && way_out(summary) is .None
+}
+
 priv fn way_out(summary: mobile.wire.AgentSummary) -> Option<mobile.bridge.WayOut> {
     if !(summary.status is .Error) { return .None }
     let workspace = false

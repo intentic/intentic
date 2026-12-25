@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.net.Uri
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -58,11 +59,12 @@ class SandboxSheet(
     private data class Tile(val sandbox: SandboxRow, val open: Boolean, val waiting: Int, val presence: Presence, val working: Int)
 
     private fun fill(snapshot: Snapshot) {
+        val offline = offline(activity)
         val tiles = snapshot.sandboxes.map { sandbox ->
             val open = sandbox.id == snapshot.open
             val waits = snapshot.waiting.firstOrNull { it.sandbox == sandbox.id }
             val working = if (open) snapshot.board.orEmpty().count { it.working } else waits?.working?.toInt() ?: 0
-            Tile(sandbox, open, if (open) 0 else waits?.needsYou?.toInt() ?: 0, presenceOf(sandbox, open, snapshot, working), working)
+            Tile(sandbox, open, if (open) 0 else waits?.needsYou?.toInt() ?: 0, presenceOf(sandbox, open, snapshot, working, offline), working)
         }
         if (tiles == drawn) return
         drawn = tiles
@@ -85,7 +87,7 @@ class SandboxSheet(
         val label = activity.getString(R.string.sandbox_words_add_sandbox)
         return ui.button(activity.getString(R.string.ui_action_add), Ui.Tier.BORING) {
             sheet.dismiss()
-            place("/home?add=sandbox", label)
+            place(ADD, label)
         }.apply {
             contentDescription = label
             setCompoundDrawablesRelative(ui.icon(R.drawable.glyph_plus, R.color.button_boring_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
@@ -143,7 +145,7 @@ class SandboxSheet(
             setOnClickListener {
                 sheet.dismiss()
                 when {
-                    sandbox.unfinished -> place("/home", activity.getString(R.string.sandbox_words_finish_setting_up, sandbox.name))
+                    sandbox.unfinished -> place("$ADD&finish=${Uri.encode(sandbox.id)}", activity.getString(R.string.sandbox_words_finish_setting_up, sandbox.name))
                     !tile.open -> pick(sandbox)
                 }
             }
@@ -220,9 +222,10 @@ class SandboxSheet(
 
         /**
          * A sandbox's presence. The open one says it by its link (and by its own board for its agents at work); the
-         * others by the last read of what waits there, which leaves out one that sleeps or did not answer.
+         * others by the last read of what waits there, which leaves out one that sleeps or did not answer. A lost link is
+         * no fault of the sandbox's while the phone is [offline].
          */
-        fun presenceOf(sandbox: SandboxRow, open: Boolean, snapshot: Snapshot, working: Int): Presence {
+        fun presenceOf(sandbox: SandboxRow, open: Boolean, snapshot: Snapshot, working: Int, offline: Boolean): Presence {
             if (sandbox.unfinished) return Presence.NONE
             when (sandbox.hostedState) {
                 "down" -> return Presence.FAULT
@@ -232,7 +235,7 @@ class SandboxSheet(
                 return when (snapshot.links[sandbox.id]) {
                     LinkState.Live -> if (working > 0) Presence.WORKING else Presence.AWAKE
                     LinkState.Waking -> Presence.STARTING
-                    is LinkState.Reconnecting -> if (sandbox.asleep) Presence.NONE else Presence.FAULT
+                    is LinkState.Reconnecting -> if (sandbox.asleep || offline) Presence.NONE else Presence.FAULT
                     else -> Presence.NONE
                 }
             }
@@ -254,6 +257,9 @@ class SandboxSheet(
                 Placement.Shared -> context.getString(R.string.sandbox_placement_shared_detail)
             }
         }
+
+        /** Home with its Add sandbox dialog open, or finishing the one named after it (the web's `finishOnHome.ts`). */
+        private const val ADD = "/home?add=sandbox"
 
         private val TIERS = listOf("guest", "viewer", "collaborator", "writer", "maintainer", "owner")
 

@@ -95,9 +95,7 @@ class BoardRowsTest {
         val upload = card("sage-ridge-k2p1", BoardLane.Active).copy(title = "Retry the upload", sessionId = "4f1c-uuid")
         val cards = listOf(checkout, upload)
         assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "stripe"))))
-        // Match case reads the capitals; an id never does.
-        assertEquals(emptyList<String>(), cardsOf(boardRows(cards, BoardFilter(query = "stripe", matchCase = true))))
-        assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "CRISP-BASIN", matchCase = true))))
+        assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "CRISP-BASIN"))))
         // A branch, a session id or a link names its card whole; a common word inside an id does not.
         assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "agent/crisp-basin-z86j"))))
         assertEquals(listOf("sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = "https://x/agents/sage-ridge-k2p1?sandbox=s"))))
@@ -106,9 +104,11 @@ class BoardRowsTest {
         // What the chats said, from the daemon, with what it quotes.
         val said = boardRows(cards, BoardFilter(query = "backoff", hits = mapOf("sage-ridge-k2p1" to "retry with backoff")))
         assertEquals(listOf("sage-ridge-k2p1"), cardsOf(said))
-        assertEquals("retry with backoff", (said[1] as BoardRow.Card).evidence)
-        // Spaces are the query's: " the " asks for the word, and one character besides them filters nothing.
-        assertEquals(listOf("sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = " the "))))
+        assertEquals(Evidence("retry with backoff", listOf(11..17)), (said[1] as BoardRow.Card).evidence)
+        // The space a keyboard leaves after a word is no part of it, nor of what the daemon is asked; one character
+        // besides them filters nothing.
+        assertEquals(listOf("crisp-basin-z86j"), cardsOf(boardRows(cards, BoardFilter(query = "Stripe "))))
+        assertEquals("add stripe", BoardFilter(query = " add  stripe ").term)
         assertEquals(listOf("crisp-basin-z86j", "sage-ridge-k2p1"), cardsOf(boardRows(cards, BoardFilter(query = " a "))))
     }
 
@@ -131,6 +131,18 @@ class BoardRowsTest {
         val filed = listOf(card("x", BoardLane.Finished).copy(archived = true, title = "Old work"), card("y", BoardLane.Finished).copy(archived = true))
         assertEquals(listOf(BoardRow.Archive(2), BoardRow.Card(filed[0]), BoardRow.Card(filed[1])), archiveRows(filed))
         assertEquals(listOf(BoardRow.Archive(1), BoardRow.Card(filed[0])), archiveRows(filed, BoardFilter(query = "old")))
+        // A rider that matches brings its host there too, as on the board.
+        val rider = card("z", BoardLane.Finished).copy(archived = true, title = "Old tests", host = "y")
+        assertEquals(listOf("x", "y"), cardsOf(archiveRows(filed + rider, BoardFilter(query = "old"))))
+    }
+
+    @Test
+    fun aFilterFindsArchivedCardsUnderTheBoards() {
+        val filed = listOf(card("x", BoardLane.Finished).copy(archived = true, title = "Old work"), card("y", BoardLane.Finished).copy(archived = true))
+        assertEquals(listOf(BoardRow.Archive(1, open = false), BoardRow.Card(filed[0])), archiveHits(filed, BoardFilter(query = "old")))
+        // Nothing found there says nothing, and the archive stays shut while nothing is looked for.
+        assertEquals(emptyList<BoardRow>(), archiveHits(filed, BoardFilter(query = "new")))
+        assertEquals(emptyList<BoardRow>(), archiveHits(filed, BoardFilter()))
     }
 
     @Test
@@ -170,8 +182,8 @@ class BoardRowsTest {
         fun waits(id: String, needs: UInt?) = SandboxWaiting(sandbox = id, needsYou = needs, asleep = false)
         // The open one's own, and those asking nothing (or not read yet), are not counted.
         assertNull(elsewhereOf(listOf(waits("s1", 3u), waits("s2", 0u), waits("s3", null)), sandboxes, open = "s1"))
-        // One sandbox asking: named.
-        assertEquals(BoardRow.Elsewhere(2, "website", 1), elsewhereOf(listOf(waits("s1", 3u), waits("s2", 2u)), sandboxes, open = "s1"))
+        // One sandbox asking: named, and the one its Show opens.
+        assertEquals(BoardRow.Elsewhere(2, "website", 1, "s2"), elsewhereOf(listOf(waits("s1", 3u), waits("s2", 2u)), sandboxes, open = "s1"))
         // Several: counted together, by how many sandboxes.
         assertEquals(BoardRow.Elsewhere(5, null, 2), elsewhereOf(listOf(waits("s2", 2u), waits("s3", 3u)), sandboxes, open = "s1"))
     }

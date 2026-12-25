@@ -31,6 +31,8 @@ import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestArchiveInner
+import dev.intentic.app.core.RequestContinueInner
+import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.RequestReactInner
 import dev.intentic.app.core.RequestRestoreInner
 import dev.intentic.app.core.RequestSearchAgentsInner
@@ -40,11 +42,12 @@ import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
 
 /**
- * The Agents tab, the signed-in home: the top bar (the open sandbox, which opens the sandbox sheet; search; the
- * moon; the account), the link's banner when it is not simply live, and the board's lanes, what waits in other sandboxes at the
- * head of Attention; or, behind the Finished lane's door, the archive in their place. A card's long press is its menu,
- * and a swipe left files it away (or brings it back) with an Undo along the foot. Pulling down asks the platform for the
- * sandboxes again. The shell holds it under the dock and owns the sheets its top bar opens.
+ * The Agents tab, the signed-in home: the top bar (the open sandbox and how its link stands, which opens the sandbox
+ * sheet; search; the moon; the account), a banner when the sandbox asks for something before it opens, and the board's
+ * lanes, what waits in other sandboxes at the head of Attention; or, behind the Finished lane's door, the archive in
+ * their place. A card's long press is its menu, and a swipe left files it away (or brings it back) with an Undo along the
+ * foot. Pulling down asks the platform for the sandboxes again. The shell holds it under the dock and owns the sheets
+ * its top bar opens.
  *
  * A waiting card carries its fastest answer ([CardAsk], worked out per board event as an [AskForm]); a press there is
  * held for an Undo along the foot, then sent. The answer sheet ([AnswerSheet]) walks every waiting ask, read ahead with
@@ -53,7 +56,7 @@ import dev.intentic.app.web.WebActivity
 class BoardView(
     private val activity: Activity,
     private val openCard: (BoardCard) -> Unit,
-    newAgent: () -> Unit,
+    private val newAgent: () -> Unit,
     private val sandboxes: () -> Unit,
     account: () -> Unit,
     moonPressed: (dev.intentic.app.core.WhenAway) -> Unit,
@@ -76,11 +79,27 @@ class BoardView(
     private var shown = emptyList<BoardCard>()
     private var elsewhere: BoardRow.Elsewhere? = null
     private var drawnOnce = false
+    // The term the daemon has answered for: before it has, a filter that found nothing here has not found nothing.
+    private var heard: String? = null
+    private var toStart = false
+
+    // How the link stands while it is not up, said once it has taken [LINK_GRACE]: most opens and most blinks are over
+    // before a word could be read.
+    private val linkLine = LinkLine { offline(activity) }
+    private var linkWord: LinkWord? = null
+    private var linkSaid = false
+    private val sayLink = Runnable {
+        linkSaid = true
+        header.link(linkWord)
+        draw()
+    }
 
     // Redesign area 5 (board answers): what a waiting card answers with, what was answered here, and the sheet.
     private var rows = emptyList<BoardRow>()
     // Answered here, by agent: the request, hidden on its card while the board may still name it.
     private val answered = HashMap<String, String>()
+    // Continued here, by agent: as the card stood, until the core moves it.
+    private val carried = HashMap<String, Double>()
     private val hold = AnswerHold(ANSWER_UNDO)
     private val sendHeld = Runnable { hold.due(SystemClock.uptimeMillis())?.let(::send) }
     private val reads = AskReads({ BoardAsks.source }) { asksRead() }
@@ -94,12 +113,10 @@ class BoardView(
         choicePaint.measureText("${activity.getString(R.string.chat_chat_question_card_other)}…") + 2 * ui.dp(8)
     }
 
-    private val header = BoardHeader(ui, sandboxes, account, moonPressed) { query, matchCase, mine -> filtered(query, matchCase, mine) }
-    private val banner = LinkBanner(activity, ui)
+    private val header = BoardHeader(ui, sandboxes, account, moonPressed) { query, mine -> filtered(query, mine) }
+    private val banner = LinkBanner(activity, ui, asksOnly = true)
     private val emptyText = ui.body("", muted = true).apply { gravity = Gravity.CENTER }
-    private val ignoreCase = ui.button(activity.getString(R.string.agents_agents_view_ignore_case), Ui.Tier.QUIET) { header.setMatchCase(false) }
-    private val trimSpaces = ui.button(activity.getString(R.string.agents_agents_view_ignore_outer_spaces), Ui.Tier.QUIET) { header.query = header.query.trim() }
-    private val empty = ui.column(emptyText, ignoreCase, trimSpaces).apply {
+    private val empty = ui.column(emptyText).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(ui.dp(32), ui.dp(32), ui.dp(32), ui.dp(32))
     }
@@ -122,20 +139,9 @@ class BoardView(
             Calls.send(Request.RefreshSandboxes) { isRefreshing = false }
         }
     }
-    // The web phone board's floating "New agent", over the list's bottom end: the accent's plate made opaque, round
-    // and lifted (the mock's `.fab`), its drop baked once rather than an elevation.
-    private val start = ui.text(activity.getString(R.string.chat_words_new_agent), Ui.Type.HEADER.weighted(500), R.color.button_accent_content).apply {
-        setCompoundDrawablesRelativeWithIntrinsicBounds(ui.icon(R.drawable.ic_add, R.color.button_accent_content), null, null, null)
-        compoundDrawablePadding = ui.dp(10)
-        gravity = Gravity.CENTER_VERTICAL
-        minHeight = ui.dp(52)
-        background = ui.press(ui.floatFace(), Ui.FLOAT_RADIUS)
-        setPadding(ui.dp(18), 0, ui.dp(22), 0)
-        isClickable = true
-        isFocusable = true
-        // One press, one method: the shell's newAgent, the New agent sheet over the board (redesign area 6).
-        setOnClickListener { newAgent() }
-    }
+    // The web phone board's floating "New agent", over the list's bottom end ([NewAgentPress]).
+    private val start = NewAgentPress(ui) { newAgent() }
+    private var newAgentUp = false
     // A receipt along the foot (the web's notification lane): what a press did, with its Undo.
     private val receiptText = ui.text("", Ui.Type.ITEM).apply {
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
@@ -158,7 +164,7 @@ class BoardView(
         visibility = View.GONE
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val hideReceipt = Runnable { receipt.visibility = View.GONE }
+    private val hideReceipt = Runnable { showReceipt(false) }
 
     /** Told each scroll of the list, by how far (positive toward its end) and whether it stands at either end: the dock's. */
     var scrolled: (dy: Int, atStart: Boolean, atEnd: Boolean) -> Unit = { _, _, _ -> }
@@ -184,10 +190,10 @@ class BoardView(
             clipChildren = false
             clipToPadding = false
             addView(receipt, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-                setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(FAB_ROOM))
+                setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(FAB_GAP))
             })
             addView(start, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(FAB_GAP))
+                setMargins(ui.dp(FAB_SIDE), ui.dp(16), ui.dp(FAB_SIDE), ui.dp(FAB_GAP))
             })
             // The layer itself takes no touch: only its receipt and button do.
             isClickable = false
@@ -200,7 +206,9 @@ class BoardView(
         ItemTouchHelper(Swipe()).attachToRecyclerView(list)
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
-                scrolled(dy, !view.canScrollVertically(-1), !view.canScrollVertically(1))
+                val atStart = !view.canScrollVertically(-1)
+                scrolled(dy, atStart, !view.canScrollVertically(1))
+                foot()
             }
         })
     }
@@ -215,7 +223,7 @@ class BoardView(
         this.floor = floor
         list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, footprint + ui.dp(FAB_ROOM))
         (start.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(FAB_GAP)
-        (receipt.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(FAB_ROOM)
+        (receipt.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(FAB_GAP)
         start.requestLayout()
         receipt.requestLayout()
     }
@@ -250,6 +258,9 @@ class BoardView(
         }
         elsewhere = nextElsewhere
         drawnOnce = true
+        // Another sandbox's link starts its own wait.
+        if (sandboxChanged) linkStands(null)
+        linkStands(linkLine.next(next.open, next.link))
         if (sandboxChanged) {
             archiveOpen = false
             hidden = emptySet()
@@ -261,11 +272,13 @@ class BoardView(
         if (sandboxChanged) {
             hold.release()?.let(::send)
             answered.clear()
+            carried.clear()
             reads.retain(emptySet())
             fitted.clear()
         }
         val byId = next.board.orEmpty().associateBy { it.id }
         answered.entries.removeAll { (agent, request) -> !stillAnswered(byId[agent], request) }
+        carried.entries.removeAll { (agent, stood) -> byId[agent]?.let { it.continues == true && it.updatedAt == stood } != true }
         val ids = byId.keys
         // Something left the board (filed away here or on another screen): the archive's count moved with it.
         val left = boardIds.any { it !in ids }
@@ -295,41 +308,66 @@ class BoardView(
             archiveRows(archive.orEmpty(), filter, trays)
         } else {
             boardRows(board.orEmpty(), filter, trays, archive?.size, elsewhere).map { row ->
-                if (row is BoardRow.Card) row.copy(ask = askForm(row.card, answered[row.card.id], reads.words(row.card), ::fits)) else row
-            }
+                if (row !is BoardRow.Card) return@map row
+                val settled = answered[row.card.id]
+                row.copy(ask = askForm(row.card, settled, reads.words(row.card), ::fits), settled = settled != null || row.card.id in carried)
+            } + archiveHits(archive.orEmpty(), filter, trays)
         }
         this.rows = rows
         shown = if (archiveOpen) archive.orEmpty() else board.orEmpty()
-        cards.submitList(rows, ::revealOwed)
-        header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || archiveOpen || header.searching))
-        header.matches(if (filter.searching) matchCount(shown, filter) else null)
-        backOn()
-        val cardsShown = rows.any { it is BoardRow.Card || it is BoardRow.Elsewhere }
-        // Nothing to say before the core has said this sandbox's board, kept or fresh; an empty archive's heading says
-        // all there is.
-        val loading = snapshot.open != null && snapshot.board == null
-        empty.visibility = if (cardsShown || loading || (archiveOpen && !filter.searching)) View.GONE else View.VISIBLE
-        val asked = filter.term
-        ignoreCase.visibility = View.GONE
-        trimSpaces.visibility = View.GONE
-        emptyText.text = when {
-            snapshot.open == null -> activity.getString(R.string.sandbox_use_sandbox_liveness_no_sandbox_selected)
-            filter.searching && filter.matchCase -> {
-                ignoreCase.visibility = View.VISIBLE
-                "${activity.getString(R.string.agents_agents_view_no_agent_mentions)}$asked${activity.getString(R.string.agents_agents_view_those_exact_capitals)}"
-            }
-            filter.searching -> activity.getString(R.string.agents_agents_view_no_agent_yours_mentions, asked)
-            else -> activity.getString(R.string.agents_agents_view_no_agents_working_start)
+        val rewind = toStart
+        toStart = false
+        cards.submitList(rows) {
+            if (rewind) list.scrollToPosition(0)
+            revealOwed()
+            // What was drawn may have ended the list's scroll, with none said.
+            list.post(::foot)
         }
-        if (filter.searching && asked != asked.trim()) trimSpaces.visibility = View.VISIBLE
+        header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || archiveOpen || header.searching))
+        backOn()
+        val found = if (filter.searching) matchCount(if (archiveOpen) shown else shown + archive.orEmpty(), filter) else 0
+        val asking = filter.searching && heard != filter.term
+        header.matches(found.takeIf { filter.searching && !(asking && it == 0) })
+        val drawn = rows.any { it is BoardRow.Card || (it is BoardRow.Elsewhere && snapshot.open != null) }
+        val words = if (drawn) null else emptyWords(asking)
+        empty.visibility = if (words == null) View.GONE else View.VISIBLE
+        emptyText.text = words.orEmpty()
+        foot()
         scheduleTick()
     }
 
-    private fun filtered(query: String, matchCase: Boolean, mine: Boolean) {
+    // What stands in for the cards where there are none; null where nothing is owed: an empty archive's heading says all
+    // there is, and a sandbox that opens as fast as most do has its cards up before a word would be read.
+    private fun emptyWords(asking: Boolean): String? = when {
+        snapshot.open == null -> activity.getString(R.string.sandbox_use_sandbox_liveness_no_sandbox_selected)
+        snapshot.board == null -> linkWord?.takeIf { linkSaid }?.say(activity, snapshot.openSandbox?.name.orEmpty())
+        filter.searching -> activity.getString(R.string.agents_agents_view_no_agent_yours_mentions, filter.term).takeUnless { asking }
+        archiveOpen -> null
+        else -> activity.getString(R.string.agents_agents_view_no_agents_working_start)
+    }
+
+    private fun linkStands(word: LinkWord?) {
+        if (word == linkWord) return
+        val before = linkWord
+        linkWord = word
+        if (word == null) {
+            main.removeCallbacks(sayLink)
+            linkSaid = false
+            header.link(null)
+        } else if (linkSaid) {
+            header.link(word)
+        } else if (before == null) {
+            main.postDelayed(sayLink, LINK_GRACE)
+        }
+    }
+
+    private fun filtered(query: String, mine: Boolean) {
         val before = filter
-        filter = filter.copy(query = query, matchCase = matchCase, mine = if (mine) email() else null)
-        if (before.term != filter.term || before.matchCase != filter.matchCase) {
+        filter = filter.copy(query = query, mine = if (mine) email() else null)
+        if (before.term != filter.term) {
             filter = filter.copy(hits = emptyMap())
+            heard = null
+            toStart = true
             main.removeCallbacks(search)
             if (filter.searching) main.postDelayed(search, SEARCH_PAUSE)
         }
@@ -338,13 +376,13 @@ class BoardView(
 
     // The daemon's tier of the filter: what either side said in the chats, the archive's too (`useAgentFilter.ts`).
     private fun searchDaemon() {
-        val asked = filter
-        if (!asked.searching) return
-        Calls.send(Request.SearchAgents(RequestSearchAgentsInner(query = asked.term, matchCase = asked.matchCase))) { outcome ->
-            if (outcome is Outcome.AgentHits && filter.term == asked.term && filter.matchCase == asked.matchCase) {
-                filter = filter.copy(hits = outcome.content.hits.associate { it.id to it.snippet })
-                draw()
-            }
+        val asked = filter.term
+        if (!filter.searching) return
+        Calls.send(Request.SearchAgents(RequestSearchAgentsInner(query = asked, matchCase = false))) { outcome ->
+            if (filter.term != asked) return@send
+            heard = asked
+            if (outcome is Outcome.AgentHits) filter = filter.copy(hits = outcome.content.hits.associate { it.id to it.snippet })
+            draw()
         }
     }
 
@@ -446,15 +484,20 @@ class BoardView(
         receipt(text, undo, if (undo == null) RECEIPT else RECEIPT_WITH_UNDO)
     }
 
+    private fun showReceipt(on: Boolean) {
+        receipt.visibility = if (on) View.VISIBLE else View.GONE
+        foot()
+    }
+
     private fun receipt(text: String, undo: (() -> Unit)?, shown: Long) {
         main.removeCallbacks(hideReceipt)
         receiptText.text = text
         receiptUndo.visibility = if (undo == null) View.GONE else View.VISIBLE
         receiptUndo.setOnClickListener {
-            receipt.visibility = View.GONE
+            showReceipt(false)
             undo?.invoke()
         }
-        receipt.visibility = View.VISIBLE
+        showReceipt(true)
         main.postDelayed(hideReceipt, shown)
     }
 
@@ -488,9 +531,21 @@ class BoardView(
         main.postDelayed(sendHeld, ANSWER_UNDO)
     }
 
-    override fun sheet(card: BoardCard) {
+    override fun sheet(card: BoardCard, ownWords: Boolean) {
         hold.release()?.let(::send)
-        answers.show(card)
+        answers.show(card, ownWords)
+    }
+
+    /** Continue: the press leaves the card at once, and is back on it with the reason if the sandbox refused. */
+    override fun carryOn(card: BoardCard) {
+        carried[card.id] = card.updatedAt
+        draw()
+        Calls.send(Request.Continue(RequestContinueInner(card.id))) { outcome ->
+            if (outcome !is Outcome.Failed) return@send
+            carried.remove(card.id)
+            draw()
+            say(outcome.content.message)
+        }
     }
 
     private fun send(held: Held) {
@@ -601,7 +656,8 @@ class BoardView(
         draw()
     }
 
-    override fun showElsewhere() = sandboxes()
+    override fun showElsewhere(sandbox: String?) =
+        if (sandbox == null) sandboxes() else Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox)))
 
     // Clear files away every finished card the lane shows that may go (`clearable`), in one press with one Undo.
     override fun clearFinished() {
@@ -674,6 +730,7 @@ class BoardView(
         main.removeCallbacks(ticking)
         main.removeCallbacks(search)
         main.removeCallbacks(hideReceipt)
+        main.removeCallbacks(sayLink)
         back.remove()
         super.onDetachedFromWindow()
     }
@@ -726,11 +783,23 @@ class BoardView(
 
     private var revealing: String? = null
 
-    /** The board's New agent shown, or hidden while the sheet is up over it; a fade, which lays nothing out. */
+    /** The board's New agent shown, or hidden while the sheet is up over it. */
     fun newAgentShown(shown: Boolean) {
-        start.animate().cancel()
-        if (shown) start.visibility = View.VISIBLE
-        start.animate().alpha(if (shown) 1f else 0f).setDuration(FAB_FADE).withEndAction { if (!shown) start.visibility = View.INVISIBLE }.start()
+        newAgentUp = !shown
+        foot()
+    }
+
+    // The foot's two things on one row. New agent is there while it can start one and nothing else is being done here (a
+    // search, the archive, its own sheet), in words while the list stands at its start; scrolled, or beside a receipt,
+    // it is its plus alone and covers a card's corner rather than its answers.
+    private fun foot() {
+        val shown = snapshot.open != null && !header.searching && !archiveOpen && !newAgentUp
+        start.show(shown, wide = !list.canScrollVertically(-1) && receipt.visibility != View.VISIBLE)
+        val margins = receipt.layoutParams as FrameLayout.LayoutParams
+        val end = ui.dp(if (shown) FAB_SIDE + NewAgentPress.SIDE + FAB_BESIDE else 12)
+        if (margins.marginEnd == end) return
+        margins.marginEnd = end
+        receipt.requestLayout()
     }
 
     /** [agent]'s card brought into view, its lane's title over it, once the list holds it (now, or as it comes). */
@@ -762,13 +831,17 @@ class BoardView(
     }
 
     private companion object {
-        const val FAB_FADE = 150L
+        /** How long a link may take before the bar says it is not up. */
+        const val LINK_GRACE = 1_200L
         /** Between the dock's top and New agent's foot. */
         const val FAB_GAP = 12
         /** Under New agent while the dock is away, over the system's bars. */
         const val FAB_FLOOR = 16
-        /** New agent's height and the gaps either side of it: room the list's end keeps over the dock, a receipt's foot. */
+        /** New agent's height and the gaps either side of it: room the list's end keeps over the dock. */
         const val FAB_ROOM = 76
+        /** New agent's own margin at the screen's end, and the gap between it and a receipt. */
+        const val FAB_SIDE = 16
+        const val FAB_BESIDE = 10
         /** How far from the top a press on Agents jumps before it scrolls the rest. */
         const val NEAR_TOP = 12
         const val SEARCH_PAUSE = 150L

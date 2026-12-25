@@ -3,7 +3,9 @@ package dev.intentic.app.board
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.View
-import android.widget.TextView
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.Toast
 import dev.intentic.app.R
 import dev.intentic.app.auth.Passkeys
@@ -13,42 +15,72 @@ import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
 
 /**
- * The slim line ([bannerOf]) a shell shows while the link to the open sandbox is not simply live: under the board's bar,
- * and over the composer in the assistant-only shell. A press signs in again or runs the passkey the sandbox asks for;
- * on any other one it only says how things stand.
+ * The strip ([bannerOf]) a shell shows while the link to the open sandbox is not simply live: under the board's bar, and
+ * over the composer in the assistant-only shell. Where the sandbox asks for something the whole strip is the press, its
+ * chevron saying so: it signs in again or runs the passkey. On any other it only says how things stand. The board's
+ * ([asksOnly]) leaves out what is only a wait, which its bar says without moving the cards.
  */
-@SuppressLint("ViewConstructor", "AppCompatCustomView")
-class LinkBanner(private val activity: Activity, private val ui: Ui) : TextView(activity) {
+@SuppressLint("ViewConstructor")
+class LinkBanner(private val activity: Activity, private val ui: Ui, private val asksOnly: Boolean = false) : FrameLayout(activity) {
     private val ages = AgeText(activity)
     private var sandbox: String? = null
 
     // The core reconnects by itself once the ceremony went through; a closed sheet leaves the banner as it was.
     private var ceremony = false
+    private var shown: Banner? = null
+
+    private val icon = piece().apply {
+        layoutParams = LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(10) }
+    }
+    private val words = ui.text("", Ui.Type.ITEM).apply {
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    private val chevron = piece().apply {
+        layoutParams = LinearLayout.LayoutParams(ui.dp(14), ui.dp(14)).apply { marginStart = ui.dp(10) }
+    }
+    private val strip = ui.row(icon, words, chevron).apply { setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8)) }
 
     init {
-        ui.style(this, Ui.Type.ITEM)
-        setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
+        setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4))
+        addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         visibility = View.GONE
     }
 
+    private fun piece() = ImageView(activity).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
     fun render(snapshot: Snapshot) {
         sandbox = snapshot.open
-        val shown = bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages)
-        visibility = if (shown == null) View.GONE else View.VISIBLE
-        if (shown == null) return
-        text = shown.text
-        setTextColor(ui.color(if (shown.trouble) R.color.warning else R.color.muted))
-        setBackgroundColor(ui.color(if (shown.trouble) R.color.warning_tint else R.color.overlay))
-        // A banner that is a button is a whole finger's height; one that only says something is no button at all
+        val next = bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages)?.takeUnless { asksOnly && it.wait }
+        if (next == shown) return
+        shown = next
+        visibility = if (next == null) View.GONE else View.VISIBLE
+        if (next == null) return
+        val ink = if (next.trouble) R.color.warning else R.color.muted
+        val mark = when {
+            next.passkey != null -> R.drawable.glyph_key
+            next.signInAgain -> R.drawable.glyph_user
+            next.wait -> null
+            else -> R.drawable.glyph_exclamation_triangle
+        }
+        icon.visibility = if (mark == null) View.GONE else View.VISIBLE
+        mark?.let { icon.setImageDrawable(ui.icon(it, ink)) }
+        words.text = next.text
+        words.setTextColor(ui.color(if (next.wait) ink else R.color.content))
+        // A strip that is a button is a whole finger's height; one that only says something is no button at all
         // (setOnClickListener makes a view clickable even when handed null).
         val action: (() -> Unit)? = when {
-            shown.signInAgain -> { -> Calls.send(Request.SignOut) }
-            shown.passkey != null -> { -> passkey(shown.passkey) }
+            next.signInAgain -> { -> Calls.send(Request.SignOut) }
+            next.passkey != null -> { -> passkey(next.passkey) }
             else -> null
         }
-        setOnClickListener(action?.let { run -> OnClickListener { run() } })
-        isClickable = action != null
-        minHeight = if (action != null) ui.dp(48) else 0
+        chevron.visibility = if (action == null) View.GONE else View.VISIBLE
+        if (action != null) chevron.setImageDrawable(ui.icon(R.drawable.glyph_chevron_right, ink))
+        val face = ui.surface(if (next.trouble) R.color.warning_tint else R.color.overlay, radius = CORNER)
+        strip.background = if (action == null) face else ui.press(face, CORNER.toFloat())
+        strip.setOnClickListener(action?.let { run -> OnClickListener { run() } })
+        strip.isClickable = action != null
+        strip.isFocusable = action != null
+        strip.minimumHeight = if (action != null) ui.dp(48) else 0
     }
 
     private fun passkey(asked: Passkey) {
@@ -64,5 +96,9 @@ class LinkBanner(private val activity: Activity, private val ui: Ui) : TextView(
                 Toast.makeText(activity, "$sentence $failed".trim(), Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private companion object {
+        const val CORNER = 14
     }
 }

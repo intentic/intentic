@@ -43,31 +43,29 @@ interface MenuHost : CardActs {
 }
 
 /**
- * A card's long press, as the web's phone menu offers it (`cardMenu.ts`, `agentMenu.ts`), in its groups and under its
- * conditions: Open chat and Land now; Rename and Add reaction; Copy session name; Stop everything and Stop watching;
- * Auto-approve everything; Archive or Restore. Each acts through the core by the agent's id, so the conversation's own
- * menu sends the same requests.
+ * A card's long press, by the web's phone menu's conditions (`cardMenu.ts`, `agentMenu.ts`) and in three groups: what is
+ * done with the card (Land now, Rename, Add reaction, Copy session name), with the work under it (Stop everything, Stop
+ * watching, Auto-approve everything), and Archive or Restore. No Open chat, which is the card's own press. Each acts
+ * through the core by the agent's id, so the conversation's own menu sends the same requests.
  */
 class CardMenu(private val activity: Activity, private val host: MenuHost) {
     fun show(card: BoardCard) {
         val sheet = Sheet(activity)
         val title = card.title?.takeIf { it.isNotBlank() } ?: activity.getString(R.string.agents_agent_status_untitled_agent)
         sheet.heading(title)
-        sheet.row(activity.getString(R.string.agents_agent_status_open_chat), R.drawable.ic_board_chat) { host.open(card) }
         if (host.canShip && !card.archived && card.status == "ready") {
             sheet.row(activity.getString(R.string.agents_words_land_now), R.drawable.ic_check) { confirmLand(card) }
         }
-        sheet.divider()
         if (!card.archived) {
             sheet.row(activity.getString(R.string.ui_action_rename), R.drawable.ic_board_pencil) { rename(card) }
             sheet.row(activity.getString(R.string.agents_agent_reactions_add_reaction), R.drawable.ic_board_smile) { react(card) }
         }
         card.branch?.let { branch ->
-            sheet.divider()
             sheet.row(activity.getString(R.string.agents_agents_view_copy_session_name), R.drawable.ic_board_code) { copy(CardWords.sessionName(branch)) }
         }
         val stopAll = card.familyGoing && !card.archived
-        if (stopAll || card.watching) sheet.divider()
+        val marks = host.canAutoApprove && !card.archived
+        if (stopAll || card.watching || marks) sheet.divider()
         if (stopAll) {
             sheet.row(activity.getString(R.string.agents_card_menu_stop_all), R.drawable.ic_board_stop, activity.getString(R.string.agents_card_menu_stop_all_hint)) {
                 stopFamily(card)
@@ -78,14 +76,13 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
                 Calls.send(Request.StopWatching(RequestStopWatchingInner(agent = card.id))) { outcome -> failed(outcome)?.let { host.say(it) } }
             }
         }
-        if (host.canAutoApprove && !card.archived) {
+        if (marks) {
             val on = card.autoApprove != AutoApproveMark.Own
             val hint = when {
                 !on -> R.string.agents_auto_approve_unmark_hint
                 card.autoApprove == AutoApproveMark.Inherited -> R.string.agents_auto_approve_inherited_hint
                 else -> R.string.agents_auto_approve_mark_hint
             }
-            sheet.divider()
             sheet.row(
                 activity.getString(if (on) R.string.agents_auto_approve_mark else R.string.agents_auto_approve_unmark),
                 R.drawable.ic_board_bolt,
@@ -108,9 +105,10 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
     /** Land asks first on a phone (AgentsView's ConfirmDialog): it writes into the reader's files. */
     fun confirmLand(card: BoardCard) {
         val name = card.title?.takeIf { it.isNotBlank() } ?: activity.getString(R.string.agents_agents_view_this_agent)
+        val files = card.diffFiles?.toInt()?.takeIf { it > 0 }?.let { activity.resources.getQuantityString(R.plurals.agents_agents_view_land_confirm_files, it, it) }
         AlertDialog.Builder(activity)
             .setTitle(R.string.agents_agents_view_land_confirm_title)
-            .setMessage(activity.getString(R.string.agents_agents_view_land_confirm_body, name))
+            .setMessage(listOfNotNull(activity.getString(R.string.agents_agents_view_land_confirm_body, name), files).joinToString(" "))
             .setNegativeButton(R.string.ui_action_cancel, null)
             .setPositiveButton(R.string.agents_words_land_now) { _, _ ->
                 Calls.send(Request.Land(RequestLandInner(agent = card.id))) { outcome ->

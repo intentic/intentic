@@ -14,7 +14,7 @@ import dev.intentic.app.ui.Ui
 
 /**
  * What a lane heading's presses reach: the Finished lane's archive door and Clear, the archive's Close; and the
- * Attention lane's line of what waits elsewhere, whose Show opens the sandbox sheet.
+ * Attention lane's line of what waits elsewhere, whose Show goes there.
  */
 interface LaneActs {
     fun openArchive()
@@ -23,7 +23,8 @@ interface LaneActs {
 
     fun closeArchive()
 
-    fun showElsewhere()
+    /** Opens [sandbox], the one that waits, or the sandbox sheet when several do. */
+    fun showElsewhere(sandbox: String?)
 }
 
 /** The board's rows. The diff runs off the main thread (ListAdapter), so a whole-board event costs a frame nothing. */
@@ -54,7 +55,6 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
                 }
                 ELSEWHERE -> ElsewhereLine(ui).apply {
                     layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT)
-                    setOnClickListener { lanes.showElsewhere() }
                 }
                 else -> AgentCard(ui, acts, ages).apply {
                     layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT).apply {
@@ -76,8 +76,11 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
         when (val row = getItem(position)) {
             is BoardRow.Lane -> (holder.itemView as LaneHeading).lane(row, lanes)
             is BoardRow.Archive -> (holder.itemView as LaneHeading).archive(row, lanes)
-            is BoardRow.Card -> (holder.itemView as AgentCard).bind(row.card, row.tray, row.evidence, now, row.ask)
-            is BoardRow.Elsewhere -> (holder.itemView as ElsewhereLine).bind(row, underHeading = position > 0)
+            is BoardRow.Card -> (holder.itemView as AgentCard).bind(row, now)
+            is BoardRow.Elsewhere -> (holder.itemView as ElsewhereLine).apply {
+                bind(row, underHeading = position > 0)
+                setOnClickListener { lanes.showElsewhere(row.sandbox) }
+            }
         }
     }
 
@@ -145,7 +148,7 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
         name(context.getString(R.string.shared_archived), row.count)
         door.visibility = GONE
         clear.visibility = GONE
-        close.visibility = VISIBLE
+        close.visibility = if (row.open) VISIBLE else GONE
         close.setOnClickListener { acts.closeArchive() }
         fit()
     }
@@ -184,7 +187,7 @@ class LaneHeading(private val ui: Ui) : LinearLayout(ui.context) {
  * is promised reaches up into the heading's foot and down into the card's margin, neither of which takes a press.
  */
 class ElsewhereLine(private val ui: Ui) : TextView(ui.context) {
-    // Public Sans at 500, the mock's `--w5`; TypefaceSpan takes a Typeface only from API 28.
+    // Public Sans at 500, the mock's `--w5`.
     private val medium = ui.face(R.font.public_sans, ui.weight(500))
 
     init {
@@ -226,17 +229,7 @@ class ElsewhereLine(private val ui: Ui) : TextView(ui.context) {
 
     private fun mark(text: android.text.SpannableStringBuilder, from: Int, to: Int, ink: Int) {
         text.setSpan(android.text.style.ForegroundColorSpan(ui.color(ink)), from, to, SPAN)
-        text.setSpan(FaceSpan(medium), from, to, SPAN)
-    }
-
-    private class FaceSpan(private val face: android.graphics.Typeface) : android.text.style.MetricAffectingSpan() {
-        override fun updateDrawState(paint: android.text.TextPaint) {
-            paint.typeface = face
-        }
-
-        override fun updateMeasureState(paint: android.text.TextPaint) {
-            paint.typeface = face
-        }
+        text.setSpan(Ui.FaceSpan(medium), from, to, SPAN)
     }
 
     private companion object {

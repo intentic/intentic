@@ -191,6 +191,10 @@
     <string name="agents_family_stop_stopped">Gestoppt: %1$s</string>
     <string name="agents_agents_view_land_confirm_title">Diese Arbeit in Ihre Dateien übernehmen?</string>
     <string name="agents_agents_view_land_confirm_body">%1$s: Alles, was er geändert hat und noch nicht in Ihren Dateien ist, kommt jetzt hinein.</string>
+    <plurals name="agents_agents_view_land_confirm_files">
+        <item quantity="one">Er hat insgesamt %1$s Datei geändert.</item>
+        <item quantity="other">Er hat insgesamt %1$s Dateien geändert.</item>
+    </plurals>
     <string name="agents_agents_view_this_agent">Dieser Agent</string>
     <plurals name="agents_agents_view_archive_family">
         <item quantity="one">%1$s und seinen %2$s Subagenten archivieren?</item>
@@ -204,11 +208,6 @@
     <string name="agents_words_filter_by_messages">Alle Sitzungen durchsuchen…</string>
     <string name="agents_agents_view_filter_agents_by_messages">Alle Sitzungen, auch archivierte, nach Wörtern oder ID durchsuchen</string>
     <string name="agents_agents_view_no_agent_yours_mentions">Keiner Ihrer Agenten erwähnt „%1$s“. Das durchsucht die Titel und was beide Seiten im Chat gesagt haben.</string>
-    <string name="agents_agents_view_no_agent_mentions">Kein Agent erwähnt „</string>
-    <string name="agents_agents_view_those_exact_capitals">“ mit genau dieser Groß-/Kleinschreibung.</string>
-    <string name="agents_agents_view_ignore_case">Groß-/Kleinschreibung ignorieren</string>
-    <string name="agents_agents_view_ignore_outer_spaces">Ohne die Leerzeichen am Rand suchen</string>
-    <string name="ui_search_bar_match_case">Groß-/Kleinschreibung beachten</string>
     <string name="ui_action_clear">Leeren</string>
     <string name="agents_agents_view_everyone">Alle</string>
     <string name="agents_agents_view_mine">Meine</string>
@@ -218,7 +217,6 @@
     <string name="agents_agents_view_archive_every_finished_agent">Jeden fertigen Agenten archivieren</string>
     <string name="ui_action_close">Schließen</string>
     <string name="ui_action_clear_filter">Filter leeren</string>
-    <string name="ui_search_bar_aa">Aa</string>
     <plurals name="workspace_workspace_search_results_match_count">
         <item quantity="one">%1$s Treffer</item>
         <item quantity="other">%1$s Treffer</item>

@@ -15,7 +15,7 @@ import dev.intentic.app.core.BoardCard
 import dev.intentic.app.ui.Ui
 
 /**
- * A waiting card's fastest answer, under its meta row (the approved mock's `.ask`, `.plan` and `.acts`): a question's
+ * A waiting card's fastest answer, under its head (the approved mock's `.ask`, `.plan` and `.acts`): a question's
  * choices as buttons (the recommended one the accent) and Other…; a plan's first steps with Review plan and Approve; a
  * permission's words and command with Deny and Allow once; or the ask's words and Answer. Made once per card view, the
  * first time it shows a waiting card, and bound from the [AskForm] the board worked out: a bind sets words and
@@ -43,7 +43,7 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
     }
     private val options = List(OPTIONS) { Choice() }
     private val other = quiet("${context.getString(R.string.chat_chat_question_card_other)}…")
-    private val answer = quiet(context.getString(R.string.ui_action_answer))
+    private val answer = ui.button(context.getString(R.string.ui_action_answer), Ui.Tier.BORING) {}
     private val review = quiet(context.getString(R.string.agents_agent_status_review_plan))
     private val approve = ui.button(context.getString(R.string.ui_action_approve), Ui.Tier.ACCENT) {}
     private val deny = ui.button(context.getString(R.string.processes_action_deny), Ui.Tier.BORING) {}
@@ -82,8 +82,6 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
         program.visibility = GONE
         words.visibility = GONE
         presses.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        // A lone quiet press lines its word up with the words above it.
-        answer.translationX = 0f
         spoken = null
         when (form) {
             is AskForm.Choices -> {
@@ -94,17 +92,15 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
                         acts.answer(card, form.request, Answers.choice(form.request, form.question, option.label), R.string.chat_card_status_answered)
                     }
                 }
-                show(other) { acts.sheet(card) }
+                show(other) { acts.sheet(card, ownWords = true) }
             }
             is AskForm.Sheet -> {
                 say(form.text)
                 show(answer) { acts.sheet(card) }
-                answer.translationX = -ui.px(8f)
             }
             is AskForm.Other -> {
                 say(form.words)
                 show(answer) { acts.open(card) }
-                answer.translationX = -ui.px(8f)
             }
             is AskForm.Plan -> {
                 steps.text = numbered(form.steps)
