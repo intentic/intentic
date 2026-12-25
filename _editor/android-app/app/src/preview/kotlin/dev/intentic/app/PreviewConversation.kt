@@ -30,13 +30,15 @@ import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestFixtureAsksInner
 import dev.intentic.app.core.RequestOpenFixtureInner
 import dev.intentic.app.core.RequestOpenSpecimenInner
+import org.json.JSONObject
 
 /**
  * Debug builds only. The conversation screen over the spike's fixture (`_editor/mobile-core/fixtures/soft-deletes.json`), which the
  * core opens and streams itself (OpenFixture), so no sandbox or sign-in is needed. It takes the spike bench's extras
  * and says `SPIKE_READY` as the spike's arms do, so the bench can measure the real app as one more arm:
  * `adb shell am start -S -W -n dev.intentic.app.debug/dev.intentic.app.PreviewConversation --ei rows 2000 --ez stream true`. With
- * `--ez asks true` the fixture also waits on a card of each kind a person answers, for the deck over the composer.
+ * `--ei prose 30` each streamed answer is that many times as long, and with `--ez asks true` the fixture also waits on a
+ * card of each kind a person answers, for the deck over the composer.
  *
  * With `--ez specimen true` it shows the core's specimen instead (`_editor/mobile-core/fixtures/specimen.json`): one of
  * every kind of row a transcript has, to look at in light and dark.
@@ -104,7 +106,10 @@ class PreviewConversation : ConversationActivity() {
             }
             return
         }
-        val json = assets.open(FIXTURE).use { it.readBytes().decodeToString() }
+        val json = assets.open(FIXTURE).use { it.readBytes().decodeToString() }.let { fixture ->
+            val times = intent.getIntExtra("prose", 1)
+            if (times == 1) fixture else JSONObject(fixture).apply { getJSONObject("stream").run { put("prose", "${getString("prose")}\n\n".repeat(times)) } }.toString()
+        }
         val stream = intent.getBooleanExtra("stream", false)
         val request = RequestOpenFixtureInner(
             agent = agent,

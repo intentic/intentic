@@ -204,7 +204,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                 canvas.translate((piece.inset - scrolls[index]).toFloat(), 0f)
             }
             if (pressed >= 0) drawPressed(canvas, row, piece)
-            piece.layout.draw(canvas)
+            piece.draw(canvas)
             canvas.restore()
             if (piece.code) {
                 val blockTop = top + piece.top - piece.pad

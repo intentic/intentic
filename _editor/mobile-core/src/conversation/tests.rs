@@ -679,3 +679,28 @@ fn the_newest_page_read_again_changes_only_what_differs_and_the_older_rows_stay(
     );
     assert_eq!(conversation.from(), 40);
 }
+
+#[test]
+fn an_answer_reads_the_same_while_it_streams_in_and_once_it_has_ended() {
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![row(Role::Assistant, "", Some("r"))]);
+    for word in [
+        "Done.\n\n",
+        "- one\n- two\n\n",
+        "Then **this**.\n\n",
+        "```ts\nconst a = 1;\n",
+        "```\n\nAnd ",
+        "last",
+    ] {
+        conversation.apply(TranscriptPatch::Text {
+            index: 0,
+            text: word.into(),
+        });
+        conversation.rendered(0);
+    }
+    assert!(conversation.rendered[0].settled.is_some());
+    let streamed = conversation.rendered(0);
+    conversation.ended();
+    assert_eq!(streamed, conversation.rendered(0));
+    assert!(conversation.rendered[0].settled.is_none());
+}

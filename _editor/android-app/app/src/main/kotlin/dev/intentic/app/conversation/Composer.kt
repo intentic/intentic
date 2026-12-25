@@ -809,13 +809,15 @@ class Composer(
     // ask the model it goes to; with nothing connected, the task without a vendor. The assistant has no vendor either way.
     private fun refreshHint() {
         val provider = Catalog.provider(menus.current().first)?.label
-        input.hint = override ?: when {
+        val hint = override ?: when {
             assistant -> words(R.string.chat_words_ask_anything)
             Catalog.unconnected -> words(R.string.chat_composer_intent_unconnected_placeholder)
             opening && picks.auto || provider == null -> words(R.string.chat_words_ask_anything)
             turn == true -> words(R.string.chat_composer_intent_placeholder_steer, provider)
             else -> words(R.string.chat_composer_intent_placeholder_idle, provider)
         }
+        // Setting it lays the box out again even where it says the same, and this is asked on every word an agent writes.
+        if (hint != input.hint?.toString()) input.hint = hint
     }
 
     // ---- Sending.

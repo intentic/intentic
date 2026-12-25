@@ -17,6 +17,8 @@ struct Slot {
     place: u64 = 0
     /// What a press opened or folded: kept across the row's changes, as the web keeps a card opened while its run streams on.
     pressed: Pressed = Pressed {}
+    /// What the row's words have settled while its run streams them in.
+    settled: Option<mobile.render.Settled> = .None
 }
 
 /// A row kept drawn; `stamp` 0 for a place that is free.
@@ -78,7 +80,7 @@ pub fn Conversation.new(settings: Settings) -> Conversation { Conversation { set
 
 priv enum Look {
     Drawn(Drawn)
-    Draw { stamp: u64, row: mobile.wire.TranscriptRow, context: Context }
+    Draw { stamp: u64, row: mobile.wire.TranscriptRow, context: Context, settled: Option<mobile.render.Settled> }
     Gone
 }
 
@@ -89,10 +91,11 @@ pub fn read(rows: std.sync.Shared<std.sync.Mutex<Conversation>>, index: u64) -> 
     match found {
         .Gone => .None,
         .Drawn(drawn) => .Some(drawn),
-        .Draw { stamp, row, context } => {
+        .Draw { stamp, row, context, settled } => {
+            context.settle(row, move settled)
             let drawn: Drawn = render(row, context)
             let kept: Drawn = drawn.clone()
-            std.sync.Shared.with_mutex(rows) { mut held => held.keep(index, stamp, kept) }
+            std.sync.Shared.with_mutex(rows) { mut held => held.keep(index, stamp, kept, context.settled) }
             .Some(drawn)
         },
     }
@@ -101,15 +104,17 @@ pub fn read(rows: std.sync.Shared<std.sync.Mutex<Conversation>>, index: u64) -> 
 priv fn Conversation.look(c: Conversation, index: u64) -> Look {
     if index >= c.rows.len() { return .Gone }
     if c.place_of(index) is .Some(place) { return .Drawn(c.drawn[place].drawn.clone()) }
-    .Draw { stamp: c.slots[index].stamp, row: c.rows[index].clone(), context: c.context(index) }
+    .Draw { stamp: c.slots[index].stamp, row: c.rows[index].clone(), context: c.context(index), settled: c.slots[index].settled.clone() }
 }
 
 /// Row `index` drawn: its view kind (`KIND_*`) and its text and spans, rendered once per change.
 pub fn Conversation.rendered(mut c: Conversation, index: u64) -> Option<Drawn> needs { mobile.syntax.Colours } {
     if index >= c.rows.len() { return .None }
     if c.place_of(index) is .Some(place) { return .Some(c.drawn[place].drawn.clone()) }
-    let drawn: Drawn = render(c.rows[index], c.context(index))
-    c.keep(index, c.slots[index].stamp, drawn.clone())
+    let context: Context = c.context(index)
+    context.settle(c.rows[index], std.mem.take(mut c.slots[index].settled))
+    let drawn: Drawn = render(c.rows[index], context)
+    c.keep(index, c.slots[index].stamp, drawn.clone(), context.settled)
     .Some(drawn)
 }
 
@@ -120,8 +125,9 @@ fn Conversation.place_of(c: Conversation, index: u64) -> Option<u64> {
 }
 
 /// Keeps row `index` drawn if it is still the version `stamp`: in a free place, or the longest-kept row's.
-fn Conversation.keep(mut c: Conversation, index: u64, stamp: u64, move drawn: Drawn) {
+fn Conversation.keep(mut c: Conversation, index: u64, stamp: u64, move drawn: Drawn, move settled: Option<mobile.render.Settled>) {
     if index >= c.slots.len() || c.slots[index].stamp != stamp { return }
+    c.slots[index].settled = move settled
     c.last_stamp += 1
     let kept: Kept = Kept { stamp, since: c.last_stamp, drawn }
     if c.drawn.len() < KEPT {

@@ -148,7 +148,7 @@ test "a row read outside the lock is kept only while its row is unchanged" {
             let _ = std.sync.Shared.with_mutex(rows) { mut held => held.apply(.Text { index: 0, text: "b" }) }
             assert std.sync.Shared.with_mutex(rows) { mut held => held.place_of(0) is .None }
             // Rendered from what the row was: not kept.
-            std.sync.Shared.with_mutex(rows) { mut held => held.keep(0, 1, Drawn { kind: 0, rendered: mobile.render.Rendered {} }) }
+            std.sync.Shared.with_mutex(rows) { mut held => held.keep(0, 1, Drawn { kind: 0, rendered: mobile.render.Rendered {} }, .None) }
             let drawn: Option<Drawn> = read(rows, 0)
             assert drawn is .Some(now) && now.rendered.text == "ab"
             assert read(rows, 1) is .None
@@ -415,4 +415,21 @@ test "the newest page read again changes only what differs, and the older rows s
     // A page that does not meet what is held takes its place.
     assert c.renewed(page_of([taken_by("r9", sent_row("y", "far on"))], 40)) == [.Reset]
     assert c.first() == 40
+}
+
+test "an answer reads the same while it streams in and once it has ended" {
+    let c: Conversation = Conversation.new(Settings {})
+    let _ = c.attached("r", [of_run(.Assistant, "")])
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        for word in ["Done.\n\n", "- one\n- two\n\n", "Then **this**.\n\n", "```ts\nconst a = 1;\n", "```\n\nAnd ", "last"] {
+            let _ = c.apply(.Text { index: 0, text: word.clone() })
+            let _ = c.rendered(0)
+        }
+        assert c.slots[0].settled is .Some(_)
+        let .Some(streamed) = c.rendered(0) else { return }
+        let _ = c.ended()
+        let .Some(whole) = c.rendered(0) else { return }
+        assert streamed == whole
+        assert c.slots[0].settled is .None
+    } }
 }

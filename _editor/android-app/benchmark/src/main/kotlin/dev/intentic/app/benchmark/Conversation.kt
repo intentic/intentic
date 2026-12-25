@@ -29,10 +29,10 @@ fun modes(): List<Array<Any>> =
 
 /**
  * The conversation screen over the spike's fixture (2000 rows), as the spike's bench opens it; [stream] has the core
- * stream rows into it after 1.5 s for 10 s, as the bench's stream scenario does.
+ * stream rows into it after 1.5 s for 10 s, as the bench's stream scenario does, each answer [prose] times its length.
  */
-fun MacrobenchmarkScope.conversation(stream: Boolean = false): Intent =
-    Intent().setClassName(packageName, "dev.intentic.app.PreviewConversation").putExtra("rows", 2000).putExtra("stream", stream)
+fun MacrobenchmarkScope.conversation(stream: Boolean = false, prose: Int = 1): Intent =
+    Intent().setClassName(packageName, "dev.intentic.app.PreviewConversation").putExtra("rows", 2000).putExtra("stream", stream).putExtra("prose", prose)
 
 /**
  * The conversation's list, once it has drawn rows: the tallest scrollable view on screen, since the composer's

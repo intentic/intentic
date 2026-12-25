@@ -74,6 +74,14 @@ struct Context {
     group: Vec<mobile.wire.TranscriptRow> = []
     /// The day it opens a turn on, where the row before it was on another ([[opens_day]]).
     day: Option<i32> = .None
+    /// What the row's words have settled, while its run streams them in.
+    settled: Option<mobile.render.Settled> = .None
+}
+
+/// Takes in what `row`'s words have settled since they `had`: only an answer still being written, which is rendered again
+/// with every word.
+fn Context.settle(mut c: Context, row: mobile.wire.TranscriptRow, move had: Option<mobile.render.Settled>) needs { mobile.syntax.Colours } {
+    if c.live && row.role == .Assistant { c.settled = mobile.render.settled(move had, row.text, c.settings.locale) }
 }
 
 /// Another agent's words, a watch that fired, an answered need: something that arrived for the agent, drawn as what it is

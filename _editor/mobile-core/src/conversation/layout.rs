@@ -3,7 +3,9 @@
 //! its own, the notices its turn's receipt counts, and the reports that arrived right after it. Worked out under the
 //! conversation's lock as a row is read, from the turn it sits in only, so a streamed frame costs one turn's scan.
 
+use crate::render::settled::Settled;
 use crate::wire::transcript::{Role, TodoItem, TranscriptRow};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 /// The app's settings every row reads: "Always show steps", and the phone's offset from UTC for a row's clock.
@@ -60,9 +62,19 @@ pub struct Context {
     pub group: Vec<TranscriptRow>,
     /// The day it opens a turn on, where the row before it was on another ([`opens_day`]).
     pub day: Option<i32>,
+    /// What the row's words have settled, while its run streams them in.
+    pub settled: Option<Arc<Settled>>,
 }
 
 impl Context {
+    /// Takes in what `row`'s words have settled since they `had`: only an answer still being written, which is rendered
+    /// again with every word.
+    pub fn settle(&mut self, row: &TranscriptRow, had: Option<&Arc<Settled>>) {
+        if self.live && row.role == Role::Assistant {
+            self.settled = Settled::of(had, &row.text);
+        }
+    }
+
     pub fn is_open(&self, part: u32) -> bool {
         if part < u128::BITS {
             self.open & (1u128 << part) != 0

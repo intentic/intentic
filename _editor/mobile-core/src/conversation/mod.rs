@@ -10,7 +10,7 @@ mod notices;
 pub mod row;
 mod steps;
 
-use crate::render::Rendered;
+use crate::render::{Rendered, settled::Settled};
 use crate::wire::attach::{AgentTranscript, TranscriptPatch};
 use crate::wire::sandbox_words;
 use crate::wire::transcript::{Role, Tool, TranscriptRow};
@@ -28,12 +28,14 @@ struct Slot {
     open: u128,
     /// The calls a press opened or folded, by `steps::key`, and the parts past `open`'s bits, by their number.
     keys: Vec<u64>,
+    /// What the row's words have settled while its run streams them in.
+    settled: Option<Arc<Settled>>,
 }
 
 /// Row `index` drawn, rendered outside `rows`'s lock so the list's layout threads render rows side by side and a
 /// streamed patch is never held up behind a render. Rendered once per change; `None` for a row that is not there.
 pub fn read(rows: &std::sync::Mutex<Conversation>, index: usize) -> Option<Arc<(i32, Rendered)>> {
-    let (stamp, row, context) = {
+    let (stamp, row, mut context, settled) = {
         let held = rows.lock().ok()?;
         let slot = held.rendered.get(index)?;
         if let Some(drawn) = &slot.drawn {
@@ -43,11 +45,13 @@ pub fn read(rows: &std::sync::Mutex<Conversation>, index: usize) -> Option<Arc<(
             slot.stamp,
             held.rows.get(index)?.clone(),
             held.context(index),
+            slot.settled.clone(),
         )
     };
+    context.settle(&row, settled.as_ref());
     let drawn = Arc::new(row::render(&row, &context));
     if let Ok(mut held) = rows.lock() {
-        held.keep(index, stamp, drawn.clone());
+        held.keep(index, stamp, drawn.clone(), context.settled);
     }
     Some(drawn)
 }
@@ -108,6 +112,7 @@ impl Conversation {
             drawn: None,
             open: 0,
             keys: Vec::new(),
+            settled: None,
         }
     }
 
@@ -169,7 +174,13 @@ impl Conversation {
     }
 
     /// Keeps row `index` drawn if it is still the version `stamp`, letting the longest-kept row go past [`KEPT`].
-    fn keep(&mut self, index: usize, stamp: u64, drawn: Arc<(i32, Rendered)>) {
+    fn keep(
+        &mut self,
+        index: usize,
+        stamp: u64,
+        drawn: Arc<(i32, Rendered)>,
+        settled: Option<Arc<Settled>>,
+    ) {
         let Some(slot) = self.rendered.get_mut(index) else {
             return;
         };
@@ -177,6 +188,7 @@ impl Conversation {
             return;
         }
         slot.drawn = Some(drawn);
+        slot.settled = settled;
         self.kept.push_back(stamp);
         while self.kept.len() > KEPT {
             let Some(oldest) = self.kept.pop_front() else {
@@ -705,10 +717,12 @@ impl Conversation {
         if let Some(drawn) = self.rendered.get(index).and_then(|slot| slot.drawn.clone()) {
             return Some(drawn);
         }
-        let context = self.context(index);
-        let drawn = Arc::new(row::render(self.rows.get(index)?, &context));
+        let row = self.rows.get(index)?;
+        let mut context = self.context(index);
+        context.settle(row, self.rendered[index].settled.as_ref());
+        let drawn = Arc::new(row::render(row, &context));
         let stamp = self.rendered[index].stamp;
-        self.keep(index, stamp, drawn.clone());
+        self.keep(index, stamp, drawn.clone(), context.settled);
         Some(drawn)
     }
 }

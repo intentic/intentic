@@ -1,0 +1,106 @@
+/// An answer still being written, read block by block. Its finished blocks are rendered once and kept; each new word renders
+/// only what follows them, so a long answer's costs what a short one's does.
+namespace mobile.render
+
+/// The start of a text whose blocks nothing written after it can change, and what they read as.
+@derive(Eq)
+pub struct Settled {
+    source: str
+    rendered: Rendered
+}
+
+/// What `text` has settled, given what an earlier version of it `had`. `None` where nothing has, or where a part may still
+/// change what stands before it.
+pub fn settled(move had: Option<Settled>, text: str, locale: mobile.words.Locale) -> Option<Settled> needs { mobile.syntax.Colours } {
+    let b: Builder = Builder.new(locale)
+    let from: u64 = 0
+    if had is .Some(held) && text.starts_with(held.source) { from = held.source.len() }
+    let cut: u64 = finished(text, from)?
+    if cut == 0 { return .None }
+    if had is .Some(held) && from > 0 {
+        if cut == from { return move had }
+        b.append(held.rendered, 0)
+    }
+    b.markdown(text[from..cut])
+    .Some(Settled { source: text[..cut].clone(), rendered: b.finish() })
+}
+
+/// [[Builder.markdown]] of a `text` whose start is `settled` already.
+pub fn Builder.markdown_after(mut b: Builder, settled: Settled, text: str) needs { mobile.syntax.Colours } {
+    if !text.starts_with(settled.source) { return b.markdown(text) }
+    b.append(settled.rendered, 0)
+    b.markdown(text[settled.source.len()..])
+}
+
+/// A fence left open: its mark, how many of them, and how far in it stands.
+@derive(Copy)
+struct Fence {
+    mark: u8
+    length: u64
+    margin: u64
+}
+
+/// How far `text` is finished from `from`, the start of a block outside any other: up to the last line that starts a block of
+/// its own whatever follows. That is one after an empty line, at the margin, that is no list item's, since a list may go on
+/// after an empty line and a fence or an HTML block runs over one. `None` with a link's definition in it, which changes words
+/// anywhere.
+fn finished(text: str, from: u64) -> Option<u64> {
+    let bytes: [u8] = text
+    let cut: u64 = from
+    let fence: Option<Fence> = .None
+    let after_blank: bool = false
+    // The blocks from here on may hold an empty line: nothing after is known to be on its own.
+    let lost: bool = false
+    let next: u64 = from
+    while next < bytes.len() {
+        let start: u64 = next
+        let end: u64 = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
+        next = end + 1
+        if end > start && bytes[end - 1] == '\r' { end -= 1 }
+        let at: u64 = start
+        while at < end && bytes[at] == ' ' { at += 1 }
+        if at == end {
+            after_blank = true
+            continue
+        }
+        let opened: bool = after_blank
+        after_blank = false
+        let indent: u64 = at - start
+        let first: u8 = bytes[at]
+        let past: u64 = at
+        while past < end && bytes[past] == first { past += 1 }
+        let run: u64 = past - at
+        if fence is .Some(open) {
+            if indent < open.margin {
+                // An item's fence that its item's end cut off, or was closed further out: which is not known here.
+                lost = true
+                fence = .None
+            } else {
+                while past < end && (bytes[past] == ' ' || bytes[past] == '\t') { past += 1 }
+                if first == open.mark && run >= open.length && indent < open.margin + 4 && past == end { fence = .None }
+                continue
+            }
+        }
+        if first == '[' && std.bytes.find(bytes, at, end, b"]:") < end { return .None }
+        if lost { continue }
+        if opened && indent == 0 && alone(bytes[at..end]) { cut = start }
+        if indent < 4 && (first == '`' || first == '~') && run >= 3 {
+            fence = .Some(Fence { mark: first, length: run, margin: indent })
+        } else if first == '<' {
+            lost = true
+        }
+    }
+    .Some(cut)
+}
+
+/// Whether a line at the margin that starts so starts a block of its own, however it goes on: words, a heading, a quote, a
+/// table, a fence or words in bold, and not what may be a list's next item.
+priv fn alone(line: [u8]) -> bool {
+    match line[0] {
+        '*' => line.len() > 2 && line[1] == '*' && word(line[2]),
+        '-' | '+' | '<' | '[' | '\t' => false,
+        c => c < '0' || c > '9',
+    }
+}
+
+priv fn word(c: u8) -> bool { (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c >= 0x80 }

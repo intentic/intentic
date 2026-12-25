@@ -1,0 +1,91 @@
+/// What an answer still being written keeps (settled.blood) reads as the whole does. The Rust's twin: settled.rs.
+namespace mobile.render
+
+/// What an answer is made of, then what may trip a cut: lists that go on, fences in them and left open, HTML over empty lines,
+/// a definition used before it.
+priv fn parts() -> Vec<str> {
+    [
+        "Reading the handler first, since the route and the job agree.\n\n",
+        "**Bold** and `code` and [a link](https://a.dev/x) — done.\n\n",
+        "## Heading\n",
+        "- one\n- two\n\n",
+        "1. first\n2. second\n\n",
+        "```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n",
+        "> a quote\n> of two\n\n",
+        "| a | b |\n| - | - |\n| 1 | 2 |\n\n",
+        "É accent → 😀\n\n",
+        "https://intentic.dev/docs and on\n",
+        "\n",
+        "\n",
+        "\n\n",
+        "- one\n\n- loose\n",
+        "  under an item\n",
+        "3. on\n",
+        "- \n",
+        "* star\n",
+        "***\n",
+        "---\n",
+        "```\n",
+        "- ```\n  x\n  ```\n",
+        "  ```\n  in an item\n\n  ```\n",
+        "~~~\n",
+        "    indented\n",
+        "> ```\n",
+        "<details>\n",
+        "<!-- a\n\nb -->\n",
+        "Title\n===\n",
+        "a [ref] b\n",
+        "[ref]: https://ref.dev\n",
+        "2024 was a year.\n",
+    ]
+}
+
+priv const ORDINARY: u64 = 11
+
+priv fn grown(had: Option<Settled>, text: str) -> Rendered needs { mobile.syntax.Colours } {
+    let b: Builder = Builder.new(.En)
+    if had is .Some(held) { b.markdown_after(held, text) } else { b.markdown(text) }
+    b.finish()
+}
+
+test "an answer being written reads as the whole does at every length" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let parts: Vec<str> = parts()
+        let seed: u64 = 20261225
+        let some: u64 = 0
+        for round in 0..60 {
+            let of: u64 = if round % 2 == 0 { parts.len() } else { ORDINARY }
+            let text: str = ""
+            for _ in 0..12 {
+                seed = (seed * 48271) % 2147483647
+                text.push(parts[(seed / 7) % of])
+            }
+            let had: Option<Settled> = .None
+            let to: u64 = 0
+            while to < text.len() {
+                to = std.num.min(to + 5, text.len())
+                while to < text.len() && text.byte(to) & 0xc0 == 0x80 { to += 1 }
+                let now: str = text[..to].clone()
+                had = settled(move had, now, .En)
+                assert grown(had, now) == markdown(now, .En)
+                some += if had is .Some(_) { 1 } else { 0 }
+            }
+        }
+        assert some > 600
+    } }
+}
+
+test "an answer being written keeps what is finished and reads the rest" {
+    provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
+        let text: str = "One.\n\nTwo **bold**.\n\n```\ncode\n\nmore\n```\n\nThree"
+        assert finished(text, 0) == .Some(text.len() - 5)
+        // A list may go on; a fence is open; a definition changes words before it.
+        assert finished("One.\n\n- a\n\n- b", 0) == .Some(0)
+        assert finished("One.\n\n```\na\n\nb", 0) == .Some(6)
+        assert finished("One [r].\n\nTwo\n\n[r]: x", 0) is .None
+        let had: Option<Settled> = settled(.None, text, .En)
+        assert had is .Some(held) && held.rendered == markdown(text[..text.len() - 5], .En)
+        // Another text in the row's place.
+        assert settled(move had, "Else", .En) is .None
+    } }
+}

@@ -41,7 +41,13 @@ class ConversationBenchmark(private val mode: CompilationMode) {
     }
 
     @Test
-    fun stream() = rule.measureRepeated(
+    fun stream() = streamed(prose = 1)
+
+    /** One answer of some 15,000 characters: its next words must cost what a short one's do. */
+    @Test
+    fun streamLong() = streamed(prose = 40)
+
+    private fun streamed(prose: Int) = rule.measureRepeated(
         packageName = APP,
         metrics = listOf(FrameTimingMetric()),
         compilationMode = mode,
@@ -49,7 +55,7 @@ class ConversationBenchmark(private val mode: CompilationMode) {
         iterations = 3,
         setupBlock = { pressHome() },
     ) {
-        startActivityAndWait(conversation(stream = true))
+        startActivityAndWait(conversation(stream = true, prose = prose))
         rows()
         // The fixture streams from 1.5 s after opening for 10 s.
         SystemClock.sleep(12_000)

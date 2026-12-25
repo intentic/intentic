@@ -317,7 +317,10 @@ fn assistant(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     }
     if !row.text.trim().is_empty() {
         builder.block(false);
-        builder.markdown(&row.text);
+        match &context.settled {
+            Some(settled) => builder.markdown_after(settled, &row.text),
+            None => builder.markdown(&row.text),
+        }
     }
     if row.placed == Some(true) {
         builder.block(false);

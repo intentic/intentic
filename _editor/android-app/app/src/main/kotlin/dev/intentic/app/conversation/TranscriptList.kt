@@ -354,7 +354,7 @@ class TranscriptList(
         val cache = rowsFor()
         for (index in streamed) {
             if (index >= rows.count) continue
-            cache.build(index)
+            cache.build(index, growing = live)
             rows.notifyItemChanged(index, REBUILT)
         }
         streamed.clear()

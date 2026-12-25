@@ -55,7 +55,11 @@ priv fn block(mut b: Builder, mut flow: Flow, batch: md.Batch, i: u64, mut inlin
             flow.marker = b.at()
         },
         .EndItem => (),
-        .EndList { count, .. } => for _ in 0..count { let _ = flow.lists.try_pop() },
+        .EndList { count, .. } => {
+            for _ in 0..count { let _ = flow.lists.try_pop() }
+            // An empty last item leaves its line to nothing that comes after the list.
+            flow.marker = -1
+        },
         .Heading { level, text } => {
             start(mut b, flow, false)
             b.begin(SPAN_HEADING, level.to_i32())

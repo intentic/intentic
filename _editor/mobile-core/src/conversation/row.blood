@@ -189,7 +189,7 @@ priv fn answer(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     }
     if has_words(row.text) {
         b.block(false)
-        b.markdown(row.text)
+        if c.settled is .Some(settled) { b.markdown_after(settled, row.text) } else { b.markdown(row.text) }
     }
     if row.placed == .Some(true) {
         b.block(false)

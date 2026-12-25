@@ -1,6 +1,9 @@
 package dev.intentic.app.conversation
 
 import android.annotation.SuppressLint
+import android.graphics.Canvas
+import android.graphics.RenderNode
+import android.os.Build
 import android.os.Process
 import android.os.Trace
 import android.text.Layout
@@ -31,7 +34,8 @@ interface RowSource {
 /**
  * A run of a row's text laid out as one: most of a row is one piece wrapped at the list's width, but a code block, a
  * tool's output and a table are pieces of their own, laid out unwrapped ([wide]) and scrolled sideways (RowView).
- * [start] and [end] are offsets into the row's text, which the layout's own offsets are too.
+ * [start] and [end] are offsets into the row's text, which the layout's own offsets are too. A row still being written is
+ * cut into more of them (see [Growth]), so that what it already says is laid out and drawn once.
  */
 class Piece(
     val layout: StaticLayout,
@@ -47,11 +51,49 @@ class Piece(
     val pad: Int = 0,
     val inset: Int = 0,
     val wash: Int = 0,
+    /** Cut after a newline: the empty line a layout ends with there is the next piece's first, and is left to it. */
+    val cut: Boolean = false,
 ) {
-    val bottom: Int get() = top + layout.height
+    private val height: Int = if (cut) layout.getLineTop(layout.lineCount - 1) else layout.height
+
+    val bottom: Int get() = top + height
 
     /** Where the next piece starts. */
     val next: Int get() = bottom + pad
+
+    /** Kept from the version of the row before this one: it will most likely be drawn again as it is. Main thread only. */
+    var settled = false
+
+    private var drawing: RenderNode? = null
+
+    /** Draws the text where [canvas] stands; a [settled] piece's is recorded once and only placed from then on. */
+    fun draw(canvas: Canvas) {
+        if (settled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated) {
+            val kept = drawing ?: RenderNode("piece").also { drawing = it }
+            if (!kept.hasDisplayList()) {
+                // Unclipped, as the text is without it: an italic's overhang draws past its line.
+                kept.setClipToBounds(false)
+                kept.setPosition(0, 0, layout.width, height)
+                try {
+                    lines(kept.beginRecording())
+                } finally {
+                    kept.endRecording()
+                }
+            }
+            canvas.drawRenderNode(kept)
+        } else {
+            lines(canvas)
+        }
+    }
+
+    private fun lines(canvas: Canvas) {
+        if (!cut) return layout.draw(canvas)
+        // The empty line left to the next piece would draw a quote's bar a second time.
+        canvas.save()
+        canvas.clipRect(-layout.width, -height, 2 * layout.width, height)
+        layout.draw(canvas)
+        canvas.restore()
+    }
 }
 
 /** One row ready to draw: styled, broken into lines at the list's width, and its card's buttons' needs read. */
@@ -72,6 +114,8 @@ class Built(
     val day: String? = null,
     /** Where a prompt's own words are in [text], without its files, notes and clock; null for any other row. */
     val said: IntRange? = null,
+    /** What it was styled with, kept while it grows for its next version to compare with. */
+    val marks: List<Mark>? = null,
 )
 
 /**
@@ -112,17 +156,20 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
     /** The row's current layout, built on the caller's thread when no worker has made it yet. */
     fun get(index: Int): Built = latest(index)?.takeIf { current(index) } ?: build(index)
 
-    /** Builds the row on the caller's thread and keeps it. */
-    fun build(index: Int): Built {
+    /**
+     * Builds the row on the caller's thread and keeps it. One that is [growing], as an answer being written does, keeps
+     * what it has in common with its version before, so a long answer's next words cost what a short one's do.
+     */
+    fun build(index: Int, growing: Boolean = false): Built {
         Trace.beginSection("row.build")
         try {
-            return make(index)
+            return make(index, growing)
         } finally {
             Trace.endSection()
         }
     }
 
-    private fun make(index: Int): Built {
+    private fun make(index: Int, growing: Boolean): Built {
         val set = slots
         val version = if (index in 0 until set.size) set.versions[index] else -1
         val out = arrayOfNulls<String>(1)
@@ -139,11 +186,14 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         val marks = if (spans == null) emptyList() else marksOf(spans, 1, text.length, look.inks)
         val styled = styled(text, marks, look)
         val user = kind == Spans.VIEW_USER
+        val grows = growing && !user && spans != null && index in 0 until set.size
         val available = (if (user) (width * USER_SHARE).toInt() - 2 * look.dp(BUBBLE_PADDING) else width - 2 * inset(kind)).coerceAtLeast(1)
         val paint = look.paintFor(kind)
         val pieces = if (kind == Spans.VIEW_HIDDEN) NO_PIECES else {
             if (spans != null) pushEnds(styled, marks, paint, available)
-            lay(styled, if (spans == null || user) null else spans, paint, available, if (kind == Spans.VIEW_NOTICE) noticeSpacing else bodySpacing)
+            val before = if (grows) set.built[index]?.takeIf { it.kind == kind && it.marks != null } else null
+            val kept = before?.let { Kept(it.pieces, Growth.sameUntil(it.text.toString(), it.marks.orEmpty(), text, marks)) }
+            lay(styled, if (spans == null || user) null else spans, paint, available, if (kind == Spans.VIEW_NOTICE) noticeSpacing else bodySpacing, grows, kept)
         }
         var widest = 0f
         if (user) {
@@ -158,7 +208,7 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         // The first row's date is news only when it is not today's; between two rows it always is.
         val opens = spans?.let { spanOf(it, Spans.DAY) }?.let { spans[it + 3] }?.takeIf { index > 0 || it != look.today() }
         val said = spans?.let { spanOf(it, Spans.SAID) }?.let { spans[it].coerceIn(0, text.length) until spans[it + 1].coerceIn(0, text.length) }
-        val row = Built(if (spans == null) -1 else version, kind, styled, pieces, height, ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said)
+        val row = Built(if (spans == null) -1 else version, kind, styled, pieces, height, ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said, if (grows) marks else null)
         if (spans != null && index in 0 until set.size && (set.built[index]?.version ?: -1) <= version) {
             set.built.set(index, row)
         }
@@ -168,35 +218,63 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
     /**
      * The row's pieces: the text wrapped at [available], except the lines a code block, an output or a table covers,
      * each run of which is laid out at its widest line instead. Without such spans (or for a prompt, [spans] null) the
-     * row is one piece, as before.
+     * row is one piece, as before. One that [grows] is also cut between its paragraphs, and takes the pieces its next
+     * version leaves as they were from [kept].
      */
-    private fun lay(text: Spannable, spans: IntArray?, paint: TextPaint, available: Int, spacing: Float): Array<Piece> {
+    private fun lay(text: Spannable, spans: IntArray?, paint: TextPaint, available: Int, spacing: Float, grows: Boolean, kept: Kept?): Array<Piece> {
         val wide = if (spans == null) null else wideRuns(text, spans)
-        if (wide == null) return arrayOf(Piece(layout(text, 0, text.length, paint, available, spacing), 0, 0, text.length, wide = false, code = false))
-        val pieces = ArrayList<Piece>(wide.size / 2 + 1)
+        if (wide == null && !grows) return arrayOf(Piece(layout(text, 0, text.length, paint, available, spacing), 0, 0, text.length, wide = false, code = false))
+        val runs = wide ?: NO_PRESSES
+        val pieces = ArrayList<Piece>(runs.size / 2 + 1)
         var at = 0
         var top = 0
-        fun add(start: Int, end: Int, isWide: Boolean, code: Boolean = false, wash: Int = 0) {
+        fun add(start: Int, end: Int, isWide: Boolean, code: Boolean = false, wash: Int = 0, cut: Boolean = false) {
             val pad = if (code) look.dp(CODE_PAD) else 0
+            kept?.piece(pieces.size, start, end, isWide, code, wash, cut, top + pad)?.let {
+                it.settled = true
+                top = it.next
+                pieces.add(it)
+                return
+            }
             val inset = if (code) look.dp(CODE_INSET) else 0
             val indent = if (isWide) indentAt(text, start) else 0
             val width = if (!isWide) available else maxOf(available - inset, ceil(Layout.getDesiredWidth(text, start, end, paint)).toInt() + indent + look.dp(WIDE_END))
-            val piece = Piece(layout(text, start, end, paint, width, spacing), top + pad, start, end, isWide, code, indent, pad, inset, wash)
+            val piece = Piece(layout(text, start, end, paint, width, spacing), top + pad, start, end, isWide, code, indent, pad, inset, wash, cut)
             top = piece.next
             pieces.add(piece)
         }
+        fun prose(from: Int, until: Int) {
+            var start = from
+            while (grows) {
+                val end = Growth.cutAfter(text, start, until)
+                if (end == until) break
+                add(start, end, isWide = false, cut = true)
+                start = end
+            }
+            add(start, until, isWide = false)
+        }
         var run = 0
-        while (run < wide.size) {
-            val start = wide[run]
-            val end = wide[run + 1]
+        while (run < runs.size) {
+            val start = runs[run]
+            val end = runs[run + 1]
             // The newline before a run and the one after it end the lines around it: no piece draws them.
-            if (start > at) add(at, start - 1, isWide = false)
-            add(start, end, isWide = true, code = wide[run + 2] == 1, wash = wide[run + 3])
+            if (start > at) prose(at, start - 1)
+            add(start, end, isWide = true, code = runs[run + 2] == 1, wash = runs[run + 3])
             at = end + 1
             run += 4
         }
-        if (at < text.length) add(at, text.length, isWide = false)
+        if (at < text.length || pieces.isEmpty()) prose(at, text.length)
         return pieces.toTypedArray()
+    }
+
+    /** The pieces of a row's version before, of which those over text that reads the [same] up to there still stand. */
+    private class Kept(private val pieces: Array<Piece>, private val same: Int) {
+        fun piece(at: Int, start: Int, end: Int, wide: Boolean, code: Boolean, wash: Int, cut: Boolean, top: Int): Piece? =
+            pieces.getOrNull(at)?.takeIf {
+                it.start == start && it.end == end && it.wide == wide && it.code == code && it.wash == wash && it.cut == cut && it.top == top &&
+                    // A piece not cut after its newline ends before one, which has to be there still.
+                    (if (cut) end <= same else end < same)
+            }
     }
 
     /**

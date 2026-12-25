@@ -15,6 +15,7 @@ use syntect::parsing::SyntaxSet;
 
 #[rustfmt::skip]
 pub mod catalog;
+pub mod settled;
 pub mod words;
 
 // The span kinds. The app's `Spans.kt` holds the same numbers; change both together.
@@ -659,6 +660,8 @@ impl Builder {
                 }
                 Event::End(TagEnd::List(_)) => {
                     lists.pop();
+                    // An empty last item leaves its line to nothing that comes after the list.
+                    marker = usize::MAX;
                 }
                 Event::Start(Tag::Item) => {
                     builder.block(true);
