@@ -1,3 +1,4 @@
+import { releaseOf } from "@intentic/sandbox-contract/models/model-order";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 
 // Reading an endpoint's config, the pure half shared by the model catalog, the translator reconciler, and turn
@@ -56,3 +57,52 @@ export const endpointHeaders = (config: EndpointConfig): Record<string, string> 
     ...endpointAuthHeaders(config),
     ...parseHeaders(config.headers),
 });
+
+/**
+ * Wire traits an Anthropic Messages client cannot guess for a custom-configured Claude model, read from its id:
+ * - Claude 4.6+ / 5.x take adaptive thinking (`thinking: { type: "adaptive" }` + `output_config.effort`), and 4.7+ / 5.x
+ *   reject legacy `thinking: { type: "enabled" }` and `temperature` outright.
+ * - Claude 4.5 and older only take legacy budget-based thinking (`thinking: { type: "enabled", budget_tokens }`).
+ */
+export interface ClaudeAnthropicTraits {
+    readonly adaptive: boolean;
+    readonly noTemperature: boolean;
+    readonly extraEfforts: readonly ("xhigh" | "max")[];
+}
+
+// Strip a gateway/region prefix (`anthropic/…`, `us.anthropic.…`) and trailing qualifiers (`[1m]`, `@date`, `:0`).
+const claudeModelId = (id: string): string | undefined => {
+    const tail = (id.split("/").at(-1) ?? id).toLowerCase().replace(/^(?:(?:us|eu|ap|global)\.)?anthropic\./, "");
+    const bare = tail.replace(/(?:\[[^\]]*\]|@.*|:.*)$/, "");
+    return bare.startsWith("claude-") ? bare : undefined;
+};
+
+const versionAtOrPast = (version: readonly number[], floor: readonly number[]): boolean => {
+    for (let index = 0; index < Math.max(version.length, floor.length); index += 1) {
+        const diff = (version[index] ?? 0) - (floor[index] ?? 0);
+        if (diff !== 0) {
+            return diff > 0;
+        }
+    }
+    return true;
+};
+
+const ADAPTIVE_MIN_VERSION = [4, 6] as const;
+const MODERN_CLAUDE_MIN_VERSION = [4, 7] as const;
+
+/** Wire traits for a Claude model id on Anthropic Messages, or undefined for any non-Claude model. */
+export const claudeAnthropicTraits = (id: string): ClaudeAnthropicTraits | undefined => {
+    const bare = claudeModelId(id);
+    if (bare === undefined) {
+        return undefined;
+    }
+    const { version } = releaseOf(bare);
+    // Unversioned Claude ids (aliases and named previews like claude-mythos-preview) are current adaptive models.
+    if (version.length === 0 || versionAtOrPast(version, MODERN_CLAUDE_MIN_VERSION)) {
+        return { adaptive: true, noTemperature: true, extraEfforts: ["xhigh", "max"] };
+    }
+    if (versionAtOrPast(version, ADAPTIVE_MIN_VERSION)) {
+        return { adaptive: true, noTemperature: false, extraEfforts: ["max"] };
+    }
+    return { adaptive: false, noTemperature: false, extraEfforts: [] };
+};

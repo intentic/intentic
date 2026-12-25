@@ -133,12 +133,49 @@ test("a lean model with no published window is measured against the smallest one
     expect(modelOf(turnOf({ kind: "ollama" }, undefined, { row: { id: "q", label: "Q" } })).model?.contextWindow).toBe(LEAN_MINIMUM_WINDOW);
 });
 
-test("a hosted Claude model with no published window keeps Pi's default window and is told it reasons", () => {
+test("a hosted Claude model keeps Pi's default window, reasons, and declares adaptive thinking for 4.6+ / 5.x", () => {
     const config = { baseUrl: "https://api.anthropic.com", protocol: "anthropic", apiKey: "sk-1" } as const;
-    const { model } = modelOf(turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-5-5", label: "Opus" } }));
-    expect(model).not.toHaveProperty("contextWindow");
-    expect(model).not.toHaveProperty("maxTokens");
-    expect(model?.reasoning).toBe(true);
+    const opus56 = modelOf(turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-5-6", label: "Claude Opus 5.6" } })).model;
+    expect(opus56).not.toHaveProperty("contextWindow");
+    expect(opus56).not.toHaveProperty("maxTokens");
+    expect(opus56).toMatchObject({
+        reasoning: true,
+        thinkingLevelMap: { xhigh: "xhigh", max: "max" },
+        compat: { forceAdaptiveThinking: true, supportsTemperature: false },
+    });
+
+    const opus46 = modelOf(turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-4-6", label: "Claude Opus 4.6" } })).model;
+    expect(opus46).toMatchObject({
+        reasoning: true,
+        thinkingLevelMap: { max: "max" },
+        compat: { forceAdaptiveThinking: true },
+    });
+    expect(opus46?.compat).not.toHaveProperty("supportsTemperature");
+
+    // 4.5 and older only support budget-based thinking, never adaptive.
+    const opus45 = modelOf(turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-4-5-20251101", label: "Claude Opus 4.5" } })).model;
+    expect(opus45?.reasoning).toBe(true);
+    expect(opus45?.compat).toEqual({});
+    expect(opus45).not.toHaveProperty("thinkingLevelMap");
+
+    // Explicit reasoning settings override the defaults on Messages too.
+    const off = modelOf(turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-5-6", label: "Opus", reasoning: inherit({ thinking: false }) } })).model;
+    expect(off?.reasoning).toBe(false);
+    expect(off?.compat).toEqual({ supportsTemperature: false });
+    expect(off).not.toHaveProperty("thinkingLevelMap");
+
+    const omitted = modelOf(turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-5-6", label: "Opus", reasoning: { mode: "omit" } } })).model;
+    expect(omitted?.reasoning).toBe(false);
+    expect(omitted?.compat).toEqual({ supportsTemperature: false });
+
+    const narrowed = modelOf(
+        turnOf({ kind: "hosted" }, undefined, { config, row: { id: "claude-opus-5-6", label: "Opus", reasoning: inherit({ allowedEfforts: ["low", "high"] }) } }),
+    ).model;
+    expect(narrowed).toMatchObject({
+        reasoning: true,
+        thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: null },
+        compat: { forceAdaptiveThinking: true, supportsTemperature: false },
+    });
 });
 
 // A fetch that answers /props with `body`, or refuses when none is given; records what it was asked.

@@ -53,8 +53,8 @@ interface EndpointState {
 
 // What a verdict was made against: the server and how it is asked. Not the key or headers, which reach no verdict (a
 // refused key keeps none) and which nothing should copy into a file beside the catalog. The probe's own version too, so a
-// change to the test request drops the verdicts the old one reached.
-const SMOKE_VERSION = 2;
+// change to the test request or its error classification drops the verdicts the old one reached.
+const SMOKE_VERSION = 3;
 const basisOf = (config: EndpointConfig): string =>
     JSON.stringify([config.protocol, versionedBase(config.baseUrl), config.reasoning ?? "", SMOKE_VERSION]);
 

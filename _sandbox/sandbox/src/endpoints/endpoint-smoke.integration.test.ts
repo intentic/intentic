@@ -88,10 +88,20 @@ test("a server refusing the request with tools fails with the message from its e
     expect(await smokeTestToolCalls(local, qwen, { fetchImpl: vllm.fetchImpl })).toMatchObject({ kind: "failed", reason: expect.stringContaining("--enable-auto-tool-choice") });
 });
 
-test("a server that is busy, down, refuses the key or never answers says nothing about the model", async () => {
-    for (const status of [503, 429, 401]) {
+test("a server that is busy, down, refuses the key, hits a billing/usage limit or never answers says nothing about the model", async () => {
+    for (const status of [503, 529, 429, 402, 401]) {
         const outcome = await smokeTestToolCalls(local, qwen, { fetchImpl: serverAnswering(status, { error: "loading model" }).fetchImpl });
         expect(outcome).toEqual({ kind: "unreachable", reason: `HTTP ${status}: loading model` });
+    }
+    // Account spend limits and low-credit refusals often arrive as HTTP 400 (Anthropic's Messages API); never a verdict on tool calling.
+    for (const message of [
+        "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.",
+        "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+    ]) {
+        const outcome = await smokeTestToolCalls(local, qwen, {
+            fetchImpl: serverAnswering(400, { type: "error", error: { type: "invalid_request_error", message } }).fetchImpl,
+        });
+        expect(outcome, message).toEqual({ kind: "unreachable", reason: `HTTP 400: ${oneLine(message, 120)}` });
     }
     const refusal = await refusedFetchError();
     const refused = fakeFetch(async () => {
@@ -150,4 +160,11 @@ test("an Anthropic-protocol endpoint is asked on the Messages API, and its tool_
     });
     // Newer Claude models refuse a temperature, so the Messages test never sends one.
     expect(prose.sent[0]?.body).not.toHaveProperty("temperature");
+
+    // Adaptive Claude models (4.6+/5.x) reject thinking.type.enabled and take adaptive + output_config.effort.
+    const adaptive = serverAnswering(200, reply);
+    const opus56: Model = { id: "claude-opus-5-6", label: "Claude Opus 5.6", reasoning: { mode: "inherit", thinking: true, defaultEffort: "high" } };
+    expect(await smokeTestToolCalls(anthropic, opus56, { fetchImpl: adaptive.fetchImpl })).toEqual({ kind: "verified" });
+    expect(adaptive.sent[0]?.body).toMatchObject({ thinking: { type: "adaptive" }, output_config: { effort: "high" } });
+    expect(adaptive.sent[0]?.body).not.toHaveProperty("temperature");
 });

@@ -9,9 +9,10 @@ import { z } from "zod";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { onPath } from "../image/on-path.js";
+import { opt } from "../opt.js";
 import { createPiAgent } from "../runtimes/pi/pi-agent.js";
 import { PI_CORE_TOOLS } from "../runtimes/pi/pi-endpoint-plan.js";
-import { PI_ENDPOINT_PROVIDER, piEndpointFiles } from "../runtimes/pi/pi-endpoint.js";
+import { PI_ENDPOINT_PROVIDER, type PiEndpointTurn, piEndpointFiles } from "../runtimes/pi/pi-endpoint.js";
 import { piSpawner } from "../runtimes/pi/pi-rpc.js";
 import { rootExecution } from "../workload/agent-execution.testing.js";
 
@@ -30,14 +31,20 @@ const cards = parkedCards(memoryFleet().conversations);
 
 let model: FakeModel | undefined;
 
-const runTurn = async (marker: string, cwd: string): Promise<{ readonly events: readonly AgentEvent[]; readonly requests: readonly ResponsesRequest[] }> => {
-    const agentDir = piEndpointFiles({
+const runTurn = async (
+    marker: string,
+    cwd: string,
+    overrides?: { readonly turn?: Partial<PiEndpointTurn>; readonly effort?: string },
+): Promise<{ readonly events: readonly AgentEvent[]; readonly requests: readonly ResponsesRequest[] }> => {
+    const turn: PiEndpointTurn = {
         config: { baseUrl: model!.baseUrl, protocol: "openai", apiKey: KEY },
         row: { id: MODEL_ID, label: "Qwen 3.5 9B", contextWindow: 32_768 },
         server: { kind: "ollama" },
         profile: "lean",
         timeouts: "local",
-    });
+        ...overrides?.turn,
+    };
+    const agentDir = piEndpointFiles(turn);
     const controller = new AbortController();
     const lease = rootExecution({ localCwd: cwd });
     const events: AgentEvent[] = [];
@@ -47,14 +54,21 @@ const runTurn = async (marker: string, cwd: string): Promise<{ readonly events: 
             { command: "pi" },
             {
                 execution: lease.context,
-                spec: { prompt: `${marker}: do the thing`, cwd, systemPrompt: SYSTEM, conversationId: marker, timeouts: "local" },
+                spec: {
+                    prompt: `${marker}: do the thing`,
+                    cwd,
+                    systemPrompt: SYSTEM,
+                    conversationId: marker,
+                    timeouts: "local",
+                    ...opt("effort", overrides?.effort),
+                },
                 policy: {},
                 tools: {},
                 credential: { kind: "container" },
                 hooks: { cards },
                 signal: controller.signal,
             },
-            { outputRepair: "full", endpoint: { agentDir, model: { provider: PI_ENDPOINT_PROVIDER, id: MODEL_ID }, tools: PI_CORE_TOOLS } },
+            { outputRepair: "full", endpoint: { agentDir, model: { provider: PI_ENDPOINT_PROVIDER, id: turn.row.id }, tools: PI_CORE_TOOLS } },
         )) {
             events.push(event);
         }
@@ -80,6 +94,9 @@ const answer = (request: ResponsesRequest): ScriptedStep | undefined => {
     const asked = JSON.stringify(request);
     if (asked.includes("MARKER-WRITE")) {
         return asked.includes("Successfully wrote") || asked.includes("toolResult") || asked.includes('"role":"tool"') ? { text: "written" } : { call: { name: "write", args: { path: "out.txt", content: "from pi" } } };
+    }
+    if (asked.includes("MARKER-ADAPTIVE")) {
+        return { text: "adaptive ok" };
     }
     return asked.includes("MARKER-PLAIN") ? { text: "the answer is 42" } : undefined;
 };
@@ -124,5 +141,28 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         expect(errorsIn(events)).toEqual([]);
         expect(await readFile(join(cwd, "out.txt"), "utf8")).toBe("from pi");
         expect(proseIn(events)).toContain("written");
+    });
+
+    test("an Anthropic-protocol endpoint running Claude 5.6 sends adaptive thinking and output_config.effort, never thinking.type.enabled", async () => {
+        const cwd = await mkdtemp(join(tmpdir(), "pi-endpoint-wire-"));
+        const { events, requests } = await runTurn("MARKER-ADAPTIVE", cwd, {
+            effort: "xhigh",
+            turn: {
+                config: { baseUrl: model!.baseUrl, protocol: "anthropic", apiKey: KEY },
+                row: { id: "claude-opus-5-6", label: "Claude Opus 5.6" },
+                server: { kind: "hosted" },
+                profile: "standard",
+                timeouts: undefined,
+            },
+        });
+        expect(errorsIn(events)).toEqual([]);
+        expect(proseIn(events)).toContain("adaptive ok");
+        const [first] = requests;
+        expect(first).toMatchObject({
+            model: "claude-opus-5-6",
+            thinking: { type: "adaptive" },
+            output_config: { effort: "xhigh" },
+        });
+        expect(first).not.toHaveProperty("temperature");
     });
 });

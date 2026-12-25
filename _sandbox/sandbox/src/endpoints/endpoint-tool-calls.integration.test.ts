@@ -199,3 +199,32 @@ test("a hosted model that failed carries the verdict a turn resolves to Lean", a
     expect(row?.toolCalls).toBe("failed");
     expect(explainHarnessProfile({ endpoint: { baseUrl: hosted.baseUrl }, toolCalls: row?.toolCalls })).toEqual({ profile: "lean", reason: "tool-calls-failed" });
 });
+
+test("an HTTP 400 API usage limit holds off after one request and never marks models failed or demotes them to Lean", async () => {
+    const asked: string[] = [];
+    const fetchImpl: typeof fetch = Object.assign(
+        async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+            asked.push(String(JSON.parse(String(init?.body)).model));
+            return new Response(
+                JSON.stringify({
+                    type: "error",
+                    error: { type: "invalid_request_error", message: "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC." },
+                }),
+                { status: 400, headers: { "content-type": "application/json" } },
+            );
+        },
+        { preconnect: () => undefined },
+    );
+    const service = createEndpointToolCalls(await mkdtemp(join(tmpdir(), "tool-calls-")), { fetchImpl });
+    const anthropic: EndpointConfig = { baseUrl: "https://api.anthropic.com", protocol: "anthropic", apiKey: "test-key" };
+    const catalog = service.watch(listing({ current: rowsOf("claude-opus-5-6", "claude-sonnet-5-6") }));
+    await catalog.models("anthropic", anthropic);
+    await service.idle("anthropic");
+    expect(asked).toEqual(["claude-opus-5-6"]);
+    const after = await catalog.models("anthropic", anthropic);
+    expect(after.models.every((row) => row.toolCalls === undefined)).toBe(true);
+    expect(explainHarnessProfile({ endpoint: { baseUrl: anthropic.baseUrl }, toolCalls: after.models[0]?.toolCalls })).toEqual({
+        profile: "standard",
+        reason: "endpoint",
+    });
+});

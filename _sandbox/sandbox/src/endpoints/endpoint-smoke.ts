@@ -6,8 +6,17 @@ import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabili
 import { type ResolvedReasoning, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
+import {
+    isAdminGrantedAllowanceText,
+    isAuthFailureText,
+    isKeyRefusalText,
+    isOrgDisabledText,
+    isPlanExpiredText,
+    isRateLimited,
+    isVerificationAskText,
+} from "../engines/failure-sentences.js";
 import { opt } from "../opt.js";
-import { endpointHeaders, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { claudeAnthropicTraits, endpointHeaders, unversionedBase, versionedBase } from "./endpoint-config.js";
 
 // Whether one endpoint model can call a tool, asked the only way that answers it: one chat request carrying one trivial
 // tool and a question only that tool can answer. A local model can fail at three layers no listing reveals (a chat
@@ -42,11 +51,27 @@ export const REMOTE_SMOKE_TIMEOUT_MS = 60_000;
 // Long enough to show what the model wrote instead, short enough to sit on one row.
 const SNIPPET_CHARS = 120;
 
-// Statuses that are about the server's moment, not the model: try again later rather than mark it. 401/403 are the key,
-// which every turn would hit too and which a corrected key fixes. Every other status is the server's answer to a request
-// with tools (vLLM's 400 without --enable-auto-tool-choice, Ollama's 400 "does not support tools", OpenRouter's 404 "No
-// endpoints found that support tool use", llama.cpp's 500 on a template that cannot render them), which is the verdict.
-const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 425, 429, 502, 503, 504]);
+// Statuses that are about the server's or account's moment, not the model: try again later rather than mark it. 401/402/403
+// are the key or billing, which every turn would hit too and which a corrected or topped-up key fixes; 529 is Anthropic's
+// overloaded status. Every other status (unless its body names an account/billing/usage-limit refusal, below) is the server's
+// answer to a request with tools (vLLM's 400 without --enable-auto-tool-choice, Ollama's 400 "does not support tools",
+// OpenRouter's 404 "No endpoints found that support tool use", llama.cpp's 500 on a template that cannot render them), which
+// is the verdict.
+const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([401, 402, 403, 408, 425, 429, 502, 503, 504, 529]);
+
+// Account, key, billing, usage-limit and rate-limit refusals also arrive as HTTP 400 (Anthropic's "You have reached your
+// specified API usage limits…" and "Your credit balance is too low…"): none of them say anything about whether the model can
+// call tools, so they must not stamp the model failed (which demotes every chat on it to Lean/Pi) or burn through the rest of
+// the catalog.
+const isUnreachableError = (status: number, message: string): boolean =>
+    TRANSIENT_STATUSES.has(status) ||
+    isKeyRefusalText(message) ||
+    isRateLimited(message) ||
+    isAuthFailureText(message) ||
+    isOrgDisabledText(message) ||
+    isPlanExpiredText(message) ||
+    isVerificationAskText(message) ||
+    isAdminGrantedAllowanceText(message);
 
 // What a model writes when its template or server leaves the call as text: Hermes/Qwen `<tool_call>`, Mistral
 // `[TOOL_CALLS]`, Llama's `<|python_tag|>` and `<function=…>`, DeepSeek's `<｜tool▁call▁begin｜>`, Gemma's
@@ -187,8 +212,9 @@ const openAiRequest = (model: Model) => ({
 });
 
 // No temperature: newer Claude models refuse the field outright ("`temperature` is deprecated for this model"), which
-// would fail the test on a model that calls tools fine. Thinking needs max_tokens above its budget, so a profile that
-// turns it on widens the cap.
+// would fail the test on a model that calls tools fine. Adaptive Claude models (4.6+/5.x) also reject
+// `thinking: { type: "enabled" }` and take `type: "adaptive"` with `output_config.effort`; older and non-Claude Messages
+// models take `type: "enabled"` with a budget below `max_tokens`.
 const anthropicRequest = (model: Model) => {
     const profile = model.reasoning;
     const base = {
@@ -197,6 +223,15 @@ const anthropicRequest = (model: Model) => {
         tools: [{ name: SMOKE_TOOL, description: SMOKE_DESCRIPTION, input_schema: SMOKE_PARAMETERS }],
     };
     if (profile?.thinking === true) {
+        if (claudeAnthropicTraits(model.id)?.adaptive === true) {
+            const effort = effortOf(profile);
+            return {
+                ...base,
+                max_tokens: ANTHROPIC_MIN_BUDGET + SMOKE_MAX_TOKENS,
+                thinking: { type: "adaptive" },
+                ...opt("output_config", effort === undefined ? undefined : { effort }),
+            };
+        }
         const budget = profile.budgetTokens ?? ANTHROPIC_MIN_BUDGET;
         return { ...base, max_tokens: budget + SMOKE_MAX_TOKENS, thinking: { type: "enabled", budget_tokens: budget } };
     }
@@ -247,8 +282,9 @@ export const smokeTestToolCalls = async (config: EndpointConfig, model: Model, o
         };
     }
     if (!response.ok) {
-        const reason = `HTTP ${response.status}: ${snippet(parseJsonWith(text, ErrorMessageSchema) ?? text) || response.statusText}`;
-        return TRANSIENT_STATUSES.has(response.status) ? { kind: "unreachable", reason } : { kind: "failed", reason };
+        const message = parseJsonWith(text, ErrorMessageSchema) ?? text;
+        const reason = `HTTP ${response.status}: ${snippet(message) || response.statusText}`;
+        return isUnreachableError(response.status, message) ? { kind: "unreachable", reason } : { kind: "failed", reason };
     }
     const reply = parseJsonWith(text, anthropic ? AnthropicReplySchema : OpenAiReplySchema);
     return reply === undefined ? { kind: "failed", reason: `answered with something other than a chat reply: ${snippet(text)}` } : replyVerdict(reply);

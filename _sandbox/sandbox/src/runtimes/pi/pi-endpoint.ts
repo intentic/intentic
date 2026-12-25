@@ -4,7 +4,7 @@ import { type ResolvedReasoning, type TemplateArgs, templateArgsToSend } from "@
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
 import { LOCAL_FIRST_TOKEN_MS } from "../../agent/run/decide/turn-timeouts.js";
-import { endpointHeaders, parseHeaders, unversionedBase, versionedBase } from "../../endpoints/endpoint-config.js";
+import { claudeAnthropicTraits, endpointHeaders, parseHeaders, unversionedBase, versionedBase } from "../../endpoints/endpoint-config.js";
 import { opt } from "../../opt.js";
 
 /* A TURN'S PI, STRAIGHT AT THE ENDPOINT (2026-12-05).
@@ -125,6 +125,31 @@ const levelsOf = (efforts: readonly string[], format: ReturnType<typeof thinking
     return format === "qwen-chat-template" ? TEMPLATE_THINKING_LEVELS : undefined;
 };
 
+type ChatTemplateKwarg = z.infer<typeof ScalarKwargsSchema>[string] | { readonly $var: "thinking.enabled" };
+
+interface PiCompat {
+    readonly supportsDeveloperRole?: boolean;
+    readonly supportsReasoningEffort?: boolean;
+    readonly supportsStore?: boolean;
+    readonly maxTokensField?: "max_tokens";
+    readonly supportsUsageInStreaming?: boolean;
+    readonly supportsStrictMode?: boolean;
+    readonly thinkingFormat?: "chat-template" | "qwen-chat-template";
+    readonly chatTemplateKwargs?: Readonly<Record<string, ChatTemplateKwarg>>;
+    readonly supportsLongCacheRetention?: boolean;
+    readonly supportsEagerToolInputStreaming?: boolean;
+    readonly supportsCacheControlOnTools?: boolean;
+    readonly forceAdaptiveThinking?: boolean;
+    readonly supportsTemperature?: boolean;
+}
+
+interface PiReasoningFields {
+    readonly reasoning: boolean;
+    readonly thinkingLevelMap?: Record<string, string | null>;
+    readonly samplingParams?: { readonly chat_template_kwargs: TemplateArgs };
+    readonly compat: PiCompat;
+}
+
 // The model's reasoning fields from the endpoint's declared profile (endpoint-reasoning.ts), through Pi's compat:
 // - `omit` sends no effort: no `reasoning_effort`, whatever Pi's thinking level.
 // - `allowedEfforts` sends those as `reasoning_effort`, every other level marked unsupported.
@@ -132,12 +157,12 @@ const levelsOf = (efforts: readonly string[], format: ReturnType<typeof thinking
 //   level still drives a Qwen template's `enable_thinking` where the profile leaves it unsaid.
 // - With nothing declared, a llama.cpp template that takes `enable_thinking` is driven as Pi's llama.cpp provider drives
 //   it, and a hosted model the catalog badges as reasoning is told it reasons; Pi detects the rest from the URL.
-const reasoningFields = (profile: ResolvedReasoning | undefined, server: PiServer, badged: boolean) => {
+const reasoningFields = (profile: ResolvedReasoning | undefined, server: PiServer, badged: boolean): PiReasoningFields => {
     const efforts = effortsOf(profile);
     const route = kwargsRoute(profile, efforts);
     const templated = server.kind === "llamacpp" && server.templateThinking === true;
     const format = thinkingFormatOf(route, templated);
-    const thinkingVar = templated && profile?.thinking === undefined ? { enable_thinking: { $var: "thinking.enabled" } } : undefined;
+    const thinkingVar = templated && profile?.thinking === undefined ? { enable_thinking: { $var: "thinking.enabled" as const } } : undefined;
     return {
         reasoning: efforts.length > 0 || format !== undefined || (profile?.mode !== "omit" && badged),
         ...opt("thinkingLevelMap", levelsOf(efforts, format)),
@@ -151,7 +176,7 @@ const reasoningFields = (profile: ResolvedReasoning | undefined, server: PiServe
 };
 
 // The server's own flags, beneath the reasoning ones.
-const serverCompat = (server: PiServer, protocol: EndpointConfig["protocol"]) => {
+const serverCompat = (server: PiServer, protocol: EndpointConfig["protocol"]): PiCompat => {
     if (server.kind === "hosted") {
         return {};
     }
@@ -168,8 +193,37 @@ const serverCompat = (server: PiServer, protocol: EndpointConfig["protocol"]) =>
 const windowOf = (turn: PiEndpointTurn): number | undefined =>
     turn.row.contextWindow ?? (turn.profile === "lean" && turn.server.kind !== "hosted" ? LEAN_MINIMUM_WINDOW : undefined);
 
-// Every Claude model on a hosted Messages endpoint thinks; nothing badges it, so absent a declared profile it is told so.
-const hostedClaude = (turn: PiEndpointTurn): boolean => turn.server.kind === "hosted" && turn.row.id.startsWith("claude-");
+// Anthropic Messages reasoning and compat flags:
+// - Every Claude model on a hosted Messages endpoint thinks; nothing badges it, so absent a declared profile (or `omit`)
+//   it is told so.
+// - Claude 4.6+ / 5.x models take adaptive thinking (`thinking: { type: "adaptive" }` + `output_config.effort`), and
+//   4.7+ / 5.x reject `thinking: { type: "enabled" }` and `temperature` outright. Because Pi mounts the endpoint under a
+//   custom provider (`intentic`), none of Pi's built-in Anthropic catalog metadata applies unless declared here.
+const anthropicFields = (turn: PiEndpointTurn): PiReasoningFields => {
+    const { row, server } = turn;
+    const profile = row.reasoning;
+    const claude = claudeAnthropicTraits(row.id);
+    const hosted = server.kind === "hosted" && claude !== undefined;
+    const efforts = effortsOf(profile);
+    const reasoning =
+        profile?.thinking ??
+        (profile?.mode === "omit" ? false : efforts.length > 0 || row.badges?.includes("reasoning") === true || hosted);
+    const adaptive = reasoning && claude?.adaptive === true;
+    const thinkingLevelMap =
+        efforts.length > 0
+            ? levelsOf(efforts, undefined)
+            : adaptive && claude.extraEfforts.length > 0
+              ? Object.fromEntries(claude.extraEfforts.map((level) => [level, level]))
+              : undefined;
+    return {
+        reasoning,
+        ...opt("thinkingLevelMap", thinkingLevelMap),
+        compat: {
+            ...opt("forceAdaptiveThinking", adaptive ? true : undefined),
+            ...opt("supportsTemperature", claude?.noTemperature === true ? false : undefined),
+        },
+    };
+};
 
 // The share of the window kept free for the reply, at which Pi compacts (`reserveTokens`): the profile's own trigger
 // (lean compacts at 75%), else a quarter.
@@ -198,10 +252,8 @@ export const piModelsJson = (turn: PiEndpointTurn) => {
     const anthropic = config.protocol === "anthropic";
     const window = windowOf(turn);
     const headers = Object.entries(parseHeaders(config.headers)).map(([name, value]) => [name, piLiteral(value)] as const);
-    const fields = anthropic
-        ? { reasoning: row.reasoning?.thinking ?? (row.badges?.includes("reasoning") === true || hostedClaude(turn)), compat: {} }
-        : reasoningFields(row.reasoning, server, row.badges?.includes("reasoning") === true);
-    const compat = { ...serverCompat(server, config.protocol), ...fields.compat };
+    const fields = anthropic ? anthropicFields(turn) : reasoningFields(row.reasoning, server, row.badges?.includes("reasoning") === true);
+    const compat: PiCompat = { ...serverCompat(server, config.protocol), ...fields.compat };
     return {
         providers: {
             [PI_ENDPOINT_PROVIDER]: {
