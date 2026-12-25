@@ -47,7 +47,7 @@ const unescapeAddress = (value: string): string => {
 };
 
 // The uid EXTERNAL authentication offers, hex-encoded as its ASCII digits.
-export const externalAuthLine = (uid: number): string => `AUTH EXTERNAL ${Buffer.from(String(uid), "ascii").toString("hex")}\r\n`;
+const externalAuthLine = (uid: number): string => `AUTH EXTERNAL ${Buffer.from(String(uid), "ascii").toString("hex")}\r\n`;
 
 const CALL_TIMEOUT_MS = 10_000;
 const CONNECT_TIMEOUT_MS = 5_000;
@@ -321,7 +321,7 @@ export class DBusConnection {
 }
 
 // A match rule for one signal, in D-Bus match-rule syntax.
-export const signalRule = (match: SignalMatch): string =>
+const signalRule = (match: SignalMatch): string =>
     [
         "type='signal'",
         ...(match.interface === undefined ? [] : [`interface='${match.interface}'`]),

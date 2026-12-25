@@ -10,7 +10,7 @@ import type { Runner } from "./run.js";
 
 export const POWERSHELL = "powershell.exe";
 const BOOTSTRAP = "$p = [Console]::In.ReadToEnd() | ConvertFrom-Json; $KeyringInput = $p.input; Invoke-Expression $p.script";
-export const POWERSHELL_ARGS: readonly string[] = ["-NoProfile", "-NonInteractive", "-Command", BOOTSTRAP];
+const POWERSHELL_ARGS: readonly string[] = ["-NoProfile", "-NonInteractive", "-Command", BOOTSTRAP];
 
 // The one line a helper's answer is printed on, found among whatever else PowerShell wrote.
 export const ANSWER_MARK = "intentic-keyring>";

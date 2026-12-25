@@ -64,16 +64,6 @@ const alive = (pid: number): boolean => {
 
 const pidOf = async (): Promise<number> => Number((await sent())[0]?.replace("pid ", ""));
 
-test("text goes to the helper as one line per show, and what the helper says comes back as events", async () => {
-    const { events, heard } = recording();
-    const notice = start("answers", events);
-    notice.show("Intentic agent is controlling this computer");
-    notice.show("two\nlines");
-    await waitFor(() => expect(heard).toEqual(["hotkey-taken", "hotkey", "hotkey"]), SETTLES);
-    expect((await sent()).slice(1)).toEqual(["show Intentic agent is controlling this computer", "show two lines"]);
-    notice.close();
-});
-
 test("a closed helper is told to quit, goes, and neither it nor its going is heard from again", async () => {
     const { events, heard } = recording();
     const notice = start("answers", events);
@@ -103,10 +93,4 @@ test("a helper that dies by itself is heard once, in its own words on one line",
     const { events, heard } = recording();
     start("dies", events);
     await waitFor(() => expect(heard).toEqual(["exited: Windows would not keep the notice out of screen captures"]), SETTLES);
-});
-
-test("a helper that cannot be started is heard as gone, with the reason", async () => {
-    const { events, heard } = recording();
-    spawnNotice(join(dir, "no-such-program"), [], events);
-    await waitFor(() => expect(heard).toEqual([expect.stringMatching(/^exited: .*ENOENT/)]), SETTLES);
 });

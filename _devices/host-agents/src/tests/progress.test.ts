@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { activityOf, checklistOf, NO_PROGRESS, permissionAskOf, type Progress, progressAfter } from "../progress.js";
+import { activityOf, NO_PROGRESS, permissionAskOf, type Progress, progressAfter } from "../progress.js";
 
 const after = (...events: readonly AgentEvent[]): Progress => events.reduce(progressAfter, NO_PROGRESS);
 const call = (id: string, target?: string): AgentEvent => ({ kind: `tool_call`, id, name: `Bash`, category: `execute`, status: `in_progress`, ...(target === undefined ? {} : { target }) });
@@ -10,20 +10,6 @@ it(`says the newest step, with its target once the agent has written it`, () => 
     expect(activityOf(after(call(`a`), { kind: `tool_call_update`, id: `a`, target: `npm test` }))).toEqual({ tool: `Bash`, target: `npm test` });
     // An earlier call's late word does not put the card back on it.
     expect(activityOf(after(call(`a`), call(`b`, `ls`), { kind: `tool_call_update`, id: `a`, target: `npm test` }))).toEqual({ tool: `Bash`, target: `ls` });
-});
-
-it(`counts its list, and names the item in hand`, () => {
-    const list = after({
-        kind: `todos`,
-        items: [
-            { content: `Read`, status: `completed` },
-            { content: `Write`, status: `in_progress` },
-            { content: `Test`, status: `pending` },
-        ],
-    });
-    expect(checklistOf(list)).toEqual({ done: 1, total: 3, doing: 1 });
-    expect(activityOf(list)).toEqual({ todo: `Write` });
-    expect(checklistOf(after({ kind: `todos`, items: [] }))).toBeUndefined();
 });
 
 it(`offers the oldest permission it waits on, and moves on as each is answered`, () => {

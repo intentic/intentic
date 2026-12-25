@@ -19,7 +19,7 @@ const root = repoRoot(import.meta.url);
 const BUILT = join(root, `_hosts/ic/dist-bin/ic-linux-amd64`);
 const BUILDER = join(root, `_tools/scripts/build/build-ic.sh`);
 
-export type IcBinary = { readonly path: string } | { readonly standDown: string };
+type IcBinary = { readonly path: string } | { readonly standDown: string };
 
 const executable = async (path: string): Promise<boolean> => {
     try {

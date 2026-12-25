@@ -29,7 +29,6 @@ export function lineWords(line: string): string[];
 export function commandWords(argv: readonly string[], root?: string): string | undefined;
 export function checkoutOf(cwd: string): Checkout | undefined;
 export function commandSignature(options: { readonly rule: string; readonly command: readonly string[]; readonly cwd?: string }): CommandSignature | undefined;
-export function queuedCommand(argv: readonly string[]): string[] | undefined;
 export function startTicksOf(stat: string): number | undefined;
 export function queuedSignature(
     pid: number,

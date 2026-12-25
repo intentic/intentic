@@ -2,6 +2,7 @@
 import { basename, dirname, resolve } from "node:path";
 import { failure, shellWord } from "@intentic/agent-cli/errors";
 import { capsule } from "@intentic/agent-cli/output";
+import { plural } from "@intentic/base/format";
 import { neutralizeOutsideText } from "@intentic/base/outside-text";
 import { buildCommand, type CommandContext } from "@stricli/core";
 import type { CheckReport, Finding } from "../lib/check/finding.js";
@@ -39,15 +40,13 @@ const listing = (findings: readonly Finding[]): string[] => {
     return lines;
 };
 
-const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
-
 const tally = (report: CheckReport): string => {
     const errors = report.findings.filter((finding) => finding.severity === "error").length;
     const warnings = report.findings.length - errors;
     if (report.findings.length === 0) {
         return "no problems found";
     }
-    return [errors > 0 ? counted(errors, "error") : "", warnings > 0 ? counted(warnings, "warning") : ""].filter((part) => part !== "").join(", ");
+    return [errors > 0 ? plural(errors, "error") : "", warnings > 0 ? plural(warnings, "warning") : ""].filter((part) => part !== "").join(", ");
 };
 
 // check.ts's reasons: `no such file`, `N MB is over the M MB a check reads`, or what opening it threw.

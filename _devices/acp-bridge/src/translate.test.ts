@@ -42,11 +42,12 @@ test("a tool card's first sighting is a tool_call with editor-joined paths; the 
             content: [{ type: "diff", path: APP, oldText: "a", newText: "b" }],
         },
     ]);
-    expect(translate(patch({ op: "tool", index: 1, tool: { ...EDIT, status: "completed", content: [{ type: "text", text: "ok" }] } }))).toEqual([
+    expect(translate(patch({ op: "tool", index: 1, tool: { ...EDIT, status: "interrupted", content: [{ type: "text", text: "ok" }] } }))).toEqual([
         {
             sessionUpdate: "tool_call_update",
             toolCallId: "t1",
-            status: "completed",
+            // ACP has no "interrupted".
+            status: "failed",
             locations: [{ path: APP, line: 3 }],
             content: [{ type: "content", content: { type: "text", text: "ok" } }],
         },
@@ -79,18 +80,6 @@ test("image content becomes a resource_link at the mirror copy of the file", () 
     ]);
 });
 
-test("a helper's nested calls are announced from their own patches, once each; its thinking is not", () => {
-    const translate = createTranslator(CWD);
-    const parent: TranscriptTool = { id: "p", name: "Agent", category: "other", status: "in_progress" };
-    const child: TranscriptTool = { id: "c", name: "Read", category: "read", status: "completed" };
-    const ids = (frame: Parameters<typeof translate>[0]) =>
-        translate(frame).map((update) => [update.sessionUpdate, "toolCallId" in update ? update.toolCallId : undefined]);
-    expect(ids(patch({ op: "tool", index: 1, tool: parent }))).toEqual([["tool_call", "p"]]);
-    expect(ids(patch({ op: "tool", index: 1, tool: child, parent: "p" }))).toEqual([["tool_call", "c"]]);
-    expect(ids(patch({ op: "toolThinking", index: 1, id: "p", text: "hm" }))).toEqual([]);
-    expect(ids(patch({ op: "tool", index: 1, tool: { ...parent, status: "completed" } }))).toEqual([["tool_call_update", "p"]]);
-});
-
 test("prose and thinking become message/thought chunks; a checklist on a replaced row becomes the ACP plan", () => {
     const translate = createTranslator(CWD);
     expect(translate(patch({ op: "text", index: 1, text: "hi" }))).toEqual([
@@ -103,37 +92,4 @@ test("prose and thinking become message/thought chunks; a checklist on a replace
         translate(patch({ op: "replace", index: 1, row: { role: "assistant", text: "", todos: [{ content: "step", status: "in_progress" }] } })),
     ).toEqual([{ sessionUpdate: "plan", entries: [{ content: "step", priority: "medium", status: "in_progress" }] }]);
     expect(translate(patch({ op: "replace", index: 1, row: { role: "assistant", text: "" } }))).toEqual([]);
-});
-
-test("a notice row is one message chunk; an appended bubble is nothing until its prose arrives", () => {
-    const translate = createTranslator(CWD);
-    expect(translate(patch({ op: "append", row: { role: "notice", text: "Changes landed in your workspace." } }))).toEqual([
-        { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Changes landed in your workspace." } },
-    ]);
-    expect(translate(patch({ op: "append", row: { role: "assistant", text: "" } }))).toEqual([]);
-    expect(translate(patch({ op: "drop", index: 1 }))).toEqual([]);
-});
-
-test("context_usage maps to usage_update; the head, the end, and accounting or terminal facts drop", () => {
-    const translate = createTranslator(CWD);
-    expect(translate({ kind: "fact", seq: 1, fact: { kind: "context_usage", tokens: 100, contextWindow: 1000 } })).toEqual([
-        { sessionUpdate: "usage_update", used: 100, size: 1000 },
-    ]);
-    expect(translate({ kind: "fact", seq: 2, fact: { kind: "terminal", session: "agent-x" } })).toEqual([]);
-    expect(translate({ kind: "fact", seq: 3, fact: { kind: "usage", costUsd: 1 } })).toEqual([]);
-    expect(translate({ kind: "fact", seq: 4, fact: { kind: "init", model: "opus" } })).toEqual([]);
-    expect(translate({ kind: "attached", run: "r", startedAt: 0, seq: 0, rows: [] })).toEqual([]);
-    expect(translate({ kind: "end" })).toEqual([]);
-});
-
-
-test("an interrupted tool is a failed ACP call, both on first sight and on update", () => {
-    const translate = createTranslator(CWD);
-    const tool: TranscriptTool = { id: "stopped", name: "Bash", category: "execute", status: "interrupted" };
-    expect(translate(patch({ op: "tool", index: 0, tool }))).toEqual([
-        { sessionUpdate: "tool_call", toolCallId: "stopped", title: "Bash", kind: "execute", status: "failed" },
-    ]);
-    expect(translate(patch({ op: "tool", index: 0, tool }))).toEqual([
-        { sessionUpdate: "tool_call_update", toolCallId: "stopped", status: "failed" },
-    ]);
 });

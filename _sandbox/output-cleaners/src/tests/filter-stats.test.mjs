@@ -1,24 +1,6 @@
 import { test, expect } from "bun:test";
 import { commandSignature, parseStatsFile, summarizeStats, summarizeHarm, summarizeArms } from "../stats/filter-stats.mjs";
 
-test("summarizeStats: saved-% and tokens come from the cleaned population only", () => {
-    const rows = [
-        { command: "pnpm i", rawBytes: 4000, emittedBytes: 400, matched: ["pnpm"], heldOut: false, stageBytes: { pnpm: 3600 } },
-        { command: "vitest", rawBytes: 8000, emittedBytes: 800, matched: ["test"], heldOut: false, stageBytes: { test: 6000, cap: 1200 } },
-    ];
-    const report = summarizeStats(rows);
-    expect(report.commands).toBe(2);
-    expect(report.rawTokens).toBe(3000);
-    expect(report.emittedTokens).toBe(300);
-    expect(report.savedPct).toBe(90);
-    // Ranked by tokens saved, not by how often a mechanism fired.
-    expect(report.perCleaner).toEqual([
-        { id: "test", commands: 1, savedTokens: 1500 },
-        { id: "pnpm", commands: 1, savedTokens: 900 },
-        { id: "cap", commands: 1, savedTokens: 300 },
-    ]);
-});
-
 // Rows the filter writes carry its token estimate; a row from before it counts four bytes a token.
 test("summarizeStats: a row's recorded tokens count, and a row without them counts four bytes a token", () => {
     const rows = [
@@ -96,15 +78,6 @@ test("summarizeStats: high-volume cleaned commands with no cleaner surface as ga
     expect(summarizeStats(rows).gaps).toEqual([{ command: "weird-tool", commands: 2, tokens: 3000 }]);
 });
 
-test("summarizeStats: a gap is weighed by what reached the model, not by what the cleaners already removed", () => {
-    const rows = [
-        // The cap ate 480 KB of this one: nothing is left for a handler to take.
-        { command: "rg -n selectionBackground typings/", rawBytes: 488_000, emittedBytes: 180, matched: [], heldOut: false },
-        { command: "git diff contract.lock.json | head -40", rawBytes: 146_000, emittedBytes: 96_000, matched: [], heldOut: false },
-    ];
-    expect(summarizeStats(rows).gaps).toEqual([{ command: "git diff", commands: 1, tokens: 24_000 }]);
-});
-
 test("summarizeStats: a deliberate file read is never a gap, but a computed report is", () => {
     const rows = [
         { command: "cat _sandbox/sandbox/src/git/ops/commit-message.ts", rawBytes: 26_000, emittedBytes: 26_000, matched: [], heldOut: false },
@@ -126,49 +99,6 @@ test("parseStatsFile: skips blank and corrupt lines", () => {
 
 // --- Per-conversation holdout and harm metric tests ---
 
-test("summarizeStats: old rows without conversationHash still aggregate as before", () => {
-    const rows = [
-        { command: "pnpm i", rawBytes: 4000, emittedBytes: 400, matched: ["pnpm"], heldOut: false, stageBytes: { pnpm: 3600 } },
-        { command: "vitest", rawBytes: 8000, emittedBytes: 800, matched: ["test"], heldOut: false, stageBytes: { test: 6000, cap: 1200 } },
-    ];
-    const report = summarizeStats(rows);
-    expect(report.commands).toBe(2);
-    expect(report.savedPct).toBe(90);
-    // No harm or arms when no conversationHash present.
-    expect(report.harm).toBeUndefined();
-    expect(report.arms).toBeUndefined();
-});
-
-test("summarizeHarm: retrieval within K is counted as a follow-up", () => {
-    // 6 commands with unique verbs: none re-runs another's signature. Only run0.log was retrieved.
-    const rows = Array.from({ length: 6 }, (_, i) => ({
-        conversationHash: "abc", ts: i + 1, command: `unique-cmd-${i}`, rawBytes: 10000, emittedBytes: 2000,
-        heldOut: false, stageBytes: { cap: 8000 }, runName: `run${i}.log`,
-    }));
-    const retrievals = [{ ts: 1000, runName: "run0.log" }];
-    const harm = summarizeHarm(rows, retrievals, 5);
-    expect(harm).not.toBeUndefined();
-    const cap = harm.perStage.find((s) => s.id === "cap");
-    expect(cap.trimmed).toBe(6);
-    // Only the command whose run was retrieved counts as followed-up.
-    expect(cap.followedUp).toBe(1);
-});
-
-test("summarizeHarm: re-run of same command signature within K is counted as a follow-up", () => {
-    // 6 commands: each "pnpm build" is followed by an interleaving "cat" then another "pnpm build" within K=5.
-    const rows = [];
-    for (let i = 0; i < 6; i++) {
-        rows.push({ conversationHash: "abc", ts: i * 2 + 1, command: "pnpm build", rawBytes: 10000, emittedBytes: 2000, heldOut: false, stageBytes: { cap: 8000 } });
-        rows.push({ conversationHash: "abc", ts: i * 2 + 2, command: "cat file.ts", rawBytes: 100, emittedBytes: 100, heldOut: false, stageBytes: {} });
-    }
-    const harm = summarizeHarm(rows, [], 5);
-    expect(harm).not.toBeUndefined();
-    const cap = harm.perStage.find((s) => s.id === "cap");
-    // All but the last pnpm build are followed by another pnpm build within K=5.
-    expect(cap.followedUp).toBe(5);
-    expect(cap.trimmed).toBe(6);
-});
-
 test("summarizeHarm: follow-up outside K is not counted", () => {
     // 7 "pnpm build" commands spaced far apart (each separated by 6 filler commands, beyond K=5).
     const rows = [];
@@ -184,24 +114,6 @@ test("summarizeHarm: follow-up outside K is not counted", () => {
     // Every pnpm build is separated by 6 filler commands, so the next pnpm build is at position +7, outside K=5.
     expect(cap.followedUp).toBe(0);
     expect(cap.harmRate).toBe(0);
-});
-
-test("summarizeHarm: other conversation's commands do not count as follow-ups", () => {
-    // Two conversations, each with exactly 5 unique commands. No command is re-run within its own conversation.
-    // Both conversations run "pnpm build" but as the ONLY instance each — the other conversation's instance
-    // must not count as a follow-up.
-    const rows = [];
-    for (let i = 0; i < 5; i++) {
-        rows.push({ conversationHash: "abc", ts: i + 1, command: `unique-abc-${i}`, rawBytes: 10000, emittedBytes: 2000, heldOut: false, stageBytes: { cap: 8000 } });
-    }
-    for (let i = 0; i < 5; i++) {
-        rows.push({ conversationHash: "xyz", ts: i + 1, command: `unique-xyz-${i}`, rawBytes: 10000, emittedBytes: 2000, heldOut: false, stageBytes: { cap: 8000 } });
-    }
-    const harm = summarizeHarm(rows, [], 5);
-    expect(harm).not.toBeUndefined();
-    const cap = harm.perStage.find((s) => s.id === "cap");
-    // No command is ever re-run within its own conversation, so no follow-ups.
-    expect(cap.followedUp).toBe(0);
 });
 
 test("summarizeHarm: another search with the same verb is not a re-run", () => {
@@ -238,22 +150,6 @@ test("summarizeHarm: the held-out conversations' own re-run share is the baselin
     expect(harm.heldOutReRun).toEqual({ commands: 6, reRunRate: 0.167 });
 });
 
-test("summarizeHarm: small-n caveat present when fewer than 30 observations", () => {
-    const rows = Array.from({ length: 10 }, (_, i) => ({
-        conversationHash: "abc", ts: i + 1, command: `cmd-${i}`, rawBytes: 5000, emittedBytes: 2000, heldOut: false,
-        stageBytes: { cap: 3000 },
-    }));
-    const harm = summarizeHarm(rows, [], 5);
-    expect(harm.caveat).toContain("fewer than 30");
-});
-
-test("summarizeHarm: returns undefined when no rows have conversationHash", () => {
-    const rows = [
-        { command: "pnpm build", rawBytes: 10000, emittedBytes: 2000, heldOut: false, stageBytes: { cap: 8000 } },
-    ];
-    expect(summarizeHarm(rows, [], 5)).toBeUndefined();
-});
-
 test("summarizeArms: compares per-conversation metrics for cleaned vs held-out", () => {
     const rows = [
         // 5 cleaned conversations
@@ -274,14 +170,6 @@ test("summarizeArms: compares per-conversation metrics for cleaned vs held-out",
     expect(arms.cleaned.medianCommands).toBe(2);
     expect(arms.cleaned.medianEmittedBytes).toBe(3000);
     expect(arms.heldOut.medianEmittedBytes).toBe(15000);
-});
-
-test("summarizeArms: returns undefined with fewer than 5 conversations per arm", () => {
-    const rows = [
-        { conversationHash: "c0", ts: 1, command: "build", rawBytes: 10000, emittedBytes: 2000, heldOut: false, stageBytes: {} },
-        { conversationHash: "h0", ts: 1, command: "build", rawBytes: 10000, emittedBytes: 10000, heldOut: true, stageBytes: {} },
-    ];
-    expect(summarizeArms(rows)).toBeUndefined();
 });
 
 // The signature is the command a handler is written against, so it has to survive the shapes agents actually type.

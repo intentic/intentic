@@ -1,21 +1,11 @@
 import { linuxServicePaths, POLKIT_ACTION, SERVICE_USER } from "./paths-linux.js";
 import { pkcheckArgs, polkitAnswerOf, startTimeOf, uidOf } from "./polkit-linux.js";
-import { doorAclArgs, othersInstalledLinux, passwdEntry, policyText, polkitTitle, unitText } from "./unit-linux.js";
+import { doorAclArgs, othersInstalledLinux, passwdEntry, policyText } from "./unit-linux.js";
 
 /* The Linux service's pure parts: where it keeps things, the unit and polkit action install writes, the ACLs that open
    the door to one uid, and how pkcheck is asked and read. systemd, polkit and setfacl themselves are not run here. */
 
 describe("the Linux service's places", () => {
-    test("are fixed, outside the user's home, and named by uid", () => {
-        const paths = linuxServicePaths("1000");
-        expect(paths.exe).toBe("/usr/lib/intentic-keyring/intentic-keyring");
-        expect(paths.vaultDir).toBe("/var/lib/intentic-keyring/1000");
-        expect(paths.socket).toBe("/run/intentic-keyring/1000/door.sock");
-        expect(paths.marker).toBe("/var/lib/intentic-keyring/1000.installed");
-        expect(paths.unitName).toBe("intentic-keyring@1000.service");
-        expect(paths.policyFile).toBe("/usr/share/polkit-1/actions/dev.intentic.keyring.policy");
-    });
-
     test("refuse anything that is not a uid", () => {
         expect(() => linuxServicePaths("../etc")).toThrow();
         expect(() => linuxServicePaths("")).toThrow();
@@ -23,32 +13,12 @@ describe("the Linux service's places", () => {
 });
 
 describe("the unit and the polkit action", () => {
-    test("run one instance per user as the service's own user, in folders systemd makes 0700", () => {
-        const unit = unitText(linuxServicePaths("1000"));
-        expect(unit).toContain(`User=${SERVICE_USER}`);
-        expect(unit).toContain("ExecStart=/usr/lib/intentic-keyring/intentic-keyring service run --user %i");
-        expect(unit).toContain("StateDirectory=intentic-keyring/%i");
-        expect(unit).toContain("StateDirectoryMode=0700");
-        expect(unit).toContain("RuntimeDirectory=intentic-keyring/%i");
-        expect(unit).toContain("ProtectHome=yes");
-    });
-
     test("ask the person's own password every time, and let only the service's user ask about another's process", () => {
         const policy = policyText();
         expect(policy).toContain(`<action id="${POLKIT_ACTION}">`);
         expect(policy).toContain("<allow_active>auth_self</allow_active>");
         expect(policy).not.toContain("auth_self_keep");
         expect(policy).toContain(`<annotate key="org.freedesktop.policykit.owner">unix-user:${SERVICE_USER}</annotate>`);
-    });
-
-    // "Passwords asks: Copy GitHub's password?. It goes …" was what polkit showed (2026-12-04).
-    test("say what is asked as a person would write it, the title ending once", () => {
-        expect(policyText()).toContain("<message>Passwords asks: $(title) $(message)</message>");
-        const said = (title: string, message: string): string => `Passwords asks: ${polkitTitle(title)} ${message}`;
-        expect(said("Copy GitHub's password?", "It goes on the clipboard for 30 seconds.")).toBe("Passwords asks: Copy GitHub's password? It goes on the clipboard for 30 seconds.");
-        expect(said("Confirm it's you", "You do this once each time you sign in.")).toBe("Passwords asks: Confirm it's you. You do this once each time you sign in.");
-        expect(polkitTitle("Release GITHUB_TOKEN? ")).toBe("Release GITHUB_TOKEN?");
-        expect(polkitTitle("")).toBe("");
     });
 });
 

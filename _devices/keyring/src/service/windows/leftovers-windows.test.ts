@@ -6,16 +6,11 @@ import { othersInstalled } from "./leftovers-windows.js";
 const SID = "S-1-5-21-1111111111-2222222222-3333333333-1001";
 const OTHER = "S-1-5-21-1111111111-2222222222-3333333333-1002";
 
-test("the last hardened user's uninstall may take the shared parts", () => {
-    expect(othersInstalled(["bin", SID, `${SID}.door.json`], SID)).toBe(false);
-    expect(othersInstalled(["bin", `${SID}.hardened`], SID)).toBe(false);
-});
-
-test("another user's marker keeps them, whatever case Windows lists it in", () => {
-    expect(othersInstalled(["bin", `${OTHER}.hardened`], SID)).toBe(true);
-    expect(othersInstalled(["bin", `${OTHER}.HARDENED`], SID)).toBe(true);
-});
-
-test("this user's own marker, in any case, is not another user's", () => {
-    expect(othersInstalled([`${SID.toLowerCase()}.hardened`], SID)).toBe(false);
+test.each([
+    [false, ["bin", SID, `${SID}.door.json`]],
+    [false, [`${SID.toLowerCase()}.hardened`]],
+    [true, [`${OTHER}.hardened`]],
+    [true, ["bin", `${OTHER}.HARDENED`]],
+])("another user still has one: %p for %p, whatever case Windows lists a marker in", (others, names) => {
+    expect(othersInstalled(names, SID)).toBe(others);
 });

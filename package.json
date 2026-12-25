@@ -26,7 +26,6 @@
         "dev:light": "pnpm db:up && turbo run dev --filter=@intentic/api --filter=@intentic/web",
         "cert:trust": "pnpm --filter @intentic/localhost-https trust",
         "e2e": "turbo run e2e --ui=stream",
-        "e2e:browser": "turbo run e2e:browser --ui=stream",
         "e2e:hermetic": "turbo run e2e:hermetic --ui=stream",
         "e2e:mobile": "pnpm --filter @intentic/demo build && turbo run e2e:mobile --ui=stream",
         "e2e:local": "turbo run e2e:local --ui=stream",

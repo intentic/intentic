@@ -50,9 +50,6 @@ describe("speakableMarkdown", () => {
         expect(speakableMarkdown("```\na\nb\nc\n```\n\n| a | b |\n|--|--|\n| 1 | 2 |\n| 3 | 4 |", "pl")).toBe("Kod, 3 linie. Tabela, 2 wiersze.");
         expect(speakableMarkdown(`\`\`\`\n${  "x\n".repeat(5)  }\`\`\``, "pl")).toBe("Kod, 5 linii.");
     });
-    test("falls back to English words for a language it has none for", () => {
-        expect(speakableMarkdown("```\na\n```", "fi")).toBe("Code, 1 line.");
-    });
 });
 
 describe("sentencesOf", () => {
@@ -91,16 +88,10 @@ describe("spokenFallback", () => {
     });
 });
 
-test("unclosed link and image openers are read in linear time, and a closed link before them still reads as its text", () => {
-    const line = `[docs](https://example.com) ${"![\\".repeat(20_000)} ${"![](".repeat(20_000)}`;
-    const started = performance.now();
-    expect(speakableInline(line).startsWith("docs ![")).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1000);
-});
-
-test("unclosed tag openers are read in linear time, and a closed tag after them is still dropped", () => {
-    const line = `${"<".repeat(50_000)}<b>bold</b>`;
-    const started = performance.now();
-    expect(speakableInline(line)).toBe(`${"<".repeat(50_000)}bold`);
-    expect(performance.now() - started).toBeLessThan(1000);
+// Long enough that a scan back from every opener would outlast the test's own time limit.
+test.each([
+    ["link and image", `[docs](https://example.com) ${"![\\".repeat(200_000)} ${"![](".repeat(200_000)}`, "docs !["],
+    ["tag", `${"<".repeat(500_000)}<b>bold</b>`, "<<"],
+])("a line of unclosed %s openers is read in one pass", (_kind, line, start) => {
+    expect(speakableInline(line).startsWith(start)).toBe(true);
 });

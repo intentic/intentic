@@ -130,7 +130,7 @@ export type SandboxPin = z.infer<typeof SandboxPinSchema>;
 
 // An earlier value of an entry, kept when a capture or a restore replaced it, so a capture can be undone and the app can
 // put an old password back.
-export const HistoryItemSchema = z.object({ value: z.string(), at: z.number(), captured: CapturedInfoSchema.optional() }).strict();
+const HistoryItemSchema = z.object({ value: z.string(), at: z.number(), captured: CapturedInfoSchema.optional() }).strict();
 export type HistoryItem = z.infer<typeof HistoryItemSchema>;
 // How many earlier values an entry keeps; past it the oldest goes.
 export const HISTORY_MAX = 5;
@@ -164,27 +164,27 @@ export type StoredEntry = z.infer<typeof StoredEntrySchema>;
 
 // What one capture did, kept ten minutes so the notice's Undo can take it back: the entry as it was before, or none
 // when the capture made it.
-export const UndoRecordSchema = z.object({ name: KeyringSecretNameSchema, at: z.number(), doneAt: z.number(), before: StoredEntrySchema.optional() }).strict();
+const UndoRecordSchema = z.object({ name: KeyringSecretNameSchema, at: z.number(), doneAt: z.number(), before: StoredEntrySchema.optional() }).strict();
 export type UndoRecord = z.infer<typeof UndoRecordSchema>;
 export const UNDO_MAX = 50;
 
 // A paired phone (phone.ts): its keys as the person saw them fingerprinted at pairing, and the sandbox that carried it.
-export const PhonePinSchema = z.object({ keys: KeyringPhoneKeysSchema, sandbox: z.string(), pairedAt: z.number() }).strict();
+const PhonePinSchema = z.object({ keys: KeyringPhoneKeysSchema, sandbox: z.string(), pairedAt: z.number() }).strict();
 export type PhonePin = z.infer<typeof PhonePinSchema>;
 
 // A paired keyring as this one keeps it: its sync key, the post-quantum half once pinned, and when it first sent a
 // post-quantum item (after which a classical one from it is refused, policy/keyring-seal.ts).
-export const SyncPeerSchema = KeyringSyncPeerSchema.extend({ hybridSince: z.number().optional() });
+const SyncPeerSchema = KeyringSyncPeerSchema.extend({ hybridSince: z.number().optional() });
 export type SyncPeer = z.infer<typeof SyncPeerSchema>;
 
 // A removed entry as it was, value and history included, kept TRASH_KEEP_MS so Recently deleted can put it back
 // (passwords/removed.ts). Its tombstone stays in `entries`, which is what a paired keyring is told.
-export const TrashedEntrySchema = z.object({ entry: StoredEntrySchema, removedAt: z.number() }).strict();
+const TrashedEntrySchema = z.object({ entry: StoredEntrySchema, removedAt: z.number() }).strict();
 export type TrashedEntry = z.infer<typeof TrashedEntrySchema>;
 export const TRASH_MAX = 500;
 export const TRASH_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
-export const VaultDocumentSchema = z
+const VaultDocumentSchema = z
     .object({
         v: z.literal(1),
         // How many changes this keyring has made (KeyringSyncState.revision).
@@ -210,8 +210,7 @@ export type VaultDocument = z.infer<typeof VaultDocumentSchema>;
 const CopySchema = z.object({ name: KeyringSecretNameSchema, sealed: SealedBoxSchema, updatedAt: z.number() }).strict();
 export type SealedCopy = z.infer<typeof CopySchema>;
 
-export const PendingInboxSchema = z.object({ item: KeyringInboxItemSchema, receivedAt: z.number() }).strict();
-export type PendingInbox = z.infer<typeof PendingInboxSchema>;
+const PendingInboxSchema = z.object({ item: KeyringInboxItemSchema, receivedAt: z.number() }).strict();
 
 // How many items wait at most; past it the oldest go, so a sandbox cannot fill the disk while the vault is locked.
 export const PENDING_INBOX_MAX = 32;
@@ -219,12 +218,12 @@ export const PENDING_SYNC_MAX = 128;
 
 // A credential seen while locked, kept sealed to the inbox key until the next unlock takes it in.
 // `deliberate`: the person ticked Remember in the keyring's own box, so no remember switch is needed to keep it.
-export const PendingCaptureSchema = z.object({ item: KeyringCaptureItemSchema, receivedAt: z.number(), sandbox: z.string().optional(), deliberate: z.boolean().optional() }).strict();
+const PendingCaptureSchema = z.object({ item: KeyringCaptureItemSchema, receivedAt: z.number(), sandbox: z.string().optional(), deliberate: z.boolean().optional() }).strict();
 export type PendingCapture = z.infer<typeof PendingCaptureSchema>;
 export const PENDING_CAPTURES_MAX = 500;
 export const PENDING_NEEDS_MAX = 100;
 
-export const OpenPartSchema = z
+const OpenPartSchema = z
     .object({
         entries: z.array(EntryInfoSchema),
         backends: z.array(z.enum(["1password", "bitwarden", "keepassxc"])),
@@ -257,7 +256,7 @@ export const VaultFileSchema = z
     .strict();
 export type VaultFile = z.infer<typeof VaultFileSchema>;
 
-export class VaultError extends Error {
+class VaultError extends Error {
     constructor(message: string, options?: ErrorOptions) {
         super(message, options);
         this.name = "VaultError";

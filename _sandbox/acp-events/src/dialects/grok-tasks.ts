@@ -4,6 +4,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { z } from "zod";
 import { opt } from "../opt.js";
 import type { ChildStop } from "./dialect.js";
+import { grokHasMethod } from "./grok-subagents.js";
 
 // Grok Build's background tasks (read off recorded 1.0.46–1.0.70 traffic, transcribed from Orca's fixtures). A command
 // the model backgrounds answers its call at once ("Background task … started", rawOutput `BackgroundTaskStarted`), and
@@ -75,12 +76,10 @@ export const taskEndedFrame = (call: string, task: GrokTask): AgentEvent => {
     };
 };
 
-const METHOD_NOT_FOUND = -32_601;
-
 // Grok's per-task kill, the one its own task list's Stop sends (no `source`, so the model is told the person stopped it).
 export const GROK_TASK_STOP: ChildStop = {
     method: "_x.ai/task/kill",
     probe: {},
-    supported: (outcome) => outcome.error?.code !== METHOD_NOT_FOUND,
+    supported: grokHasMethod,
     params: (sessionId, taskId) => ({ sessionId, taskId }),
 };

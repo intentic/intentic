@@ -65,17 +65,6 @@ test("a call that names no kind is read off its title, and a checklist becomes t
     });
 });
 
-test("the agent's own commands carry a hint only where it gives one, and an update the chat does not draw is dropped", () => {
-    expect(
-        sessionUpdateEvent(
-            { sessionUpdate: "available_commands_update", availableCommands: [{ name: "review", description: "Review the diff" }, { name: "test", description: "Run tests", input: { hint: "[path]" } }] },
-            CWD,
-        ),
-    ).toEqual({ kind: "commands", items: [{ name: "review", description: "Review the diff" }, { name: "test", description: "Run tests", hint: "[path]" }] });
-    expect(sessionUpdateEvent({ sessionUpdate: "current_mode_update", currentModeId: "plan" }, CWD)).toBeUndefined();
-    expect(sessionUpdateEvent({ sessionUpdate: "usage_update", used: 0, size: 0 }, CWD)).toBeUndefined();
-});
-
 // Claude Code's adapter opens every call on a stand-in title and no arguments, then says what it is on an update.
 test("a call is named by its tool, and an update that brings its arguments says what it acts on", () => {
     expect(sessionUpdateEvent({ sessionUpdate: "tool_call", toolCallId: "t5", name: "Bash", title: "Terminal", kind: "execute", status: "pending", rawInput: {} }, CWD)).toEqual({

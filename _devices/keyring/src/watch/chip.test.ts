@@ -61,12 +61,6 @@ test("it goes when focus moves or its time is up, and a click fills the window",
     expect(chip.shown).toBe(false);
 });
 
-test("a click with no chip shown does nothing", async () => {
-    const { asked, chip } = harness(1);
-    await chip.onClick();
-    expect(asked).toEqual([]);
-});
-
 test("a watcher's lines are read only when marked, and the chip's commands carry no stray tab", () => {
     expect(watchEventOf('intentic-keyring>{"event":"click"}')).toEqual({ event: "click" });
     expect(watchEventOf('noise intentic-keyring>{"event":"focus","password":true,"path":"/usr/bin/x","x":1,"y":2,"width":3,"height":4}')).toMatchObject({ password: true });

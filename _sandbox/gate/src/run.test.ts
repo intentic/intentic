@@ -95,7 +95,7 @@ test("the request body is a valid isolated turn", () => {
 });
 
 // The card reader is held against the summary schema the daemon actually answers with.
-test("the card reader takes a schema-valid summary and maps every status onto an ending or none", () => {
+test("the card reader takes a schema-valid summary, and a status it was never taught is no pass", () => {
     const summary = AgentSummarySchema.parse({
         id: "ci-1-1",
         status: "awaiting",
@@ -108,17 +108,6 @@ test("the card reader takes a schema-valid summary and maps every status onto an
     });
     const card = readCard(summary);
     expect(card?.status).toBe("awaiting");
-    expect(settledOf({ status: "running" })).toBeUndefined();
-    expect(settledOf({ status: "resuming" })).toBeUndefined();
-    expect(settledOf({ status: "awaiting" })).toBe("parked");
-    expect(settledOf({ status: "idle" })).toBe("completed");
-    expect(settledOf({ status: "ready" })).toBe("completed");
-    expect(settledOf({ status: "error" })).toBe("failed");
-    expect(settledOf({ status: "interrupted" })).toBe("failed");
-    expect(settledOf({ status: "landing" })).toBeUndefined();
-    expect(settledOf({ status: "landed" })).toBe("completed");
-    expect(settledOf({ status: "conflict" })).toBe("failed");
-    expect(settledOf({ status: "stopped" })).toBe("failed");
     // A status this gate was never taught is a newer daemon, and it must not read as a pass.
     expect(() => settledOf({ status: "reviewing" })).toThrow(`the agent card has a status this gate does not know: "reviewing"`);
     expect(readCard({ nope: true })).toBeUndefined();
@@ -239,10 +228,24 @@ test("the deadline ends the wait with a timeout, and the agent is left working",
     expect(calls).toHaveLength(4);
 });
 
-// The three status sets are written out by hand (this package carries no schema library), so this holds them to the
-// contract: a status the daemon added and the gate never placed would otherwise fail a pipeline as "unknown".
-test("every status the contract can put on a card is placed: in flight, parked, failed or completed", () => {
-    for (const status of AgentStatusSchema.options) {
-        expect(() => settledOf({ status }), status).not.toThrow();
-    }
+// The status sets are written out by hand (this package carries no schema library), so every status of the contract is
+// placed here: one the daemon added and the gate never learned would otherwise fail a pipeline as "unknown".
+const ENDINGS: Record<(typeof AgentStatusSchema.options)[number], ReturnType<typeof settledOf>> = {
+    running: undefined,
+    stopping: undefined,
+    dismissing: undefined,
+    resuming: undefined,
+    landing: undefined,
+    awaiting: "parked",
+    idle: "completed",
+    ready: "completed",
+    landed: "completed",
+    error: "failed",
+    interrupted: "failed",
+    conflict: "failed",
+    stopped: "failed",
+};
+
+test.each(AgentStatusSchema.options.map((status) => [status, ENDINGS[status]] as const))("a card that is %s settles the step as %s", (status, ending) => {
+    expect(settledOf({ status })).toBe(ending);
 });

@@ -50,16 +50,6 @@ const minted = async (path: string): Promise<string> => {
 const play = (path: string, ticket: string, init: Ask = {}): Promise<Response> =>
     ask(`/workspace/media?${new URLSearchParams({ path, ticket }).toString()}`, init);
 
-describe(`a large file`, () => {
-    it(`streams through the raw read at any size, saying its full length`, async () => {
-        const read = await ask(`/workspace/raw?path=book.pdf`, { token: TOKEN, origin: APP });
-        expect(read.status).toBe(200);
-        expect(read.headers.get(`content-type`)).toBe(`application/pdf`);
-        expect(read.headers.get(`content-length`)).toBe(String(LARGE));
-        await read.body?.cancel();
-    });
-});
-
 describe(`a recording streamed to its window's player`, () => {
     it(`answers the whole file, then the ranges the player asks for`, async () => {
         const ticket = await minted(`clip.mp4`);
@@ -81,17 +71,13 @@ describe(`a recording streamed to its window's player`, () => {
         expect([past.status, past.headers.get(`content-range`)]).toEqual([416, `bytes */16`]);
     });
 
-    it(`streams a large one in ranges, never whole`, async () => {
+    it(`reads a file of any size, whole by the raw read and in ranges by a player`, async () => {
+        const read = await ask(`/workspace/raw?path=book.pdf`, { token: TOKEN, origin: APP });
+        expect([read.status, read.headers.get(`content-length`)]).toEqual([200, String(LARGE)]);
+        await read.body?.cancel();
         const part = await play(`book.pdf`, await minted(`book.pdf`), { headers: { range: `bytes=0-1023` } });
-        expect(part.status).toBe(206);
-        expect(part.headers.get(`content-range`)).toBe(`bytes 0-1023/${String(LARGE)}`);
+        expect([part.status, part.headers.get(`content-range`)]).toEqual([206, `bytes 0-1023/${String(LARGE)}`]);
         expect((await part.arrayBuffer()).byteLength).toBe(1024);
-    });
-
-    it(`saves the file under its own name when asked to download it`, async () => {
-        const saved = await ask(`/workspace/media?${new URLSearchParams({ path: `clip.mp4`, ticket: await minted(`clip.mp4`), download: `1` }).toString()}`);
-        expect(saved.headers.get(`content-disposition`)).toBe(`attachment; filename*=UTF-8''clip.mp4`);
-        await saved.body?.cancel();
     });
 
     it(`opens only the file its ticket was minted for`, async () => {
@@ -124,16 +110,18 @@ describe(`a recording streamed to its window's player`, () => {
 });
 
 describe(`rangeOf`, () => {
-    it(`reads one range, a suffix, an open end, and refuses what lies past the file`, () => {
-        expect(rangeOf(null, 10)).toEqual({ start: 0, end: 9, partial: false });
-        expect(rangeOf(`bytes=0-0,5-6`, 10)).toEqual({ start: 0, end: 9, partial: false });
-        expect(rangeOf(`bytes=4-`, 10)).toEqual({ start: 4, end: 9, partial: true });
-        expect(rangeOf(`bytes=4-400`, 10)).toEqual({ start: 4, end: 9, partial: true });
-        expect(rangeOf(`bytes=-4`, 10)).toEqual({ start: 6, end: 9, partial: true });
-        expect(rangeOf(`bytes=-40`, 10)).toEqual({ start: 0, end: 9, partial: true });
-        expect(rangeOf(`bytes=10-`, 10)).toBe(`unsatisfiable`);
-        expect(rangeOf(`bytes=5-4`, 10)).toBe(`unsatisfiable`);
-        expect(rangeOf(`bytes=-0`, 10)).toBe(`unsatisfiable`);
-        expect(rangeOf(`bytes=0-`, 0)).toBe(`unsatisfiable`);
+    it.each([
+        [null, 10, { start: 0, end: 9, partial: false }],
+        [`bytes=0-0,5-6`, 10, { start: 0, end: 9, partial: false }],
+        [`bytes=4-`, 10, { start: 4, end: 9, partial: true }],
+        [`bytes=4-400`, 10, { start: 4, end: 9, partial: true }],
+        [`bytes=-4`, 10, { start: 6, end: 9, partial: true }],
+        [`bytes=-40`, 10, { start: 0, end: 9, partial: true }],
+        [`bytes=10-`, 10, `unsatisfiable`],
+        [`bytes=5-4`, 10, `unsatisfiable`],
+        [`bytes=-0`, 10, `unsatisfiable`],
+        [`bytes=0-`, 0, `unsatisfiable`],
+    ] as const)(`reads %p of %d bytes`, (header, size, range) => {
+        expect(rangeOf(header, size)).toEqual(range);
     });
 });

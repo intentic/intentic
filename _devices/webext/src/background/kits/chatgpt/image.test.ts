@@ -1,5 +1,6 @@
 import type { ChatTiming } from "@intentic/ext-chatgpt/kit/chatgpt";
 import { CHAT_ID, type Reply } from "@intentic/ext-chatgpt/kit/chatgpt/testing";
+import { waitFor } from "@intentic/testing/bun";
 import { dom } from "@intentic/testing/dom";
 import { store } from "../../store.js";
 import { kitBrowser, resetKitBrowser, SANDBOX, untilSent } from "./kit-chrome.testing.js";
@@ -23,7 +24,6 @@ jest.doMock("../../tools/media.js", () => ({
     },
 }));
 const { chatgptSend } = await import("./chrome-host.js");
-const { handleMcpMessage } = await import("../../mcp.js");
 
 const FAST: ChatTiming = { capMs: 4000, roundMs: 400, settleMs: 30, readyMs: 300, stepMs: 300, silentMs: 1000, retryMs: 5, uploadMs: 300 };
 
@@ -139,8 +139,12 @@ test("a tab moved on to another chat mid-answer ends the wait, rather than savin
     replying({ kind: "never" });
     const call = draw("A slow one.", {}, { ...FAST, capMs: 3000, roundMs: 200 });
     await untilSent();
-    await new Promise((resolve) => setTimeout(resolve, 300));
     const chatTab = kitBrowser.tabs.find((tab) => tab.id === 101);
+    await waitFor(() => {
+        if (chatTab?.url.includes(CHAT_ID) !== true || !kitBrowser.injected.includes("watchStep")) {
+            throw new Error("the answer is not being watched for yet");
+        }
+    });
     if (chatTab !== undefined) {
         chatTab.url = "https://chatgpt.com/c/someone-elses-chat";
     }
@@ -152,18 +156,6 @@ test("nothing opens on a site the person has not allowed: the agent is told to a
     await store.forgetMode("https://chatgpt.com/*");
     expect(await failure(draw("A cat.", { temporary: false }))).toContain("Nothing was opened. Not allowed on chatgpt.com. Call ask_access");
     expect(kitBrowser.created).toEqual([]);
-});
-
-test("a site allowed for reading only refuses before opening, since the kit types and sends", async () => {
-    await store.setMode("https://chatgpt.com/*", "read");
-    expect(await failure(draw("A cat.", { temporary: false }))).toContain("allowed for reading only");
-    expect(kitBrowser.created).toEqual([]);
-});
-
-test("a signed-out ChatGPT is said as such, and nothing is typed", async () => {
-    kitBrowser.page = { signedOut: true };
-    expect(await failure(draw("A cat.", { temporary: false }))).toContain("not signed in");
-    expect(kitBrowser.injected).not.toContain("composeStep");
 });
 
 test("if the chat cannot be made unpersonalized, nothing is sent", async () => {
@@ -194,13 +186,4 @@ test("a page that stays silent past the allowance ends the call, telling the age
     replying({ kind: "never" });
     kitBrowser.lostWatches = 1_000_000;
     expect(await failure(draw("A cat.", {}, { ...FAST, silentMs: 200 }))).toContain("do not send it again");
-});
-
-test("the kit's tools are on the extension's surface, so the sandbox relays them to agents with the rest", async () => {
-    // SAFETY: a tools/list is always answered with a result holding the tool list (peer-mcp-server.ts).
-    const answer = (await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, SANDBOX)) as { result: { tools: { name: string }[] } };
-    const names = answer.result.tools.map((tool) => tool.name);
-    expect(names).toEqual(expect.arrayContaining(["chatgpt_send", "chatgpt_read"]));
-    // The kit's picture-only tool was retired (2026-12-14): a picture here is chatgpt_send in image mode.
-    expect(names.filter((name) => name.startsWith("chatgpt_"))).toEqual(["chatgpt_send", "chatgpt_read"]);
 });

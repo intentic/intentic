@@ -1,5 +1,6 @@
 import { type FakeAccount, type FakeChatgpt, type FakeOptions, fakePageAt, giveEveryElementABox, mountFakeChatgpt } from "@intentic/ext-chatgpt/kit/chatgpt/testing";
 import { object, string } from "zod";
+import { area } from "../../browser-testing.js";
 import { store } from "../../store.js";
 
 // The browser the ChatGPT kit's worker suites run in: a hand-written Chrome whose executeScript runs each injected
@@ -51,24 +52,6 @@ export const kitBrowser: KitBrowser = {
 };
 
 const loaded: ((id: number, change: { status?: string }) => void)[] = [];
-
-// What chrome.storage keeps: JSON values.
-type Stored = string | number | boolean | object | null;
-
-const area = (storage: Map<string, Stored>): chrome.storage.Area => ({
-    get: async (keys: string[]) => Object.fromEntries(keys.filter((key) => storage.has(key)).map((key) => [key, storage.get(key)])),
-    set: async (items) => {
-        for (const [key, value] of Object.entries(items)) {
-            // SAFETY: what reaches chrome.storage is JSON-serializable by its own contract, which Stored spells out.
-            storage.set(key, value as Stored);
-        }
-    },
-    remove: async (keys: string[]) => {
-        for (const key of keys) {
-            storage.delete(key);
-        }
-    },
-});
 
 // A tab pointed at chatgpt.com gets the stand-in page, of the kind its address names; its address moves when the page
 // routes (a chat's first message) or navigates (a project just made). A chat's own address (/c/…) keeps the page as it
@@ -176,7 +159,7 @@ const sandboxFetch = async (_url: string, init?: { body?: string }): Promise<Res
 
 const install = (): void => {
     const chrome = {
-        storage: { local: area(new Map()), session: area(new Map<string, Stored>([["agentWindows", { [SANDBOX]: 1 }]])) },
+        storage: { local: area(new Map()), session: area(new Map([["agentWindows", { [SANDBOX]: 1 }]])) },
         tabs: tabsApi,
         windows: { get: async (id: number) => windowOf(id), update: async () => undefined },
         permissions: { contains: async (request: { origins?: string[] }) => (request.origins ?? []).every((origin) => origin === "https://chatgpt.com/*") },

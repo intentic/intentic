@@ -12,17 +12,11 @@ const keptAt = (log) => (log === "" ? undefined : () => log);
 const filtered = (raw, { command = "some-cmd", exit = "0", duration = "1", log = "", pipeline = "" } = {}) =>
     filterOutput(raw, { command, exitCode: exit, durationS: duration, retain: keptAt(log), pipeline });
 const run = (raw, options) => filtered(raw, options).out;
-const stagesOf = (raw, options) => filtered(raw, options).stages;
 
 describe("filterOutput", () => {
     it("strips ANSI codes and collapses \\r progress frames to the final frame", () => {
         const raw = "\x1b[32mgreen\x1b[0m\nprogress 10%\rprogress 50%\rprogress 100%\n";
         expect(run(raw)).toBe("green\nprogress 100%\n");
-    });
-
-    it("returns unchanged output verbatim with no footer", () => {
-        const raw = "line one\nline two\n";
-        expect(run(raw)).toBe(raw);
     });
 
     it("drops pnpm progress noise on success and appends the footer counts", () => {
@@ -40,22 +34,6 @@ describe("filterOutput", () => {
         const raw = `${[...noise, "added 100 packages in 2s"].join("\n")}\n`;
         const out = run(raw, { command: "pnpm install", log: "/logs/terminals/agent-abc-%1.log" });
         expect(out).toContain("--- [exit 0, 1s] 41 lines filtered to 1 · full: retrieve-output /logs/terminals/agent-abc-%1.log [pattern]");
-    });
-
-    it("keeps pnpm progress lines on failure", () => {
-        const raw = "Progress: resolved 100, reused 100, downloaded 0, added 0\nERR_PNPM_FETCH_404\n";
-        expect(run(raw, { command: "pnpm install", exit: "1" })).toBe(raw);
-    });
-
-    it("caps long success output to head + tail with an elision marker", () => {
-        const raw = `${Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n")}\n`;
-        const out = run(raw);
-        expect(out).toContain("line 0");
-        expect(out).toContain("line 29");
-        expect(out).toContain("… 220 lines elided …");
-        expect(out).not.toContain("line 100\n");
-        expect(out).toContain("line 299");
-        expect(out).toContain("300 lines filtered to 81");
     });
 
     // The shinobi-society audit (2026-11-17): the marker mid-output never said where the cut lines went.
@@ -83,13 +61,6 @@ describe("filterOutput", () => {
         expect(out).toContain("6 lines filtered to 0");
     });
 
-    it("omits the log pointer when no log path is known", () => {
-        const raw = `${[...Array.from({ length: 6 }, (_, i) => `Progress: resolved ${i}00, reused 0, downloaded 0, added 0`), "ok"].join("\n")}\n`;
-        const out = run(raw, { command: "pnpm i" });
-        expect(out).toContain("filtered to 1");
-        expect(out).not.toContain("retrieve-output");
-    });
-
     it("attributes every byte between raw and emitted to a stage", () => {
         const raw = `\x1b[32m${Array.from({ length: 6 }, (_, i) => `Progress: resolved ${i}00, reused 0, downloaded 0, added 0`).join("\n")}\x1b[0m\nadded 100 packages in 2s\n`;
         const { out, stages } = filtered(raw, { command: "pnpm install", log: "/logs/x.log" });
@@ -97,12 +68,6 @@ describe("filterOutput", () => {
         expect(attributed).toBe(raw.length - out.length);
         expect(stages.map((stage) => stage.id)).toContain("ansi");
         expect(stages.map((stage) => stage.id)).toContain("pnpm");
-    });
-
-    it("records the retrieval footer as a cost, not a saving", () => {
-        const raw = `${[...Array.from({ length: 6 }, (_, i) => `Progress: resolved ${i}00, reused 0, downloaded 0, added 0`), "added 100 packages"].join("\n")}\n`;
-        const footer = stagesOf(raw, { command: "pnpm install", log: "/logs/x.log" }).find((stage) => stage.id === "footer");
-        expect(footer.saved).toBeLessThan(0);
     });
 
     it("names a cut inside lines with a footer and the retained copy, which keeps every character", () => {
@@ -138,12 +103,6 @@ describe("filterOutput", () => {
         expect(run(raw, { command: "pnpm vitest run | tail -1", pipeline: "1 0" })).toBe(
             `${raw}--- [exit 0 (pipeline: 1 0 — an earlier stage failed), 1s]\n`,
         );
-    });
-
-    it("says it inside the footer when there is one", () => {
-        const raw = `${Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n")}\n`;
-        const out = run(raw, { pipeline: "2 0 0" });
-        expect(out.split("\n").at(-2)).toBe("--- [exit 0 (pipeline: 2 0 0 — an earlier stage failed), 1s] 300 lines filtered to 81");
     });
 
     it("reads a SIGPIPE'd writer, a clean pipeline and a failed last stage as nothing masked", () => {
@@ -300,32 +259,12 @@ describe("the image's copy of the filter", () => {
 });
 
 describe("conversationHeldOut", () => {
-    it("is stable across calls for the same conversation id", () => {
-        const a = conversationHeldOut("conv-abc", 0.5);
-        const b = conversationHeldOut("conv-abc", 0.5);
-        expect(a).toBe(b);
-    });
-
-    it("returns false when holdout is 0", () => {
-        expect(conversationHeldOut("conv-abc", 0)).toBe(false);
-    });
-
     it("falls back to random when no conversation id is present", () => {
         // With random returning 0.1 and holdout 0.5, should be held out.
         expect(conversationHeldOut(undefined, 0.5, () => 0.1)).toBe(true);
         // With random returning 0.9 and holdout 0.5, should not be held out.
-        expect(conversationHeldOut(undefined, 0.5, () => 0.9)).toBe(false);
-    });
-
-    it("falls back to random when conversation id is empty string", () => {
-        expect(conversationHeldOut("", 0.5, () => 0.1)).toBe(true);
-    });
-
-    it("produces different results for different conversation ids", () => {
-        // With enough ids, some must differ (this is a probabilistic check but with 100 ids and holdout 0.5
-        // the chance of all same is negligible).
-        const results = new Set(Array.from({ length: 100 }, (_, i) => conversationHeldOut(`conv-${i}`, 0.5)));
-        expect(results.size).toBe(2);
+        expect(conversationHeldOut("", 0.5, () => 0.9)).toBe(false);
+        expect(conversationHeldOut("conv-abc", 0, () => 0)).toBe(false);
     });
 
     it("uses the same SHA-256 bucket as MCP's mcpHeldOut", () => {

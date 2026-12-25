@@ -1,6 +1,6 @@
 import type { PageRecord } from "./page-scripts.js";
 
-// What a page record says, as the few numbers a phone's reader feels. Pure, so each is pinned by a test.
+// What a page record says, as the few numbers a phone's reader feels.
 
 export interface Interaction {
     readonly id: number;

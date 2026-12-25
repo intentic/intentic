@@ -44,12 +44,9 @@ export class Delayer<T> implements IDisposable {
 
     trigger(task: () => T | Promise<T>): Promise<T> {
         this.task = task;
-        if (this.handle !== undefined) {
-            clearTimeout(this.handle);
-        }
+        clearTimeout(this.handle);
         if (this.pending === undefined) {
-            const { promise, resolve, reject } = Promise.withResolvers<T>();
-            this.pending = { promise, resolve, reject };
+            this.pending = Promise.withResolvers<T>();
             if (this.maxWaitMs !== undefined) {
                 this.ceiling = this.schedule(this.maxWaitMs);
             }
@@ -115,14 +112,7 @@ export class Coalescer<T> implements IDisposable {
     // detached method would lose its `this`.
     readonly add = (...items: readonly T[]): void => {
         this.batch.push(...items);
-        this.handle ??= setTimeout(() => {
-            this.handle = undefined;
-            const batch = this.batch;
-            this.batch = [];
-            if (batch.length > 0) {
-                this.flush(batch);
-            }
-        }, this.window);
+        this.handle ??= setTimeout(() => this.flushNow(), this.window);
     };
 
     get isPending(): boolean {
@@ -131,23 +121,16 @@ export class Coalescer<T> implements IDisposable {
 
     // Emits what has accumulated and closes the window now, for a shutdown that would otherwise drop a pending batch.
     flushNow(): void {
-        if (this.handle === undefined) {
-            return;
-        }
-        clearTimeout(this.handle);
-        this.handle = undefined;
         const batch = this.batch;
-        this.batch = [];
+        this.dispose();
         if (batch.length > 0) {
             this.flush(batch);
         }
     }
 
     dispose(): void {
-        if (this.handle !== undefined) {
-            clearTimeout(this.handle);
-            this.handle = undefined;
-        }
+        clearTimeout(this.handle);
+        this.handle = undefined;
         this.batch = [];
     }
 }
@@ -211,8 +194,8 @@ export const serialLock = (): (<T>(task: () => Promise<T>) => Promise<T>) => {
     return (task) => lock(undefined, task);
 };
 
-// Runs `task` over every item with at most `limit` in flight, in item order. Rejects with the first rejection, after
-// the workers already started have settled; a task that must not lose its siblings' results catches its own.
+// Runs `task` over every item with at most `limit` in flight, in item order. Rejects with a task's rejection, after
+// the other workers have finished, so a caller's cleanup never races a task still running; a task that must not lose its siblings' results catches its own.
 export const mapPool = async <T>(items: readonly T[], limit: number, task: (item: T) => Promise<void>): Promise<void> => {
     let next = 0;
     const worker = async (): Promise<void> => {
@@ -221,7 +204,9 @@ export const mapPool = async <T>(items: readonly T[], limit: number, task: (item
             await task(item);
         }
     };
-    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    const workers = Array.from({ length: Math.min(limit, items.length) }, worker);
+    await Promise.allSettled(workers);
+    await Promise.all(workers);
 };
 
 // Resolves after `ms`, and early, never rejecting, if the signal aborts, so a loop reading its own stop flag next just

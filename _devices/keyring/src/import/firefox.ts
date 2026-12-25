@@ -24,7 +24,7 @@ export interface FirefoxRoot {
 }
 
 /** The folders each Firefox install keeps profiles.ini in, on this platform. Pure. */
-export const firefoxRoots = (home: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): FirefoxRoot[] => {
+const firefoxRoots = (home: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): FirefoxRoot[] => {
     if (platform === "win32") {
         const { join } = win32;
         const roaming = env["APPDATA"] || join(home, "AppData", "Roaming");

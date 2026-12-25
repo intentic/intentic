@@ -45,7 +45,7 @@ const evaluateRaw = async (session: CdpSession, expression: string, timeoutMs: n
 
 // A value as JSON text: `undefined`, NaN, Infinity and a BigInt as the console writes them, a DOM node or function by what
 // the browser calls it (they do not serialise), anything long cut and said so.
-export const valueText = (result: Evaluated["result"]): string => {
+const valueText = (result: Evaluated["result"]): string => {
     if (result === undefined || result.type === "undefined") {
         return "undefined";
     }
@@ -70,7 +70,7 @@ export const measureFrames = async (session: CdpSession, script: string, options
 };
 
 // A PNG's own size, from its header: what the image really is, whatever was asked for.
-export const pngSize = (png: Buffer): { readonly width: number; readonly height: number } =>
+const pngSize = (png: Buffer): { readonly width: number; readonly height: number } =>
     png.length >= 24 ? { width: png.readUInt32BE(16), height: png.readUInt32BE(20) } : { width: 0, height: 0 };
 
 // The rectangle to capture, in CSS pixels of the document: the visible viewport, or one element's part of it.

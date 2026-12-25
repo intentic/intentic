@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { FakeCustomer, FakePrice, FakeSession, FakeSubscription } from "./stripe-fake.js";
+import type { FakeCustomer, FakeSession, FakeSubscription } from "./stripe-fake.js";
 
 // The fake Stripe's request rules and wire shapes, apart from its server (stripe-fake.ts): what an update does to a
 // subscription, what a checkout request is refused for, and what a subscription looks like on the wire.
@@ -74,7 +74,7 @@ export const applyItemChanges = (subscription: FakeSubscription, params: Record<
 };
 
 // The refusals Stripe makes of a checkout request that the client's encoding must never provoke.
-export const checkoutRefusal = (params: Record<string, string>, customers: Map<string, FakeCustomer>, price: FakePrice): string | undefined => {
+export const checkoutRefusal = (params: Record<string, string>, customers: Map<string, FakeCustomer>, priceId: string): string | undefined => {
     if (params["mode"] !== "subscription") {
         return "Invalid mode: the hosted plan is sold in subscription mode";
     }
@@ -82,11 +82,8 @@ export const checkoutRefusal = (params: Record<string, string>, customers: Map<s
         return "Missing required param: line_items[0][price], client_reference_id, success_url and cancel_url are required";
     }
     const asked = params["line_items[0][price]"];
-    if (asked !== price.id) {
+    if (asked !== priceId) {
         return `No such price: '${asked ?? ""}'`;
-    }
-    if (!price.active) {
-        return "The price specified is inactive. This field only accepts active prices.";
     }
     const customer = params["customer"];
     if (customer !== undefined && params["customer_email"] !== undefined) {
@@ -97,7 +94,6 @@ export const checkoutRefusal = (params: Record<string, string>, customers: Map<s
     }
     return undefined;
 };
-
 
 /** A checkout session as `POST /v1/checkout/sessions` makes it from a request the refusals above let through. */
 export const sessionOf = (params: Record<string, string>, origin: string): FakeSession => {
@@ -111,8 +107,6 @@ export const sessionOf = (params: Record<string, string>, origin: string): FakeS
         ...payer,
         price: params["line_items[0][price]"] ?? "",
         quantity: Number(params["line_items[0][quantity]"] ?? "1"),
-        success_url: params["success_url"] ?? "",
-        cancel_url: params["cancel_url"] ?? "",
         metadata: metadataOf(params),
         status: "open",
     };

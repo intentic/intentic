@@ -5,7 +5,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { freePort } from "@intentic/base/fs";
 import { mintCertificate } from "./certs.js";
 import { createNetwork, execIn, IPS, isRunning, logsOf, removeContainer, removeNetwork, startContainer, sweepStrays } from "./containers.js";
-import { dockerAvailable, HOST, PUBLISH_HOST, requireLoopback, urlFor } from "./docker.js";
+import { HOST, PUBLISH_HOST, requireLoopback, urlFor } from "./docker.js";
 import { IMAGES } from "./images.js";
 
 // Stands up everything every onboarding path shares (postgres, the platform api, the SPA); only
@@ -39,18 +39,13 @@ const MIGRATE_WITHOUT_BACKUP = `1`;
 // A signing key alone hands out setup codes; `.test` is unroutable, so the tunnel dial fails harmlessly.
 // allow(crypto-primitives): the onboarding world's throwaway ingress key: the platform derives its hsig/1 twin from it (hybrid-keys.ts), and `.test` is never dialled
 const INGRESS_SIGNING_KEY = generateKeyPairSync(`ed25519`).privateKey.export({ type: `pkcs8`, format: `pem` }).toString();
-export const SANDBOX_ZONE = `sbx.onboarding.test`;
+const SANDBOX_ZONE = `sbx.onboarding.test`;
 const INGRESS_URL = `https://ingress.${SANDBOX_ZONE}`;
 
-export interface World {
+interface World {
     readonly apiUrl: string;
-    /** The platform api as a container on its own network reaches it; what the compose bootstrap curls. */
-    readonly apiHostUrl: string;
     readonly webUrl: string;
     readonly databaseUrl: string;
-    readonly networkName: string;
-    /** The api address a container reaches; what a provisioned sandbox is told to announce to. */
-    readonly apiInternalUrl: string;
     readonly betterAuthSecret: string;
     stop(): Promise<void>;
 }
@@ -59,10 +54,9 @@ const tailOf = async (container: string): Promise<string> => `\n--- ${container}
 
 // Waits for a service, naming what it waited for and what it last saw, so a timeout is fixable, not a mystery.
 // `container` checks for an exit on every poll, so a crash reports immediately instead of hanging out the full budget.
-export const waitForHttp = async (url: string, what: string, timeoutMs: number, container?: string): Promise<void> => {
+const waitForHttp = async (url: string, what: string, timeoutMs: number, container: string): Promise<void> => {
     const deadline = Date.now() + timeoutMs;
     let last = `never attempted`;
-    const tail = async (): Promise<string> => (container === undefined ? `` : await tailOf(container));
     while (Date.now() < deadline) {
         try {
             const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
@@ -73,12 +67,12 @@ export const waitForHttp = async (url: string, what: string, timeoutMs: number, 
         } catch (error) {
             last = errorMessage(error);
         }
-        if (container !== undefined && !(await isRunning(container))) {
-            throw new Error(`${what} exited before it answered at ${url}, last attempt: ${last}${await tail()}`);
+        if (!(await isRunning(container))) {
+            throw new Error(`${what} exited before it answered at ${url}, last attempt: ${last}${await tailOf(container)}`);
         }
         await new Promise((resolveWait) => setTimeout(resolveWait, 500));
     }
-    throw new Error(`${what} never answered at ${url} within ${Math.round(timeoutMs / 1000)}s, last attempt: ${last}${await tail()}`);
+    throw new Error(`${what} never answered at ${url} within ${Math.round(timeoutMs / 1000)}s, last attempt: ${last}${await tailOf(container)}`);
 };
 
 // A STARTED POSTGRES IS NOT A POSTGRES THAT TAKES CONNECTIONS, and the api is what pays for the difference: its
@@ -114,9 +108,6 @@ const waitForPostgres = async (container: string, timeoutMs: number): Promise<vo
 };
 
 export const startWorld = async (): Promise<World> => {
-    if (!(await dockerAvailable())) {
-        throw new Error(`the onboarding tier needs a Docker daemon and found none`);
-    }
     // Whatever a killed run left behind, before this one takes the names and the subnet.
     await sweepStrays();
 
@@ -229,12 +220,8 @@ export const startWorld = async (): Promise<World> => {
 
         return {
             apiUrl,
-            // What a container elsewhere curls; reaches the platform via the docker host, like a real one.
-            apiHostUrl: `https://host.docker.internal:${apiPort}`,
             webUrl,
             databaseUrl: `postgresql://${DB.user}:${DB.password}@${HOST}:${dbPort}/${DB.name}`,
-            networkName,
-            apiInternalUrl: `http://api:6480`,
             betterAuthSecret,
             stop,
         };

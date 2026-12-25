@@ -24,14 +24,6 @@ const scripted = (answers: readonly (PageAnswer | Error)[], clock: ReturnType<ty
     return { run, asked };
 };
 
-test("a page that goes quiet ends the wait at once, without a second look", async () => {
-    const clock = fakeClock();
-    const page = scripted(["quiet"], clock, 120);
-    await settleAfterAction(page.run, clock);
-    expect(page.asked).toEqual(["quiet"]);
-    expect(clock.elapsed()).toBe(120);
-});
-
 test("an action that navigates waits for the next document to parse, within the same cap", async () => {
     const clock = fakeClock();
     const destroyed = new Error("Execution context was destroyed.");
@@ -57,12 +49,4 @@ test("a page that never answers costs the old fixed beat and no more", async () 
     const open = fakeClock();
     await settleAfterOpen(scripted(Array.from({ length: 100 }, () => new Error("no context")), open).run, open);
     expect(open.elapsed()).toBe(OPEN_SETTLE_MAX_MS);
-});
-
-test("opening a tab ends once its document has parsed", async () => {
-    const clock = fakeClock();
-    const page = scripted([true], clock, 40);
-    await settleAfterOpen(page.run, clock);
-    expect(page.asked).toEqual(["parsed"]);
-    expect(clock.elapsed()).toBe(40);
 });

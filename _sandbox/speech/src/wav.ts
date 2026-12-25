@@ -1,3 +1,5 @@
+import { pcm16, resampled } from "./voice/voice-audio.js";
+
 // A WAV utterance to the 16 kHz mono float samples the speech models hear. Both callers send 16 kHz mono s16le (the
 // composer's wavOf16k, Discord's downmix), so the common case is a straight read; any other PCM16 rate or channel count
 // is downmixed and resampled rather than refused.
@@ -44,24 +46,7 @@ export const wavSamples = (wav: Buffer): Float32Array => {
         }
         mono[frame] = sum / channels / 32_768;
     }
-    return resampleTo16k(mono, rate);
-};
-
-// Linear interpolation; speech survives it, and every caller already sends 16 kHz.
-export const resampleTo16k = (samples: Float32Array, rate: number): Float32Array => {
-    if (rate === SPEECH_SAMPLE_RATE) {
-        return samples;
-    }
-    const ratio = rate / SPEECH_SAMPLE_RATE;
-    const out = new Float32Array(Math.floor(samples.length / ratio));
-    for (let index = 0; index < out.length; index += 1) {
-        const at = index * ratio;
-        const below = Math.floor(at);
-        const above = Math.min(below + 1, samples.length - 1);
-        const between = at - below;
-        out[index] = (samples[below] ?? 0) * (1 - between) + (samples[above] ?? 0) * between;
-    }
-    return out;
+    return resampled(mono, rate, SPEECH_SAMPLE_RATE);
 };
 
 // s16le PCM as the stream route receives it, to float samples.
@@ -76,7 +61,7 @@ export const pcm16Samples = (pcm: Uint8Array): Float32Array => {
 
 /** 16 kHz mono samples as a WAV file, for a server that hears a file rather than a stream of samples. */
 export const wavOf = (samples: Float32Array): Buffer => {
-    const wav = Buffer.alloc(44 + samples.length * 2);
+    const wav = Buffer.alloc(44);
     wav.write("RIFF", 0, "ascii");
     wav.writeUInt32LE(36 + samples.length * 2, 4);
     wav.write("WAVEfmt ", 8, "ascii");
@@ -89,8 +74,5 @@ export const wavOf = (samples: Float32Array): Buffer => {
     wav.writeUInt16LE(16, 34);
     wav.write("data", 36, "ascii");
     wav.writeUInt32LE(samples.length * 2, 40);
-    for (let index = 0; index < samples.length; index += 1) {
-        wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, samples[index] ?? 0)) * 32_767), 44 + index * 2);
-    }
-    return wav;
+    return Buffer.concat([wav, pcm16(samples)]);
 };

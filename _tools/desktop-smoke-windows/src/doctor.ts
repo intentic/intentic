@@ -7,7 +7,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { SessionState } from "@intentic/desktop-automation";
 import { PRODUCT_NAME, RUNNER_TASK_NAME, SCHEME } from "./constants.js";
 import type { Harness } from "./harness.js";
-import { desktopReadiness, humanDuration, runnerSupervision } from "./parse.js";
+import { desktopReadiness, runnerSupervision } from "./parse.js";
 import {
     dockerContainerOs,
     dockerReachable,
@@ -20,7 +20,7 @@ import {
     windows,
 } from "./probe.js";
 
-export interface DoctorOptions {
+interface DoctorOptions {
     /** Whether Docker is needed; tier 1 doesn't, tiers 2 and 3 do. */
     readonly needsDocker: boolean;
 }
@@ -68,7 +68,7 @@ export const runDoctor = async (harness: Harness, options: DoctorOptions): Promi
     // day with nothing to read, so it's logged even on a passing run.
     const supervision = runnerSupervision(await runnerTask(RUNNER_TASK_NAME));
     if (supervision.kind === `supervised`) {
-        harness.pass(`the runner is the logon task's, re-checked every ${humanDuration(supervision.repetition)}`);
+        harness.pass(`the runner is the logon task's, re-checked every ${supervision.repetition}`);
     } else if (supervision.kind === `no-watchdog`) {
         harness.pass(
             `the runner is the logon task's, but nothing re-checks it: it comes back at the next sign-in and not before. ` +

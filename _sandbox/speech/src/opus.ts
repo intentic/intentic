@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { framedOpus } from "@intentic/sandbox-contract/schemas/voice";
 import type { OpusEncoder } from "mediaplex";
 import type { VoiceChunk } from "./voice/cloud-voices.js";
-import { resampled } from "./voice/voice-audio.js";
+import { pcm16, resampled } from "./voice/voice-audio.js";
 import { pcm16Samples } from "./wav.js";
 
 // Opus for the voice sockets (schemas/voice.ts): the microphone's phrases decoded as they arrive, a voice's chunks
@@ -53,12 +53,12 @@ const mediaplex = (): Codec | null => {
     return binding;
 };
 
-const codec = (rate: number): OpusEncoder => {
+const codec = (rate: number, channels: 1 | 2 = 1): OpusEncoder => {
     const loaded = mediaplex();
     if (loaded === null) {
         throw new Error("Opus is not available on this sandbox");
     }
-    return loaded.OpusEncoder.create(rate, 1);
+    return loaded.OpusEncoder.create(rate, channels);
 };
 
 /** Whether this sandbox speaks Opus: what the hello's `voiceCodecs` says. */
@@ -88,19 +88,12 @@ export const opusDecoder = (rate: number): ((packet: Uint8Array) => Float32Array
     };
 };
 
-/** The rates a decoder answers at, Opus's own; anything else is resampled by its reader. */
-export const OPUS_DECODE_RATES: ReadonlySet<number> = OPUS_RATES;
-
 /**
  * A stream's decoder (2026-12-01, the daemon's audio broker): each packet as interleaved 16-bit samples at `rate` and
  * `channels`, whatever the packet was coded in (libopus up- or downmixes). Stateful, so one per stream and reader.
  */
 export const opusPcmDecoder = (rate: number, channels: 1 | 2): ((packet: Uint8Array) => Int16Array) => {
-    const loaded = mediaplex();
-    if (loaded === null) {
-        throw new Error("Opus is not available on this sandbox");
-    }
-    const decoder = loaded.OpusEncoder.create(rate, channels);
+    const decoder = codec(rate, channels);
     return (packet) => {
         const pcm = decoder.decode(Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength));
         const bytes = Math.min(pcm.byteLength, packetSamples(packet, rate) * channels * 2);
@@ -138,10 +131,7 @@ export const opusEncoder = (): ((samples: Float32Array, sampleRate: number) => O
         const packets: Uint8Array[] = [];
         for (let at = 0; at < pcm.length; at += frame) {
             const block = Buffer.alloc(frame * 2);
-            const part = pcm.subarray(at, at + frame);
-            for (let index = 0; index < part.length; index += 1) {
-                block.writeInt16LE(Math.round(Math.max(-1, Math.min(1, part[index]!)) * 32_767), index * 2);
-            }
+            block.set(pcm16(pcm.subarray(at, at + frame)));
             packets.push(current.encoder.encode(block));
         }
         return { sampleRate: rate, samples: pcm.length, frame: framedOpus(packets) };

@@ -5,15 +5,14 @@ import { anthropicFrames, type AnthropicReply, anthropicRequest } from "./anthro
 import {
     assistantMessage,
     customToolCall,
-    execCommandCall,
     execScriptCall,
     functionCall,
+    hasTool,
     type FakeUsage,
     type JsonValue,
     responseFrames,
     type ResponsesRequest,
     type SseFrame,
-    toolNames,
 } from "./responses.js";
 
 // Fakes the model, one layer past the CLI: the real `codex` binary reads its real config, assembles its real prompt,
@@ -25,10 +24,8 @@ import {
 export interface ScriptedStep {
     /** Answer with prose and end the turn. */
     readonly text?: string;
-    // Runs a shell command via exec_command, the flat tool app-server publishes; execScript covers codex exec.
+    /** Run a shell command, through whichever shell tool the request offered. */
     readonly shell?: string;
-    // Runs a shell command as codex exec's JS-input exec tool; against app-server this is a tool-router error.
-    readonly execScript?: string;
     /** Call a named function tool with these arguments, then continue to the next step. */
     // `namespace` names the group a Responses request offered the tool in (Codex's `mcp__server`); other surfaces ignore it.
     readonly call?: { readonly name: string; readonly args: JsonValue; readonly namespace?: string };
@@ -44,9 +41,7 @@ export interface ScriptedStep {
     readonly usage?: FakeUsage;
 }
 
-export interface FakeModelOptions {
-    /** 0 (the default) takes any free port, the only safe choice when suites run in parallel. */
-    readonly port?: number;
+interface FakeModelOptions {
     readonly script?: readonly ScriptedStep[];
     // Answers by request content, not position: immune to retries and cross-test ordering.
     readonly respond?: (request: ResponsesRequest) => ScriptedStep | undefined;
@@ -57,7 +52,6 @@ export interface FakeModelOptions {
 export interface FakeModel {
     /** What to configure as the provider's base URL. The CLI appends `/v1` itself, so this carries no path. */
     readonly baseUrl: string;
-    readonly port: number;
     /** Every Responses body this model was sent, in order: what a test asserts actually reached the wire. */
     readonly requests: readonly ResponsesRequest[];
     /** Bearer tokens seen, in order, so a test can prove which credential the CLI used. */
@@ -67,8 +61,10 @@ export interface FakeModel {
     close(): Promise<void>;
 }
 
+const EVENT_STREAM = { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" };
+
 const sendSse = (response: ServerResponse, frames: readonly SseFrame[]): void => {
-    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+    response.writeHead(200, EVENT_STREAM);
     for (const [event, data] of frames) {
         response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     }
@@ -78,7 +74,7 @@ const sendSse = (response: ServerResponse, frames: readonly SseFrame[]): void =>
 // Chat Completions streams nameless frames and ends with a literal [DONE] instead of a typed event, so it can't share
 // sendSse. A stream that merely stopped would hang the reader until a timeout.
 const sendChatSse = (response: ServerResponse, chunks: readonly JsonValue[]): void => {
-    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+    response.writeHead(200, EVENT_STREAM);
     for (const chunk of chunks) {
         response.write(`data: ${JSON.stringify(chunk)}\n\n`);
     }
@@ -87,21 +83,12 @@ const sendChatSse = (response: ServerResponse, chunks: readonly JsonValue[]): vo
 };
 
 // Empty script answers with prose, so the simplest turn needs no script at all.
-const stepFor = (script: readonly ScriptedStep[], index: number): ScriptedStep => {
-    if (script.length === 0) {
-        return { text: "ok" };
-    }
-    return script[Math.min(index, script.length - 1)]!;
-};
+const stepFor = (script: readonly ScriptedStep[], index: number): ScriptedStep => script[Math.min(index, script.length - 1)] ?? { text: "ok" };
 
 // Picks the shell form from the tools the request actually offered, not from test config, so one scripted command works
 // across both model families. Prefers the flat form when both are offered: it has a schema, not just a script.
 const shellCall = (request: ResponsesRequest, callId: string, command: string): JsonValue => {
-    const offered = toolNames(request);
-    if (offered.some((name) => name === "exec_command" || name.endsWith(".exec_command"))) {
-        return execCommandCall(callId, command);
-    }
-    return execScriptCall(callId, command);
+    return hasTool(request, "exec_command") ? functionCall(callId, "exec_command", { cmd: command }) : execScriptCall(callId, command);
 };
 
 const framesFor = (step: ScriptedStep, index: number, request: ResponsesRequest): readonly SseFrame[] => {
@@ -109,9 +96,6 @@ const framesFor = (step: ScriptedStep, index: number, request: ResponsesRequest)
     const callId = `call_${index + 1}`;
     if (step.shell !== undefined) {
         return responseFrames(id, shellCall(request, callId, step.shell), step.usage ?? {});
-    }
-    if (step.execScript !== undefined) {
-        return responseFrames(id, execScriptCall(callId, step.execScript), step.usage ?? {});
     }
     if (step.call !== undefined) {
         return responseFrames(id, functionCall(callId, step.call.name, step.call.args, step.call.namespace), step.usage ?? {});
@@ -155,12 +139,13 @@ const chatChunks = (step: ScriptedStep, index: number, request: ResponsesRequest
     if (step.call !== undefined) {
         return chatToolCall(head, index, step.call.name, step.call.args);
     }
+    const { inputTokens: input = 1, outputTokens: output = 1 } = step.usage ?? {};
     return [
         { ...head, choices: [{ index: 0, delta: { role: "assistant", content: step.text ?? "ok" }, finish_reason: null }] },
         {
             ...head,
             choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-            usage: { prompt_tokens: step.usage?.inputTokens ?? 1, completion_tokens: step.usage?.outputTokens ?? 1, total_tokens: 2 },
+            usage: { prompt_tokens: input, completion_tokens: output, total_tokens: input + output },
         },
     ];
 };
@@ -277,11 +262,10 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
         })();
     });
 
-    await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as AddressInfo).port;
     return {
         baseUrl: `http://127.0.0.1:${port}`,
-        port,
         requests,
         bearers,
         betas,

@@ -33,26 +33,23 @@ export interface ScanResult {
     warnings: string[];
 }
 
-// The registry's already-listed view of one repo: enough to skip re-proposing it and to re-derive its checks at the
-// exact commit it's pinned to.
+// The registry's already-listed view of one GitHub-hosted entry: enough to skip re-proposing its repo and to re-derive
+// its checks at the exact commit it's pinned to.
 interface ListedEntry {
     readonly name: string;
+    // owner/repo, lowercased; several entries may share one (a monorepo's subdirectories).
+    readonly repo: string;
     readonly ref: string | undefined;
     // Subdirectory within the pinned tree holding the manifest; "" means the repo's own root.
     readonly path: string;
 }
 
-const listedRepos = (file: RegistryFile): Map<string, ListedEntry> => {
-    const byRepo = new Map<string, ListedEntry>();
-    for (const plugin of file.plugins) {
+const listedEntries = (file: RegistryFile): ListedEntry[] =>
+    file.plugins.flatMap((plugin) => {
         const install = resolveSource(plugin.source, "", file.metadata?.pluginRoot);
         const repo = githubRepoOf(install);
-        if (repo !== undefined) {
-            byRepo.set(repo.toLowerCase(), { name: plugin.name, ref: install?.ref, path: install?.path ?? "" });
-        }
-    }
-    return byRepo;
-};
+        return repo === undefined ? [] : [{ name: plugin.name, repo: repo.toLowerCase(), ref: install?.ref, path: install?.path ?? "" }];
+    });
 
 interface CommitInspection {
     readonly checks: RegistryChecks;
@@ -67,7 +64,7 @@ const inspectAtSha = async (fullName: string, sha: string, path: string, github:
     if (raw === undefined) {
         return { checks: { sha, manifest: `no ${MANIFEST_PATH} at the pinned commit`, bundle: "unchecked" } };
     }
-    let parsed;
+    let parsed: ReturnType<typeof ExtensionManifestSchema.safeParse>;
     try {
         parsed = ExtensionManifestSchema.safeParse(JSON.parse(raw));
     } catch {
@@ -97,8 +94,8 @@ const inspectAtSha = async (fullName: string, sha: string, path: string, github:
 };
 
 // Turns one candidate repo into a proposal or the reason it isn't; keyed by `extensionIdOf(manifest)` (publisher.name)
-// so a copied manifest collides with the existing listing instead of squatting a new one.
-const propose = async (repo: GithubRepo, github: GithubReader, listed: Map<string, ListedEntry>): Promise<ListingProposal | string> => {
+// so a copied manifest collides with whoever holds the name in `claimed` (name → where from) instead of squatting it.
+const propose = async (repo: GithubRepo, github: GithubReader, claimed: ReadonlyMap<string, string>): Promise<ListingProposal | string> => {
     if (repo.archived) {
         return `${repo.fullName}: archived`;
     }
@@ -115,9 +112,9 @@ const propose = async (repo: GithubRepo, github: GithubReader, listed: Map<strin
         return `${repo.fullName}@${sha}: the bundle ${checks.bundle}`;
     }
     const id = extensionIdOf(manifest);
-    const claimedBy = [...listed.entries()].find(([, entry]) => entry.name === id);
+    const claimedBy = claimed.get(id);
     if (claimedBy !== undefined) {
-        return `${repo.fullName}: claims ${id}, which is already listed from ${claimedBy[0]}`;
+        return `${repo.fullName}: claims ${id}, which is already ${claimedBy}`;
     }
     const description = manifest.description ?? repo.description;
     return {
@@ -140,15 +137,8 @@ const propose = async (repo: GithubRepo, github: GithubReader, listed: Map<strin
     };
 };
 
-// Re-derives what an installer would find at the entry's pinned commit, using the same bundle rule as the daemon's
-// readiness check so the two can't drift. Not a trust verdict, only whether the pinned thing loads.
-const checkAtSha = async (fullName: string, entry: ListedEntry, github: GithubReader): Promise<RegistryChecks | undefined> => {
-    const sha = entry.ref ?? "";
-    return (await inspectAtSha(fullName, sha, entry.path, github)).checks;
-};
-
 export const scanRegistry = async (file: RegistryFile, github: GithubReader, scannedAt: string): Promise<ScanResult> => {
-    const listed = listedRepos(file);
+    const listed = listedEntries(file);
     const warnings: string[] = [];
 
     const found = await github.searchByTopic(REGISTRY_TOPIC);
@@ -156,16 +146,18 @@ export const scanRegistry = async (file: RegistryFile, github: GithubReader, sca
 
     // Keep facts for every listed entry even when topic search misses it.
     const entries: RegistryFacts["entries"] = [];
-    for (const [repoName, entry] of listed) {
-        const repo = foundByRepo.get(repoName) ?? (await github.getRepo(repoName));
+    for (const entry of listed) {
+        const repo = foundByRepo.get(entry.repo) ?? (await github.getRepo(entry.repo));
         if (repo === undefined) {
-            warnings.push(`${entry.name}: source repo ${repoName} is gone or no longer readable, listing may need review`);
+            warnings.push(`${entry.name}: source repo ${entry.repo} is gone or no longer readable, listing may need review`);
             continue;
         }
         if (repo.archived) {
-            warnings.push(`${entry.name}: source repo ${repoName} is archived`);
+            warnings.push(`${entry.name}: source repo ${entry.repo} is archived`);
         }
-        const checks = entry.ref === undefined ? undefined : await checkAtSha(repo.fullName, entry, github);
+        // What an installer would find at the entry's pinned commit, by the bundle rule the daemon's readiness check uses.
+        // Not a trust verdict, only whether the pinned thing loads.
+        const checks = entry.ref === undefined ? undefined : (await inspectAtSha(repo.fullName, entry.ref, entry.path, github)).checks;
         // Failing checks also warn the maintainer; "none" (daemon-only) and "unchecked" aren't failures.
         if (checks !== undefined && checks.manifest !== "ok") {
             warnings.push(`${entry.name}: at the pinned commit, ${checks.manifest}`);
@@ -178,16 +170,23 @@ export const scanRegistry = async (file: RegistryFile, github: GithubReader, sca
     // Proposes only repos the topic found that aren't already listed; sequential to dodge GitHub's secondary rate
     // limit.
     const proposals: ListingProposal[] = [];
+    const listedRepos = new Set(listed.map((entry) => entry.repo));
+    // Every listing's name, on GitHub or not, and each one this scan proposes: two proposals of one name would share a branch.
+    const claimed = new Map(file.plugins.map((plugin) => [plugin.name, "listed from another source"]));
+    for (const entry of listed) {
+        claimed.set(entry.name, `listed from ${entry.repo}`);
+    }
     for (const repo of found) {
-        if (listed.has(repo.fullName.toLowerCase())) {
+        if (listedRepos.has(repo.fullName.toLowerCase())) {
             continue;
         }
-        const outcome = await propose(repo, github, listed);
+        const outcome = await propose(repo, github, claimed);
         if (typeof outcome === "string") {
             warnings.push(outcome);
             continue;
         }
         proposals.push(outcome);
+        claimed.set(outcome.entry.name, `proposed from ${repo.fullName}`);
     }
 
     // Sorted so the generated file's diff shows only the facts that changed, not a reshuffled row order.

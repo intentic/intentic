@@ -2,8 +2,8 @@ import { fetchSitemapUrls } from "./sitemap.js";
 
 const stub =
     (map: Record<string, string>) =>
-    (url: string): Promise<{ body: string } | undefined> =>
-        Promise.resolve(map[url] === undefined ? undefined : { body: map[url] });
+    (url: string): Promise<string | undefined> =>
+        Promise.resolve(map[url]);
 
 describe("fetchSitemapUrls", () => {
     it("reads a urlset, decoding entities and normalizing", async () => {

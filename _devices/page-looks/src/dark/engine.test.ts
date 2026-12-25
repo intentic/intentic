@@ -1,3 +1,4 @@
+import { waitFor } from "@intentic/testing/bun";
 import "@intentic/testing/dom";
 import { DarkPage, type Look } from "./engine.js";
 
@@ -8,7 +9,6 @@ class Canvas {
     }
 }
 
-const frames = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 80));
 
 class Steps {
     constructor(private readonly end: Readonly<Record<string, string>>) {}
@@ -57,17 +57,16 @@ describe(`a page turned dark and back`, () => {
     it(`says how it looks every time, and is asked anew what it is by itself`, async () => {
         const said: Look[] = [];
         const page = new DarkPage({ fetchText: async () => undefined, fetchPicture: async () => undefined, say: (look) => said.push(look) });
-        for (const on of [true, false, true, false]) {
-            page.turn(on);
-            await frames();
+        for (const look of [`ours`, `off`, `ours`, `off`] as const) {
+            page.turn(look === `ours`);
+            await waitFor(() => expect(said.at(-1)).toBe(look));
         }
         expect(said).toEqual([`ours`, `off`, `ours`, `off`]);
 
         // A site with two looks shows its dark one once it is told the reader likes dark.
         paint(`rgb(16, 20, 24)`, `rgb(230, 230, 230)`);
         page.turn(true);
-        await frames();
-        expect(said.at(-1)).toBe(`own`);
+        await waitFor(() => expect(said.at(-1)).toBe(`own`));
         page.turn(false);
     });
 
@@ -76,8 +75,7 @@ describe(`a page turned dark and back`, () => {
         const page = new DarkPage({ fetchText: async () => undefined, fetchPicture: async () => undefined, say: (look) => said.push(look) });
         for (const look of [`ours`, `off`, `ours`] as const) {
             page.turn(look === `ours`);
-            await frames();
-            expect(said.at(-1)).toBe(look);
+            await waitFor(() => expect(said.at(-1)).toBe(look));
         }
 
         // Its script answers late, and what is on screen in that frame is still the light page.
@@ -87,16 +85,14 @@ describe(`a page turned dark and back`, () => {
             new Fade(`opacity`, { opacity: `1` }),
         ];
         document.documentElement.className = `dark`;
-        await frames();
-        expect(said.at(-1)).toBe(`own`);
+        await waitFor(() => expect(said.at(-1)).toBe(`own`));
         expect(fades).toHaveLength(3);
 
         // And turned light by its own switch, it is made dark again.
         fades = [];
         paint(`rgb(255, 255, 255)`, `rgb(20, 20, 20)`);
         document.documentElement.className = ``;
-        await frames();
-        expect(said.at(-1)).toBe(`ours`);
+        await waitFor(() => expect(said.at(-1)).toBe(`ours`));
         page.turn(false);
     });
 

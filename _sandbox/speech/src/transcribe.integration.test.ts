@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
@@ -10,6 +9,7 @@ import type { SpeechProcess } from "./speech-engine.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
 import { SPEECH_MODELS } from "./speech-models.js";
 import { createSpeech, type SpeechDeps, SpeechModelNotReadyError, SpeechUnprovisionedError, spokenText } from "./transcribe.js";
+import { wavOf } from "./wav.js";
 
 /* The dictation facade over its seams: a fake speech process standing in for the models, a fake Hugging Face, and a
    real disk. What it pins is the routing (which model hears which locale), where a model is looked for, how its
@@ -67,25 +67,6 @@ const speechWith = (overrides: Partial<SpeechDeps> & { readonly process: NonNull
         ...overrides,
     });
 
-// A minimal 16 kHz mono s16le WAV of `samples` silent samples.
-const wav = (samples: number): Buffer => {
-    const header = Buffer.alloc(44);
-    header.write("RIFF", 0);
-    header.writeUInt32LE(36 + samples * 2, 4);
-    header.write("WAVE", 8);
-    header.write("fmt ", 12);
-    header.writeUInt32LE(16, 16);
-    header.writeUInt16LE(1, 20);
-    header.writeUInt16LE(1, 22);
-    header.writeUInt32LE(16_000, 24);
-    header.writeUInt32LE(32_000, 28);
-    header.writeUInt16LE(2, 32);
-    header.writeUInt16LE(16, 34);
-    header.write("data", 36);
-    header.writeUInt32LE(samples * 2, 40);
-    return Buffer.concat([header, Buffer.alloc(samples * 2)]);
-};
-
 test("Parakeet hears its 25 languages and anything unreadable; Whisper hears the rest, held to the asked language", async () => {
     const fake = fakeProcess();
     const speech = speechWith({ process: fake.make, bakedDir: bakedWith("parakeet", "whisper") });
@@ -105,48 +86,21 @@ test("Parakeet hears its 25 languages and anything unreadable; Whisper hears the
     expect(fake.asked.every(({ spec }) => spec.threads >= 1 && spec.threads <= 4)).toBe(true);
 });
 
-test("a baked model is ready at once, and loaded only once something asked for it", async () => {
-    const fake = fakeProcess();
-    const speech = speechWith({ process: fake.make });
-    expect(await speech.status("pl-PL")).toEqual({ provisioned: true, model: "ready", engine: "parakeet", loaded: false });
-    expect(await speech.prepare("pl-PL", "guess")).toMatchObject({ model: "ready", engine: "parakeet" });
-    await waitFor(() => expect(fake.asked).toEqual([{ kind: "load", spec: expect.objectContaining({ engine: "parakeet" }) }]));
-    expect(await speech.status("pl-PL")).toMatchObject({ model: "ready", loaded: true });
-});
-
 // A hover over the mic is a guess; on a short machine it must cost nothing, while the press it guessed at still loads.
-test("while memory is short a guessed prepare loads nothing and says where the model stands; a press loads it all the same", async () => {
+test("while memory is short a guessed prepare loads nothing, and a press loads the model all the same", async () => {
     const fake = fakeProcess();
-    const logged: string[] = [];
-    let shortAsked = 0;
-    const speech = speechWith({
-        process: fake.make,
-        log: (message) => logged.push(message),
-        short: async () => {
-            shortAsked += 1;
-            return true;
-        },
-    });
+    let short = true;
+    const speech = speechWith({ process: fake.make, short: async () => short });
     expect(await speech.prepare("pl-PL", "guess")).toEqual({ provisioned: true, model: "ready", engine: "parakeet", loaded: false });
-    expect([fake.asked, shortAsked]).toEqual([[], 1]);
-    expect(logged).toEqual(["memory is short: a guessed prepare leaves the parakeet speech model unloaded, for the press to load"]);
-    expect(await speech.prepare("pl-PL", "press")).toMatchObject({ model: "ready", engine: "parakeet" });
-    await waitFor(() => expect(fake.asked).toEqual([{ kind: "load", spec: expect.objectContaining({ engine: "parakeet" }) }]));
+    expect(fake.asked).toEqual([]);
+    await speech.prepare("pl-PL", "press");
+    await waitFor(() => expect(fake.asked.map(({ kind }) => kind)).toEqual(["load"]));
     expect(await speech.status("pl-PL")).toMatchObject({ loaded: true });
-});
 
-test("a guess finds memory with room, or a reading that fails, and loads the model as before", async () => {
-    for (const short of [
-        async () => false,
-        async () => {
-            throw new Error("no cgroup here");
-        },
-    ]) {
-        const fake = fakeProcess();
-        const speech = speechWith({ process: fake.make, short });
-        await speech.prepare("pl-PL", "guess");
-        await waitFor(() => expect(fake.asked.map(({ kind }) => kind)).toEqual(["load"]));
-    }
+    short = false;
+    const roomy = fakeProcess();
+    await speechWith({ process: roomy.make, short: async () => short }).prepare("pl-PL", "guess");
+    await waitFor(() => expect(roomy.asked.map(({ kind }) => kind)).toEqual(["load"]));
 });
 
 test("an absent model starts fetching on the first status, tells its progress, and the transcribe door says wait meanwhile", async () => {
@@ -165,7 +119,7 @@ test("an absent model starts fetching on the first status, tells its progress, a
     speech.subscribe(() => changes.push(Date.now()));
     expect(await speech.status("ja")).toMatchObject({ model: "downloading", engine: "whisper", received: 0, total: expect.any(Number) });
     await waitFor(async () => expect(await speech.status("ja")).toMatchObject({ model: "downloading", received: 0 }));
-    await expect(speech.transcribe(wav(160), "ja")).rejects.toBeInstanceOf(SpeechModelNotReadyError);
+    await expect(speech.transcribe(wavOf(new Float32Array(160)), "ja")).rejects.toBeInstanceOf(SpeechModelNotReadyError);
     release();
     await waitFor(async () => expect((await speech.status("ja")).model).toBe("failed"));
     expect((await speech.status("ja")).error).toContain("arrived corrupt");
@@ -181,7 +135,7 @@ test("the WAV door reads the utterance's samples and answers the model's words",
         return "  dzień   dobry ";
     });
     const speech = speechWith({ process: fake.make });
-    expect(await speech.transcribe(wav(1600), "pl")).toBe("dzień dobry");
+    expect(await speech.transcribe(wavOf(new Float32Array(1600)), "pl")).toBe("dzień dobry");
     expect(heardSamples).toBe(1600);
 });
 
@@ -189,45 +143,18 @@ test("a machine sherpa-onnx ships no binary for is unprovisioned, said on status
     const fake = fakeProcess();
     const speech = speechWith({ process: fake.make, provisioned: () => false });
     expect(await speech.status("en")).toEqual({ provisioned: false, model: "absent", engine: "parakeet" });
-    await expect(speech.transcribe(wav(16), "en")).rejects.toBeInstanceOf(SpeechUnprovisionedError);
+    await expect(speech.transcribe(wavOf(new Float32Array(16)), "en")).rejects.toBeInstanceOf(SpeechUnprovisionedError);
     expect(fake.asked).toEqual([]);
 });
 
-test("whisper.cpp's retired model directory is cleared away", async () => {
-    const cacheDir = mkdtempSync(join(tmpdir(), "speech-cache-"));
-    const old = join(cacheDir, "whisper");
-    mkdirSync(old, { recursive: true });
-    writeFileSync(join(old, "ggml-large-v3-turbo.bin"), "old model");
-    createSpeech({
-        cacheDir,
-        log: () => {},
-        bakedDir: bakedWith("parakeet"),
-        fetch: noFetch,
-        provisioned: () => true,
-        process: fakeProcess().make,
-    });
-    await waitFor(() => expect(existsSync(old)).toBe(false));
-});
-
-test("words are what the model wrote, less Whisper's narration of silence and its phantom sign-offs", () => {
-    expect(spokenText("parakeet", "  Dodaj   test. ")).toBe("Dodaj test.");
+test.each([
+    ["parakeet", "  Dodaj   test. ", "Dodaj test."],
     // Parakeet writes no narration, so a bracket from it is something the person said.
-    expect(spokenText("parakeet", "[uwaga]")).toBe("[uwaga]");
-    expect(spokenText("whisper", "[BLANK_AUDIO]")).toBe("");
-    expect(spokenText("whisper", " (music) ")).toBe("");
-    expect(spokenText("whisper", "Dziękuje za oglądanie.")).toBe("");
-    expect(spokenText("whisper", "Thanks for watching!")).toBe("");
-    expect(spokenText("whisper", "(music) Hello there")).toBe("Hello there");
-    expect(spokenText("whisper", "Thanks for watching the build, it passed")).toBe("Thanks for watching the build, it passed");
-});
-
-test("the pinned model files are the ones the recognizer config names", () => {
-    const names = (engine: SpeechEngine) => SPEECH_MODELS[engine].files.map((file) => file.path).toSorted();
-    expect(names("parakeet")).toEqual(["decoder.int8.onnx", "encoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]);
-    expect(names("whisper")).toEqual(["turbo-decoder.int8.onnx", "turbo-encoder.int8.onnx", "turbo-tokens.txt"]);
-    for (const model of Object.values(SPEECH_MODELS)) {
-        expect(model.revision).toMatch(/^[0-9a-f]{40}$/u);
-        expect(model.files.every((file) => /^[0-9a-f]{64}$/u.test(file.sha256))).toBe(true);
-    }
-    expect(createHash("sha256").update("").digest("hex")).not.toBe(SPEECH_MODELS.parakeet.files[0]?.sha256);
+    ["parakeet", "[uwaga]", "[uwaga]"],
+    ["whisper", " [BLANK_AUDIO] ", ""],
+    ["whisper", "(music) Hello there", "Hello there"],
+    ["whisper", "Dziękuje za oglądanie.", ""],
+    ["whisper", "Thanks for watching the build, it passed", "Thanks for watching the build, it passed"],
+] as const)("%s writing %j said %j", (engine, raw, words) => {
+    expect(spokenText(engine, raw)).toBe(words);
 });

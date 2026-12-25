@@ -6,8 +6,9 @@
 // The literal-bullet rule is adapted from SurfSense's DOCX artifact verification
 // (surfsense_backend/app/artifacts/verification/formats/docx.py, Copyright (c) SurfSense, Apache-2.0,
 // https://github.com/MODSetter/SurfSense; see this package's NOTICE), reported here once per document as a warning.
-import { error, excerpt, inches, leftoverText, plural, warning, type CheckReport, type Finding } from "./finding.js";
-import { mainPartOf, missingTargetFindings, NotAPackage, openPackage, packageFindings, type OoxmlPackage, type Relationship } from "./package.js";
+import { plural } from "@intentic/base/format";
+import { error, excerpt, inches, leftoverText, warning, type CheckReport, type Finding } from "./finding.js";
+import { mainPartOf, missingTargetFindings, openPackage, packageFindings, type OoxmlPackage, type Relationship } from "./package.js";
 import { childAt, childNamed, childrenNamed, descendantsNamed, everyElement, intAttr, isElement, textIn, type XmlElement } from "./xml-tree.js";
 
 const DEFAULT_MAIN = "word/document.xml";
@@ -440,23 +441,8 @@ const storyFindings = (context: DocContext, stories: readonly { part: string; tr
         ];
     });
 
-const openDocx = (bytes: Uint8Array): OoxmlPackage | CheckReport => {
-    try {
-        return openPackage(bytes);
-    } catch (cause) {
-        if (cause instanceof NotAPackage) {
-            return {
-                format: "docx",
-                findings: [error("unreadable", "", `${cause.message}: this is not a Word file (or it is password-protected)`)],
-                notes: [],
-            };
-        }
-        throw cause;
-    }
-};
-
 export const checkDocx = (bytes: Uint8Array): CheckReport => {
-    const pkg = openDocx(bytes);
+    const pkg = openPackage(bytes, "docx", "a Word");
     if ("findings" in pkg) {
         return pkg;
     }

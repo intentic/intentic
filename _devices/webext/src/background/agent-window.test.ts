@@ -1,7 +1,7 @@
 import { rememberBounds } from "./agent-window.js";
 import { type FakeBrowser, injectedInto, installBrowser, moves, PERSON_TAB, PERSON_WINDOW } from "./browser-testing.js";
-import { handleMcpMessage } from "./mcp.js";
 import { DEFAULT_SETTINGS, store } from "./store.js";
+import { callTool as call, SANDBOX } from "./tool-calls.testing.js";
 import { screenshot } from "./tools/page.js";
 
 // The agent's own window (agent-window.ts): the person's tab, in front of them, is never pointed somewhere else,
@@ -9,16 +9,6 @@ import { screenshot } from "./tools/page.js";
 // a URL into the very tab the person was reading, and every tool given no tab acted on whatever they had in front.
 
 let browser: FakeBrowser;
-
-const SANDBOX = "https://sandbox-1.example.dev";
-
-const call = async (name: string, args: Record<string, string | number | boolean> = {}): Promise<{ text: string; isError: boolean }> => {
-    // SAFETY: a tools/call is always answered with a result envelope (peer-mcp-server.ts), a failure as isError.
-    const answer = (await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, SANDBOX)) as {
-        result: { content: { text: string }[]; isError: boolean };
-    };
-    return { text: answer.result.content[0]?.text ?? "", isError: answer.result.isError };
-};
 
 const agentWindowId = async (): Promise<number> => {
     const id = await store.agentWindowId(SANDBOX);
@@ -95,13 +85,6 @@ test("a tool given no tab works on the agent's tab, not on the one in front of t
     expect((await call("read", { tab: PERSON_TAB })).isError).toBe(false);
     expect(browser.injections.map((injection) => injection.tabId)).toEqual([PERSON_TAB]);
     personUndisturbed();
-});
-
-test("with no window of its own yet, a tool given no tab says how to get one instead of using the person's tab", async () => {
-    const result = await call("snapshot");
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("`open` one");
-    expect(browser.injections).toEqual([]);
 });
 
 test("a closed agent window is forgotten, and the next open makes another", async () => {

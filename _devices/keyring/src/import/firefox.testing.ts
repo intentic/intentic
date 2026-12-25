@@ -46,7 +46,7 @@ const sha1 = (...parts: Buffer[]): Buffer => createHash("sha1").update(Buffer.co
 export type StoreScheme = "pbes2" | "sha1-3des";
 
 /** A key4.db blob: `plain` encrypted under the global salt and the primary password, the way `scheme` does it. */
-export const pbeBlob = (plain: Buffer, globalSalt: Buffer, password: string, scheme: StoreScheme = "pbes2"): Buffer => {
+const pbeBlob = (plain: Buffer, globalSalt: Buffer, password: string, scheme: StoreScheme = "pbes2"): Buffer => {
     const secret = Buffer.from(password, "utf8");
     if (scheme === "pbes2") {
         const salt = randomBytes(32);
@@ -72,7 +72,7 @@ export interface LoginKeysMade {
 }
 
 /** A logins.json value: `text` encrypted with the 3DES key, or with the AES one as Firefox 144 does. */
-export const loginValue = (text: string, keys: LoginKeysMade, cipher: "3des" | "aes" = "3des"): string => {
+const loginValue = (text: string, keys: LoginKeysMade, cipher: "3des" | "aes" = "3des"): string => {
     const plain = Buffer.from(text, "utf8");
     if (cipher === "aes") {
         const iv = randomBytes(16);

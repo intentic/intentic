@@ -156,8 +156,6 @@ export const NAME_LISTS: readonly NameListSource[] = [
     },
 ];
 
-export const NAME_LIST_IDS: ReadonlySet<string> = new Set(NAME_LISTS.map((list) => list.id));
-
 // A list's words as one set of lowercase words, as the privacy page counts and browses them.
 export const listWords = (list: Pick<NameListSource, "parts">): Set<string> =>
     new Set(

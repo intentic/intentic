@@ -1,3 +1,4 @@
+import { serialLock } from "@intentic/base/async";
 import type { ParsedScript, RunAt } from "@intentic/browser/user-scripts";
 import { array, boolean, json, number, object, record, string, type ZodType, enum as zEnum } from "zod";
 import type { SandboxKey } from "../store.js";
@@ -124,12 +125,7 @@ const stamped = (kept: Stamps, key: string, at: number, hold: number): Stamps =>
     return fresh;
 };
 
-let queue: Promise<unknown> = Promise.resolve();
-const locked = async <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next;
-    return await next;
-};
+const locked = serialLock();
 
 const readScripts = async (): Promise<InstalledScript[]> => (await readAs(chrome.storage.local, KEY_SCRIPTS, ScriptsSchema, [])).filter(present);
 const readRequests = async (): Promise<ScriptRequest[]> => (await readAs(chrome.storage.local, KEY_REQUESTS, RequestsSchema, [])).filter(present);

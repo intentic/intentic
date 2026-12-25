@@ -3,7 +3,9 @@ import type { GithubReader, GithubRepo } from "./github.js";
 import { scanRegistry } from "./scan.js";
 
 const SCANNED_AT = "2026-08-01T00:00:00.000Z";
-const sha = (char: string): string => char.repeat(40);
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+const LOADS = `import { h } from "vue";\nexport const activate = () => {};\n`;
 
 const repo = (fullName: string, over: Partial<GithubRepo> = {}): GithubRepo => ({
     fullName,
@@ -14,269 +16,120 @@ const repo = (fullName: string, over: Partial<GithubRepo> = {}): GithubRepo => (
     ...over,
 });
 
-const manifest = (publisher: string, name: string, version = "1.0.0"): string =>
-    JSON.stringify({ publisher, name, version, engines: { intentic: "^1.0.0" }, entry: "dist/extension.js" });
+const manifest = (publisher: string, name: string, over: Record<string, string> = {}): string =>
+    JSON.stringify({ publisher, name, version: "1.0.0", engines: { intentic: "^1.0.0" }, entry: "dist/extension.js", ...over });
 
-// In-memory GithubReader fixture: `manifests` models a branch copy for tests that expect it ignored; `files` holds
-// exact content at `${fullName}@${ref}:${path}`, which proposals and checks read instead.
-const fakeGithub = (config: {
-    found?: GithubRepo[];
-    repos?: Record<string, GithubRepo>;
-    manifests?: Record<string, string>;
-    shas?: Record<string, string>;
-    files?: Record<string, string>;
-}): GithubReader => ({
-    searchByTopic: async () => config.found ?? [],
-    getRepo: async (fullName) => config.repos?.[fullName] ?? config.found?.find((candidate) => candidate.fullName === fullName),
-    headSha: async (fullName) => config.shas?.[fullName],
-    readFile: async (fullName, ref, path) => {
-        const exact = config.files?.[`${fullName}@${ref}:${path}`];
-        if (exact !== undefined) {
-            return exact;
-        }
-        return ref === `main` && path === `intentic-extension.json` ? config.manifests?.[fullName] : undefined;
-    },
+// Every repo's branch points at commit A; `files` holds content at `${fullName}@${ref}:${path}`.
+const fakeGithub = (found: GithubRepo[], files: Record<string, string>, unfound: GithubRepo[] = []): GithubReader => ({
+    searchByTopic: async () => found,
+    getRepo: async (fullName) => unfound.find((candidate) => candidate.fullName === fullName),
+    headSha: async (fullName) => (fullName === "x/empty" ? undefined : A),
+    readFile: async (fullName, ref, path) => files[`${fullName}@${ref}:${path}`],
 });
 
-const file = (plugins: unknown[]): RegistryFile => RegistryFileSchema.parse({ name: "intentic", plugins });
+const at = (fullName: string, body: string, bundle: string | undefined = LOADS, sha = A): Record<string, string> => ({
+    [`${fullName}@${sha}:intentic-extension.json`]: body,
+    ...(bundle === undefined ? {} : { [`${fullName}@${sha}:dist/extension.js`]: bundle }),
+});
 
-describe(`scanRegistry`, () => {
-    it(`proposes the manifest's own title, line and category over the repository's description`, async () => {
-        const own = { title: `Incidents`, description: `Who is on call, and what is paging them`, category: `work` };
-        const result = await scanRegistry(
-            file([]),
-            fakeGithub({
-                found: [repo(`acme/incidents`, { description: `an intentic extension` })],
-                shas: { "acme/incidents": sha(`a`) },
-                files: {
-                    [`acme/incidents@${sha(`a`)}:intentic-extension.json`]: JSON.stringify({
-                        ...JSON.parse(manifest(`acme`, `incidents`)),
-                        ...own,
-                    }),
-                    [`acme/incidents@${sha(`a`)}:dist/extension.js`]: `export const activate = () => {};`,
-                },
-            }),
+const listing = (name: string, source: Record<string, string>) => ({ name, kind: "extension", source });
+const onGithub = (name: string, fullName: string, sha = A) => listing(name, { source: "github", repo: fullName, sha });
+const file = (...plugins: unknown[]): RegistryFile => RegistryFileSchema.parse({ name: "intentic", plugins });
+
+describe("proposals", () => {
+    it("proposes an unlisted repo at its commit, named and described by its manifest, the repository's line standing in", async () => {
+        const found = [repo("acme/incidents", { description: "Incident triage" }), repo("acme/own", { description: "an intentic extension" })];
+        const own = { title: "Own", description: "Said by the manifest", category: "work" };
+        const { proposals, warnings } = await scanRegistry(
+            file(),
+            fakeGithub(found, { ...at("acme/incidents", manifest("acme", "incidents")), ...at("acme/own", manifest("acme", "own", own)) }),
             SCANNED_AT,
         );
-
-        expect(result.proposals[0]?.entry).toMatchObject(own);
+        const entry = { kind: "extension", trust: "listed", version: "1.0.0" };
+        expect(proposals.map((proposal) => proposal.entry)).toEqual([
+            { ...entry, name: "acme.incidents", description: "Incident triage", source: { source: "github", repo: "acme/incidents", sha: A } },
+            { ...entry, name: "acme.own", ...own, source: { source: "github", repo: "acme/own", sha: A } },
+        ]);
+        expect(warnings).toEqual([]);
     });
 
-    it(`proposes an unlisted topic-tagged repo, keyed by the manifest's publisher.name`, async () => {
-        const result = await scanRegistry(
-            file([]),
-            fakeGithub({
-                found: [repo(`acme/incidents`, { description: `Incident triage in the rail`, stars: 12 })],
-                shas: { "acme/incidents": sha(`a`) },
-                files: {
-                    [`acme/incidents@${sha(`a`)}:intentic-extension.json`]: manifest(`acme`, `incidents`, `1.2.0`),
-                    [`acme/incidents@${sha(`a`)}:dist/extension.js`]: `export const activate = () => {};`,
-                },
+    it("refuses a name held by a listing, on GitHub or not, or by an earlier proposal", async () => {
+        const { proposals, warnings } = await scanRegistry(
+            file(onGithub("acme.incidents", "acme/incidents"), listing("acme.self", { source: "url", url: "https://gitlab.com/acme/self.git", sha: B })),
+            fakeGithub([repo("acme/incidents"), repo("typo/incidents"), repo("typo/self"), repo("first/new"), repo("typo/new")], {
+                ...at("acme/incidents", manifest("acme", "incidents")),
+                ...at("typo/incidents", manifest("acme", "incidents")),
+                ...at("typo/self", manifest("acme", "self")),
+                ...at("first/new", manifest("acme", "new")),
+                ...at("typo/new", manifest("acme", "new")),
             }),
             SCANNED_AT,
         );
-
-        expect(result.proposals).toEqual([
-            {
-                repo: `acme/incidents`,
-                entry: {
-                    name: `acme.incidents`,
-                    kind: `extension`,
-                    trust: `listed`,
-                    description: `Incident triage in the rail`,
-                    version: `1.2.0`,
-                    source: { source: `github`, repo: `acme/incidents`, sha: sha(`a`) },
-                },
-            },
+        expect(proposals.map((proposal) => proposal.repo)).toEqual(["first/new"]);
+        expect(warnings).toEqual([
+            "typo/incidents: claims acme.incidents, which is already listed from acme/incidents",
+            "typo/self: claims acme.self, which is already listed from another source",
+            "typo/new: claims acme.new, which is already proposed from first/new",
         ]);
     });
 
-    it(`refreshes stars for an already-listed repo instead of re-proposing it`, async () => {
-        const result = await scanRegistry(
-            file([{ name: `acme.incidents`, kind: `extension`, source: { source: `github`, repo: `acme/incidents`, sha: sha(`a`) } }]),
-            fakeGithub({ found: [repo(`acme/incidents`, { stars: 40, pushedAt: `2026-07-29T00:00:00Z` })] }),
+    it("skips, saying why, what could not be installed, and goes on", async () => {
+        const { proposals, warnings } = await scanRegistry(
+            file(),
+            fakeGithub(["none", "invalid", "not-json", "old", "empty", "chunked", "fine"].map((name) => repo(`x/${name}`, { archived: name === "old" })), {
+                ...at("x/invalid", JSON.stringify({ publisher: "x" })),
+                ...at("x/not-json", "{ broken"),
+                ...at("x/chunked", manifest("x", "chunked"), `import "./chunk.js";`),
+                ...at("x/fine", manifest("x", "fine")),
+            }),
             SCANNED_AT,
         );
+        expect(proposals.map((proposal) => proposal.entry.name)).toEqual(["x.fine"]);
+        expect(warnings).toEqual([
+            expect.stringContaining(`x/none@${A}: no intentic-extension.json`),
+            expect.stringContaining(`x/invalid@${A}: does not parse`),
+            expect.stringContaining(`x/not-json@${A}: intentic-extension.json is not JSON`),
+            "x/old: archived",
+            "x/empty: no commit found on main",
+            expect.stringContaining("./chunk.js"),
+        ]);
+    });
+});
 
-        expect(result.proposals).toEqual([]);
-        expect(result.facts).toEqual({
-            scannedAt: SCANNED_AT,
-            entries: [
+describe("facts", () => {
+    it("refreshes every listing, found by topic or not, checked at its pinned commit rather than the branch", async () => {
+        const subdir = (path: string) => ({ source: "git-subdir", url: "https://github.com/acme/mono.git", path, sha: B });
+        const { facts, proposals, warnings } = await scanRegistry(
+            file(onGithub("acme.pinned", "acme/pinned", B), onGithub("acme.quiet", "acme/quiet", B), listing("acme.one", subdir("one")), listing("acme.two", subdir("two"))),
+            fakeGithub(
+                [repo("acme/pinned", { stars: 40 }), repo("acme/mono")],
                 {
-                    name: `acme.incidents`,
-                    stars: 40,
-                    pushedAt: `2026-07-29T00:00:00Z`,
-                    // No manifest at the pinned commit here; checks reflect what an installer would see, not the branch
-                    // copy.
-                    checks: { sha: sha(`a`), manifest: `no intentic-extension.json at the pinned commit`, bundle: `unchecked` },
+                    ...at("acme/pinned", "{ broken on the branch"),
+                    ...at("acme/pinned", manifest("acme", "pinned"), LOADS, B),
+                    ...at("acme/quiet", manifest("acme", "quiet"), `import { helper } from "./chunk.js";`, B),
+                    [`acme/mono@${B}:one/intentic-extension.json`]: manifest("acme", "one"),
                 },
-            ],
-        });
-    });
-
-    it(`fetches facts for a listed repo the topic search never returned`, async () => {
-        const result = await scanRegistry(
-            file([{ name: `acme.quiet`, kind: `extension`, source: { source: `github`, repo: `acme/quiet`, sha: sha(`b`) } }]),
-            fakeGithub({ found: [], repos: { "acme/quiet": repo(`acme/quiet`, { stars: 7 }) } }),
+                [repo("acme/quiet", { stars: 7 })],
+            ),
             SCANNED_AT,
         );
 
-        expect(result.facts.entries).toEqual([
-            {
-                name: `acme.quiet`,
-                stars: 7,
-                pushedAt: `2026-07-01T00:00:00Z`,
-                checks: { sha: sha(`b`), manifest: `no intentic-extension.json at the pinned commit`, bundle: `unchecked` },
-            },
+        expect(proposals).toEqual([]);
+        expect(facts.scannedAt).toBe(SCANNED_AT);
+        // Two listings in one repository are two rows.
+        expect(facts.entries.map(({ name, stars, checks }) => [name, stars, checks?.manifest, checks?.bundle])).toEqual([
+            ["acme.one", 0, "ok", "the manifest promises dist/extension.js, which is not at the pinned commit"],
+            ["acme.pinned", 40, "ok", "ok"],
+            ["acme.quiet", 7, "ok", expect.stringContaining("./chunk.js")],
+            ["acme.two", 0, "no intentic-extension.json at the pinned commit", "unchecked"],
         ]);
+        expect(warnings).toHaveLength(3);
     });
 
-    it(`refuses a repo claiming a publisher.name another repo already holds`, async () => {
-        const result = await scanRegistry(
-            file([{ name: `acme.incidents`, kind: `extension`, source: { source: `github`, repo: `acme/incidents`, sha: sha(`a`) } }]),
-            fakeGithub({
-                found: [repo(`typo/incidents`)],
-                repos: { "acme/incidents": repo(`acme/incidents`) },
-                shas: { "typo/incidents": sha(`c`) },
-                files: {
-                    [`typo/incidents@${sha(`c`)}:intentic-extension.json`]: manifest(`acme`, `incidents`),
-                    [`typo/incidents@${sha(`c`)}:dist/extension.js`]: `export const activate = () => {};`,
-                },
-            }),
-            SCANNED_AT,
-        );
-
-        expect(result.proposals).toEqual([]);
-        expect(result.warnings).toContainEqual(expect.stringContaining(`already listed from acme/incidents`));
-    });
-
-    it(`skips a topic-tagged repo with no manifest, an unparseable one, an archive, or no commit`, async () => {
-        const result = await scanRegistry(
-            file([]),
-            fakeGithub({
-                found: [repo(`x/none`), repo(`x/broken`), repo(`x/old`, { archived: true }), repo(`x/empty`)],
-                shas: { "x/none": sha(`a`), "x/broken": sha(`b`) },
-                files: { [`x/broken@${sha(`b`)}:intentic-extension.json`]: JSON.stringify({ publisher: `x` }) },
-            }),
-            SCANNED_AT,
-        );
-
-        expect(result.proposals).toEqual([]);
-        expect(result.warnings).toEqual([
-            expect.stringContaining(`x/none@${sha(`a`)}: no intentic-extension.json`),
-            expect.stringContaining(`x/broken@${sha(`b`)}: does not parse`),
-            expect.stringContaining(`x/old: archived`),
-            expect.stringContaining(`x/empty: no commit found on main`),
-        ]);
-    });
-
-    it(`resolves the sha before reading a proposal and catches invalid JSON without aborting the scan`, async () => {
-        const result = await scanRegistry(
-            file([]),
-            fakeGithub({
-                found: [repo(`x/moved`), repo(`x/not-json`)],
-                manifests: { "x/moved": manifest(`x`, `branch-copy`) },
-                shas: { "x/moved": sha(`a`), "x/not-json": sha(`b`) },
-                files: {
-                    [`x/moved@${sha(`a`)}:intentic-extension.json`]: manifest(`x`, `pinned-copy`),
-                    [`x/moved@${sha(`a`)}:dist/extension.js`]: `export const activate = () => {};`,
-                    [`x/not-json@${sha(`b`)}:intentic-extension.json`]: `{ broken`,
-                },
-            }),
-            SCANNED_AT,
-        );
-
-        expect(result.proposals[0]?.entry.name).toBe(`x.pinned-copy`);
-        expect(result.warnings).toContainEqual(expect.stringContaining(`x/not-json@${sha(`b`)}: intentic-extension.json is not JSON`));
-    });
-
-    it(`does not propose a commit whose shipped bundle cannot load`, async () => {
-        const result = await scanRegistry(
-            file([]),
-            fakeGithub({
-                found: [repo(`x/chunked`)],
-                shas: { "x/chunked": sha(`a`) },
-                files: {
-                    [`x/chunked@${sha(`a`)}:intentic-extension.json`]: manifest(`x`, `chunked`),
-                    [`x/chunked@${sha(`a`)}:dist/extension.js`]: `import "./chunk.js";`,
-                },
-            }),
-            SCANNED_AT,
-        );
-
-        expect(result.proposals).toEqual([]);
-        expect(result.warnings[0]).toContain(`./chunk.js`);
-    });
-
-    it(`re-derives the publishability checks at the PINNED sha, not at the branch`, async () => {
-        // Branch manifest is broken; the pinned commit is fine and is what an installer would actually use.
-        const result = await scanRegistry(
-            file([{ name: `acme.incidents`, kind: `extension`, source: { source: `github`, repo: `acme/incidents`, sha: sha(`a`) } }]),
-            fakeGithub({
-                found: [repo(`acme/incidents`)],
-                manifests: { "acme/incidents": `{ broken` },
-                files: {
-                    [`acme/incidents@${sha(`a`)}:intentic-extension.json`]: manifest(`acme`, `incidents`),
-                    [`acme/incidents@${sha(`a`)}:dist/extension.js`]: `import { h } from "vue";\nexport const activate = () => {};\n`,
-                },
-            }),
-            SCANNED_AT,
-        );
-
-        expect(result.facts.entries[0]?.checks).toEqual({ sha: sha(`a`), manifest: `ok`, bundle: `ok`, engines: `^1.0.0` });
-    });
-
-    it(`reports a pinned bundle that cannot load where it is installed`, async () => {
-        // A blob-URL load can't resolve a second file; installs fail though the author's own workspace still works.
-        const result = await scanRegistry(
-            file([{ name: `acme.incidents`, kind: `extension`, source: { source: `github`, repo: `acme/incidents`, sha: sha(`a`) } }]),
-            fakeGithub({
-                found: [repo(`acme/incidents`)],
-                files: {
-                    [`acme/incidents@${sha(`a`)}:intentic-extension.json`]: manifest(`acme`, `incidents`),
-                    [`acme/incidents@${sha(`a`)}:dist/extension.js`]: `import { helper } from "./chunk.js";\nexport const activate = () => {};\n`,
-                },
-            }),
-            SCANNED_AT,
-        );
-
-        const checks = result.facts.entries[0]?.checks;
-        expect(checks?.manifest).toBe(`ok`);
-        expect(checks?.bundle).toContain(`./chunk.js`);
-    });
-
-    it(`says when the pinned manifest promises an entry file the commit does not hold`, async () => {
-        const result = await scanRegistry(
-            file([{ name: `acme.incidents`, kind: `extension`, source: { source: `github`, repo: `acme/incidents`, sha: sha(`a`) } }]),
-            fakeGithub({
-                found: [repo(`acme/incidents`)],
-                files: { [`acme/incidents@${sha(`a`)}:intentic-extension.json`]: manifest(`acme`, `incidents`) },
-            }),
-            SCANNED_AT,
-        );
-
-        expect(result.facts.entries[0]?.checks?.bundle).toContain(`dist/extension.js`);
-    });
-
-    it(`warns about a listing whose source repo has vanished, and drops it from the facts`, async () => {
-        const result = await scanRegistry(
-            file([{ name: `acme.gone`, kind: `extension`, source: { source: `github`, repo: `acme/gone`, sha: sha(`d`) } }]),
-            fakeGithub({}),
-            SCANNED_AT,
-        );
-
-        expect(result.facts.entries).toEqual([]);
-        expect(result.warnings).toEqual([expect.stringContaining(`acme.gone: source repo acme/gone is gone`)]);
-    });
-
-    it(`ignores a listing that isn't on GitHub at all`, async () => {
-        const result = await scanRegistry(
-            file([{ name: `acme.self`, kind: `extension`, source: { source: `url`, url: `https://gitlab.com/acme/self.git`, sha: sha(`e`) } }]),
-            fakeGithub({}),
-            SCANNED_AT,
-        );
-
-        expect(result.facts.entries).toEqual([]);
-        expect(result.warnings).toEqual([]);
+    it("warns about a listing whose repository vanished and drops it, and says nothing of one not on GitHub", async () => {
+        const self = listing("acme.self", { source: "url", url: "https://gitlab.com/acme/self.git", sha: B });
+        const { facts, warnings } = await scanRegistry(file(onGithub("acme.gone", "acme/gone"), self), fakeGithub([], {}), SCANNED_AT);
+        expect(facts.entries).toEqual([]);
+        expect(warnings).toEqual([expect.stringContaining("acme.gone: source repo acme/gone is gone")]);
     });
 });

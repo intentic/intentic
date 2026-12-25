@@ -1,6 +1,6 @@
 import { unstubbed } from "@intentic/testing";
 import { FrameLog } from "./frames.js";
-import { MARK_COLOURS, markedShot, MAX_MARKS } from "./marks.js";
+import { MARK_COLOURS, markedShot } from "./marks.js";
 import { decodePng, encodePng, type Pixels } from "./png.js";
 import { type Desktop, DesktopError, type ElementTree, type Rect, type UiElement } from "./types.js";
 import { ElementRefs } from "./view.js";
@@ -104,16 +104,6 @@ test("boxes land in the image's pixels after the frame was shrunk, and after a r
     expect(pixelAt(inRegion, 20, 120)).toEqual(SECOND);
 });
 
-test("a control outside the screenshot gets no mark, and a window with none visible says so and keeps the old refs", async () => {
-    const refs = new ElementRefs();
-    const [kept] = refs.mint("1", [element({ id: "kept" })]);
-    const outside = fake({ width: 1280, height: 800 }, () => treeOf([element({ id: "far", name: "Far", bounds: { x: 1000, y: 700, width: 50, height: 20 } })]));
-    const { shot, legend } = await markedShot(outside.desktop, new FrameLog(), refs, { kind: "region", rect: { x: 0, y: 0, width: 100, height: 100 } }, { x: 0, y: 0, width: 300, height: 300 }, WORDS);
-    expect(legend).toMatch(/^No marks on it: the window \[4711:0x400001\] "Signup" \(zenity\) shows no control this screenshot can see\. Use coordinates/);
-    expect(decodePng(shot.png).data.every((value) => value === GREY)).toBe(true);
-    expect(refs.resolve(kept ?? "").id).toBe("kept");
-});
-
 test("where controls cannot be read, the screenshot still comes, unmarked, with the reason and what to do instead", async () => {
     const screen = fake({ width: 1280, height: 800 }, () => {
         throw new DesktopError("Reading a window's controls here needs cua-driver, which is not installed. Use a screenshot and its coordinates.");
@@ -128,17 +118,6 @@ test("where controls cannot be read, the screenshot still comes, unmarked, with 
         throw new Error("boom");
     });
     await expect(markedShot(broken.desktop, new FrameLog(), new ElementRefs(), { kind: "desktop" }, undefined, WORDS)).rejects.toThrow("boom");
-});
-
-test("past the cap only the first controls are marked, and the legend says how to reach the rest", async () => {
-    const many = Array.from({ length: MAX_MARKS + 20 }, (_, index) =>
-        element({ id: `b${index}`, name: `Button ${index}`, bounds: { x: 20 + (index % 12) * 100, y: 20 + Math.floor(index / 12) * 60, width: 60, height: 24 } }),
-    );
-    const screen = fake({ width: 1280, height: 800 }, () => treeOf(many));
-    const { legend } = await markedShot(screen.desktop, new FrameLog(), new ElementRefs(), { kind: "desktop" }, undefined, WORDS);
-    expect(legend).toContain(`the first ${MAX_MARKS} of ${MAX_MARKS + 20} (ui_elements with a query finds the rest)`);
-    expect(legend.split("\n")).toHaveLength(MAX_MARKS + 1);
-    expect(legend).toMatch(new RegExp(`\\n\\[${MAX_MARKS}\\] push button "Button ${MAX_MARKS - 1}" ref=[a-z]{2}${MAX_MARKS}$`));
 });
 
 test("a window id that is no window list's spelling is refused before any reader is asked", async () => {

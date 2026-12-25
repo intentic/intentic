@@ -10,7 +10,7 @@ import { announceDaemon, COMPAT_IMAGE, type DaemonUnderTest } from "./compat-tie
 
 // Boots the compatibility tier: the sign-in tier whole (this commit's web build served as the web image serves it, the
 // api harness, Postgres with the migrations replayed, Google stood in for), then a sandbox daemon from the released
-// image beside it. The daemon runs the way the browser tier's does (../global-setup.ts): loopback auth off
+// image beside it. The daemon runs with loopback auth off
 // (SANDBOX_ALLOW_UNAUTHENTICATED) and no platform to announce to, since what is under test is the browser meeting an
 // older daemon, not its sign-in. It is reached through testcontainers' host/port mapping, like the Postgres, so the tier
 // runs inside a CI job container.

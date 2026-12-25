@@ -24,7 +24,9 @@ const bodyFor = (html: string): Element => {
 describe("pruneTree", () => {
     it("keeps the article and drops navigation, sidebar, footer and share chrome", () => {
         const body = bodyFor(CHROME + ARTICLE);
-        pruneTree(body);
+        const share = pruneTree(body);
+        expect(share).toBeGreaterThan(0.1);
+        expect(share).toBeLessThan(1);
         const markdown = renderMarkdown(body, {});
         expect(markdown).toContain("# Real article");
         expect(markdown).toContain("Second paragraph");
@@ -33,23 +35,16 @@ describe("pruneTree", () => {
         expect(markdown).not.toContain("Share on X");
     });
 
-    it("reports the share of text mass it removed", () => {
-        const body = bodyFor(CHROME + ARTICLE);
-        const share = pruneTree(body);
-        expect(share).toBeGreaterThan(0.1);
-        expect(share).toBeLessThan(1);
-    });
-
     it("keeps link-heavy chrome when the threshold is lowered to zero", () => {
         const body = bodyFor(`<div class='sidebar'><ul><li><a href='/a'>A</a></li></ul></div>${ARTICLE}`);
-        pruneTree(body, { threshold: 0 });
+        pruneTree(body, 0);
         expect(textOf(body)).toContain("A");
         expect(textOf(body)).toContain("Real article");
     });
 
     it("always strips excluded tags, whatever the threshold", () => {
         const body = bodyFor(`<script>evil()</script><noscript>enable js</noscript>${ARTICLE}`);
-        pruneTree(body, { threshold: 0 });
+        pruneTree(body, 0);
         expect(textOf(body)).not.toContain("enable js");
     });
 

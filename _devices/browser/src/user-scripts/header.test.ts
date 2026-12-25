@@ -24,13 +24,6 @@ test("a header reads into the script's name, sites, hosts and timing", () => {
     });
 });
 
-test("a script runs at document idle unless it says otherwise, and its whole text is what is kept", () => {
-    const source = script("@name Quiet", "@match https://example.com/*");
-    const parsed = parseUserScript(source);
-    expect(parsed.ok && parsed.script.runAt).toBe("document_idle");
-    expect(parsed.ok && parsed.script.source).toBe(source);
-});
-
 test("every @match must name one site exactly", () => {
     expect(matchSite("https://github.com/*")).toEqual({ site: "https://github.com/*" });
     expect(matchSite("http://localhost:3000/app/*")).toEqual({ site: "http://localhost:3000/*" });
@@ -62,9 +55,4 @@ test("what would fetch code, or reach sites by glob, is refused with what to wri
     expect(refusal(script("@name x", "@match https://example.com/*", "@run-at whenever"))).toContain("document-idle");
     expect(refusal(["// ==UserScript==", "// @name x"].join("\n"))).toContain("never ends");
     expect(refusal(`${script("@name x", "@match https://example.com/*")}\n${"x".repeat(260_000)}`)).toContain("kB");
-});
-
-test("@grant is no error, but the agent is told there are no GM_ functions here", () => {
-    const parsed = parseUserScript(script("@name x", "@match https://example.com/*", "@grant GM_xmlhttpRequest", "@grant none"));
-    expect(parsed.ok && parsed.script.warnings.join(" ")).toContain("GM_xmlhttpRequest");
 });

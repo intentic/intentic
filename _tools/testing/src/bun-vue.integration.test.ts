@@ -22,34 +22,18 @@ afterAll(() => {
     rmSync(scratch, { recursive: true, force: true });
 });
 
-test("a component compiles once and is read back from the cache after that, byte for byte", () => {
-    const path = component(join(scratch, `Hello.vue`), `hello`);
+test("a component compiles once, and again under other bytes or another path, since the scope id is the path's", () => {
+    const path = component(join(scratch, `Hello.vue`), `before`);
     const compiled = loadSfc(path);
-    expect(compiled).toContain(`hello`);
-    expect(entries()).toHaveLength(1);
     expect(loadSfc(path)).toBe(compiled);
     expect(entries()).toHaveLength(1);
-});
-
-test("a changed file is a new entry, never the old output", () => {
-    const path = component(join(scratch, `Changing.vue`), `before`);
-    const before = loadSfc(path);
     component(path, `after`);
-    const after = loadSfc(path);
-    expect(after).toContain(`after`);
-    expect(after).not.toBe(before);
+    expect(loadSfc(path)).toContain(`after`);
+    loadSfc(component(join(scratch, `Second.vue`), `after`));
+    expect(entries()).toHaveLength(3);
 });
 
-test("the same bytes at another path are another entry, since the scope id is the path's", () => {
-    const first = component(join(scratch, `First.vue`), `same`);
-    const second = component(join(scratch, `Second.vue`), `same`);
-    const counted = entries().length;
-    loadSfc(first);
-    loadSfc(second);
-    expect(entries()).toHaveLength(counted + 2);
-});
-
-test("a component that does not parse still says why, and leaves nothing cached", () => {
+test("a component that does not parse says which, and leaves nothing cached", () => {
     const path = join(scratch, `Broken.vue`);
     writeFileSync(path, `<template><p></template>`);
     const counted = entries().length;

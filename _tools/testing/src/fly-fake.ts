@@ -1,6 +1,6 @@
 /* Shared stateful Fly Machines API fake installed over globalThis.fetch; model exactly the hosted fly.ts client's routes.
  * Keep machine/volume/snapshot state coherent (including fork sizes and readiness); unknown requests fail loudly with 404.
- * Named faults deterministically exercise capacity, snapshot and startup failures instead of relying on timing/luck. */
+ * Named faults deterministically exercise snapshot and startup failures instead of relying on timing/luck. */
 
 /** A machine as this fake holds it; `exit` is what a probe or a killed process left behind. */
 export interface FakeFlyMachine {
@@ -45,8 +45,6 @@ export interface FakeFlyCall {
 }
 
 export interface FakeFlyFaults {
-    /** Every `POST …/machines` and `POST …/volumes` is refused in Fly's own out-of-capacity words. */
-    readonly atCapacity?: boolean;
     /** Snapshots are taken but never leave `running`, so nothing may be restored from one, and Fly takes no other. */
     readonly snapshotNeverFinishes?: boolean;
     /** A start is accepted and the machine stays where it was: the shape of a host that will not take it. */
@@ -119,7 +117,6 @@ const execRoute = (machines: ReadonlyMap<string, FakeFlyMachine>, commands: Fake
         return machine.state === "started" ? json(commands.answer(machine, command)) : refuse(412, `machine ${machine.id} is ${machine.state}, not started`);
     },
 });
-
 
 let counter = 0;
 const nextId = (prefix: string): string => {
@@ -303,9 +300,6 @@ export const installFakeFly = (
 
     /** Why Fly would refuse this volume create, in its own words; undefined when it would take it. */
     const volumeRefusal = (body: Record<string, unknown>, origin: FakeFlyVolume | undefined): string | undefined => {
-        if (faults.atCapacity === true) {
-            return "insufficient capacity to create the volume";
-        }
         const from = snapshots.get(String(body["snapshot_id"] ?? ""));
         if (from !== undefined && from.status !== "created") {
             return `snapshot ${from.id} is not ready to restore from`;
@@ -337,9 +331,6 @@ export const installFakeFly = (
     };
 
     const createMachine = (app: string, body: Record<string, unknown>): Response => {
-        if (faults.atCapacity === true) {
-            return refuse(422, "reached the limit of machines for this organization");
-        }
         const machine: FakeFlyMachine = {
             id: nextId("m"),
             app,
@@ -375,7 +366,6 @@ export const installFakeFly = (
         const item = held.get(id);
         return item === undefined ? refuse(404, `${what} '${id}' not found`) : handle(item);
     };
-
 
     const routes: Route[] = [
         { method: "GET", pattern: /^\/v1\/apps$/u, handle: () => json({ apps: [...apps].map((name) => ({ name })) }) },

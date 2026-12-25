@@ -18,7 +18,7 @@ import type { AuditRecord } from "./audit.js";
 import { Captures, seenIn } from "./passwords/capture.js";
 import type { ConsentAnswer, VaultOpener } from "./consent/consent.js";
 import { DEFAULT_SETTINGS, entryInfoOf, healthOf, keptUnlockMs, liveEntries, settingsOf, usedEntry, withDefaults, withEntry } from "./passwords/entries.js";
-import { KeptUnlock, unlockWords } from "./passwords/kept.js";
+import { KeptUnlock, type Unlocked, unlockWords } from "./passwords/kept.js";
 import { Fills } from "./passwords/fills.js";
 import { type KeysFile, pinOf, samePin } from "./keys.js";
 import { Needs } from "./passwords/needs.js";
@@ -179,9 +179,11 @@ const publishedKeys = (keys: KeysFile): KeyringDeviceKeys | undefined => {
 export class Keyring {
     #file: VaultFile | undefined;
     #keys: KeysFile | undefined;
-    #unlocked: { key: Buffer; doc: VaultDocument; until: number } | undefined;
+    #unlocked: Unlocked | undefined;
     readonly #nonces = new NonceBook();
     readonly #lock = serialLock();
+    // The files' writes, in the order they were made: `release`, `type`, `need` and `askpass` commit outside #lock.
+    readonly #writes = serialLock();
     #loaded = false;
     // The unlock kept across restarts, and the yeses that stand for a password again (passwords/kept.ts).
     readonly #kept: KeptUnlock;
@@ -205,6 +207,8 @@ export class Keyring {
             keys: async () => await this.#load(),
             held: () => this.#held(),
             open: async (file, request) => await this.#open(file, request),
+            current: (opened) => this.#current(opened),
+            markUsed: async (opened, entry) => await this.#markUsed(opened, entry),
             commit: async (opened, pending) => await this.#commit(opened, pending),
             writeOpen: async (open) => await this.#writeOpen(open),
             record: async (record) => await this.#record(record),
@@ -226,9 +230,7 @@ export class Keyring {
             deps,
             file: () => this.#file,
             unlocked: () => this.#unlocked,
-            unlock: (unlocked) => {
-                this.#unlocked = unlocked;
-            },
+            unlock: (unlocked) => this.#hold(unlocked),
             record: async (record) => await this.#record(record),
             // allow(silent-catch): what waits is taken in at the next unlock if it cannot be now, as before
             takeIn: (opened) => void this.#lock(async () => await this.#takeInPending(opened)).catch(() => undefined),
@@ -247,11 +249,23 @@ export class Keyring {
         return this.#keys;
     }
 
+    // The unlock's key is a copy of its own, and what an op is handed is another: a lock zeroes the unlock's (#forget), and
+    // an op still waiting on a person then must not seal the vault under those zeros, which nothing opens again.
+    #hold(unlocked: Unlocked): void {
+        this.#unlocked = { ...unlocked, key: Buffer.from(unlocked.key) };
+    }
+
     #held(): { key: Buffer; doc: VaultDocument } | undefined {
         if (this.#unlocked !== undefined && !isUnlocked(this.#unlocked.until, this.deps.now())) {
             this.#forget();
         }
-        return this.#unlocked;
+        return this.#unlocked === undefined ? undefined : { key: Buffer.from(this.#unlocked.key), doc: this.#unlocked.doc };
+    }
+
+    // The document as it is now, for an op that opened it before waiting on something: a password saved meanwhile must
+    // not be written over.
+    #current(opened: { doc: VaultDocument; key: Buffer }): VaultDocument {
+        return this.#held()?.doc ?? (this.#file === undefined ? opened.doc : openDocument(opened.key, this.#file.sealed));
     }
 
     #forget(): void {
@@ -302,14 +316,14 @@ export class Keyring {
         if (!answer.ok) {
             return fromConsent(answer);
         }
-        if (held !== undefined) {
-            return { doc: held.doc, key: held.key, asked: true, how: answer.how, choice: chosen };
-        }
-        if (answer.vaultKey === undefined) {
+        const key = held?.key ?? answer.vaultKey;
+        if (key === undefined) {
             return refuse("locked", "Passwords could not be opened with that answer: unlock it with its passphrase or recovery key.");
         }
         try {
-            return { doc: openDocument(answer.vaultKey, file.sealed), key: answer.vaultKey, asked: true, how: answer.how, choice: chosen };
+            // Read after the answer, which may have taken minutes.
+            const doc = held === undefined ? openDocument(key, (this.#file ?? file).sealed) : this.#current(held);
+            return { doc, key, asked: true, how: answer.how, choice: chosen };
         } catch (error) {
             return refuse("unavailable", error instanceof Error ? error.message : "The vault could not be opened.");
         }
@@ -348,7 +362,7 @@ export class Keyring {
     // checking a grant while locked.
     async #commit(opened: { doc: VaultDocument; key: Buffer }, pending?: PendingParts): Promise<void> {
         const file = this.#file;
-        if (file === undefined) {
+        if (file === undefined || this.#keys === undefined) {
             throw new Error("committing a vault that was never set up");
         }
         const doc = withoutExpired({ ...opened.doc, revision: opened.doc.revision + 1 }, this.deps.now());
@@ -364,13 +378,35 @@ export class Keyring {
         };
         this.#openExtras(open, doc, file.open, pending);
         const next: VaultFile = { ...file, sealed: sealDocument(opened.key, doc), open };
-        await this.deps.vault.write(next);
+        const keys = keysMirroring(this.#keys, doc);
+        this.#keys = keys;
+        await this.#write(next, doc, keys);
+    }
+
+    // What is written is what every op reads from here on, so one that comes while the disk is busy builds on it instead
+    // of writing over it. A write that fails is taken back, unless another has built on it since.
+    async #write(next: VaultFile, doc?: VaultDocument, keys?: KeysFile): Promise<void> {
+        const before = { file: this.#file, doc: this.#unlocked?.doc };
         this.#file = next;
-        this.#keys = keysMirroring(await this.#load(), doc);
-        await this.deps.keys.write(this.#keys);
-        if (this.#unlocked !== undefined) {
+        if (doc !== undefined && this.#unlocked !== undefined) {
             this.#unlocked = { ...this.#unlocked, doc };
         }
+        await this.#writes(async () => {
+            try {
+                await this.deps.vault.write(next);
+            } catch (error) {
+                if (this.#file === next) {
+                    this.#file = before.file;
+                    if (before.doc !== undefined && this.#unlocked !== undefined) {
+                        this.#unlocked = { ...this.#unlocked, doc: before.doc };
+                    }
+                }
+                throw error;
+            }
+            if (keys !== undefined) {
+                await this.deps.keys.write(keys);
+            }
+        });
     }
 
     // The Passwords app's parts of the open part: the settings and phones as the inner document has them, and what waits.
@@ -405,18 +441,14 @@ export class Keyring {
         if (file === undefined) {
             throw new Error("rewrapping a vault that was never set up");
         }
-        const next: VaultFile = { ...file, wraps: [...wraps] };
-        await this.deps.vault.write(next);
-        this.#file = next;
+        await this.#write({ ...file, wraps: [...wraps] });
     }
 
     // Writes only the open part, for what arrives while locked.
     async #writeOpen(open: OpenPart): Promise<void> {
         const file = this.#file;
         if (file !== undefined) {
-            const next: VaultFile = { ...file, open };
-            await this.deps.vault.write(next);
-            this.#file = next;
+            await this.#write({ ...file, open });
         }
     }
 
@@ -653,7 +685,7 @@ export class Keyring {
             }
         }
         this.#file = { v: 1, wraps, sealed: sealDocument(key, doc), open: emptyOpenPart() };
-        this.#unlocked = { key, doc, until: this.#kept.until(DEFAULT_SETTINGS, SETUP_UNLOCK_MINUTES) };
+        this.#hold({ key, doc, until: this.#kept.until(DEFAULT_SETTINGS, SETUP_UNLOCK_MINUTES) });
         await this.#commit({ doc, key });
         await this.#kept.keep(DEFAULT_SETTINGS);
         await this.#record({ op: "setup", outcome: "done", how });
@@ -680,7 +712,7 @@ export class Keyring {
         }
         const settings = settingsOf(opened.doc);
         const until = this.#kept.until(settings, minutes);
-        this.#unlocked = { key: opened.key, doc: opened.doc, until };
+        this.#hold({ key: opened.key, doc: opened.doc, until });
         await this.#kept.keep(settings);
         await this.#unlocking.rewrapHello(slot, opened.key);
         await this.#takeInPending(opened);
@@ -699,11 +731,12 @@ export class Keyring {
         const file = this.#file;
         const captures = file?.open.pendingCaptures ?? [];
         const seen = file?.open.pendingSeen ?? [];
-        const completed = opened.doc.inbox.pq === undefined || opened.doc.sync.pq === undefined;
+        const now = this.#current(opened);
+        const completed = now.inbox.pq === undefined || now.sync.pq === undefined;
         if (file === undefined || (!completed && file.open.pendingInbox.length === 0 && file.open.pendingSync.length === 0 && captures.length === 0 && seen.length === 0)) {
             return;
         }
-        let doc: VaultDocument = { ...opened.doc, inbox: withPq(opened.doc.inbox), sync: withPq(opened.doc.sync) };
+        let doc: VaultDocument = { ...now, inbox: withPq(now.inbox), sync: withPq(now.sync) };
         for (const { item } of file.open.pendingInbox) {
             const taken = await this.#inboxInto(doc, item);
             if (taken.ok) {
@@ -1082,8 +1115,13 @@ export class Keyring {
     }
 
     // An entry handed out or typed: when, for the app's "last used", and proof that a captured value works.
-    async #markUsed(opened: Opened, entry: StoredEntry): Promise<void> {
-        await this.#commit({ doc: withEntry(opened.doc, usedEntry(entry, this.deps.now())), key: opened.key });
+    // Nothing to mark once it was changed or removed since.
+    async #markUsed(opened: { doc: VaultDocument; key: Buffer }, used: StoredEntry): Promise<void> {
+        const doc = this.#current(opened);
+        const entry = doc.entries[used.name];
+        if (entry !== undefined && entry.deleted !== true && entry.updatedAt === used.updatedAt) {
+            await this.#commit({ doc: withEntry(doc, usedEntry(entry, this.deps.now())), key: opened.key });
+        }
     }
 
     // Types after looking again when a prompt took the keyboard for a moment: the window the person said yes to must be

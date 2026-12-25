@@ -66,8 +66,6 @@ export interface ProcessResult<Out = CollectedOutput> {
     readonly spawnError?: Error;
 }
 
-// One stream in bounded memory: the head, a rolling tail, and a count of what fell between. Decoded as a stream, so a
-// character split across two chunks arrives whole.
 // Where one stream's chunks go and what it amounts to once the command is done.
 export interface OutputSink<Out> {
     readonly write: (chunk: Buffer) => void;
@@ -80,26 +78,36 @@ export interface CollectedBytes {
     readonly dropped: number;
 }
 
+const cutMark = (dropped: number): string => `\n… [${dropped} characters cut] …\n`;
+
+// One stream in bounded memory: the head, a rolling tail, and a count of what fell between. Decoded as a stream, so a
+// character split across two chunks arrives whole. The tail is trimmed only once it has doubled: a trim copies it, and
+// one for every chunk of a long output copies megabytes at a time.
 export const textCollector = (maxOutput: number): OutputSink<CollectedOutput> => {
     const decoder = new StringDecoder("utf8");
     const half = Math.floor(maxOutput / 2);
     let head = "";
     let tail = "";
     let dropped = 0;
+    const trim = (): void => {
+        const over = Math.max(tail.length - half, 0);
+        dropped += over;
+        tail = tail.slice(over);
+    };
     const take = (text: string): void => {
-        const room = Math.max(half - head.length, 0);
+        const room = half - head.length;
         head += text.slice(0, room);
         tail += text.slice(room);
-        if (tail.length > half) {
-            dropped += tail.length - half;
-            tail = tail.slice(-half);
+        if (tail.length > half * 2) {
+            trim();
         }
     };
     return {
         write: (chunk) => take(decoder.write(chunk)),
         end: () => {
             take(decoder.end());
-            return { text: dropped === 0 ? `${head}${tail}` : `${head}\n… [${dropped} characters cut] …\n${tail}`, dropped };
+            trim();
+            return { text: `${head}${dropped === 0 ? "" : cutMark(dropped)}${tail}`, dropped };
         },
     };
 };
@@ -114,7 +122,7 @@ export const clipText = (text: string, maxOutput: number): CollectedOutput => {
     }
     const half = Math.floor(maxOutput / 2);
     const dropped = text.length - half * 2;
-    return { text: `${text.slice(0, half)}\n… [${dropped} characters cut] …\n${text.slice(-half)}`, dropped };
+    return { text: `${text.slice(0, half)}${cutMark(dropped)}${text.slice(text.length - half)}`, dropped };
 };
 
 // Raw bytes up to a limit, the rest counted: for output that is not text (a screenshot), where a cut middle would be
@@ -348,7 +356,6 @@ const run = async <Out>(command: string, args: readonly string[], options: RunOp
     if (child instanceof Error) {
         return failed(child, false);
     }
-    options.onSpawn?.(child);
     let lastData = Date.now();
     const heard =
         (sink: OutputSink<unknown>) =>
@@ -366,6 +373,7 @@ const run = async <Out>(command: string, args: readonly string[], options: RunOp
     // Listened for from the start: `close` can follow `exit` within the same tick.
     const closed = new Promise<true>((resolve) => child.once("close", () => resolve(true)));
     const stopper = stopperFor(child, options);
+    options.onSpawn?.(child);
     const ended = await new Promise<Ending>((resolve) => {
         child.once("exit", (code, signal) => resolve({ code, signal }));
         child.once("error", (error) => resolve(error));

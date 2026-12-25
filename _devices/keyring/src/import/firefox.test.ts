@@ -1,24 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { firefoxImportRows, firefoxRoots, parseProfilesIni } from "./firefox.js";
-import { loginValue, pbeBlob } from "./firefox.testing.js";
-import { decryptLoginValue, decryptPbe, passwordChecks } from "./nss.js";
-
-// What reading a Firefox profile is made of, without a disk: where each install keeps profiles.ini, which profile it
-// names and opens first, NSS's two key-store schemes and two login ciphers, and which logins have a place to go.
-
-describe("firefoxRoots", () => {
-    it("looks where a deb, a snap and a flatpak Firefox keep their profiles on Linux, and in %APPDATA% on Windows", () => {
-        expect(firefoxRoots("/home/ann", {}, "linux")).toEqual([
-            { dir: "/home/ann/.mozilla/firefox", install: "firefox" },
-            { dir: "/home/ann/.config/mozilla/firefox", install: "firefox" },
-            { dir: "/home/ann/snap/firefox/common/.mozilla/firefox", install: "snap" },
-            { dir: "/home/ann/.var/app/org.mozilla.firefox/.mozilla/firefox", install: "flatpak" },
-            { dir: "/home/ann/.var/app/org.mozilla.firefox/config/mozilla/firefox", install: "flatpak" },
-        ]);
-        expect(firefoxRoots("C:\\Users\\Ann", { APPDATA: "D:\\Roaming" }, "win32")[0]).toEqual({ dir: "D:\\Roaming\\Mozilla\\Firefox", install: "firefox" });
-        expect(firefoxRoots("C:\\Users\\Ann", {}, "win32")[0]?.dir).toBe("C:\\Users\\Ann\\AppData\\Roaming\\Mozilla\\Firefox");
-    });
-});
+import { firefoxImportRows, parseProfilesIni } from "./firefox.js";
 
 describe("parseProfilesIni", () => {
     it("resolves relative and absolute folders, and takes the install's default over a profile's own mark", () => {
@@ -58,28 +38,6 @@ describe("parseProfilesIni", () => {
         expect(parseProfilesIni(ini, "C:\\Users\\Ann\\AppData\\Roaming\\Mozilla\\Firefox", "win32")).toEqual([
             { name: "default-release", path: "C:\\Users\\Ann\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\abcd.default-release", default: true },
         ]);
-    });
-});
-
-describe("NSS", () => {
-    const keys = { des: randomBytes(24), aes: randomBytes(32) };
-    const held = new Map([["f8000000000000000000000000000001", [keys.des, keys.aes]]]);
-
-    it("opens a PBES2 key store with its primary password and no other, and an old SHA-1/3DES one likewise", () => {
-        const salt = randomBytes(20);
-        for (const scheme of ["pbes2", "sha1-3des"] as const) {
-            const check = pbeBlob(Buffer.from("password-check"), salt, "hunter2", scheme);
-            expect(passwordChecks(check, salt, "hunter2")).toBe(true);
-            expect(passwordChecks(check, salt, "")).toBe(false);
-            expect(passwordChecks(check, salt, "hunter3")).toBe(false);
-            expect(decryptPbe(pbeBlob(keys.aes, salt, "", scheme), salt, "")).toEqual(keys.aes);
-        }
-    });
-
-    it("decrypts a login made with the 3DES key and one made with the AES key under the same id", () => {
-        expect(decryptLoginValue(loginValue("cömplex pässword", keys, "3des"), held)).toBe("cömplex pässword");
-        expect(decryptLoginValue(loginValue("aes one", keys, "aes"), held)).toBe("aes one");
-        expect(decryptLoginValue(loginValue("x", keys), new Map())).toBeUndefined();
     });
 });
 

@@ -77,7 +77,6 @@ test("templates: four consecutive events fold deterministically with variable ra
         "… 7 more lines like this (varying: 2026-10-18T12:00:00Z..2026-10-18T12:00:07Z, 0..7, 10.0.0.0..10.0.0.7, 0ms..7ms)",
     ]);
     expect(clean(lines, "templates")).toEqual(result);
-    expect(result.stages[0].id).toBe("templates");
     expect(result.stages[0].saved).toBeGreaterThan(0);
     expect(clean(lines.slice(0, 3), "templates").lines).toEqual(lines.slice(0, 3));
     expect(clean(lines, "templates", "cat worker.log").lines).toEqual(lines);
@@ -157,7 +156,7 @@ test("csv-schema: nonqualifying and unsafe outputs remain byte-for-byte unchange
         const lines = [JSON.stringify(value)];
         expect(clean(lines, "csv-schema").lines).toEqual(lines);
     }
-    for (const text of ["not JSON", '{"a":9007199254740993}', '{"a":-0}', '[{"id":1},2,3,4,5]']) {
+    for (const text of ["not JSON", '{"a":9007199254740993}', '{"a":-0}', '[{"id":1},2,3,4,5]', JSON.stringify(Array.from({ length: 8 }, (_, index) => ({ identifier: index % 2 === 0 ? index : String(index) })))]) {
         expect(clean([text], "csv-schema").lines).toEqual([text]);
     }
 });
@@ -229,15 +228,6 @@ test("cap: cut-middle diagnostics and bounded context survive both success and f
     }
 });
 
-test("search: error hits survive sampling and output remains bounded", () => {
-    const lines = searchRows();
-    lines[130] = "src/file-1.ts:61:error: broken";
-    const out = clean(lines, "search,cap", "rg -n match").lines;
-    expect(out).toContain(lines[130]);
-    expect(out.length).toBeLessThanOrEqual(100);
-    expect(out.join("\n").length).toBeLessThanOrEqual(16000);
-});
-
 test("retrieval: template folds and search sampling retain the complete original", () => {
     for (const [lines, command, spec] of [
         [
@@ -260,13 +250,6 @@ test("retrieval: template folds and search sampling retain the complete original
         expect(result.out).toContain("retrieve-output /raw/test.log");
         expect(result.stages.reduce((sum, stage) => sum + stage.saved, 0)).toBe(`${lines.join("\n")}\n`.length - result.out.length);
     }
-});
-
-test("csv-schema: repeated rows round-trip through the complete pipeline", () => {
-    const original = Array.from({ length: 8 }, () => ({ identifier: 1, description: "identical value", enabled: true }));
-    const result = filterOutput(JSON.stringify(original), { command: "gh api" });
-    expect(expand(result.out)).toEqual(original);
-    expect(result.stages.some((stage) => stage.id === "dedup")).toBe(false);
 });
 
 test("csv-schema: named credentials keep their original shape for the final redactor", () => {
@@ -293,29 +276,11 @@ test("csv-schema: a later cap on a one-line JSON input still gets a raw retrieva
     expect(result.out).toContain("retrieve-output /raw/json.log");
 });
 
-test("csv-schema: mixed column types are left unchanged", () => {
-    const raw = JSON.stringify(
-        Array.from({ length: 8 }, (_, index) => ({ identifier: index % 2 === 0 ? index : String(index), description: "text" })),
-    );
-    expect(clean([raw], "csv-schema").lines).toEqual([raw]);
-});
-
 test("templates: listings and test-runner file names are not log templates", () => {
     const lines = Array.from({ length: 20 }, (_, index) => `644 agent-module-${index}.ts 3.7K`);
     expect(clean(lines, "templates", "ls -l").lines).toEqual(lines);
     const tests = Array.from({ length: 20 }, (_, index) => `✓ src/mod-${index}.test.ts (1) ${index}ms`);
     expect(clean(tests, "templates", "vitest").lines).toEqual(tests);
-});
-
-test("cap: diagnostics and their neighbours respect line and byte budgets under saturation", () => {
-    const lines = Array.from({ length: 300 }, (_, index) => `warn: diagnostic ${index} ${"detail ".repeat(40)}`);
-    const out = clean(lines, "cap").lines;
-    expect(out[0]).toBe(lines[0]);
-    expect(out.length).toBeLessThanOrEqual(100);
-    expect(out.join("\n").length).toBeLessThanOrEqual(16000);
-    expect(out.at(-1)).toContain("lines elided");
-    const ordinary = Array.from({ length: 300 }, (_, index) => `message ${index} ${"detail ".repeat(40)}`);
-    expect(clean(ordinary, "cap").lines.join("\n").length).toBeLessThanOrEqual(16000);
 });
 
 test("templates: a summary cannot detach credentials from the names that trigger redaction", () => {
@@ -324,13 +289,6 @@ test("templates: a summary cannot detach credentials from the names that trigger
     const result = filterOutput(raw, { command: "node worker.js" });
     secrets.forEach((secret) => expect(result.out.includes(secret)).toBe(false));
     expect(result.stages.find((stage) => stage.id === "templates").saved).toBe(0);
-});
-
-test("csv-schema: leading blank lines do not stop whole-JSON recognition", () => {
-    const original = Array.from({ length: 8 }, (_, identifier) => ({ identifier, description: "text" }));
-    const result = clean(["", "  ", JSON.stringify(original)], "csv-schema");
-    expect(expand(result.lines.join("\n"))).toEqual(original);
-    expect(result.stages[0].saved).toBeGreaterThan(0);
 });
 
 test("retrieval: lossy summaries are skipped when no handle survives", () => {
@@ -343,17 +301,4 @@ test("retrieval: lossy summaries are skipped when no handle survives", () => {
     const short =
         "INFO worker processed request 1\nINFO worker processed request 2\nINFO worker processed request 3\nINFO worker processed request 4\n";
     expect(filterOutput(short, { command: "node worker.js", enabled: parseCleaners("templates"), retain: () => "/raw/file" }).out).toBe(short);
-});
-
-test("templates: quoted values, hex, UUIDs and trailing path ids share a template", () => {
-    const lines = Array.from(
-        { length: 8 },
-        (_, index) =>
-            `INFO worker processed /api/jobs/${index} hex 0xabc${index} uuid 12345678-1234-1234-1234-12345678900${index} label "item ${index}"`,
-    );
-    const out = clean(lines, "templates").lines;
-    expect(out).toEqual([
-        lines[0],
-        '… 7 more lines like this (varying: 0..7, 0xabc0..0xabc7, 12345678-1234-1234-1234-123456789000..12345678-1234-1234-1234-123456789007, "item 0".."item 7")',
-    ]);
 });

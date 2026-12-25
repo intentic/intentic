@@ -1,4 +1,5 @@
 import { KEYRING_NATIVE_BROWSER_STATUS, type KeyringNativeResponse } from "@intentic/sandbox-contract/webext";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { type FakeBrowser, installBrowser } from "../browser-testing.js";
 import { ALL_SITES } from "../messages.js";
 import { closeNativePort, type NativePortLike, setConnectNativeForTests } from "./native.js";
@@ -206,6 +207,44 @@ describe("turning saving on and off", () => {
         expect(hellos(host).at(-1)).toMatchObject({ capturing: false, off: true });
         expect(await store.passwordsTurnedOff()).toBe(true);
     });
+});
+
+// The browser's own saving belongs to a policy, another extension, or the person who turned it off themselves.
+test.each([
+    { value: true, level: "controlled_by_other_extensions" },
+    { value: false, level: "controllable_by_this_extension" },
+])("the browser's own saving is left as it was: $value, $level", async (before) => {
+    installHost({ features: true });
+    const privacy = Object.assign(installPrivacy(), before);
+    await enablePasswordsInBrowser({ quietBrowser: before.value });
+    await disablePasswordsInBrowser();
+    expect(privacy).toEqual(before);
+});
+
+// The port closes after a quiet minute, which a fill the person is still being asked about must outlive.
+test("a fill the person takes over a minute to allow still gets its answer", async () => {
+    jest.useFakeTimers();
+    try {
+        let answer: ((message: unknown) => void) | undefined;
+        let id: unknown;
+        setConnectNativeForTests(() => ({
+            postMessage: (message) => {
+                // SAFETY: what native.ts posts is a parsed KeyringNativeRequest, which carries an id.
+                ({ id } = message as { id: string });
+            },
+            onMessage: { addListener: (listener) => (answer = listener), removeListener: () => undefined },
+            onDisconnect: { addListener: () => undefined, removeListener: () => undefined },
+            // Chrome tells the side that closes a port nothing, and the port hears nothing more.
+            disconnect: () => (answer = undefined),
+        }));
+        const filling = handlePasswordContentMessage({ type: "fill", name: "EXAMPLE_COM" }, { tab: { id: 7, incognito: false, url: "https://example.com/" } });
+        await advanceTimersByTimeAsync(90_000);
+        answer?.({ type: "fill", id, ok: false, code: "declined", refusal: "You said no." });
+        await advanceTimersByTimeAsync(70_000);
+        expect(await filling).toMatchObject({ refusal: "You said no." });
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 describe("a sign-in in two steps", () => {

@@ -27,17 +27,12 @@ test("the ring is bounded and keeps the most recent", () => {
     expect(all.at(-1)?.message).toBe("step 59");
 });
 
-test("a long message is truncated rather than sent whole", () => {
-    const crumbs = start();
-    crumbs.add("test", "x".repeat(1000));
-    expect(crumbs.all()[0]?.message).toHaveLength(300);
-    expect(crumbs.all()[0]?.message.endsWith("…")).toBe(true);
-});
-
-test("a message is kept as one line, without the controls and bidi overrides a page could hide in it", () => {
+test("a message is kept as one bounded line, without the controls and bidi overrides a page could hide in it", () => {
     const crumbs = start();
     crumbs.add("test", "failed\n  at render\u202e (app.js)\u0000");
     expect(crumbs.all()[0]?.message).toBe("failed at render (app.js)");
+    crumbs.add("test", "x".repeat(1000));
+    expect(crumbs.all()[1]?.message).toHaveLength(300);
 });
 
 test("console.warn and console.error are recorded and still reach the original", () => {

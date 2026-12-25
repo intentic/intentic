@@ -580,7 +580,7 @@ jobs:
       - run: bash _tools/scripts/ci/install-provider-clis.sh
       - run: pnpm e2e:providers
 
-  # Machine-lane suites require privileged namespaces/overlay mounts, an exec-capable /history tmpfs, browser and template inputs.
+  # Machine-lane suites require privileged namespaces/overlay mounts, an exec-capable /history tmpfs and a browser.
   # INTENTIC_CI_LANE=machine makes missing requirements fail here; other jobs stand down with the lane named.
   # Run only these test files because their other package suites already run in verify-core; keep workflow-policy's lane coverage intact.
   # Wait for ci-base, and require this proof before publishing sandbox images/releases.
@@ -607,10 +607,6 @@ jobs:
       # Not $HOME, which a job container maps to a throwaway /github/home (images-platform says what a browser left
       # there cost).
       PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
-      # ponytail: the template commit inject-template is proved against; move it when the injector needs a newer
-      # template (git ls-remote https://github.com/radarsu/00-canonical-repo main).
-      CANONICAL_REPO: https://github.com/radarsu/00-canonical-repo
-      CANONICAL_COMMIT: 1ddb300d7f0c5dcaaf105255ab7e29ed0df4907d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -631,33 +627,6 @@ jobs:
             [ "$attempt" -lt 3 ] || exit 1
             sleep "$((attempt * 15))"
           done
-      # On a branch named `main`, because the suite hands the checkout's own branch to the generator as the ref it
-      # clones.
-      - name: The canonical template checkout
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/canonical"
-          rm -rf "$dir"
-          git init -q -b main "$dir"
-          # A DNS or connection hiccup must not discard the lane before its suites run. Keep the ref pinned.
-          delay=2
-          for attempt in 1 2 3 4 5; do
-            if output=$(git -C "$dir" fetch -q --depth 1 "$CANONICAL_REPO" "$CANONICAL_COMMIT" 2>&1); then
-              break
-            else
-              status=$?
-            fi
-            printf '%s\n' "$output" >&2
-            if [ "$attempt" -eq 5 ] || ! grep -qiE 'Could not resolve (host|proxy)|Failed to connect|Connection timed out|Connection reset' <<<"$output"; then
-              exit "$status"
-            fi
-            echo "::warning::template fetch could not connect (attempt $attempt/5); retrying in ${delay}s" >&2
-            sleep "$delay"
-            delay=$((delay * 2))
-          done
-          git -C "$dir" checkout -q -B main FETCH_HEAD
-          echo "INTENTIC_CANONICAL_DIR=$dir" >> "$GITHUB_ENV"
       # One step, every package run whatever the one before it did, so a failed run names every failure at once.
       - name: The suites this lane exists for
         shell: bash
@@ -666,7 +635,6 @@ jobs:
           failed=0
           pnpm --filter @intentic/sandbox exec suites src/agent/verification/watch-check.integration.test.ts src/conversations/worktrees/isolation.integration.test.ts src/conversations/worktrees/turn-sandbox.integration.test.ts src/runtimes/cursor/cursor-host.integration.test.ts src/runtimes/claude/claude-policy.integration.test.ts || failed=1
           pnpm --filter @intentic/webq exec suites src/cli.integration.test.ts || failed=1
-          pnpm --filter @intentic/scaffold exec suites src/inject-template.integration.test.ts || failed=1
           exit "$failed"
 
   # The desktop app's local face, the editor a window on a folder shows (_tools/e2e/local-face): built, then booted in

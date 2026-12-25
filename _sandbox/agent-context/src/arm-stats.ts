@@ -250,19 +250,12 @@ export interface Mechanism {
     readonly sample: (turns: readonly MeasuredTurn[], metric: Metric) => number | undefined;
 }
 
-// Average over a conversation's turns, for a treatment that acts on every one of them.
-const meanOfTurns = (turns: readonly MeasuredTurn[], metric: Metric): number | undefined => {
+// Over a conversation's turns with a reading, for a treatment that acts on every one of them: their mean, or their sum for
+// a summed metric.
+const overTurns = (turns: readonly MeasuredTurn[], metric: Metric): number | undefined => {
     const measured = turns.map(metric.of).filter((value) => value !== undefined);
-    return measured.length === 0 ? undefined : measured.reduce((sum, value) => sum + value, 0) / measured.length;
-};
-
-// The sum over a conversation's turns with a reading, for a summed one (Metric.summed), else their mean.
-const sumOrMeanOfTurns = (turns: readonly MeasuredTurn[], metric: Metric): number | undefined => {
-    if (metric.summed !== true) {
-        return meanOfTurns(turns, metric);
-    }
-    const measured = turns.map(metric.of).filter((value) => value !== undefined);
-    return measured.length === 0 ? undefined : measured.reduce((sum, value) => sum + value, 0);
+    const sum = measured.reduce((total, value) => total + value, 0);
+    return measured.length === 0 ? undefined : metric.summed === true ? sum : sum / measured.length;
 };
 
 // The conversation's opening turn, for a treatment sent once and never again. Uses `turnIndex === 0`, not the earliest
@@ -277,14 +270,14 @@ export const MECHANISMS = {
     map: { metrics: [OPENED_WITH_LISTING, CALLS_BEFORE_TARGET], sampleUnit: "opening turns", sample: openingTurn },
     // Deferred schemas leave every request of the session, so every turn is evidence; failed calls are the price it
     // could charge, a model reaching for a tool it has not looked up yet.
-    toolSearch: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
+    toolSearch: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: overTurns },
     // What moved between turns is said on the message, so the system block stops rewriting the cache; failed calls are
     // the price it could charge, a turn that did not take a note as seriously as an instruction.
-    stablePrompt: { metrics: [OPENING_WRITE, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
-    coldTrim: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
+    stablePrompt: { metrics: [OPENING_WRITE, FAILED_CALLS], sampleUnit: "conversations", sample: overTurns },
+    coldTrim: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: overTurns },
     // Tool search again, one level down: the daemon's own tools outside the hot set leave the prompt, and a turn that
     // needs one looks it up first, which the lookups count and a call made without one fails.
-    hotSet: { metrics: [OPENING_PROMPT, TOOL_LOOKUPS, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
+    hotSet: { metrics: [OPENING_PROMPT, TOOL_LOOKUPS, FAILED_CALLS], sampleUnit: "conversations", sample: overTurns },
     // A rarely needed capability's guidance as one line pointing at the skill's reference: what it takes out of every
     // request, against what it could cost a conversation that uses one of those capabilities (failed calls, lookups
     // before the first call that worked, calls), read over those conversations alone. Not calls before the edited file
@@ -297,12 +290,12 @@ export const MECHANISMS = {
     guidanceOnDemand: {
         metrics: [FIRST_PROMPT, CAPABILITY_FAILED_CALLS, CAPABILITY_LOOKUPS, CAPABILITY_CALLS],
         sampleUnit: "conversations",
-        sample: sumOrMeanOfTurns,
+        sample: overTurns,
     },
     // A line after each tool result saying the context's size, the turn's spend and its minutes: every request of the
     // turn carries the lines said before it, which the opening prompt of a follow-up reads back, and failed calls are the
     // price a distracted turn could charge.
-    meterLine: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
+    meterLine: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: overTurns },
 } as const satisfies Record<string, Mechanism>;
 
 // One experiment: a mechanism, plus where a row says which arm it ran and which revision of the treatment it saw.

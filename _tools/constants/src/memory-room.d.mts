@@ -17,9 +17,6 @@ export function isRoomSize(size: string): size is RoomSize;
 export const TEST_PROCESS_BYTES: Readonly<{ fanOutWorker: number; standaloneWorker: number; typecheck: number; ceiling: number }>;
 export const STALL_PERCENT: number;
 export const STALL_SUSTAINED_PERCENT: number;
-export const IO_STALL_PERCENT: number;
-export const IO_STALL_SUSTAINED_PERCENT: number;
-export const SWAP_FULL_SHARE: number;
 export const RESERVATION_MS: number;
 export const ROOM_SOCKET: string;
 export const READING_FILES: readonly string[];
@@ -118,7 +115,6 @@ export { commandSignature, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, li
 export { waitWords } from "./heavy/memory-floor.mjs";
 
 export function readingFrom(read: (path: string) => string | undefined): MemoryReading;
-export function readReadingSync(): MemoryReading;
 export function costBytesOf(workload: RoomWorkload, size?: RoomSize): number;
 export function needBytes(workload: RoomWorkload, attended: boolean, size?: RoomSize, costBytes?: number, reserve?: boolean): number;
 export function judge(

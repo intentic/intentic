@@ -172,12 +172,12 @@ const runCompiler = (
         }
         let output = "";
         let stderr = "";
-        child.stdout.on("data", (chunk: Buffer) => {
-            output += String(chunk);
+        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+            output += chunk;
         });
-        child.stderr.on("data", (chunk: Buffer) => {
-            stderr += String(chunk);
-            queue?.say(String(chunk));
+        child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+            stderr += chunk;
+            queue?.say(chunk);
         });
         let timedOut = false;
         // Its pipes are let go too: something it started (queue-run's gate, a shell's child) would hold them open, and the

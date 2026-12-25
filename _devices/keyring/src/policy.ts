@@ -37,7 +37,7 @@ export const sandboxKey = (url: string): string => url.replace(/\/+$/u, "");
 // Read before the signature is checked, and only to choose the key that checks it.
 const GrantSandboxSchema = z.object({ sandbox: z.string().url() });
 
-export const grantSandboxOf = (signed: SignedKeyringGrant): string | undefined => {
+const grantSandboxOf = (signed: SignedKeyringGrant): string | undefined => {
     try {
         const parsed = GrantSandboxSchema.safeParse(JSON.parse(Buffer.from(signed.payload, "base64url").toString("utf8")));
         return parsed.success ? parsed.data.sandbox : undefined;
@@ -152,7 +152,7 @@ export const basenameOf = (path: string): string => path.split(SEPARATOR).at(-1)
 
 // A program on a list matches by its file name without case (`FortiClient.exe`, `ssh`), or, written with a separator,
 // by its whole path: without case on Windows, exactly elsewhere.
-export const programMatches = (list: readonly string[], focus: Focus): boolean =>
+const programMatches = (list: readonly string[], focus: Focus): boolean =>
     list.some((item) => (SEPARATOR.test(item) ? focus.path !== "" && pathKey(item) === pathKey(focus.path) : item.toLowerCase() === focus.program.toLowerCase()));
 
 export type TypingVerdict =

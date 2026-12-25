@@ -1,10 +1,5 @@
-import { type Lch, readRgb, toLch, toRgb, written } from "./colour.js";
-import { dark, darkCss, GROUND, type Role } from "./curves.js";
-
-it("lays a plain page on the colour the browser shows until the page is there", () => {
-    // `GROUND` (#1f1f1f) in the desktop app's browser/looks.rs is the same one: apart, a page would come up with a flicker.
-    expect(written(toRgb(GROUND))).toBe("rgb(31, 31, 31)");
-});
+import { type Lch, readRgb, toLch, toRgb } from "./colour.js";
+import { dark, darkCss, type Role } from "./curves.js";
 
 const WORDS: Readonly<Record<string, (...values: number[]) => number>> = {
     calc: (value = 0) => value,

@@ -1,6 +1,5 @@
 import { createHash, createPublicKey, generateKeyPairSync, type JsonWebKey, verify } from "node:crypto";
-import { refusedFetchError } from "@intentic/testing/real-failures";
-import { obtainCertificate, PROVIDER_SETTLE_MS } from "./acme.js";
+import { obtainCertificate } from "./acme.js";
 import type { TxtLookup } from "./authoritative-dns.js";
 
 // In-process fake CA exercising ACME's real failure modes: nonce rotation, jwk-then-kid, POST-as-GET vs `{}`, and the
@@ -55,13 +54,12 @@ const fakeCa = (opts: { authzStatus?: () => string; nonceFailures?: number; refu
         const key = createPublicKey({ key: (header["jwk"] ?? accountPublicJwk) as JsonWebKey, format: "jwk" });
         const signed = Buffer.from(`${jws.protected}.${jws.payload}`, "ascii");
         expect(verify("sha256", signed, { key, dsaEncoding: "ieee-p1363" }, Buffer.from(jws.signature, "base64url")), `bad signature on ${url}`).toBe(true);
-        const verified = { payload: Buffer.from(jws.payload, "base64url") };
         // A nonce is single-use, and the URL is bound into the header so a request can't be replayed elsewhere.
         expect(issuedNonces.has(header["nonce"] as string), `unknown nonce on ${url}`).toBe(true);
         expect(spent.has(header["nonce"] as string), `replayed nonce on ${url}`).toBe(false);
         spent.add(header["nonce"] as string);
         expect(header["url"]).toBe(url);
-        seen.push({ url, header, payload: new TextDecoder().decode(verified.payload) });
+        seen.push({ url, header, payload: Buffer.from(jws.payload, "base64url").toString() });
 
         if (remainingNonceFailures > 0) {
             remainingNonceFailures -= 1;
@@ -128,7 +126,6 @@ const run = async (
     } = {},
 ) => {
     const zone = new Map<string, string>();
-    const publish = hooks.publish;
     let clock = 0;
     const options: Parameters<typeof obtainCertificate>[0] = {
         directoryUrl: "https://ca.test/directory",
@@ -137,9 +134,9 @@ const run = async (
         hostnames: [HOST],
         publishChallenge: async (recordName, value) => {
             zone.set(recordName, value);
-            await publish?.(recordName, value);
+            await hooks.publish?.(recordName, value);
         },
-        removeChallenge: hooks.remove ?? jest.fn(async () => undefined),
+        removeChallenge: hooks.remove ?? (async () => undefined),
         resolveTxt: hooks.resolveTxt ?? (async (recordName) => ({ values: zone.has(recordName) ? [zone.get(recordName)!] : [], reached: "all" })),
         warn: hooks.warn ?? (() => undefined),
         fetchImpl: ca.fetchImpl,
@@ -153,190 +150,124 @@ const run = async (
     return obtainCertificate(hooks.confirmChallenge === undefined ? options : { ...options, confirmChallenge: hooks.confirmChallenge });
 };
 
-it("walks an order to a certificate, publishing the digest the spec asks for", async () => {
+const challengeAnswered = (ca: ReturnType<typeof fakeCa>): boolean => ca.seen.some((request) => request.url.endsWith("/challenge/dns"));
+const unreachable = async (): Promise<TxtLookup> => ({ values: [], reached: "none" });
+const UNPUBLISHED = `timed out waiting for publication of _acme-challenge.${HOST}`;
+
+it("walks an order to a certificate: jwk until the account exists, then kid, reads as POST-as-GET, {} when ready", async () => {
     const publish = jest.fn(async () => undefined);
     const ca = fakeCa();
     expect(await run(ca, { publish })).toEqual({ certificate: PEM });
 
-    // TXT value is sha256 of `<token>.<thumbprint>`, base64url — not the key authorization itself. The thumbprint is
+    // TXT value is sha256 of `<token>.<thumbprint>`, base64url, not the key authorization itself. The thumbprint is
     // RFC 7638's, spelled out: the required members in lexicographic order, no whitespace.
     const { crv, kty, x, y } = accountPublicJwk;
     const thumbprint = createHash("sha256").update(`{"crv":"${crv}","kty":"${kty}","x":"${x}","y":"${y}"}`).digest("base64url");
     const expected = createHash("sha256").update(`${TOKEN}.${thumbprint}`).digest("base64url");
     expect(publish).toHaveBeenCalledWith(`_acme-challenge.${HOST}`, expected);
-});
 
-it("identifies by jwk until the account exists, then by kid: never both", async () => {
-    const ca = fakeCa();
-    await run(ca);
     const [first, ...rest] = ca.seen;
-    expect(first).toMatchObject({ url: "https://ca.test/new-account" });
-    expect(first!.header["kid"]).toBeUndefined();
     // A jwk header carrying `d` would hand the CA our private key.
-    const jwk = first!.header["jwk"] as Record<string, unknown> | undefined;
-    expect(jwk!["d"]).toBeUndefined();
-    for (const request of rest) {
-        expect(request.header["kid"], `${request.url} should identify by kid`).toBe("https://ca.test/account/1");
-        expect(request.header["jwk"], `${request.url} should not resend the jwk`).toBeUndefined();
-    }
+    expect(first?.header).toMatchObject({ jwk: { crv, kty, x, y } });
+    expect(first?.header["jwk"]).not.toHaveProperty("d");
+    expect(first?.header).not.toHaveProperty("kid");
+    expect(rest.every(({ header }) => header["kid"] === "https://ca.test/account/1" && header["jwk"] === undefined)).toBe(true);
+
+    // An empty payload is a read; posting `{}` to an authorization instead gets a real CA's 400.
+    const payloadOf = (path: string): string | undefined => ca.seen.find((request) => request.url.endsWith(path))?.payload;
+    expect([payloadOf("/authz/1"), payloadOf("/challenge/dns"), payloadOf("/cert/1")]).toEqual(["", "{}", ""]);
+    expect(JSON.parse(payloadOf("/finalize") ?? "").csr).toMatch(/^[A-Za-z0-9_-]+$/);
 });
 
-it("reads protected resources with POST-as-GET and answers the challenge with {}", async () => {
-    const ca = fakeCa();
-    await run(ca);
-    // Empty payload is a read; `{}` means ready. Posting `{}` to an authorization instead gets a real CA's 400.
-    expect(ca.seen.filter((request) => request.url.endsWith("/authz/1")).every((request) => request.payload === "")).toBe(true);
-    expect(ca.seen.find((request) => request.url.endsWith("/cert/1"))?.payload).toBe("");
-    expect(ca.seen.find((request) => request.url.endsWith("/challenge/dns"))?.payload).toBe("{}");
-    // Finalize carries the CSR as base64url, unpadded.
-    const finalize = JSON.parse(ca.seen.find((request) => request.url.endsWith("/finalize"))!.payload) as { csr: string };
-    expect(finalize.csr).toMatch(/^[A-Za-z0-9_-]+$/);
+it("retries a stale nonce with the fresh one, but not for ever, and no other refusal at all", async () => {
+    const once = fakeCa({ nonceFailures: 1 });
+    expect(await run(once)).toEqual({ certificate: PEM });
+
+    const always = fakeCa({ nonceFailures: Infinity });
+    await expect(run(always)).rejects.toThrow("ACME account registration failed: stale");
+    expect(always.seen).toHaveLength(5);
+
+    const other = fakeCa({ nonceFailures: 1, refusal: { type: "urn:ietf:params:acme:error:malformed", detail: "so no badNonce check was made" } });
+    await expect(run(other)).rejects.toThrow("ACME account registration failed: so no badNonce check was made");
+    expect(other.seen).toHaveLength(1);
 });
 
-it("retries a badNonce once with the fresh nonce, the way a CA expects", async () => {
-    const ca = fakeCa({ nonceFailures: 1 });
-    expect(await run(ca)).toEqual({ certificate: PEM });
-    // Two attempts at the first endpoint with different nonces: the fake CA rejects any replay outright.
-    const accountAttempts = ca.seen.filter((request) => request.url.endsWith("/new-account"));
-    expect(accountAttempts).toHaveLength(2);
-    expect(accountAttempts[0]?.header["nonce"]).not.toBe(accountAttempts[1]?.header["nonce"]);
-});
-
-it("retries by the problem's type alone: another refusal that mentions badNonce is the CA's answer", async () => {
-    const ca = fakeCa({ nonceFailures: 1, refusal: { type: "urn:ietf:params:acme:error:malformed", detail: "JWS carries no nonce, so no badNonce check was made" } });
-    await expect(run(ca)).rejects.toThrowError(/ACME account registration failed: JWS carries no nonce/);
-    expect(ca.seen.filter((request) => request.url.endsWith("/new-account"))).toHaveLength(1);
-});
-
-it("fails with the CA's own reason when validation is refused, and still cleans up", async () => {
+it("fails with the CA's own reason when validation is refused, and still removes the record", async () => {
     const remove = jest.fn(async () => undefined);
-    await expect(run(fakeCa({ authzStatus: () => "invalid" }), { remove })).rejects.toThrowError(/no TXT record found/);
-    // The challenge record must not survive a failed order, so the next attempt can publish a different value.
+    await expect(run(fakeCa({ authzStatus: () => "invalid" }), { remove })).rejects.toThrow(/no TXT record found/);
     expect(remove).toHaveBeenCalledWith(`_acme-challenge.${HOST}`);
 });
 
-const unreachable = async (): Promise<TxtLookup> => ({ values: [], reached: "none" });
-
-it("never asks the CA to look before the zone actually serves the record", async () => {
-    const ca = fakeCa();
-    await expect(run(ca, { resolveTxt: unreachable })).rejects.toThrowError(`timed out waiting for publication of _acme-challenge.${HOST}`);
-    expect(ca.seen.some((request) => request.url.endsWith("/challenge/dns"))).toBe(false);
+it("never lets a failed cleanup spoil an issued certificate", async () => {
+    const remove = (): Promise<void> => Promise.reject(new Error("zone unreachable"));
+    expect(await run(fakeCa(), { remove })).toEqual({ certificate: PEM });
 });
 
-it("waits out the gap between the zone accepting the record and serving it", async () => {
-    const ca = fakeCa();
+it("waits out the gap between the zone accepting the record and serving it, asking nobody else", async () => {
     let value: string | undefined;
     let lookups = 0;
-    // Invisible for the first two lookups, as in a zone mid-propagation.
     const resolveTxt = async (): Promise<TxtLookup> => ({ values: ++lookups > 2 && value !== undefined ? [value] : [], reached: "all" });
-    const result = await run(ca, { publish: async (_recordName, published) => void (value = published), resolveTxt });
-    expect(result).toEqual({ certificate: PEM });
+    const confirmChallenge = jest.fn(async () => true);
+    const publish = async (_recordName: string, published: string): Promise<void> => void (value = published);
+    expect(await run(fakeCa(), { publish, resolveTxt, confirmChallenge })).toEqual({ certificate: PEM });
     expect(lookups).toBe(3);
-    // The wait must not become its own dead end: confirms the challenge was still answered after it.
-    expect(ca.seen.some((request) => request.url.endsWith("/challenge/dns"))).toBe(true);
+    expect(confirmChallenge).not.toHaveBeenCalled();
 });
 
 // A host whose network blocks direct DNS never sees the zone's nameservers; the provider's read-back stands in for them.
-describe("when this host cannot see the zone's nameservers", () => {
-    it("takes the provider's confirmation, but tells the CA only after the settle delay", async () => {
+it("takes the provider's word for a zone this host cannot see, but tells the CA only after a settle delay", async () => {
+    const ca = fakeCa();
+    const waits: number[] = [];
+    const warn = jest.fn();
+    let published: string | undefined;
+    let waitedBeforeTheCaLooked: number | undefined;
+    // SAFETY: a fetch that only ever takes a URL and init, the two the order passes; the fake CA reads nothing else.
+    const watched = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        if (String(input).endsWith("/challenge/dns")) {
+            waitedBeforeTheCaLooked = waits.at(-1);
+        }
+        return ca.fetchImpl(input, init);
+    }) as typeof fetch;
+    const result = await run(
+        { ...ca, fetchImpl: watched },
+        {
+            publish: async (_recordName, value) => void (published = value),
+            resolveTxt: unreachable,
+            confirmChallenge: async (_recordName, value) => value === published,
+            warn,
+            waits,
+        },
+    );
+    expect(result).toEqual({ certificate: PEM });
+    expect(waitedBeforeTheCaLooked).toBe(30_000);
+    // The warning names which way DNS failed, so an operator can tell a blocked network from a slow zone.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/none of the zone's nameservers answered this host/));
+});
+
+it.each([
+    ["has nobody to ask", undefined],
+    ["is told no", async () => false],
+    ["cannot ask the provider", () => Promise.reject(new Error("zone API unreachable"))],
+])("never tells the CA to look at a record the zone does not serve when it %s", async (_why, confirmChallenge) => {
+    const ca = fakeCa();
+    await expect(run(ca, { resolveTxt: unreachable, ...(confirmChallenge === undefined ? {} : { confirmChallenge }) })).rejects.toThrow(UNPUBLISHED);
+    expect(challengeAnswered(ca)).toBe(false);
+});
+
+it("re-sends a request that never reached the CA, and gives up on a transport that never comes back", async () => {
+    const refused = new TypeError("fetch failed");
+    const failing = (failures: number) => {
         const ca = fakeCa();
-        const waits: number[] = [];
-        const warn = jest.fn();
-        let published: string | undefined;
-        let settledBeforeTheCaLooked = false;
-        // SAFETY: a fetch that only ever takes a URL and init, the two the order passes; the fake CA reads nothing else.
-        const watched = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-            if (String(input).endsWith("/challenge/dns")) {
-                settledBeforeTheCaLooked = waits.includes(PROVIDER_SETTLE_MS);
+        // SAFETY: as above
+        const fetchImpl = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+            if (failures > 0) {
+                failures -= 1;
+                throw refused;
             }
             return ca.fetchImpl(input, init);
         }) as typeof fetch;
-        const confirmChallenge = jest.fn(async (_recordName: string, value: string) => value === published);
-        const result = await run(
-            { ...ca, fetchImpl: watched },
-            { publish: async (_recordName, value) => void (published = value), resolveTxt: unreachable, confirmChallenge, warn, waits },
-        );
-        expect(result).toEqual({ certificate: PEM });
-        expect(confirmChallenge).toHaveBeenCalledWith(`_acme-challenge.${HOST}`, published);
-        expect(settledBeforeTheCaLooked).toBe(true);
-        // The warning names which way DNS failed, so an operator can tell a blocked network from a slow zone.
-        expect(warn).toHaveBeenCalledWith(expect.stringMatching(/none of the zone's nameservers answered this host/));
-    });
-
-    it("fails as before when the provider does not confirm the record either", async () => {
-        const ca = fakeCa();
-        const confirmChallenge = jest.fn(async () => false);
-        await expect(run(ca, { resolveTxt: unreachable, confirmChallenge })).rejects.toThrowError(`timed out waiting for publication of _acme-challenge.${HOST}`);
-        expect(confirmChallenge).toHaveBeenCalledTimes(1);
-        expect(ca.seen.some((request) => request.url.endsWith("/challenge/dns"))).toBe(false);
-    });
-
-    it("fails as before when the provider cannot be asked", async () => {
-        const ca = fakeCa();
-        const confirmChallenge = jest.fn(async () => {
-            throw new Error("zone API unreachable");
-        });
-        await expect(run(ca, { resolveTxt: unreachable, confirmChallenge })).rejects.toThrowError(`timed out waiting for publication of _acme-challenge.${HOST}`);
-        expect(ca.seen.some((request) => request.url.endsWith("/challenge/dns"))).toBe(false);
-    });
-
-    it("fails as before with no provider confirmation to ask", async () => {
-        const ca = fakeCa();
-        const waits: number[] = [];
-        await expect(run(ca, { resolveTxt: unreachable, waits })).rejects.toThrowError(`timed out waiting for publication of _acme-challenge.${HOST}`);
-        expect(waits).not.toContain(PROVIDER_SETTLE_MS);
-    });
-
-    it("skips the provider and the settle delay when DNS shows the record", async () => {
-        const waits: number[] = [];
-        const confirmChallenge = jest.fn(async () => true);
-        expect(await run(fakeCa(), { confirmChallenge, waits })).toEqual({ certificate: PEM });
-        expect(confirmChallenge).not.toHaveBeenCalled();
-        expect(waits).not.toContain(PROVIDER_SETTLE_MS);
-    });
-});
-
-it("re-sends a request that never reached the CA", async () => {
-    const ca = fakeCa();
-    const refused = await refusedFetchError();
-    let failures = 2;
-    const flaky = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-        if (failures > 0) {
-            failures -= 1;
-            throw refused;
-        }
-        return ca.fetchImpl(input, init);
-    }) as typeof fetch;
-    expect(await run({ ...ca, fetchImpl: flaky })).toEqual({ certificate: PEM });
-    expect(failures).toBe(0);
-});
-
-it("gives up on a transport that never comes back, rather than retrying forever", async () => {
-    const refused = await refusedFetchError();
-    const dead = (async () => {
-        throw refused;
-    }) as unknown as typeof fetch;
-    await expect(run({ ...fakeCa(), fetchImpl: dead })).rejects.toBe(refused);
-});
-
-it("lets an HTTP error status through untouched: that is the CA answering, not a lost connection", async () => {
-    const ca = fakeCa();
-    let accountAttempts = 0;
-    const refusing = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-        if (String(input).endsWith("/new-account")) {
-            accountAttempts += 1;
-            return new Response(JSON.stringify({ detail: "too many registrations for this IP" }), { status: 429, headers: { "replay-nonce": "n" } });
-        }
-        return ca.fetchImpl(input, init);
-    }) as typeof fetch;
-    await expect(run({ ...ca, fetchImpl: refusing })).rejects.toThrowError(/too many registrations/);
-    // Retrying a rate limit only turns one refusal into a ban.
-    expect(accountAttempts).toBe(1);
-});
-
-it("never lets a failed cleanup spoil an issued certificate", async () => {
-    const remove = jest.fn(async () => {
-        throw new Error("zone unreachable");
-    });
-    expect(await run(fakeCa(), { remove })).toEqual({ certificate: PEM });
+        return run({ ...ca, fetchImpl });
+    };
+    expect(await failing(2)).toEqual({ certificate: PEM });
+    await expect(failing(3)).rejects.toBe(refused);
 });

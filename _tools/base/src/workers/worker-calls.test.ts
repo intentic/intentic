@@ -1,4 +1,4 @@
-import { errnoCode, isMissing } from "../errors.js";
+import { isMissing } from "../errors.js";
 import { siblingModule, workerCalls, workerPool } from "./worker-calls.js";
 
 // Against a real worker thread: answers find their calls, a refusal costs its call, a crash only the calls in flight.
@@ -13,26 +13,22 @@ test("each answer finds its own call, however many are in flight", async () => {
     await calls.close();
 });
 
-test("a refusal rejects its own call and leaves the thread serving", async () => {
+test("a refusal keeps its class's name, its code and its cause across the thread, and leaves the thread serving", async () => {
     const calls = echo();
-    await expect(calls.call({ say: "refuse" })).rejects.toThrow("refused");
+    const refusal = await calls.call({ say: "missing" }).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ name: "TypeError", message: "could not read it" });
+    expect(isMissing(refusal instanceof Error ? refusal.cause : undefined)).toBe(true);
     expect(await calls.call<string>({ say: "still here" })).toBe("echo:still here");
     await calls.close();
 });
 
-test("a refusal keeps its class's name, its code and its cause across the thread", async () => {
+test.each([
+    ["die", "exited"],
+    // The thread reports twice, `error` then `exit`: the second once failed the retry already waiting on the fresh one.
+    ["crash", "crashed"],
+])("a thread that ends (%s) fails the calls in flight, and the next call gets a fresh one", async (say, message) => {
     const calls = echo();
-    const refusal = await calls.call({ say: "missing" }).catch((error: unknown) => error);
-    expect(refusal).toMatchObject({ name: "TypeError", message: "could not read it" });
-    const cause = refusal instanceof Error ? refusal.cause : undefined;
-    expect(errnoCode(cause)).toBe("ENOENT");
-    expect(isMissing(cause)).toBe(true);
-    await calls.close();
-});
-
-test("a thread that dies fails the calls in flight, and the next call gets a fresh one", async () => {
-    const calls = echo();
-    await expect(calls.call({ say: "die" })).rejects.toThrow("exited");
+    await expect(calls.call({ say })).rejects.toThrow(message);
     expect(await calls.call<string>({ say: "again" })).toBe("echo:again");
     await calls.close();
 });
@@ -60,13 +56,12 @@ test("a pool spreads calls in flight together across its threads, and grows only
 });
 
 test("a pool lets its extra threads go once they sit idle, and keeps its first", async () => {
-    const pool = workerPool<{ readonly say: string }>(siblingModule(import.meta, "echo-worker.testing"), undefined, 3, 100);
-    const busy = await Promise.all(Array.from({ length: 3 }, () => pool.call<number>({ say: "thread" })));
-    const [first = -1] = busy;
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const pool = workerPool<{ readonly say: string }>(siblingModule(import.meta, "echo-worker.testing"), undefined, 3, 0);
+    const together = async (): Promise<number[]> => await Promise.all(Array.from({ length: 3 }, () => pool.call<number>({ say: "thread" })));
+    const busy = await together();
+    // Past the idle timers, which were set before this one.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     // Only the first survives the idle spell, so calls issued together now land on it and on fresh threads.
-    const after = await Promise.all(Array.from({ length: 3 }, () => pool.call<number>({ say: "thread" })));
-    expect(after).toContain(first);
-    expect(after.filter((id) => busy.includes(id))).toEqual([first]);
+    expect((await together()).filter((id) => busy.includes(id))).toEqual(busy.slice(0, 1));
     await pool.close();
 });

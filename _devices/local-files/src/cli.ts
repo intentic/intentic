@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { within } from "@intentic/base/async";
+import { errorMessage } from "@intentic/base/errors";
 import { STATE_DIR } from "@intentic/constants";
 import { createLocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import { createHostAgents, createSandboxLinks, type HostAgentsOptions } from "@intentic/host-agents";
@@ -84,7 +85,7 @@ const serveFolders = async (argv: readonly string[]): Promise<void> => {
     // Beside the office cache the app names (`<app cache>/office`), unless it names one of its own.
     const derived = new DerivedTexts({ dir: values[`derived-cache`] ?? join(dirname(values.cache), `derived`), log });
     const archives = new Archives({ dir: join(dirname(values.cache), `archives`), log });
-    void archives.ready();
+    archives.ready().catch((error: unknown) => log(`archives cannot be opened yet: ${errorMessage(error)}`));
     const tools = searchToolsIn(values[`search-tools`]);
     log(`search: ${tools.native ?? `no ripgrep here`}${tools.linux === undefined ? `` : `, ${tools.linux} for WSL folders`}`);
     const rg = tools.native === undefined && tools.linux === undefined ? undefined : ripgrepWith(tools);

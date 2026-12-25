@@ -70,7 +70,7 @@ let reading: string | undefined;
  * load rather than written by `pnpm build`, since `tsc -b` (the declarations emit every check runs first) rebuilds
  * dist without that script, and an id file left beside newer output would key it as the old build.
  */
-export const readingId = (): string => (reading ??= readingIdOf(here, join(here, "..", "package.json")));
+const readingId = (): string => (reading ??= readingIdOf(here, join(here, "..", "package.json")));
 
 const keyOf = (lang: string, before: string, after: string): string =>
     createHash("sha256").update(`${readingId()}\0${lang}\0${String(before.length)}\0`).update(before).update(after).digest("hex");

@@ -32,16 +32,6 @@ const rateIn = (type: string): number => {
     return Number.isInteger(named) && named >= 8_000 && named <= 192_000 ? named : PCM_RATE;
 };
 
-const joined = (pieces: readonly Uint8Array[]): Uint8Array => {
-    const whole = new Uint8Array(pieces.reduce((total, piece) => total + piece.byteLength, 0));
-    let at = 0;
-    for (const piece of pieces) {
-        whole.set(piece, at);
-        at += piece.byteLength;
-    }
-    return whole;
-};
-
 const ascii = (bytes: Uint8Array, at: number, text: string): boolean => [...text].every((letter, index) => bytes[at + index] === letter.charCodeAt(0));
 
 interface WavStart {
@@ -81,14 +71,12 @@ const WAV_HEAD_BYTES = 64 * 1024;
 // still speaks.
 async function* soundOf(label: string, body: AsyncIterable<Uint8Array>, rate: number): AsyncGenerator<VoiceChunk> {
     const pieces = body[Symbol.asyncIterator]();
-    const held: Uint8Array[] = [];
     let start: WavStart | undefined;
     let head: Uint8Array = new Uint8Array();
     for (;;) {
         const next = await pieces.next();
         if (next.done !== true) {
-            held.push(next.value);
-            head = joined(held);
+            head = Buffer.concat([head, next.value]);
         }
         if (head.byteLength >= 4 && !ascii(head, 0, "RIFF")) {
             start = { rate, at: 0 };

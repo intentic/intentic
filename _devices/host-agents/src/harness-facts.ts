@@ -51,7 +51,7 @@ const statedSignIn = async (connection: HarnessConnection): Promise<Pick<Harness
 // A choice that is called only the default, named by the model it is: Claude Code lists its own as "Default (recommended)"
 // and says which that is in its description alone ("Opus", "Use the default model (currently Sonnet 5.5) · …"), so every
 // conversation started on it read "Default (recommended)" on the board. A family is told as the one release listed under it.
-export const choiceLabel = (choice: ModelChoice, choices: readonly ModelChoice[]): string => {
+const choiceLabel = (choice: ModelChoice, choices: readonly ModelChoice[]): string => {
     if (!/^default\b/iu.test(choice.name)) {
         return choice.name;
     }
@@ -84,7 +84,7 @@ export const readHarnessFacts = async (connection: HarnessConnection, cwd: strin
         // A session that opened is the only evidence an agent without a status method gives.
         signedIn: stated?.signedIn ?? `yes`,
         account: stated?.account,
-        models: (models?.choices ?? []).map((choice, _index, choices): Model => {
+        models: (models?.choices ?? []).map((choice, _, choices): Model => {
             const model: Model = { id: choice.value, label: choiceLabel(choice, choices) };
             if (choice.description !== undefined) {
                 model.description = choice.description;

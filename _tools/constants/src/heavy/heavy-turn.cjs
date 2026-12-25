@@ -17,7 +17,7 @@
 
 const { spawnSync } = require("node:child_process");
 const { accessSync, constants, readFileSync, writeFileSync } = require("node:fs");
-const { getPriority, setPriority } = require("node:os");
+const { constants: osConstants, getPriority, setPriority } = require("node:os");
 const { isAbsolute, join, resolve } = require("node:path");
 const { heldPoolsOf, matchInvocation, queueArgs, ruleById, sizeArgs } = require("./heavy-rules.cjs");
 
@@ -77,18 +77,17 @@ const runnable = (path) => {
     }
 };
 
-// This process becomes `argv`: the same pid, so the class and every signal aimed at it still land. A Node too old to
-// replace itself runs it as a child and leaves with its code, the way heavy-slot.mjs does. Returns only when `argv[0]`
-// cannot be run at all, for the caller to run the program in place.
-const become = (argv, env) => {
-    if (!runnable(argv[0])) {
-        return;
-    }
+// A child's code, or for one a signal ended what a shell reports for it.
+const exitOf = (code, signal) => code ?? (signal === null ? 1 : 128 + (osConstants.signals[signal] ?? 0));
+
+// This process becomes `file` with `argv` (its own name first): the same pid, so the class, queue-run's reservation and
+// every signal aimed at it still land. A Node before 22.15 runs it as a child and leaves with its code.
+const become = (file, argv, env) => {
     if (typeof process.execve === "function") {
-        process.execve(argv[0], argv, env);
+        process.execve(file, argv, env);
     }
-    const run = spawnSync(argv[0], argv.slice(1), { stdio: "inherit", env });
-    process.exit(run.status ?? (run.signal === null ? 1 : 128));
+    const run = spawnSync(file, argv.slice(1), { stdio: "inherit", env, argv0: argv[0] });
+    process.exit(exitOf(run.status, run.signal));
 };
 
 // The program's arguments that may name a file, as absolute paths against its working directory, and the script node
@@ -149,18 +148,18 @@ const takeTurn = ({ program, args, command, env = process.env, cwd = process.cwd
     // INTENTIC_OFFLOAD=0 keeps one command here, behind this sandbox's queue, when the owner sends its kind to a runner:
     // what offload-run names when it says where a command went (never INTENTIC_HEAVY_HELD, which skips the queue too).
     const runner = env.INTENTIC_OFFLOAD === "0" ? undefined : spec.offload?.[match.id];
-    if (runner !== undefined && typeof spec.offloadRun === "string") {
+    if (runner !== undefined && typeof spec.offloadRun === "string" && runnable(spec.offloadRun)) {
         const here = queue.length === 0 ? "" : `${[...queue, ...launch].map(quote).join(" ")} `;
-        become([spec.offloadRun, "--to", runner, "--label", match.id, "--here", here, "--", ...remoteArgv(program, args)], env);
+        become(spec.offloadRun, [spec.offloadRun, "--to", runner, "--label", match.id, "--here", here, "--", ...remoteArgv(program, args)], env);
     }
     if (queue.length > 0) {
         const rule = ruleById(spec.rules, match.id);
         if (rule?.declared === true) {
             process.stderr.write(declaredWords(match, rule));
         }
-        become([...queue, ...launch, ...command], env);
+        become(queue[0], [...queue, ...launch, ...command], env);
     }
     return true;
 };
 
-module.exports = { takeTurn, pendingSpec, remoteArgv, pathsOf };
+module.exports = { takeTurn, pendingSpec, runnable, become, exitOf };

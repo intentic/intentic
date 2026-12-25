@@ -23,6 +23,7 @@ import {
 import {
     annotationOf,
     defaultRequest,
+    escapeData,
     outputLines,
     parseInputs,
     runAnnotationOf,
@@ -44,7 +45,7 @@ const appendTo = (file: string | undefined, content: string): void => {
 // for a declared function.
 // Everything below relies on `wiring()` meaning this path ended.
 function wiring(message: string): never {
-    console.error(`::error::${message.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`);
+    console.error(`::error::${escapeData(message)}`);
     process.exit(2);
 }
 

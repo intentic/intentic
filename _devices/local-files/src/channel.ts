@@ -1,3 +1,4 @@
+import { errorMessage } from "@intentic/base/errors";
 import type { LocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import type { SandboxLinks } from "@intentic/host-agents";
 import type { Archives } from "./archives/archives.js";
@@ -109,7 +110,11 @@ const act = (channel: Channel, wanted: Map<string, GrantLine>, message: ControlM
             channel.sandboxes.changed();
             return;
         default:
-            void serve(channel, wanted, message);
+            // The app waits on an answer to every grant, and a rejection nobody hears would end this process.
+            void serve(channel, wanted, message).catch((error: unknown) => {
+                channel.log(`${message.path} could not be granted: ${errorMessage(error)}`);
+                channel.say({ event: `refused`, token: message.token, error: errorMessage(error) });
+            });
     }
 };
 

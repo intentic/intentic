@@ -194,8 +194,8 @@ const readEscape = (source: string, position: number, reader: Reader, frame: Fra
 
 const ROOT: Frame = { skip: false, ignorable: false };
 
-/** The text of an RTF document, one entry per paragraph; exported for the tests. */
-export const rtfParagraphs = (source: string): string[] => {
+/** The text of an RTF document, one entry per paragraph. */
+const rtfParagraphs = (source: string): string[] => {
     const reader: Reader = { out: [], line: "", bytes: [], drop: 0 };
     const stack: Frame[] = [{ ...ROOT }];
     let position = 0;

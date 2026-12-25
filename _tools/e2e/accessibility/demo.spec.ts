@@ -2,7 +2,8 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { page as pages, topPath } from "@intentic/sandbox-contract/app-routes";
 import { demoHome, demoPage } from "../fixtures/demo-pages.js";
-import { auditPage, WCAG_22_AA } from "./audit.js";
+
+const WCAG_22_AA = [`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`];
 
 const looks = [`light`, `dark`, `silver`] as const;
 
@@ -125,7 +126,8 @@ const open = async (page: Page, screen: Screen): Promise<void> => {
 };
 
 const clean = async (page: Page): Promise<void> => {
-    const findings = await auditPage(page, WCAG_22_AA);
+    const { violations } = await new AxeBuilder({ page }).withTags(WCAG_22_AA).analyze();
+    const findings = violations.flatMap(({ id: rule, impact, help, nodes }) => nodes.map(({ target }) => ({ rule, impact, target: target.join(`, `), help })));
     await test.info().attach(`axe-findings`, { body: JSON.stringify(findings, null, 2), contentType: `application/json` });
     expect(findings).toEqual([]);
 };

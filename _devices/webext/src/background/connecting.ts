@@ -1,3 +1,4 @@
+import { serialLock } from "@intentic/base/async";
 import { parseWebextPairingCode } from "@intentic/sandbox-contract/webext";
 import { CHOICE_HOLD_MS, type PairedSandbox, type SandboxKey, sandboxKey, store } from "./store.js";
 import { openPanel, refreshBadge } from "./tools/access.js";
@@ -16,12 +17,7 @@ export interface Connected {
 }
 
 // One at a time: the grant and the popup can both reach for the same pairing, and its code redeems only once.
-let queue: Promise<unknown> = Promise.resolve();
-const serial = async <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next;
-    return await next;
-};
+const serial = serialLock();
 
 const originOf = (url: string): string => `${new URL(url).origin}/*`;
 

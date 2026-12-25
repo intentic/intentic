@@ -29,8 +29,6 @@ export interface CheckReport {
 export const error = (rule: string, where: string, message: string): Finding => ({ severity: "error", rule, where, message });
 export const warning = (rule: string, where: string, message: string): Finding => ({ severity: "warning", rule, where, message });
 
-export const plural = (count: number, noun: string, nouns = `${noun}s`): string => `${count} ${count === 1 ? noun : nouns}`;
-
 /** A text excerpt for a message: one line, quoted, cut at `max` characters. */
 export const excerpt = (text: string, max = 60): string => {
     return `"${oneLine(text, max)}"`;

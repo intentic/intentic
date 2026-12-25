@@ -50,7 +50,7 @@ const SESSION = [
     result(22, "t4", "ok"),
 ].join("\n");
 
-test("turns begin at real prompts, and calls carry their kind, target and root-relative file", () => {
+test("turns begin at real prompts, and calls carry their kind, target, file and failure", () => {
     const session = readClaudeTranscript(SESSION, { root: ROOT });
     expect(session).toMatchObject({ sessionId: "s-1", cwd: ROOT });
     expect(session.turns.map((turn) => [turn.index, turn.prompt])).toEqual([
@@ -63,12 +63,7 @@ test("turns begin at real prompts, and calls carry their kind, target and root-r
         ["Read", "read", "/repo/src/parse.ts"],
     ]);
     expect(session.turns[1]?.calls[0]?.locations).toEqual([{ path: "src/parser.ts" }]);
-});
-
-test("a failure is a tool_result marked as an error, kept with the start of what it said", () => {
-    const session = readClaudeTranscript(SESSION, { root: ROOT });
-    expect(session.turns[0]?.failures).toEqual([{ id: "t3", text: "File does not exist." }]);
-    expect(session.turns[1]?.failures).toEqual([]);
+    expect(session.turns.map((turn) => turn.failures)).toEqual([[{ id: "t3", text: "File does not exist." }], []]);
 });
 
 test("a subagent's calls count in the turn that was running when it made them", () => {
@@ -103,26 +98,6 @@ test("a subagent's calls count in the turn that was running when it made them", 
     ]);
     expect(session?.turns[0]?.failures.map((failure) => failure.id)).toEqual(["t3", "s1"]);
     expect(session?.turns[1]?.calls.map((call) => call.id)).toEqual(["t4"]);
-});
-
-test("a slash command and an image-only prompt start turns; a compaction summary and an interruption do not", () => {
-    const text = [
-        prompt(1, "first"),
-        uses(2, tool("t1", "Bash", { command: "ls" })),
-        prompt(3, [{ type: "text", text: "[Request interrupted by user]" }]),
-        prompt(4, "<command-message>review</command-message>\n<command-name>/review</command-name>"),
-        uses(5, tool("t2", "Read", { file_path: "/repo/a.ts" })),
-        prompt(6, "This session is being continued from a previous conversation.", { isCompactSummary: true }),
-        uses(7, tool("t3", "Grep", { pattern: "x" })),
-        prompt(8, [{ type: "image", source: { type: "base64", data: "" } }]),
-        uses(9, tool("t4", "Bash", { command: "pwd" })),
-    ].join("\n");
-    const turns = readClaudeTranscript(text, { root: ROOT }).turns;
-    expect(turns.map((turn) => [turn.prompt, turn.calls.map((call) => call.id)])).toEqual([
-        ["first", ["t1"]],
-        ["<command-message>review</command-message>\n<command-name>/review</command-name>", ["t2", "t3"]],
-        ["", ["t4"]],
-    ]);
 });
 
 test("a session file that cannot be read is no session, and one with no prompt has no turns", () => {

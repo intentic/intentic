@@ -1,10 +1,9 @@
 import { type WebExtCookie, webextLendUrl } from "@intentic/sandbox-contract/webext";
 import { isAgentWindow, showTab } from "../agent-window.js";
-import { askPerson } from "../asking.js";
-import { assertScope, RefusedError } from "../policy.js";
-import { type SandboxKey, store } from "../store.js";
+import { RefusedError } from "../policy.js";
+import type { SandboxKey } from "../store.js";
+import { agreedSession } from "./session.js";
 import { siteCookies, writableFor } from "./site-cookies.js";
-import { targetTab } from "./tab-access.js";
 
 // Borrows a sandbox session into this browser (session.ts's hand-over, reversed), for logins impossible to drive
 // remotely: passkeys, hardware 2FA, device-checking SSO. The person completes the step here and hands the
@@ -39,29 +38,12 @@ const writeCookie = async (cookie: WebExtCookie): Promise<boolean> => {
 };
 
 export const lendSite = async (from: SandboxKey, account: string, tabId?: number): Promise<string> => {
-    const scopes = await store.scopes(from);
-    assertScope(scopes, "cookies");
-    // A read grant is enough to be on the page; borrowing a session is its own decision, taken below by the person,
-    // not derived from the site's mode.
-    const tab = await targetTab(from, "read", tabId);
-    const sandbox = await store.sandbox(from);
-    if (sandbox === undefined) {
-        throw new RefusedError(`This browser is not paired with a sandbox any more.`);
-    }
-    // The tab's host, as session.ts's hand-over takes it, so both directions agree on what "this site" is
-    // (site-cookies.ts).
-    const host = new URL(tab.url).hostname;
-
-    const agreed = await askPerson(
+    const { tab, host, sandbox } = await agreedSession(
         from,
-        tab,
-        `Sign this browser in to ${host} as the sandbox account "${account}"? It will replace your current ${host} sign-in here until you sign out.`,
-        120_000,
-        // allow(silent-catch): a page that went away before it could ask is no agreement, and is refused as one
-    ).catch(() => false);
-    if (!agreed) {
-        throw new RefusedError(`They did not agree to borrow the ${host} session. Leave it: work the site from the sandbox's own browser instead.`);
-    }
+        tabId,
+        (site) => `Sign this browser in to ${site} as the sandbox account "${account}"? It will replace your current ${site} sign-in here until you sign out.`,
+        (site) => `They did not agree to borrow the ${site} session. Leave it: work the site from the sandbox's own browser instead.`,
+    );
 
     const response = await fetch(webextLendUrl(sandbox.url), {
         method: "POST",
@@ -70,8 +52,7 @@ export const lendSite = async (from: SandboxKey, account: string, tabId?: number
     });
     const answer = (await response.json().catch(() => ({}))) as { message?: string; cookies?: WebExtCookie[] };
     if (!response.ok || answer.cookies === undefined) {
-        // The daemon's own sentence names the fixable thing: no such account, its browser is open, or that account
-        // isn't
+        // The daemon's own sentence names the fixable thing: no such account, its browser is open, or that account isn't
         // signed in there.
         throw new RefusedError(answer.message ?? `The sandbox would not lend that session (${response.status}).`);
     }

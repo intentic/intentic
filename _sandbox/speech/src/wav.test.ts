@@ -1,4 +1,4 @@
-import { pcm16Samples, resampleTo16k, WavFormatError, wavSamples } from "./wav.js";
+import { pcm16Samples, WavFormatError, wavSamples } from "./wav.js";
 
 /* Reading a WAV utterance into the samples a model hears. */
 
@@ -55,11 +55,9 @@ test("anything but 16-bit PCM WAV is refused by name", () => {
     expect(() => wavSamples(wavOf({ rate: 16_000, channels: 1, frames: [[0]], bits: 8 }))).toThrow("only 16-bit PCM");
 });
 
-test("the stream's s16le frames read as samples, and 16 kHz needs no resampling", () => {
+test("the stream's s16le frames read as samples", () => {
     const pcm = Buffer.alloc(4);
     pcm.writeInt16LE(-16_384, 0);
     pcm.writeInt16LE(8_192, 2);
     expect([...pcm16Samples(pcm)]).toEqual([-0.5, 0.25]);
-    const same = new Float32Array([1, 2]);
-    expect(resampleTo16k(same, 16_000)).toBe(same);
 });

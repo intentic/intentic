@@ -12,9 +12,7 @@ export type SseFrame = readonly [string, JsonValue];
 // always written.
 export interface FakeUsage {
     readonly inputTokens?: number;
-    readonly cachedInputTokens?: number;
     readonly outputTokens?: number;
-    readonly reasoningTokens?: number;
 }
 
 const usageBlock = (usage: FakeUsage): JsonValue => {
@@ -22,9 +20,9 @@ const usageBlock = (usage: FakeUsage): JsonValue => {
     const output = usage.outputTokens ?? 1;
     return {
         input_tokens: input,
-        input_tokens_details: { cached_tokens: usage.cachedInputTokens ?? 0 },
+        input_tokens_details: { cached_tokens: 0 },
         output_tokens: output,
-        output_tokens_details: { reasoning_tokens: usage.reasoningTokens ?? 0 },
+        output_tokens_details: { reasoning_tokens: 0 },
         total_tokens: input + output,
     };
 };
@@ -48,18 +46,10 @@ export const assistantMessage = (id: string, text: string): JsonValue => ({
 
 // Two shapes, same binary: `codex app-server --stdio` (this daemon) uses a flat `exec_command(cmd: string)` tool;
 // `codex exec` instead offers an `exec` tool taking JS that calls `tools.exec_command({cmd})`.
-export const execCommandCall = (callId: string, command: string): JsonValue =>
-    functionCall(callId, "exec_command", { cmd: command });
-
 // `codex exec`'s form. JSON.stringify guards a quote in `command` from closing the script's string literal. `text(r)`
 // is what returns the result to the model; otherwise the isolate discards it.
-export const execScriptCall = (callId: string, command: string): JsonValue => ({
-    type: "custom_tool_call",
-    id: `ctc_${callId}`,
-    call_id: callId,
-    name: "exec",
-    input: `const r = await tools.exec_command({cmd: ${JSON.stringify(command)}}); text(r);`,
-});
+export const execScriptCall = (callId: string, command: string): JsonValue =>
+    customToolCall(callId, "exec", `const r = await tools.exec_command({cmd: ${JSON.stringify(command)}}); text(r);`);
 
 /** A plain function tool call (`request_user_input` and the collaboration tools take this form, not `exec`'s). */
 // A tool offered inside a namespace (an MCP server's, as `mcp__server`) is called by its own name under that namespace.
@@ -97,19 +87,14 @@ const textOf = (content: unknown): string => {
     return content.map((block) => (typeof block === "object" && block !== null ? String((block as Record<string, unknown>)["text"] ?? "") : "")).join(" ");
 };
 
-const messagesOf = (request: ResponsesRequest, role: string): readonly string[] => {
-    const found: string[] = [];
-    for (const item of request.input) {
-        if (typeof item !== "object" || item === null || Array.isArray(item)) {
-            continue;
-        }
-        const record = item as Record<string, unknown>;
-        if (record["type"] === "message" && record["role"] === role) {
-            found.push(textOf(record["content"]));
-        }
-    }
-    return found;
-};
+/** The objects of a wire list; anything else in it, or no list at all, is left out. */
+const recordsOf = (list: unknown): readonly Record<string, unknown>[] =>
+    Array.isArray(list) ? list.filter((item) => typeof item === "object" && item !== null && !Array.isArray(item)) : [];
+
+const messagesOf = (request: ResponsesRequest, role: string): readonly string[] =>
+    recordsOf(request.input)
+        .filter((item) => item["type"] === "message" && item["role"] === role)
+        .map((item) => textOf(item["content"]));
 
 // Developer messages in wire order; an appended `developer_instructions` lands at the head of the first one, ahead of
 // Codex's skills block.
@@ -117,7 +102,7 @@ export const developerMessages = (request: ResponsesRequest): readonly string[] 
 
 // Top-level `instructions` field; empty string when absent is a statement about the surface, not the prompt.
 export const baseInstructions = (request: ResponsesRequest): string => {
-    const value = (request as Record<string, unknown>)["instructions"];
+    const value = request["instructions"];
     return typeof value === "string" ? value : "";
 };
 
@@ -140,50 +125,16 @@ export const userMessages = (request: ResponsesRequest): readonly string[] => me
 
 // Reads tools from both surfaces the binary uses: the flat top-level `tools` field, and `additional_tools`' namespaced
 // entries (reported as `namespace.name`). Reading only one under-reports what's offered.
-export const toolNames = (request: ResponsesRequest): readonly string[] => {
-    const names: string[] = [];
-    const top = (request as Record<string, unknown>)["tools"];
-    if (Array.isArray(top)) {
-        for (const tool of top) {
-            if (typeof tool !== "object" || tool === null) {
-                continue;
-            }
-            const record = tool as Record<string, unknown>;
-            // A namespace groups its own; web_search and friends carry a type but no name.
-            if (record["type"] === "namespace" && Array.isArray(record["tools"])) {
-                for (const nested of record["tools"]) {
-                    names.push(`${String(record["name"])}.${String((nested as Record<string, unknown>)["name"])}`);
-                }
-                continue;
-            }
-            names.push(typeof record["name"] === "string" ? record["name"] : String(record["type"]));
-        }
-    }
-    for (const item of request.input) {
-        if (typeof item !== "object" || item === null || Array.isArray(item)) {
-            continue;
-        }
-        const record = item as Record<string, unknown>;
-        if (record["type"] !== "additional_tools" || !Array.isArray(record["tools"])) {
-            continue;
-        }
-        for (const group of record["tools"]) {
-            if (typeof group !== "object" || group === null) {
-                continue;
-            }
-            const namespace = group as Record<string, unknown>;
-            if (namespace["type"] !== "namespace" || !Array.isArray(namespace["tools"])) {
-                names.push(String(namespace["name"]));
-                continue;
-            }
-            for (const tool of namespace["tools"]) {
-                const named = tool as Record<string, unknown>;
-                names.push(`${String(namespace["name"])}.${String(named["name"])}`);
-            }
-        }
-    }
-    return names;
-};
+export const toolNames = (request: ResponsesRequest): readonly string[] =>
+    [
+        ...recordsOf(request["tools"]),
+        ...recordsOf(request.input).flatMap((item) => (item["type"] === "additional_tools" ? recordsOf(item["tools"]) : [])),
+    ].flatMap((tool) =>
+        tool["type"] === "namespace"
+            ? recordsOf(tool["tools"]).map((nested) => `${String(tool["name"])}.${String(nested["name"])}`)
+            : // web_search and friends carry a type but no name.
+              [String(tool["name"] ?? tool["type"])],
+    );
 
 // Same tool is bare `request_user_input` on one surface, namespaced on the other; matching only one spelling silently
 // inverts on half the catalog. Matches either form.
@@ -192,18 +143,9 @@ export const hasTool = (request: ResponsesRequest, name: string): boolean =>
 
 // Outputs the CLI sent back for tool calls, keyed by call id: the only proof a command actually ran, not just was
 // reported as run.
-export const toolOutputs = (request: ResponsesRequest): ReadonlyMap<string, string> => {
-    const outputs = new Map<string, string>();
-    for (const item of request.input) {
-        if (typeof item !== "object" || item === null || Array.isArray(item)) {
-            continue;
-        }
-        const record = item as Record<string, unknown>;
-        if (record["type"] !== "custom_tool_call_output" && record["type"] !== "function_call_output") {
-            continue;
-        }
-        const output = record["output"];
-        outputs.set(String(record["call_id"]), typeof output === "string" ? output : textOf(output));
-    }
-    return outputs;
-};
+export const toolOutputs = (request: ResponsesRequest): ReadonlyMap<string, string> =>
+    new Map(
+        recordsOf(request.input)
+            .filter((item) => item["type"] === "custom_tool_call_output" || item["type"] === "function_call_output")
+            .map((item): [string, string] => [String(item["call_id"]), typeof item["output"] === "string" ? item["output"] : textOf(item["output"])]),
+    );

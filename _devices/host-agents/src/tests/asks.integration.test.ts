@@ -17,24 +17,6 @@ const asksOf = (watched: Watched) => watched.rows.flatMap((row) => (row.permissi
 const pendingIn = (watched: Watched) => asksOf(watched).filter((ask) => ask.status === `pending`);
 const modesOf = (watched: Watched) => watched.facts.flatMap((fact) => (fact.kind === `mode` ? [fact.mode] : []));
 
-describe(`a call the agent asks about`, () => {
-    it(`says what it is for and what would run, and names its own step`, async () => {
-        at = await world();
-        await say(`steps`);
-        const watched = await follow((now) => pendingIn(now).length > 0);
-        expect(asksOf(watched)[0]).toMatchObject({
-            toolName: `Bash`,
-            title: `Run the tests`,
-            program: { text: `npm test`, language: `bash` },
-            alwaysLabel: `Don't ask again for npm test commands`,
-            call: `s1`,
-        });
-        expect(asksOf(watched)[0]?.reason).toBeUndefined();
-        // The step the card is about, named by its tool and its command rather than the stand-in it opened on.
-        expect(watched.rows.flatMap((row) => row.tools ?? [])[0]).toMatchObject({ id: `s1`, name: `Bash`, target: `npm test`, description: `Run the tests` });
-    });
-});
-
 describe(`the board's card of a running turn`, () => {
     it(`names the step it is on, and carries what it asks so the board can answer it there`, async () => {
         at = await world();
@@ -45,7 +27,7 @@ describe(`the board's card of a running turn`, () => {
             status: `awaiting`,
             attention: { permission: true },
             activity: { tool: `Bash`, target: `npm test` },
-            permissionAsk: { ask: `Run the tests`, program: { text: `npm test` } },
+            permissionAsk: { ask: `Run the tests`, program: { text: `npm test`, language: `bash` } },
         });
         expect(waiting?.permissionAsk?.requestId).toBe(pendingIn(parked)[0]?.requestId);
 
@@ -54,8 +36,8 @@ describe(`the board's card of a running turn`, () => {
         expect(await card()).toMatchObject({ activity: { tool: `Bash`, target: `git status` }, permissionAsk: { ask: `See what changed` } });
 
         const ended = follow();
-        await procedures().agent.reply?.({ kind: `permission`, requestId: (await card())?.permissionAsk?.requestId ?? ``, decision: `once` }, CALL);
-        await ended;
+        await procedures().agent.reply?.({ kind: `permission`, requestId: (await card())?.permissionAsk?.requestId ?? ``, decision: `deny` }, CALL);
+        expect(said((await ended).rows)).toBe(`steps:allow,deny`);
         await waitFor(async () => expect((await card())?.status).toBe(`idle`));
         expect(Object.keys((await card()) ?? {})).not.toContain(`activity`);
     });

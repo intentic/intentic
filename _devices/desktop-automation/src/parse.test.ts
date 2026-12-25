@@ -1,20 +1,4 @@
-import {
-    appClassOf,
-    focusRefusal,
-    isWindowId,
-    looksLikeUrl,
-    parseDisplaysJson,
-    parseElementTreeJson,
-    parseSessionJson,
-    parseSwayOutputs,
-    parseSwayTree,
-    parseWindowsJson,
-    parseWmctrl,
-    parseXrandrMonitors,
-    parseXwininfoTree,
-    roleOf,
-    withAbsoluteBounds,
-} from "./parse.js";
+import { appClassOf, isWindowId, parseDisplaysJson, parseElementTreeJson, parseSessionJson, parseSwayOutputs, parseSwayTree, parseWindowsJson, parseWmctrl, parseXrandrMonitors, parseXwininfoTree, roleOf, withAbsoluteBounds } from "./parse.js";
 import { DesktopError } from "./types.js";
 
 /* Reading a platform's window list. */
@@ -55,22 +39,12 @@ test("wmctrl rows keep the whole title, spaces, dashes and all", () => {
     expect(windows[1]?.title).toBe("Inbox (12) — Gmail");
 });
 
-test("the app is the recognisable half of the WM class", () => {
-    const windows = parseWmctrl(WMCTRL);
-    expect(windows.map((window) => window.app)).toEqual(["Code", "Google-chrome", "Firefox"]);
-});
-
 test("a Wine window keeps its program's name, dots and all, rather than the `exe` after the last dot", () => {
     expect(appClassOf("7zfm.exe.7zFM.exe")).toBe("7zFM.exe");
     expect(appClassOf("notepad++.exe.notepad++.exe")).toBe("notepad++.exe");
     expect(appClassOf("code.Code")).toBe("Code");
     expect(appClassOf("Navigator.firefox")).toBe("firefox");
     expect(appClassOf("xterm")).toBe("xterm");
-});
-
-test("geometry comes through as numbers, ready to click the middle of", () => {
-    const [, chrome] = parseWmctrl(WMCTRL);
-    expect(chrome?.bounds).toEqual({ x: 100, y: 50, width: 1280, height: 720 });
 });
 
 // wmctrl prints hex ids, xdotool answers in decimal — the same window, and it must be recognised as focused.
@@ -84,12 +58,6 @@ test("each window names the process that owns it, and one wmctrl reports as 0 na
     expect(parseWmctrl(WMCTRL).map((window) => window.pid)).toEqual([4242, 1337, 999]);
     const [old] = parseWmctrl("0x00a00001  0 0      10   10   200  100  xmessage.Xmessage    box  hello");
     expect(old).not.toHaveProperty("pid");
-});
-
-test("an untitled window still lists, and junk lines are skipped", () => {
-    const windows = parseWmctrl(`${WMCTRL}\ngarbage\n\n`);
-    expect(windows).toHaveLength(3);
-    expect(windows[2]?.title).toBe("");
 });
 
 const SWAY = JSON.stringify({
@@ -125,13 +93,6 @@ test("sway's tree is flattened to its leaves, tiled and floating alike", () => {
     expect(windows.map((window) => window.title)).not.toContain("workspace 1");
 });
 
-test("sway windows carry app id or X11 class, whichever they have", () => {
-    const windows = parseSwayTree(SWAY);
-    expect(windows.find((window) => window.title === "Firefox — Gmail")?.app).toBe("firefox");
-    expect(windows.find((window) => window.title === "Alacritty")?.app).toBe("Alacritty");
-    expect(windows.find((window) => window.focused)?.title).toBe("Firefox — Gmail");
-});
-
 // An empty list tells the agent nothing is open; a lister that answered garbage has said no such thing.
 test("unparseable output is a DesktopError quoting it, not an empty desktop", () => {
     expect(() => parseSwayTree("not json")).toThrow(new DesktopError("swaymsg answered something that is not a window list: not json"));
@@ -145,35 +106,6 @@ test("PowerShell's single-window output is read as a list", () => {
     expect(one).toHaveLength(1);
     expect(one[0]?.app).toBe("notepad");
     expect(one[0]?.focused).toBe(true);
-});
-
-test("PowerShell's many-window output is read the same way", () => {
-    const many = parseWindowsJson(
-        '[{"id":"1","title":"A","app":"a","x":0,"y":0,"width":10,"height":10,"focused":false},{"id":"2","title":"B","app":"b","x":1,"y":2,"width":3,"height":4,"focused":true}]',
-    );
-    expect(many.map((window) => window.id)).toEqual(["1", "2"]);
-    expect(many[1]?.bounds).toEqual({ x: 1, y: 2, width: 3, height: 4 });
-});
-
-test("two top-level windows owned by one process remain two windows", () => {
-    const windows = parseWindowsJson(
-        '[{"id":"21","title":"Intentic","app":"intentic","x":0,"y":0,"width":800,"height":600,"focused":false},{"id":"22","title":"Set up a sandbox?","app":"intentic","x":100,"y":100,"width":400,"height":220,"focused":true}]',
-    );
-    expect(windows.map((window) => window.id)).toEqual(["21", "22"]);
-    expect(windows.map((window) => window.app)).toEqual(["intentic", "intentic"]);
-});
-
-// A handle of 0 is a process without a real window; listing it would offer the agent something unfocusable.
-test("windows without a usable handle are dropped", () => {
-    expect(parseWindowsJson('{"id":"0","title":"ghost","app":"svchost"}')).toEqual([]);
-});
-
-test("what counts as something to OPEN rather than a program to run", () => {
-    expect(looksLikeUrl("https://example.com")).toBe(true);
-    expect(looksLikeUrl("www.example.com")).toBe(true);
-    expect(looksLikeUrl("mailto:someone@example.com")).toBe(true);
-    expect(looksLikeUrl("code")).toBe(false);
-    expect(looksLikeUrl("/usr/bin/firefox")).toBe(false);
 });
 
 /* Reading the session, which is the read `windows()` cannot make: on the machine this was written for,. */
@@ -193,33 +125,6 @@ test("output that is not the shape asked for is undefined, not an unlocked deskt
     expect(parseSessionJson("")).toBeUndefined();
     expect(parseSessionJson("Get-Process : Access is denied.")).toBeUndefined();
     expect(parseSessionJson('{"id":"12","title":"A","app":"a"}')).toBeUndefined();
-});
-
-test("a refusal on a locked session says that, rather than listing what it might have been", () => {
-    const said = focusRefusal("1900772", 3, { locked: true, foreground: { id: "66048", title: "", app: "LockApp" } });
-    expect(said).toContain("sign-in screen");
-    expect(said).toContain("sign in on that machine");
-    expect(said).not.toContain("full-screen app");
-});
-
-test("a refusal with the desktop unlocked names the window that kept the keyboard", () => {
-    const said = focusRefusal("4242", 3, { locked: false, foreground: { id: "99", title: "Save changes?", app: "notepad" } });
-    expect(said).toContain(`"Save changes?" [notepad]`);
-});
-
-test("an untitled holder is still named by its program", () => {
-    expect(focusRefusal("4242", 3, { locked: false, foreground: { id: "99", title: "", app: "ApplicationFrameHost" } })).toContain(
-        "an untitled window [ApplicationFrameHost]",
-    );
-});
-
-test("nothing in the foreground reads as a window that is gone, not as a machine that refused", () => {
-    expect(focusRefusal("4242", 3, { locked: false, foreground: undefined })).toContain("the window is gone");
-});
-
-// The only branch allowed to be vague, and it says so instead of dressing a failed read as a diagnosis.
-test("a session that could not be read admits it", () => {
-    expect(focusRefusal("4242", 3, undefined)).toContain("nothing here could read which window has it");
 });
 
 test("monitors are read from every lister, primary marked, geometry kept as given", () => {

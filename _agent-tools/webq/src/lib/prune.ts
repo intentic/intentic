@@ -29,12 +29,8 @@ const TAG_WEIGHTS: Record<string, number> = {
 
 const WEIGHTS = { textDensity: 0.4, linkDensity: 0.2, tagWeight: 0.2, classIdWeight: 0.1, textLength: 0.1 };
 
-export interface PruneOptions {
-    /** Composite-score floor an element must clear to survive. Upstream default. */
-    readonly threshold?: number;
-    /** Fewer words than this in a subtree is an automatic drop (off by default, like upstream). */
-    readonly minWords?: number;
-}
+// Composite-score floor an element must clear to survive. Upstream default.
+const DEFAULT_THRESHOLD = 0.48;
 
 interface Mass {
     readonly textLen: number;
@@ -43,14 +39,13 @@ interface Mass {
 }
 
 /** Prunes in place under `body`; returns the fraction of text mass removed, for the capsule's honesty line. */
-export const pruneTree = (body: Element, options: PruneOptions = {}): number => {
-    const threshold = options.threshold ?? 0.48;
+export const pruneTree = (body: Element, threshold = DEFAULT_THRESHOLD): number => {
     const before = textOf(body).length;
     stripExcluded(body);
     const masses = new Map<Element, Mass>();
     weigh(body, masses);
     for (const child of childElements(body)) {
-        pruneNode(child, threshold, options.minWords, masses);
+        pruneNode(child, threshold, masses);
     }
     const after = textOf(body).length;
     return before === 0 ? 0 : (before - after) / before;
@@ -98,8 +93,8 @@ const weigh = (el: Element, memo: Map<Element, Mass>): Mass => {
     return mass;
 };
 
-const pruneNode = (el: Element, threshold: number, minWords: number | undefined, masses: Map<Element, Mass>): void => {
-    if (compositeScore(el, minWords, masses) < threshold) {
+const pruneNode = (el: Element, threshold: number, masses: Map<Element, Mass>): void => {
+    if (compositeScore(el, masses) < threshold) {
         remove(el);
         return;
     }
@@ -108,15 +103,12 @@ const pruneNode = (el: Element, threshold: number, minWords: number | undefined,
         return;
     }
     for (const child of childElements(el)) {
-        pruneNode(child, threshold, minWords, masses);
+        pruneNode(child, threshold, masses);
     }
 };
 
-const compositeScore = (el: Element, minWords: number | undefined, masses: Map<Element, Mass>): number => {
+const compositeScore = (el: Element, masses: Map<Element, Mass>): number => {
     const mass = masses.get(el) ?? { textLen: 0, markupLen: 0, linkTextLen: 0 };
-    if (minWords !== undefined && textOf(el).split(" ").filter(Boolean).length < minWords) {
-        return -1;
-    }
     const textDensity = mass.markupLen > 0 ? mass.textLen / mass.markupLen : 0;
     const linkDensity = 1 - (mass.textLen > 0 ? mass.linkTextLen / mass.textLen : 0);
     const tagWeight = TAG_WEIGHTS[el.tagName] ?? 0.5;

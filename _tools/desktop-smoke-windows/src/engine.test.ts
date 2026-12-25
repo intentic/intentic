@@ -1,51 +1,31 @@
-import { describe, expect, test } from "bun:test";
-import { ENGINE_DISTRO, engineDockerOf, engineStatusOf, isolatedEnv, moveLines } from "./engine.js";
+import { engineDockerOf, engineStatusOf, isolatedEnv, moveLines } from "./engine.js";
 
-describe(`the engine tier's readings`, () => {
-    test(`the status is the last JSON line ic printed`, () => {
-        const said = `Starting the intentic engine…\n{"engine":"dockerDesktop","installed":true,"running":true,"active":false,"held":false,"canMove":true}\n`;
-        expect(engineStatusOf(said)).toEqual({ engine: `dockerDesktop`, installed: true, running: true, active: false, held: false });
-        const piped = `{"engine":"intentic","installed":true,"running":true,"active":true,"held":false,"network":"isolated","pipe":"npipe:////./pipe/intentic-engine-ci.runner"}`;
-        expect(engineStatusOf(piped)).toEqual({
-            engine: `intentic`,
-            installed: true,
-            running: true,
-            active: true,
-            held: false,
-            network: `isolated`,
-            pipe: `npipe:////./pipe/intentic-engine-ci.runner`,
-        });
-        expect(engineStatusOf(`no json here`)).toBeUndefined();
-        expect(engineStatusOf(`{"installed":true}`)).toBeUndefined();
-    });
+test(`the status is the last JSON line ic printed`, () => {
+    const status = { engine: `intentic`, installed: true, running: true, active: false, held: false, network: `isolated`, pipe: `npipe:////./pipe/x` };
+    expect(engineStatusOf(`Starting the intentic engine…\r\n${JSON.stringify({ ...status, canMove: true })}\r\n`)).toEqual(status);
+    expect([`no json here`, `{"installed":true}`, `{half`].map(engineStatusOf)).toEqual([undefined, undefined, undefined]);
+});
 
-    test(`only intentic-move lines are read, each as the JSON it carries`, () => {
-        const said = [
-            `intentic-move: {"slug":"winengine","step":"begin","count":1}`,
-            `intentic: recreating the sandbox…`,
-            `intentic-move: not json`,
-            `intentic-move: {"slug":"","step":"done","engine":"intentic","count":1}`,
-        ].join(`\r\n`);
-        expect(moveLines(said).map((line) => line[`step`])).toEqual([`begin`, `done`]);
-    });
+test(`only intentic-move lines are read, each as the JSON it carries`, () => {
+    const said = `intentic-move: {"step":"begin"}\r\nintentic: recreating the sandbox…\r\nintentic-move: not json\r\nintentic-move: {"step":"done"}`;
+    expect(moveLines(said)).toEqual([{ step: `begin` }, { step: `done` }]);
+});
 
-    test(`ic runs with a home, a disk and a distro of the tier's own, and no sign-in start`, () => {
-        const env = isolatedEnv(`C:\\t`, `C:\\a\\engine.tar.gz`);
-        expect(env[`USERPROFILE`]).toBe(`C:\\t\\home`);
-        expect(env[`INTENTIC_HOME`]).toBe(`C:\\t\\home\\.intentic`);
-        expect(env[`LOCALAPPDATA`]).toBe(`C:\\t\\localappdata`);
-        expect(env[`IC_ENGINE_DISTRO`]).toBe(ENGINE_DISTRO);
-        expect(env[`IC_ENGINE_AUTOSTART`]).toBe(`0`);
-        expect(env[`INTENTIC_ENGINE_TARBALL`]).toBe(`C:\\a\\engine.tar.gz`);
+// Anything of this runner's own left in ic's environment would have the tier work on its real engine and sandboxes.
+test(`ic runs with a home, a disk and a distro of the tier's own, and no sign-in start`, () => {
+    expect(isolatedEnv(`C:\\t`, `C:\\a\\engine.tar.gz`)).toMatchObject({
+        USERPROFILE: `C:\\t\\home`,
+        INTENTIC_HOME: `C:\\t\\home\\.intentic`,
+        LOCALAPPDATA: `C:\\t\\localappdata`,
+        IC_ENGINE_DISTRO: `intentic-engine-ci`,
+        IC_ENGINE_AUTOSTART: `0`,
     });
+});
 
-    test(`the tier's docker reaches the engine through the record's CLI and TLS`, () => {
-        const record = JSON.stringify({ engine: `intentic`, host: `tcp://127.0.0.1:2378`, certPath: `C:\\h\\tls`, bin: `C:\\h\\bin`, version: `1.0.0` });
-        expect(engineDockerOf(record)).toEqual({
-            docker: `C:\\h\\bin\\docker.exe`,
-            env: { DOCKER_HOST: `tcp://127.0.0.1:2378`, DOCKER_TLS_VERIFY: `1`, DOCKER_CERT_PATH: `C:\\h\\tls` },
-        });
-        expect(engineDockerOf(`{}`)).toBeUndefined();
-        expect(engineDockerOf(`nope`)).toBeUndefined();
+test(`the tier's docker reaches the engine through the record's CLI and TLS`, () => {
+    expect(engineDockerOf(JSON.stringify({ host: `tcp://127.0.0.1:2378`, certPath: `C:\\h\\tls`, bin: `C:\\h\\bin` }))).toEqual({
+        docker: `C:\\h\\bin\\docker.exe`,
+        env: { DOCKER_HOST: `tcp://127.0.0.1:2378`, DOCKER_TLS_VERIFY: `1`, DOCKER_CERT_PATH: `C:\\h\\tls` },
     });
+    expect([`{}`, `nope`].map(engineDockerOf)).toEqual([undefined, undefined]);
 });

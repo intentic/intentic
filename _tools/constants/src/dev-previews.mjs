@@ -14,10 +14,10 @@ import { chmodSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
 import { createServer } from "node:net";
 import { join } from "node:path";
 
-export const PREVIEWS_DIR_ENV = "INTENTIC_PREVIEWS_DIR";
+const PREVIEWS_DIR_ENV = "INTENTIC_PREVIEWS_DIR";
 // /tmp, not the workspace: every conversation's mount namespace and the daemon see the same /tmp (the background
 // jobs' run directories live there for the same reason), and nothing here should ever ride a land.
-export const DEFAULT_PREVIEWS_DIR = "/tmp/intentic-previews";
+const DEFAULT_PREVIEWS_DIR = "/tmp/intentic-previews";
 export const OWNER_ENV = "INTENTIC_TURN_OWNER";
 // Set on a server the dev script started, naming its record, so the server can keep it current.
 export const RECORD_ENV = "INTENTIC_PREVIEW_RECORD";
@@ -54,18 +54,15 @@ export const openPreviewLog = (dir, conversation, label) => {
     return { path, fd: openSync(path, "wx") };
 };
 
-// A conversation id as one DNS label, for its preview's hostname: `<label>.demo.localhost`.
-export const hostLabel = (conversation) => {
-    const label = conversation
+// A conversation id as one DNS label, for its preview's hostname: `<label>.demo.localhost`. Cut to a label's length
+// before its trailing hyphens go, so the cut never leaves one at the end.
+export const hostLabel = (conversation) =>
+    conversation
         .toLowerCase()
         .replaceAll(/[^a-z0-9-]+/gu, "-")
-        .replace(/^-+/u, "");
-    let end = label.length;
-    while (label.charAt(end - 1) === "-") {
-        end -= 1;
-    }
-    return label.slice(0, Math.min(end, 63)) || "preview";
-};
+        .replace(/^-+/u, "")
+        .slice(0, 63)
+        .replace(/-+$/u, "") || "preview";
 
 // Field 22 of /proc/<pid>/stat, the process's start time in clock ticks since boot. The command name (field 2) can
 // hold spaces and parentheses, so fields are counted after its closing parenthesis.
@@ -84,7 +81,7 @@ export const ownerOf = (pid, procRoot = "/proc") => {
     try {
         const environ = readFileSync(join(procRoot, String(pid), "environ"), "utf8");
         const entry = environ.split("\0").find((line) => line.startsWith(`${OWNER_ENV}=`));
-        return entry === undefined ? undefined : entry.slice(OWNER_ENV.length + 1);
+        return entry?.slice(OWNER_ENV.length + 1);
     } catch {
         // allow(silent-catch): unreadable means unowned, and an unowned process is never one a record may name.
         return undefined;
@@ -141,7 +138,7 @@ export const parseRecord = (text) => {
 };
 
 // Whether the process a record names is the one that wrote it, still running.
-export const recordIsLive = (record, procRoot = "/proc") =>
+const recordIsLive = (record, procRoot = "/proc") =>
     startTicksOf(record.pid, procRoot) === record.startTicks && ownerOf(record.pid, procRoot) === record.conversation;
 
 // Written whole and renamed into place, so a reader never sees half a file.

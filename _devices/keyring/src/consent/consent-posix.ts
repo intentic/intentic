@@ -83,7 +83,7 @@ const FIELD_SEPARATOR = "\u001f";
 
 const rememberWords = (remember: boolean): string => (remember ? "Yes|No" : "No|Yes");
 
-export const zenityValueArgs = (notice: ValueNotice): readonly string[] => {
+const zenityValueArgs = (notice: ValueNotice): readonly string[] => {
     const known = notice.username?.value;
     const text = known === undefined ? notice.message : `${notice.message}\n\nUser name: ${known}`;
     return [

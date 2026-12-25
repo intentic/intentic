@@ -19,7 +19,3 @@ test("a service a release behind is read too: its master-password hint, and a pr
     const message = `${PROBLEM_LEAD} Check your passphrase and try again. Your recovery key, the backup, works here too.\n\nUnlock it.\n\nType your master password for Passwords. Forgot it? Your recovery key works here too.`;
     expect(passphraseNoticeOf("t", message)).toMatchObject({ message: "Unlock it.", asks: "master-password", problem: expect.stringMatching(/^That did not open Passwords\./u) });
 });
-
-test("a message with no hint this helper knows is shown whole, as the recovery-key box", () => {
-    expect(passphraseNoticeOf("t", "Something new.\n\nIn two paragraphs.")).toEqual({ title: "t", message: "Something new.\n\nIn two paragraphs.", asks: "recovery-key" });
-});

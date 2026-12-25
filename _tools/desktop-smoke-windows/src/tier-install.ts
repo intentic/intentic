@@ -22,7 +22,7 @@ import { type InstalledApp, ownedBy, pathHolds, prepareVerdict, transcriptsSince
 import { answerConfirm, appWindowTitled, appWindows, findInstalledApp, openLink, schemeCommand, userPath, webView2, windows } from "./probe.js";
 import { run } from "./run.js";
 
-export interface InstallTierOptions {
+interface InstallTierOptions {
     /** The Intentic-<version>-x64-setup.exe under test. */
     readonly installer: string;
     /** When this is a release gate, the version Windows must read back from the installed candidate. */

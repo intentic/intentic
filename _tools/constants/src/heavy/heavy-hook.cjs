@@ -59,5 +59,3 @@ try {
 } catch {
     // allow(silent-catch): a table that does not parse or a program that cannot be named runs as if unjudged
 }
-
-module.exports = { programOf };

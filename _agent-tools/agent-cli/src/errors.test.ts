@@ -1,32 +1,7 @@
 import { buildApplication, buildCommand, buildRouteMap, type CommandContext } from "@stricli/core";
-import { failure, helpCommand, shellWord, stricliFailure } from "./errors.js";
+import { helpCommand, shellWord, stricliFailure } from "./errors.js";
 import { countParser } from "./flags.js";
 import { captureCli } from "./testing.js";
-
-describe("failure", () => {
-    test("one error line with the tool, the code and the message, then the next step", () => {
-        expect(failure("webq", "blocked", "HTTP 403 from https://example.com/docs", "webq fetch https://example.com/docs --browser force")).toBe(
-            "webq: error: blocked: HTTP 403 from https://example.com/docs\nwebq: next: webq fetch https://example.com/docs --browser force\n",
-        );
-    });
-
-    test("with no step worth naming it is the one line", () => {
-        expect(failure("fileq", "too_large", "cannot read big.pdf: too-large (300 MB)")).toBe("fileq: error: too_large: cannot read big.pdf: too-large (300 MB)\n");
-    });
-
-    test("a message that runs onto more lines keeps its first, so the shape stays one line", () => {
-        expect(failure("fileq", "internal", "boom\n    at somewhere (x.ts:1:1)")).toBe("fileq: error: internal: boom\n");
-    });
-});
-
-describe("shellWord", () => {
-    test("a plain path stays as it is; one with spaces, quotes or a URL's & is quoted to paste as one word", () => {
-        expect(shellWord("/work/docs/plan.docx")).toBe("/work/docs/plan.docx");
-        expect(shellWord("/tmp/a b.docx")).toBe("'/tmp/a b.docx'");
-        expect(shellWord("https://x.dev/?a=1&b=2")).toBe("'https://x.dev/?a=1&b=2'");
-        expect(shellWord("it's")).toBe("'it'\\''s'");
-    });
-});
 
 const app = buildApplication(
     buildRouteMap({
@@ -54,45 +29,45 @@ const app = buildApplication(
     { name: "fixture", scanner: { caseStyle: "allow-kebab-for-camel" }, determineExitCode: () => 2 },
 );
 
-describe("stricli's own errors", () => {
-    test("an unknown flag reads as a usage error naming the verb's help, on the error line's shape", async () => {
-        const outcome = await captureCli(app, ["fetch", "https://x.dev", "--budgt", "5"]);
-        expect(outcome.exitCode).toBe(2);
-        expect(outcome.err).toBe("fixture: error: usage: No flag registered for --budgt, did you mean --budget?\nfixture: next: fixture fetch --help\n");
-    });
-
-    test("a flag value its parser refuses is a usage error too", async () => {
-        const outcome = await captureCli(app, ["fetch", "https://x.dev", "--budget", "-5"]);
-        expect(outcome.err).toBe('fixture: error: usage: Failed to parse "-5" for budget: expected a non-negative number, got "-5"\nfixture: next: fixture fetch --help\n');
-    });
-
-    test("an unknown verb points at the tool's help, with stricli's guess kept", async () => {
-        const outcome = await captureCli(app, ["fetsh"]);
-        expect(outcome.err).toBe("fixture: error: usage: No command registered for `fetsh`, did you mean `fetch`?\nfixture: next: fixture --help\n");
-    });
-
-    test("a command that throws is internal, its first line kept and the stack dropped", async () => {
-        const outcome = await captureCli(app, ["git-attributes"]);
-        expect(outcome.exitCode).toBe(2);
-        expect(outcome.err).toBe(
-            "fixture: error: internal: Error: the attributes went missing\n" +
-                "fixture: next: this is fixture's own failure, not an empty answer: report it with the command that was run\n",
-        );
-    });
-
-    test("terminal colour is stripped, and text that is not stricli's passes through untouched", () => {
-        const red = `${String.fromCharCode(27)}[1m${String.fromCharCode(27)}[31mExpected argument for url${String.fromCharCode(27)}[39m${String.fromCharCode(27)}[22m\n`;
-        expect(stricliFailure("fixture", red, "fixture fetch --help")).toBe("fixture: error: usage: Expected argument for url\nfixture: next: fixture fetch --help\n");
-        expect(stricliFailure("fixture", "Could not detect the document format\n", "fixture --help")).toBeUndefined();
-    });
+test("a path or URL is quoted when the shell would split or expand it", () => {
+    expect(shellWord("/work/docs/plan.docx")).toBe("/work/docs/plan.docx");
+    expect(shellWord("https://x.dev/?a=1&b=2")).toBe("'https://x.dev/?a=1&b=2'");
+    expect(shellWord("it's")).toBe("'it'\\''s'");
 });
 
-describe("helpCommand", () => {
-    test("names the verb the line started with, kebab spelling included, and the tool's help otherwise", () => {
-        expect(helpCommand("fixture", app, ["fetch", "--nope"])).toBe("fixture fetch --help");
-        expect(helpCommand("fixture", app, ["git-attributes", "x"])).toBe("fixture git-attributes --help");
-        expect(helpCommand("fixture", app, ["notes.docx", "--nope"])).toBe("fixture --help");
-        expect(helpCommand("fixture", app, ["--nope"])).toBe("fixture --help");
-        expect(helpCommand("fixture", app, [])).toBe("fixture --help");
-    });
+// These match stricli's own English text, so a version of it that words a refusal another way fails here.
+test.each([
+    { argv: ["fetch", "x", "--budgt", "5"], error: "usage: No flag registered for --budgt, did you mean --budget?", next: "fixture fetch --help" },
+    {
+        argv: ["fetch", "x", "--budget", "-5"],
+        error: 'usage: Failed to parse "-5" for budget: expected a non-negative number, got "-5"',
+        next: "fixture fetch --help",
+    },
+    {
+        argv: ["fetch", "x", "--budget", "Infinity"],
+        error: 'usage: Failed to parse "Infinity" for budget: expected a non-negative number, got "Infinity"',
+        next: "fixture fetch --help",
+    },
+    { argv: ["fetsh"], error: "usage: No command registered for `fetsh`, did you mean `fetch`?", next: "fixture --help" },
+    {
+        argv: ["git-attributes"],
+        error: "internal: Error: the attributes went missing",
+        next: "this is fixture's own failure, not an empty answer: report it with the command that was run",
+    },
+])("stricli's error for $argv becomes one error line, one next step and exit code 2", async ({ argv, error, next }) => {
+    const outcome = await captureCli(app, argv);
+    expect(outcome).toEqual({ out: "", err: `fixture: error: ${error}\nfixture: next: ${next}\n`, exitCode: 2 });
+});
+
+test("terminal colour is stripped, and text that is not stricli's passes through untouched", () => {
+    expect(stricliFailure("fixture", "\u001B[1m\u001B[31mExpected argument for url\u001B[39m\u001B[22m\n", "fixture --help")).toBe(
+        "fixture: error: usage: Expected argument for url\nfixture: next: fixture --help\n",
+    );
+    expect(stricliFailure("fixture", "Could not detect the document format\n", "fixture --help")).toBeUndefined();
+});
+
+test("the help named is the verb's own, kebab spelling included, and the tool's for anything else", () => {
+    expect(helpCommand("fixture", app, ["git-attributes", "x"])).toBe("fixture git-attributes --help");
+    expect(helpCommand("fixture", app, ["notes.docx", "--nope"])).toBe("fixture --help");
+    expect(helpCommand("fixture", app, [])).toBe("fixture --help");
 });

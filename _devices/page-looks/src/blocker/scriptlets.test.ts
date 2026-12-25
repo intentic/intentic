@@ -83,7 +83,8 @@ describe(`a page's timers, listeners and windows`, () => {
         target.addEventListener(`click`, () => heard.push(`popup`));
         target.addEventListener(`click`, () => heard.push(`kept`));
         target.dispatchEvent(new Event(`click`));
-        await new Promise((resolve) => setTimeout(resolve, 40));
+        // After both: timers of one length run in the order they were set.
+        await new Promise((resolve) => setTimeout(resolve, 10));
         expect(heard).toEqual([`kept`, `other`]);
     });
 

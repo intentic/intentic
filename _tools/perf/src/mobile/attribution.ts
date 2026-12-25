@@ -19,7 +19,7 @@ export interface CpuProfile {
 const BASE64 = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/`;
 
 /** One segment's fields, decoded from base64 VLQ: relative values, as the format stores them. */
-export const decodeVlq = (segment: string): number[] => {
+const decodeVlq = (segment: string): number[] => {
     const values: number[] = [];
     let shift = 0;
     let value = 0;
@@ -49,7 +49,7 @@ interface Mapping {
 }
 
 /** A sourcemap read into per-line mappings, answering which source a generated position came from. */
-export class SourceMap {
+class SourceMap {
     private readonly lines: Mapping[][] = [];
 
     constructor(
@@ -117,7 +117,7 @@ export class SourceMap {
 }
 
 /** A source path reduced to what it belongs to: an npm package, or a repository area two levels deep. */
-export const areaOf = (source: string): string => {
+const areaOf = (source: string): string => {
     const npm = /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/u.exec(source);
     if (npm !== null) {
         return `npm:${npm[1]}`;

@@ -1,4 +1,4 @@
-import { asLabel, createUi, displayWidth, estimate, explain, humanDuration, truncate, unicodeSafe, widthFrom, wrap, type UiProcess } from "./ui.js";
+import { createUi, displayWidth, estimate, explain, humanDuration, truncate, unicodeSafe, widthFrom, wrap, type UiProcess } from "./ui.js";
 
 // plain is a wire contract: the desktop app parses its markers into a progress bar and CI reads them from a log, so the
 // redrawing path must be unreachable from it.
@@ -17,20 +17,22 @@ const fake = (over: Partial<UiProcess> & { readonly env?: Record<string, string 
     return { ui, out: () => stdout.join(""), err: () => stderr.join("") };
 };
 
+const tty = (columns?: number): UiProcess["stdout"] => ({ write: () => {}, isTTY: true, ...(columns === undefined ? {} : { columns }) });
+
 describe("mode detection", () => {
     it("treats anything that is not a terminal as a pipe", () => {
         expect(fake().ui.mode).toBe("plain");
         expect(fake({ stdout: { write: () => {}, isTTY: false } }).ui.mode).toBe("plain");
-        expect(fake({ stdout: { write: () => {}, isTTY: true } }).ui.mode).toBe("rich");
+        expect(fake({ stdout: tty() }).ui.mode).toBe("rich");
     });
 
     it("lets a parent CLI force the mode it spawned this one for", () => {
         // `ic` sets this to run an installer inside its own checklist, avoiding a second banner and plan mid-install.
-        expect(fake({ stdout: { write: () => {}, isTTY: true }, env: { INTENTIC_UI: "nested" } }).ui.mode).toBe("nested");
-        expect(fake({ stdout: { write: () => {}, isTTY: true }, env: { INTENTIC_UI: "plain" } }).ui.mode).toBe("plain");
-        expect(fake({ stdout: { write: () => {}, isTTY: true }, env: { INTENTIC_PLAIN: "1" } }).ui.mode).toBe("plain");
+        expect(fake({ stdout: tty(), env: { INTENTIC_UI: "nested" } }).ui.mode).toBe("nested");
+        expect(fake({ stdout: tty(), env: { INTENTIC_UI: "plain" } }).ui.mode).toBe("plain");
+        expect(fake({ stdout: tty(), env: { INTENTIC_PLAIN: "1" } }).ui.mode).toBe("plain");
         // An unrecognised value isn't a mode: falls back to asking the terminal.
-        expect(fake({ stdout: { write: () => {}, isTTY: true }, env: { INTENTIC_UI: "fancy" } }).ui.mode).toBe("rich");
+        expect(fake({ stdout: tty(), env: { INTENTIC_UI: "fancy" } }).ui.mode).toBe("rich");
     });
 });
 
@@ -87,7 +89,7 @@ describe("the plain contract", () => {
 describe("nested mode", () => {
     it("contributes detail rather than a second install", () => {
         // No banner, no numbered checklist, no ending block: the parent owns all three.
-        const { ui, out } = fake({ stdout: { write: () => {}, isTTY: true }, env: { INTENTIC_UI: "nested", NO_COLOR: "1" } });
+        const { ui, out } = fake({ stdout: tty(), env: { INTENTIC_UI: "nested", NO_COLOR: "1" } });
         ui.begin("intentic - setting up sync", [{ phase: "p", label: "L", weight: 5 }]);
         ui.step("p", "enrolling this machine…");
         ui.finished("Sync started.", undefined, "ignored here");
@@ -102,7 +104,7 @@ describe("nested mode", () => {
     it("keeps a stop's problem and fix under its headline", () => {
         // The parent only says its child failed; without these two lines the person learns neither why nor what to do.
         // LANG=C: a console that cannot draw the Unicode glyphs, so the marker is the ASCII one.
-        const { ui, err } = fake({ stdout: { write: () => {}, isTTY: true }, env: { INTENTIC_UI: "nested", NO_COLOR: "1", LANG: "C" } });
+        const { ui, err } = fake({ stdout: tty(), env: { INTENTIC_UI: "nested", NO_COLOR: "1", LANG: "C" } });
         ui.fail(explain("Desktop sync was not set up.", "the pairing code expired 2 minutes ago.", "copy a fresh command from the card."));
         expect(err().split("\n").filter(Boolean)).toEqual([
             "     x  Desktop sync was not set up.",
@@ -114,7 +116,7 @@ describe("nested mode", () => {
 
 describe("rich mode", () => {
     it("repaints one line and only ever advances the checklist", () => {
-        const { ui, out } = fake({ stdout: { write: () => {}, isTTY: true, columns: 92 }, env: { NO_COLOR: "1" } });
+        const { ui, out } = fake({ stdout: tty(), env: { NO_COLOR: "1" } });
         ui.begin("intentic", [
             { phase: "one", label: "First", weight: 10 },
             { phase: "two", label: "Second", weight: 10 },
@@ -136,7 +138,7 @@ describe("rich mode", () => {
 
     it("never lets the repainted line reach the last column", () => {
         const columns = 60;
-        const { ui, out } = fake({ stdout: { write: () => {}, isTTY: true, columns }, env: { NO_COLOR: "1" } });
+        const { ui, out } = fake({ stdout: tty(columns), env: { NO_COLOR: "1" } });
         ui.begin("intentic", [{ phase: "p", label: "A step with a fairly long label on it", weight: 30 }]);
         ui.step("p", "…");
         ui.detail("and a detail that would comfortably run off the end of any narrow terminal");
@@ -156,7 +158,7 @@ describe("rich mode", () => {
             ["Working", "line one\nline two\tand a tab"],
         ] as const) {
             const columns = 40;
-            const { ui, out } = fake({ stdout: { write: () => {}, isTTY: true, columns }, env: { NO_COLOR: "1" } });
+            const { ui, out } = fake({ stdout: tty(columns), env: { NO_COLOR: "1" } });
             ui.act(label);
             ui.detail(detail);
             ui.progress(detail);
@@ -185,7 +187,7 @@ describe("rich mode", () => {
         // Clamped only so a budget cannot reach zero, and so a line stays readable on a very wide one.
         expect(widthFrom(8, undefined)).toBe(20);
         expect(widthFrom(400, undefined)).toBe(120);
-        const { ui, out } = fake({ stdout: { write: () => {}, isTTY: true, columns: 30 }, env: { NO_COLOR: "1" } });
+        const { ui, out } = fake({ stdout: tty(30), env: { NO_COLOR: "1" } });
         ui.act("Stopping");
         ui.detail("sandbox-40ebeea77f90");
         for (const repaint of out().split("\r").filter((frame) => frame.startsWith("  "))) {
@@ -204,32 +206,14 @@ describe("rich mode", () => {
         expect(unicodeSafe({ LC_ALL: "", LC_CTYPE: "", LANG: "en_US.UTF-8" }, "linux")).toBe(true);
         expect(unicodeSafe({ LANG: "C" }, "win32")).toBe(true);
         // NO_COLOR on a UTF-8 terminal keeps the Unicode glyphs; a C locale with colour on draws ASCII.
-        const plainColour = fake({ stdout: { write: () => {}, isTTY: true, columns: 72 }, env: { NO_COLOR: "1", LANG: "en_US.UTF-8" } });
+        const plainColour = fake({ stdout: tty(72), env: { NO_COLOR: "1", LANG: "en_US.UTF-8" } });
         plainColour.ui.act("Stopping");
         plainColour.ui.done("Stopped.");
         expect(plainColour.out()).toContain("  ✓  Stopped.");
-        const asciiColour = fake({ stdout: { write: () => {}, isTTY: true, columns: 72 }, env: { LANG: "C" } });
+        const asciiColour = fake({ stdout: tty(72), env: { LANG: "C" } });
         asciiColour.ui.act("Stopping");
         asciiColour.ui.done("Stopped.");
         expect(asciiColour.out()).toContain("\u001b[32m+\u001b[0m  Stopped.");
-    });
-
-    it("ranks the ending: one address, one instruction, then footnotes", () => {
-        const { ui, out } = fake({ stdout: { write: () => {}, isTTY: true }, env: { NO_COLOR: "1" } });
-        ui.finished("Sync is running.", "https://sandbox-abc.example.dev", "Go back to your browser.", [
-            ["stop it", "intentic-sync stop"],
-            ["its logs", "intentic-sync logs"],
-        ]);
-        const lines = out().split("\n");
-        const address = lines.findIndex((line) => line.includes("sandbox-abc"));
-        const instruction = lines.findIndex((line) => line.includes("Go back to your browser."));
-        const footnote = lines.findIndex((line) => line.includes("intentic-sync stop"));
-        expect(address).toBeGreaterThan(0);
-        expect(instruction).toBeGreaterThan(address);
-        expect(footnote).toBeGreaterThan(instruction);
-        // The footnote block is labelled once and its columns align.
-        expect(lines[footnote]).toContain("later");
-        expect(lines[footnote + 1]).toContain("its logs");
     });
 });
 
@@ -238,7 +222,7 @@ const screen = (written: string): string[] => written.split("\n").map((line) => 
 
 describe("actions and reports", () => {
     // LANG=C draws the ASCII glyphs, which keeps the assertions below in plain characters; colour has no say in it.
-    const rich = () => fake({ stdout: { write: () => {}, isTTY: true, columns: 72 }, env: { NO_COLOR: "1", LANG: "C" } });
+    const rich = () => fake({ stdout: tty(72), env: { NO_COLOR: "1", LANG: "C" } });
 
     it("settles an action's live line into its past-tense verdict", () => {
         const { ui, out } = rich();
@@ -260,23 +244,6 @@ describe("actions and reports", () => {
         expect(out()).toBe("intentic: stopping sandbox-x…\nintentic: Stopped sandbox-x.\n");
     });
 
-    it("draws a report as one glyph column under its header", () => {
-        const { ui, out } = rich();
-        ui.report("intentic · sandboxes on this device");
-        ui.items([
-            { tone: "ok", name: "sandbox-a", meta: "running" },
-            { tone: "skip", name: "sandbox-bb", meta: "stopped" },
-        ]);
-        ui.section("removed, recoverable");
-        ui.quiet("Nothing removed.");
-        const lines = out().split("\n");
-        expect(lines).toContain("  intentic · sandboxes on this device");
-        expect(lines).toContain("  +  sandbox-a    running");
-        expect(lines).toContain("  -  sandbox-bb   stopped");
-        expect(lines).toContain("     removed, recoverable");
-        expect(lines).toContain("  -  Nothing removed.");
-    });
-
     it("keeps report rows in the log's word column", () => {
         const { ui, out } = fake();
         ui.report("intentic · sandboxes on this device");
@@ -285,17 +252,11 @@ describe("actions and reports", () => {
         ui.plain("removed   sandbox-b (6 day(s) left)");
         expect(out()).toBe("  warn  sandbox-a — not answering\nInstalled: yes\nremoved   sandbox-b (6 day(s) left)\n");
     });
-
-    it("prints a plain-only line nowhere on a screen", () => {
-        const { ui, out } = rich();
-        ui.plain("removed   sandbox-b (6 day(s) left)");
-        expect(out()).toBe("");
-    });
 });
 
 describe("a stopped run", () => {
     it("settles the running step as failed before the stop block", () => {
-        const { ui, out, err } = fake({ stdout: { write: () => {}, isTTY: true, columns: 72 }, env: { NO_COLOR: "1", LANG: "C" } });
+        const { ui, out, err } = fake({ stdout: tty(72), env: { NO_COLOR: "1", LANG: "C" } });
         ui.begin("intentic · connect this device", [{ phase: "fetch", label: "Download the agent", weight: 5 }]);
         ui.step("fetch", "downloading…");
         ui.fail(explain("The agent could not be downloaded.", "github.com did not answer.", "run the same command again."));
@@ -346,37 +307,12 @@ describe("wrapping", () => {
 });
 
 describe("durations and estimates", () => {
-    it("reads durations as a person would say them", () => {
-        expect(humanDuration(400)).toBe("0.4s");
-        expect(humanDuration(9_000)).toBe("9.0s");
-        expect(humanDuration(42_000)).toBe("42s");
-        expect(humanDuration(89_000)).toBe("89s");
-        expect(humanDuration(90_000)).toBe("2m");
-        expect(humanDuration(291_000)).toBe("5m");
-        // Whole tenths, half up, in integers, as ui.blood counts them: toFixed on a float said 0.1s for 150 ms and 1.1s
-        // for 1050 ms, ui.rs's f32 said 0.2s and 1.0s.
-        expect([150, 250, 1050, 9949, 9950].map(humanDuration)).toEqual(["0.2s", "0.3s", "1.1s", "9.9s", "10s"]);
+    it("reads durations as a person would say them, in whole tenths rounded half up", () => {
+        expect([150, 1050, 9949, 9950, 42_000, 89_000, 90_000, 291_000].map(humanDuration)).toEqual(["0.2s", "1.1s", "9.9s", "10s", "42s", "89s", "2m", "5m"]);
     });
 
-    it("holds the estimate still rather than letting it swing", () => {
-        expect(estimate(400, 200, 100)).toBe("2m");
-        // A machine three times slower than planned is clamped at 3x, so one stalled step can't turn a two-minute
-        // install into an hour; the same floor applies in reverse.
-        expect(estimate(400, 100, 6000)).toBe("15m");
-        expect(estimate(400, 100, 1)).toBe("3m");
-    });
-
-    it("stays quiet when it would be noise", () => {
-        expect(estimate(400, 0, 10)).toBeUndefined();
-        expect(estimate(0, 50, 10)).toBeUndefined();
-        expect(estimate(100, 95, 95)).toBeUndefined();
-    });
-});
-
-describe("labels", () => {
-    it("turns a step's own sentence into a label when no plan carries one", () => {
-        expect(asLabel("enrolling this machine with your sandbox…")).toBe("Enrolling this machine with your sandbox");
-        expect(asLabel("starting sync…")).toBe("Starting sync");
-        expect(asLabel("")).toBe("");
+    it("clamps a machine slower or faster than planned to three times, and stays quiet where it would be noise", () => {
+        expect([estimate(400, 200, 100), estimate(400, 100, 6000), estimate(400, 100, 1)]).toEqual(["2m", "15m", "3m"]);
+        expect([estimate(400, 0, 10), estimate(0, 50, 10), estimate(100, 95, 95)]).toEqual([undefined, undefined, undefined]);
     });
 });

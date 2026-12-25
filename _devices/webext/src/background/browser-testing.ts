@@ -70,7 +70,8 @@ const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
 type Stored = Parameters<chrome.storage.Area["set"]>[0];
 
-const area = (storage: Map<string, unknown>) => ({
+// chrome.storage's local or session half, over a map.
+export const area = (storage: Map<string, unknown>) => ({
     get: async (keys: string[] | null) =>
         Object.fromEntries((keys ?? [...storage.keys()]).filter((key) => storage.has(key)).map((key) => [key, storage.get(key)])),
     set: async (items: Stored) => {

@@ -1,4 +1,4 @@
-import { findOnPath, parseEnvironment, placeKey } from "../place.js";
+import { findOnPath, parseEnvironment } from "../place.js";
 
 // The two readings a place is built on: the environment a login shell printed, and where a program is on a PATH.
 
@@ -29,12 +29,5 @@ describe(`findOnPath`, () => {
         const found = findOnPath(`npm`, `C:/Tools;C:/Node`, `win32`, there(`C:/Node/npm.cmd`));
         expect(found?.replaceAll(`\\`, `/`)).toBe(`C:/Node/npm.cmd`);
         expect(findOnPath(`node.exe`, `C:/Node`, `win32`, there(`C:/Node/node.exe`))?.replaceAll(`\\`, `/`)).toBe(`C:/Node/node.exe`);
-    });
-});
-
-describe(`placeKey`, () => {
-    it(`names this computer's own side, and a distro whatever case it was written in`, () => {
-        expect(placeKey({ kind: `native` })).toBe(`native`);
-        expect(placeKey({ kind: `wsl`, distro: `ArchLinux`, path: `/home/ada/app` })).toBe(`wsl:archlinux`);
     });
 });

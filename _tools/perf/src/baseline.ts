@@ -9,9 +9,9 @@ export interface Baseline {
     readonly scenarios: Readonly<Record<string, Reading>>;
 }
 
-export type Verdict = "same" | "within" | "regressed" | "improved" | "new" | "gone";
+type Verdict = "same" | "within" | "regressed" | "improved" | "new" | "gone";
 
-export interface Row {
+interface Row {
     readonly scenario: string;
     readonly metric: string;
     readonly before: number | undefined;
@@ -22,13 +22,13 @@ export interface Row {
 }
 
 /** Relative slack a metric is allowed before a move is a finding: 0 for a count that cannot jitter. */
-export type Tolerance = (metric: string) => number;
+type Tolerance = (metric: string) => number;
 
 // A row whose count no longer matches the baseline, in either direction. It is reported, never failed: a baseline that
 // fails on every move is a golden master, re-recorded by whoever the failure lands on until the numbers mean nothing.
 const MOVED: ReadonlySet<Verdict> = new Set(["regressed", "improved", "new", "gone"]);
 
-export const moved = (rows: readonly Row[]): readonly Row[] => rows.filter((row) => MOVED.has(row.verdict));
+const moved = (rows: readonly Row[]): readonly Row[] => rows.filter((row) => MOVED.has(row.verdict));
 
 /**
  * A declared, one-directional claim about what the code costs: the only thing a perf run fails on. Each states the
@@ -46,7 +46,7 @@ export interface Budget {
     readonly max: number;
 }
 
-export interface BudgetResult {
+interface BudgetResult {
     readonly budget: Budget;
     /** Undefined when a scenario it reads was not measured this run. */
     readonly value: number | undefined;
@@ -54,7 +54,7 @@ export interface BudgetResult {
 }
 
 /** Each budget against this run: held, broken, or unjudged when a scenario it reads was filtered out. */
-export const judgeBudgets = (budgets: readonly Budget[], measured: Readonly<Record<string, Reading>>): readonly BudgetResult[] =>
+const judgeBudgets = (budgets: readonly Budget[], measured: Readonly<Record<string, Reading>>): readonly BudgetResult[] =>
     budgets.map((budget) => {
         if (!budget.reads.every((scenario) => measured[scenario] !== undefined)) {
             return { budget, value: undefined, held: true };
@@ -93,7 +93,7 @@ const verdictOf = (delta: number, tolerance: number): Verdict => {
  * Judges what was measured against the baseline. `complete` says every scenario was run, which is the only case in
  * which a baseline scenario absent from `measured` is `gone` rather than merely not asked for.
  */
-export const judge = (baseline: Baseline, measured: Readonly<Record<string, Reading>>, tolerance: Tolerance, complete: boolean): readonly Row[] => {
+const judge = (baseline: Baseline, measured: Readonly<Record<string, Reading>>, tolerance: Tolerance, complete: boolean): readonly Row[] => {
     const rows: Row[] = [];
     const scenarios = new Set([...Object.keys(measured), ...(complete ? Object.keys(baseline.scenarios) : [])]);
     for (const scenario of [...scenarios].toSorted()) {
@@ -114,7 +114,7 @@ export const judge = (baseline: Baseline, measured: Readonly<Record<string, Read
 };
 
 /** The baseline with `measured` written over it; scenarios not measured this run are kept as they were. */
-export const updated = (baseline: Baseline, measured: Readonly<Record<string, Reading>>, host: Baseline["host"], complete: boolean): Baseline => {
+const updated = (baseline: Baseline, measured: Readonly<Record<string, Reading>>, host: Baseline["host"], complete: boolean): Baseline => {
     const kept = complete ? {} : baseline.scenarios;
     const scenarios = { ...kept, ...measured };
     return {
@@ -144,7 +144,7 @@ const percent = (delta: number): string => {
 };
 
 /** A plain-text table, one line per row; `quiet` drops the rows that match exactly. */
-export const table = (rows: readonly Row[], quiet: boolean): string => {
+const table = (rows: readonly Row[], quiet: boolean): string => {
     const shown = quiet ? rows.filter((row) => row.verdict !== "same") : rows;
     const cells = shown.map((row) => [
         row.scenario,
@@ -169,7 +169,7 @@ export const table = (rows: readonly Row[], quiet: boolean): string => {
 const hostDrift = (baseline: Baseline["host"], now: Baseline["host"]): readonly string[] =>
     [...new Set([...Object.keys(baseline), ...Object.keys(now)])].toSorted().filter((key) => baseline[key] !== now[key]);
 
-export interface Run {
+interface Run {
     readonly path: string;
     readonly measured: Readonly<Record<string, Reading>>;
     readonly host: Baseline["host"];
@@ -184,12 +184,10 @@ export interface Run {
     readonly rerecord: string;
 }
 
-export interface Decision {
+interface Decision {
     /** False only when a declared budget is broken; a count that moved from the baseline is a report. */
     readonly ok: boolean;
     readonly text: string;
-    /** The same report as markdown, for a CI job summary. */
-    readonly summary: string;
     /** The baseline to write, on `update`. */
     readonly record?: Baseline;
 }
@@ -204,7 +202,7 @@ export const decide = (baseline: Baseline, run: Run): Decision => {
     const verdict = broken.length === 0 ? "" : `\n\n${broken.length} budget(s) broken: ${broken.map((result) => result.budget.name).join(", ")}`;
     const finish = (diff: string, note: string, record?: Baseline): Decision => {
         const text = `${diff}${note}${budgetText}${verdict}`;
-        return { ok: broken.length === 0, text, summary: `\`\`\`\n${text}\n\`\`\``, ...(record === undefined ? {} : { record }) };
+        return { ok: broken.length === 0, text, ...(record === undefined ? {} : { record }) };
     };
     if (run.update) {
         const rows = judge(baseline, run.measured, () => 0, run.complete);
@@ -238,7 +236,7 @@ export const decide = (baseline: Baseline, run: Run): Decision => {
 };
 
 /** The workflow that re-records the baselines and uploads the patch. */
-export const RECORD_WORKFLOW = ".github/workflows/perf-record.yml";
+const RECORD_WORKFLOW = ".github/workflows/perf-record.yml";
 
 /** How a track's baseline is re-recorded. */
 export const rerecordOf = (track: "instr" | "browser"): string =>
@@ -254,10 +252,10 @@ export const recordingRefusal = (env: Readonly<Record<string, string | undefined
         : `--update re-records a baseline, which only the record workflow does, on the CI runner class: ${rerecord}\n`;
 
 /** Appends the report to the CI job summary, where there is one. */
-export const publish = (title: string, decision: Decision, env: Readonly<Record<string, string | undefined>> = process.env): void => {
-    const file = env["GITHUB_STEP_SUMMARY"];
+export const publish = (title: string, decision: Decision): void => {
+    const file = process.env["GITHUB_STEP_SUMMARY"];
     if (file !== undefined && file !== "") {
-        appendFileSync(file, `### ${title}\n\n${decision.summary}\n\n`);
+        appendFileSync(file, `### ${title}\n\n\`\`\`\n${decision.text}\n\`\`\`\n\n`);
     }
 };
 

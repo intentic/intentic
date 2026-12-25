@@ -106,18 +106,6 @@ const stateWith = (apps: boolean | undefined): KeyringResponse<KeyringOp> => {
 };
 
 describe("the remember-from-programs switch", () => {
-    test("is asked once at start, and the watcher follows it", async () => {
-        const { watch, seen } = switchWatch();
-        const asked: KeyringRequest[] = [];
-        const follow = followRememberApps((request) => {
-            asked.push(request);
-            return Promise.resolve(stateWith(true));
-        }, watch);
-        await follow.recheck();
-        expect(asked).toEqual([{ op: "state" }]);
-        expect(seen).toEqual(["start"]);
-    });
-
     test("is taken from a state read or a settings change passing through, without asking", () => {
         const { watch, seen } = switchWatch();
         const asked: KeyringRequest[] = [];

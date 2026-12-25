@@ -5,25 +5,25 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@intentic/base/errors";
 import { tokenize } from "./bm25.js";
 import { closeBrowser } from "./browser.js";
-import { httpFetch } from "./http.js";
-import { normalizeUrl, sameOrigin } from "./links.js";
+import { httpText } from "./http.js";
+import { globSource, normalizeUrl, sameOrigin } from "./links.js";
 import { saveIndex, savePage, type IndexEntry } from "./output.js";
 import { fetchPage, type FetchPageOptions } from "./page.js";
-import { EVERYTHING_ALLOWED, isAllowed, parseRobots, type RobotsRules } from "./robots.js";
+import { EVERYTHING_ALLOWED, isAllowed, parseRobots } from "./robots.js";
 import { fetchSitemapUrls } from "./sitemap.js";
 
 export interface CrawlOptions extends FetchPageOptions {
-    readonly maxPages?: number;
-    readonly maxDepth?: number;
-    readonly concurrency?: number;
+    readonly maxPages: number;
+    readonly maxDepth: number;
+    readonly concurrency: number;
     /** Off only when the caller explicitly takes responsibility (--ignore-robots). */
-    readonly robots?: boolean;
-    readonly sitemap?: boolean;
-    readonly external?: boolean;
+    readonly robots: boolean;
+    readonly sitemap: boolean;
+    readonly external: boolean;
     /** Substring (or *-glob) filters over the URL; include must match when given, exclude must not. */
-    readonly include?: string[];
-    readonly exclude?: string[];
-    readonly delayMs?: number;
+    readonly include?: string[] | undefined;
+    readonly exclude?: string[] | undefined;
+    readonly delayMs: number;
     readonly outDir: string;
 }
 
@@ -52,14 +52,15 @@ interface Candidate {
 const MAX_CRAWL_DELAY_MS = 10_000;
 
 export const crawl = async (startUrl: string, options: CrawlOptions): Promise<CrawlReport> => {
-    const maxPages = options.maxPages ?? 20;
-    const maxDepth = options.maxDepth ?? 2;
-    const concurrency = Math.max(1, options.concurrency ?? 4);
+    const { maxPages, maxDepth } = options;
+    const concurrency = Math.max(1, options.concurrency);
     const queryTerms = options.query === undefined ? [] : [...new Set(tokenize(options.query))];
     const skipped = { robots: 0, offsite: 0, filtered: 0, "beyond-depth": 0, "beyond-cap": 0, "http-errors": 0, errors: 0 };
 
-    const robots = options.robots === false ? EVERYTHING_ALLOWED : await loadRobots(startUrl, options.timeoutMs);
-    const delayMs = Math.max(options.delayMs ?? 0, Math.min((robots.crawlDelayS ?? 0) * 1000, MAX_CRAWL_DELAY_MS));
+    // A missing robots.txt allows everything; an unreachable site fails loudly on the first page fetch instead.
+    const robotsText = options.robots ? await httpText(`${new URL(startUrl).origin}/robots.txt`, Math.min(options.timeoutMs, 10_000)) : undefined;
+    const robots = robotsText === undefined ? EVERYTHING_ALLOWED : parseRobots(robotsText);
+    const delayMs = Math.max(options.delayMs, Math.min((robots.crawlDelayS ?? 0) * 1000, MAX_CRAWL_DELAY_MS));
 
     const taken = new Set<string>();
     const pending = new Map<string, Candidate>();
@@ -79,7 +80,7 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
             }
             return;
         }
-        if (options.external !== true && !sameOrigin(url, startUrl)) {
+        if (!options.external && !sameOrigin(url, startUrl)) {
             skipped.offsite += 1;
             return;
         }
@@ -87,7 +88,7 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
             skipped.filtered += 1;
             return;
         }
-        if (options.robots !== false && !isAllowed(robots, pathOf(url))) {
+        if (!isAllowed(robots, pathOf(url))) {
             skipped.robots += 1;
             return;
         }
@@ -100,8 +101,8 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
 
     admit(startUrl, 0, "");
     let sitemapCapped = false;
-    if (options.sitemap === true) {
-        const seed = await fetchSitemapUrls(startUrl, robots.sitemaps, sitemapFetcher(options.timeoutMs));
+    if (options.sitemap) {
+        const seed = await fetchSitemapUrls(startUrl, robots.sitemaps, (url) => httpText(url, options.timeoutMs));
         sitemapCapped = seed.capped;
         for (const url of seed.urls) {
             admit(url, 1, "");
@@ -113,6 +114,14 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
     const fetchedAt = new Date();
     let inFlight = 0;
     let landed = 0;
+
+    // The delay is between requests, however many pages are in flight: each takes the next free moment.
+    let nextStart = 0;
+    const myTurn = async (): Promise<void> => {
+        const start = Math.max(Date.now(), nextStart);
+        nextStart = start + delayMs;
+        await sleep(start - Date.now());
+    };
 
     // Works the best candidate until the frontier is idle or the cap is hit; the rest then count as beyond-cap.
     await new Promise<void>((resolve) => {
@@ -138,9 +147,7 @@ export const crawl = async (startUrl: string, options: CrawlOptions): Promise<Cr
         };
         const workOne = async (candidate: Candidate): Promise<void> => {
             try {
-                if (delayMs > 0) {
-                    await sleep(delayMs);
-                }
+                await myTurn();
                 const page = await fetchPage(candidate.url, options);
                 // A 4xx/5xx is a broken link, not a page: counted but never written to the index.
                 if (page.status >= 400) {
@@ -199,7 +206,7 @@ const scoreCandidate = (url: string, anchorText: string, depth: number, queryTer
 const passesFilters = (url: string, include: string[] | undefined, exclude: string[] | undefined): boolean => {
     const test = (pattern: string): boolean =>
         pattern.includes("*")
-            ? new RegExp(pattern.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("\\*", ".*")).test(url)
+            ? new RegExp(globSource(pattern)).test(url)
             : url.includes(pattern);
     if (include !== undefined && include.length > 0 && !include.some(test)) {
         return false;
@@ -215,33 +222,3 @@ const pathOf = (url: string): string => {
         return url;
     }
 };
-
-const loadRobots = async (startUrl: string, timeoutMs: number | undefined): Promise<RobotsRules> => {
-    try {
-        const origin = new URL(startUrl).origin;
-        const response = await httpFetch(`${origin}/robots.txt`, { timeoutMs: Math.min(timeoutMs ?? 10_000, 10_000) });
-        // A missing robots.txt allows everything; an unreachable site fails loudly on the first page fetch instead.
-        return response.status >= 200 && response.status < 300 ? parseRobots(response.body) : EVERYTHING_ALLOWED;
-    } catch {
-        return EVERYTHING_ALLOWED;
-    }
-};
-
-const sitemapFetcher =
-    (timeoutMs: number | undefined) =>
-    async (url: string): Promise<{ body: string; bytes?: Uint8Array } | undefined> => {
-        try {
-            if (url.endsWith(".gz")) {
-                const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs ?? 10_000) });
-                if (!response.ok) {
-                    return undefined;
-                }
-                const bytes = new Uint8Array(await response.arrayBuffer());
-                return { body: "", bytes };
-            }
-            const response = await httpFetch(url, { timeoutMs: timeoutMs ?? 10_000 });
-            return response.status >= 200 && response.status < 300 ? { body: response.body } : undefined;
-        } catch {
-            return undefined;
-        }
-    };

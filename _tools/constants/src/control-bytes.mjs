@@ -3,7 +3,7 @@
 // but stays text.
 
 // Extensions allowed arbitrary bytes, skipped by name not sniffed: binary-looking source is the bug.
-export const BINARY_EXTENSIONS = new Set([
+const BINARY_EXTENSIONS = new Set([
     "png",
     "jpg",
     "jpeg",

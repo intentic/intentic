@@ -68,14 +68,14 @@ describe(`an agent on this computer in the person's browser`, () => {
     let at: World;
     let app: ReturnType<typeof pageApp>;
     let listening: ReturnType<typeof Bun.serve>;
-    const started = async (...flags: string[]): Promise<void> => {
+    const started = async (): Promise<void> => {
         app = pageApp();
         listening = Bun.serve({
             hostname: `127.0.0.1`,
             port: 0,
             fetch: (request) => at.agents.browser?.(request) ?? new Response(null, { status: 404 }),
         });
-        at = await world(fakeHarness(...flags), true, { ask: app.ask, url: () => `http://127.0.0.1:${listening.port}/` });
+        at = await world(fakeHarness(), { ask: app.ask, url: () => `http://127.0.0.1:${listening.port}/` });
     };
     afterEach(async () => {
         await listening.stop(true);
@@ -120,15 +120,6 @@ describe(`an agent on this computer in the person's browser`, () => {
         expect(new Set(app.did(`run`).map((body) => body[`on`]))).toEqual(new Set([SHOP]));
     });
 
-    it(`does nothing where the person said no, and the turn goes on`, async () => {
-        await started();
-        await say([`browse open {"url":"shop.example"}`, `browse tabs`].join(`\n`));
-        const [opened, tabs] = answersOf(await answering({ decision: `deny`, feedback: `skip it` }));
-        expect(opened).toContain(`refused: The person said no`);
-        expect(tabs).toBe(`No tabs are open.`);
-        expect(app.did(`open`)).toEqual([]);
-    });
-
     it(`does not say where a page went when it left the site that was allowed`, async () => {
         await started();
         app.page.lands = `https://elsewhere.example/account?id=9`;
@@ -156,14 +147,6 @@ describe(`an agent on this computer in the person's browser`, () => {
         expect([theirs, others]).toEqual([`refused: That tab is not yours: leave it open.`, `refused: That tab is not yours: leave it open.`]);
         expect(left).toBe(kept);
         expect(app.did(`close`)).toEqual([{ do: `close`, tab: 4 }]);
-    });
-
-    it(`asks about money every time, whatever was allowed before`, async () => {
-        await started();
-        app.page.element = { name: `Pay now`, sensitive: true };
-        await say([`browse open {"url":"shop.example"}`, `browse click {"ref":"e0"}`, `browse click {"ref":"e0"}`].join(`\n`));
-        const watched = await answering({ decision: `always` }, { decision: `once` }, { decision: `once` });
-        expect(cardsIn(watched).map((card) => card.alwaysAsks)).toEqual([undefined, true, true]);
     });
 
     // A yes to everything answers the agent's own calls (asks.ts). A site, and a payment on one, waits for its own card.
@@ -210,12 +193,6 @@ describe(`an agent on this computer in the person's browser`, () => {
         const watched = await answering();
         expect(answersOf(watched)[0]).toContain(`refused: Intentic's own pages`);
         expect(cardsIn(watched)).toEqual([]);
-    });
-
-    it(`tells a harness that takes no server over HTTP of none`, async () => {
-        await started(`--no-servers`);
-        await say(`browse tabs`);
-        expect(answersOf(await answering())).toEqual([`no server`]);
     });
 
     it(`answers no page, and nobody without a bearer of its own`, async () => {

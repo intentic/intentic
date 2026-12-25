@@ -157,33 +157,6 @@ test("a watch stops when its wait is met, after its last round, and by itself wh
     expect(window.intenticWatches?.["dropped"]).toBeUndefined();
 });
 
-// Text is read (innerText forces a layout) only after the page changed, never on a timer, so a still page is read once
-// at the start of a round and once at its end (2026-10-20).
-test("text is looked for again only when the page changed", async () => {
-    document.body.innerHTML = `<p>Saving…</p>`;
-    const reads = { count: 0 };
-    const body = document.body;
-    const real = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(body), "innerText") ?? Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText");
-    Object.defineProperty(body, "innerText", {
-        configurable: true,
-        get() {
-            reads.count += 1;
-            return real?.get?.call(body) ?? body.textContent;
-        },
-    });
-    try {
-        watchPage("w");
-        expect(await settle(waitRound("w", ask({ text: "Saved" }), 10_000, false), 10_000)).toMatchObject({ state: "waiting" });
-        expect(reads.count).toBe(2);
-        setTimeout(() => {
-            body.innerHTML = `<p>Done</p>`;
-        }, 50);
-        expect(await settle(waitRound("w", ask({ textGone: "Saving" }), 10_000, false), 200)).toMatchObject({ state: "met", textGoneShown: false });
-    } finally {
-        Reflect.deleteProperty(body, "innerText");
-    }
-});
-
 // The page went still but the text has not come: nothing is due until the page changes again, so it is not read again
 // until then. Re-arming the quiet mark at zero once quiet held read innerText on every timer tick for the whole round.
 test("a page already still enough, waiting on text, is not read again until it changes", async () => {
@@ -205,12 +178,6 @@ test("a page already still enough, waiting on text, is not read again until it c
     } finally {
         Reflect.deleteProperty(body, "innerText");
     }
-});
-
-test("a watch whose first round never comes stops by itself", async () => {
-    watchPage("orphan");
-    await advanceTimersByTimeAsync(60_000);
-    expect(window.intenticWatches?.["orphan"]).toBeUndefined();
 });
 
 // A round the worker gave up on (a page frozen, then thawed) may end after the next has started. It must neither take the

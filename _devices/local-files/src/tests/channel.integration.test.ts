@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OfficePrefetch } from "@intentic/ext-onlyoffice/local-office";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { Archives } from "../archives/archives.js";
 import { type Channel, controlChannel } from "../channel.js";
 import type { AnswerMessage, ControlEvent } from "../control.js";
@@ -23,6 +24,7 @@ let linked: unknown[];
 let grants: Grants;
 // How far the grants' own clock, which a request's check for an end reads, runs ahead of the real one.
 let ahead: number;
+let archives: Archives;
 let write: (line: string) => void;
 beforeEach(() => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), `local-files-channel-`)));
@@ -34,6 +36,7 @@ beforeEach(() => {
     linked = [];
     ahead = 0;
     grants = new Grants(() => Date.now() + ahead);
+    archives = new Archives({ dir: join(dir, `cache`), log: (line) => logged.push(line) });
     const channel: Channel = {
         grants,
         server: {
@@ -41,7 +44,7 @@ beforeEach(() => {
                 forgotten.push(grant);
             },
         },
-        archives: new Archives({ dir: join(dir, `cache`), log: (line) => logged.push(line) }),
+        archives,
         office: { prefetch: async () => prefetched },
         asks: {
             answer: (message) => {
@@ -67,11 +70,9 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-// Waits for what an asynchronous line says; a hang bound, far above how long any of these takes.
+// What was said once `count` lines have been: an asynchronous line says nothing until its work is done.
 const saidWhen = async (count: number): Promise<readonly ControlEvent[]> => {
-    for (let turn = 0; turn < 400 && said.length < count; turn++) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    await waitFor(() => expect(said.length).toBeGreaterThanOrEqual(count), SETTLES);
     return said;
 };
 
@@ -150,27 +151,39 @@ describe(`the control channel`, () => {
     it(`lets go of what a replaced grant held, and keeps the replacement past the old one's end`, async () => {
         const other = join(dir, `other`);
         mkdirSync(other);
-        // Long enough that the replacement lands first on a loaded runner: with 20 ms the first grant's own timer ended
-        // it before the second line was served, and the app heard a revocation it never asked for.
-        write(JSON.stringify({ op: `grant`, token: TOKEN, id: `w1`, path: dir, kind: `folder`, expiresInMs: 300 }));
+        write(JSON.stringify({ op: `grant`, token: TOKEN, id: `w1`, path: dir, kind: `folder`, expiresInMs: 60_000 }));
         await saidWhen(1);
-        const firstEnds = grants.byToken(TOKEN)?.expiresAt ?? Date.now();
         write(JSON.stringify({ op: `grant`, token: TOKEN, id: `w1`, path: other, kind: `folder` }));
         await saidWhen(2);
-        // Past the first grant's end, and its timer's.
-        await new Promise((resolve) => setTimeout(resolve, Math.max(0, firstEnds - Date.now()) + 40));
+        ahead = 60_000;
         expect([grants.byToken(TOKEN)?.root, forgotten.map((grant) => grant.root)]).toEqual([other, [dir]]);
         expect(said.map((event) => event.event)).toEqual([`granted`, `granted`]);
     });
 
+    // The app waits on an answer to every grant, and a rejection nobody hears ends this whole process.
+    it(`refuses an archive it has nowhere to unpack, and opens it once it has`, async () => {
+        const zip = join(dir, `a.zip`);
+        writeFileSync(zip, zipOf({ "a.txt": `x` }));
+        writeFileSync(join(dir, `cache`), `a file where the folder goes`);
+        const line = JSON.stringify({ op: `grant`, token: TOKEN, id: `t1`, path: zip, kind: `file`, readOnly: true, unpack: true });
+        write(line);
+        expect((await saidWhen(1)).map((event) => event.event)).toEqual([`refused`]);
+        rmSync(join(dir, `cache`));
+        write(line);
+        expect((await saidWhen(2)).at(-1)).toMatchObject({ event: `granted`, name: `a.zip` });
+    });
+
     // Unpacking takes a while, and the tab can be closed by then.
     it(`gives an archive's folder to no window that was closed while it was unpacked, and keeps no copy`, async () => {
-        writeFileSync(join(dir, `a.zip`), zipOf({ "a.txt": `x` }));
-        const line = { op: `grant`, token: TOKEN, id: `t1`, path: join(dir, `a.zip`), kind: `file`, readOnly: true, unpack: true };
+        const zip = join(dir, `a.zip`);
+        writeFileSync(zip, zipOf({ "a.txt": `x` }));
+        const line = { op: `grant`, token: TOKEN, id: `t1`, path: zip, kind: `file`, readOnly: true, unpack: true };
         write(JSON.stringify(line));
         write(JSON.stringify({ op: `revoke`, token: TOKEN }));
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        expect([said.map((event) => event.event), grants.all(), readdirSync(join(dir, `cache`))]).toEqual([[`revoked`], [], []]);
+        // Joins the unpacking under way, so what is waited for below is the copy being taken away again.
+        await archives.folderOf(zip);
+        await waitFor(() => expect(readdirSync(join(dir, `cache`))).toEqual([]), SETTLES);
+        expect([said.map((event) => event.event), grants.all()]).toEqual([[`revoked`], []]);
         write(JSON.stringify(line));
         expect((await saidWhen(2)).at(-1)).toMatchObject({ event: `granted`, name: `a.zip` });
         expect(readdirSync(join(dir, `cache`))).toHaveLength(1);

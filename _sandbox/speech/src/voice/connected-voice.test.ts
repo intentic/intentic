@@ -59,17 +59,15 @@ const wav = (rate: number, bits = 16): number[] => [
     ...PCM,
 ];
 
-test("the model, its voice and the text go to the connection's own address, with its key", async () => {
-    const { server, asked } = serverAnswering(answer(PCM, "audio/pcm"));
-    expect(await heard(speakConnected(server, speech()))).toEqual({ samples: [0.5, -0.5], rates: [24_000] });
+test("the text goes to the connection's own address with its key, and is played at the rate the server names", async () => {
+    const { server, asked } = serverAnswering(answer(PCM, "audio/pcm;rate=44100", { "x-generation-id": "gen-1" }));
+    const ids: string[] = [];
+    expect(await heard(speakConnected(server, speech({ onGeneration: (id) => ids.push(id) })))).toEqual({ samples: [0.5, -0.5], rates: [44_100] });
+    // What its price is asked for by.
+    expect(ids).toEqual(["gen-1"]);
     expect(asked[0]?.url).toBe("https://openrouter.ai/api/v1/audio/speech");
     expect(asked[0]?.headers.get("authorization")).toBe("Bearer k");
     expect(asked[0]?.body).toEqual({ model: "hexgrad/kokoro-82m", input: "Cześć.", voice: "af_heart", response_format: "pcm" });
-});
-
-test("sound is played at the rate the server names", async () => {
-    const { server } = serverAnswering(answer(PCM, "audio/pcm;rate=44100"));
-    expect((await heard(speakConnected(server, speech()))).rates).toEqual([44_100]);
 });
 
 test("a server that only makes WAV is still heard, at the file's own rate, whatever its chunks", async () => {
@@ -94,13 +92,6 @@ test("a model with one pace of its own is asked again at it", async () => {
     const { server, asked } = serverAnswering(new Response("speed is not supported", { status: 400 }), answer(PCM, "audio/pcm"));
     expect((await heard(speakConnected(server, speech({ speed: 1.25 })))).samples).toEqual([0.5, -0.5]);
     expect(asked.map(({ body }) => body["speed"])).toEqual([1.25, undefined]);
-});
-
-test("the request's id is handed on, which is what its price is asked for by", async () => {
-    const { server } = serverAnswering(answer(PCM, "audio/pcm", { "x-generation-id": "gen-1" }));
-    const ids: string[] = [];
-    await heard(speakConnected(server, speech({ onGeneration: (id) => ids.push(id) })));
-    expect(ids).toEqual(["gen-1"]);
 });
 
 const failure = async (response: Response): Promise<string> => {

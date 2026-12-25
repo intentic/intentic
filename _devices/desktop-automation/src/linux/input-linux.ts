@@ -70,7 +70,7 @@ const ownDesktop = (): string => (environment()["XDG_CURRENT_DESKTOP"] ?? "").to
 const gnomeOrKde = (): boolean => /GNOME|KDE/.test(ownDesktop());
 
 // What the person at the computer can do when nothing here can drive their Wayland desktop, in their words.
-export const noInputMessage = (what: string, desktopName: string, why: string): string =>
+const noInputMessage = (what: string, desktopName: string, why: string): string =>
     `Nothing on this computer lets the agent ${what}: it runs ${desktopName}, and ${why}. ` +
     `The person at this computer can: install the desktop's portal (xdg-desktop-portal-gnome on GNOME, xdg-desktop-portal-kde on KDE Plasma) and sign in again; ` +
     `on sway or another wlroots desktop, install wtype for the keyboard, and ydotool with its ydotoold service running for the pointer; ` +
@@ -99,7 +99,7 @@ const keyboardRoute = async (tokenFile: string | undefined): Promise<Route> => {
     throw new DesktopError(noInputMessage("type", desktopName(), `${why}; neither wtype nor ydotool is installed`));
 };
 
-const pointerRoute = async (tokenFile: string | undefined): Promise<Route> => {
+const pointerRoute = async (tokenFile: string | undefined): Promise<Exclude<Route, { via: "wtype" }>> => {
     const portal = remoteDesktop(environment(), tokenFile);
     const why = await portal.unavailable();
     if (why === undefined) {
@@ -172,7 +172,7 @@ const portalDrag = async (portal: RemoteDesktop, from: Point, to: Point): Promis
 };
 
 // ydotool's wheel: `-y` is REL_WHEEL (positive scrolls up), `-x` REL_HWHEEL (positive scrolls right).
-export const ydotoolScrollArgs = (direction: ScrollDirection, amount: number): string[] => {
+const ydotoolScrollArgs = (direction: ScrollDirection, amount: number): string[] => {
     const clicks = notches(amount);
     const vertical = direction === "up" ? clicks : direction === "down" ? -clicks : 0;
     const horizontal = direction === "right" ? clicks : direction === "left" ? -clicks : 0;
@@ -187,14 +187,14 @@ const ydotoolMove = async (to: Point, why: string): Promise<void> => {
 const waylandInput = (tokenFile: string | undefined): InputMethods => ({
     move: async (to) => {
         const route = await pointerRoute(tokenFile);
-        await (route.via === "portal" ? portalMove(route.portal, to) : ydotoolMove(to, route.via === "ydotool" ? route.why : ""));
+        await (route.via === "portal" ? portalMove(route.portal, to) : ydotoolMove(to, route.why));
     },
     click: async (at, button) => {
         const route = await pointerRoute(tokenFile);
         if (route.via === "portal") {
             return await portalClick(route.portal, at, button, 1);
         }
-        const why = route.via === "ydotool" ? route.why : "";
+        const { why } = route;
         await ydotoolMove(at, why);
         await ydotool(["click", YDOTOOL_BUTTON[button]], why);
     },
@@ -203,7 +203,7 @@ const waylandInput = (tokenFile: string | undefined): InputMethods => ({
         if (route.via === "portal") {
             return await portalClick(route.portal, at, "left", 2);
         }
-        const why = route.via === "ydotool" ? route.why : "";
+        const { why } = route;
         await ydotoolMove(at, why);
         await ydotool(["click", "--repeat", "2", "--next-delay", "40", YDOTOOL_BUTTON.left], why);
     },
@@ -212,7 +212,7 @@ const waylandInput = (tokenFile: string | undefined): InputMethods => ({
         if (route.via === "portal") {
             return await portalDrag(route.portal, from, to);
         }
-        const why = route.via === "ydotool" ? route.why : "";
+        const { why } = route;
         await ydotoolMove(from, why);
         // 0x40 presses without releasing, 0x80 releases: the two halves of a drag.
         await ydotool(["click", "0x40"], why);
@@ -255,7 +255,7 @@ const waylandInput = (tokenFile: string | undefined): InputMethods => ({
             const steps = direction === "up" || direction === "left" ? -notches(amount) : notches(amount);
             return await route.portal.scroll(direction === "up" || direction === "down" ? 0 : 1, steps);
         }
-        const why = route.via === "ydotool" ? route.why : "";
+        const { why } = route;
         await ydotoolMove(at, why);
         await ydotool(ydotoolScrollArgs(direction, amount), why);
     },

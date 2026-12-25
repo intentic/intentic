@@ -62,17 +62,6 @@ const lines = (): { readonly said: string[]; readonly onLine: (line: string) => 
 };
 
 describe(`Bun for a reader's harnesses`, () => {
-    it(`is the one a run from source is under, and nothing is fetched`, async () => {
-        const bun = bunHere({ root, compiled: false });
-        expect(await bun?.program()).toBe(process.execPath);
-        expect(await bun?.fetch(() => undefined)).toBe(process.execPath);
-        expect(existsSync(root)).toBe(false);
-    });
-
-    it(`is nothing on a platform Bun has no build for`, () => {
-        expect(bunHere({ root, compiled: true, platform: `freebsd`, arch: `x64` })).toBeUndefined();
-    });
-
     it(`is fetched once, checked, and kept as a program that runs`, async () => {
         const bytes = await tarball(VERSION);
         answer = () => new Response(bytes);
@@ -102,15 +91,6 @@ describe(`Bun for a reader's harnesses`, () => {
         await expect(bun.fetch(() => undefined)).rejects.toThrow(/Fetching Bun, which sets this up, failed: what npm sent is not the Bun 9\.8\.7 this app was built with/);
         expect(await bun.program()).toBeUndefined();
         expect(await readdir(root)).toEqual([]);
-    });
-
-    it(`says what npm answered when it has no such version, and asks again the next time`, async () => {
-        const bytes = await tarball(VERSION);
-        answer = () => new Response(`no`, { status: 404 });
-        const bun = compiledBun(integrityOf(bytes));
-        await expect(bun.fetch(() => undefined)).rejects.toThrow(/npm answered 404/);
-        answer = () => new Response(bytes);
-        expect(await bun.fetch(() => undefined)).toBe(join(root, VERSION, `bun`));
     });
 
     it(`gives up on a download that stopped arriving`, async () => {

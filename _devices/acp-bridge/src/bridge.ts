@@ -48,7 +48,6 @@ export interface BridgeOptions {
     readonly config?: BridgeConfig;
     readonly clientFor?: (url: string, token: string) => DaemonClient;
     readonly configDir?: string;
-    readonly version?: string;
 }
 
 // Turns a plan frame into a "Review plan" tool call and permission prompt; the outcome rides the reply channel.
@@ -283,7 +282,7 @@ export const bridgeAgentApp = (options: BridgeOptions = {}): AgentApp => {
     return agent({ name: "intentic" })
         .onRequest(methods.agent.initialize, () => ({
             protocolVersion: 1,
-            agentInfo: { name: "intentic", version: options.version ?? "0.0.0" },
+            agentInfo: { name: "intentic", version: "0.0.0" },
             agentCapabilities: {
                 // Only Claude transcripts are readable from the daemon's store; other agents honestly report false.
                 loadSession: (configured()?.agent ?? "claude") === "claude",

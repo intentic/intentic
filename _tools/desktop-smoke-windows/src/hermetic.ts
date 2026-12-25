@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_IDENTIFIER } from "./constants.js";
 
-export interface HermeticDesktop {
+interface HermeticDesktop {
     readonly appUrl: string;
     readonly workspaceInspectable: boolean;
     readonly workspaceRequested: () => boolean;
@@ -54,7 +54,7 @@ export const restore = (key: string, value: string | undefined): void => {
  * their time for a page that was never loaded (run 48151107086). */
 export const ROSTER_WITH_A_SANDBOX = JSON.stringify({ sandboxes: [{ id: `smoke-sandbox`, name: `Smoke sandbox`, place: `cloud`, shared: false }] });
 
-export const launchState = (workspaceUrl: string, platformUrl: string): ReadonlyMap<string, string | undefined> =>
+const launchState = (workspaceUrl: string, platformUrl: string): ReadonlyMap<string, string | undefined> =>
     new Map([
         // Settings come before environment defaults in the app, so a developer setting kept across an uninstall would win.
         [`settings.json`, JSON.stringify({ appUrl: workspaceUrl, platformUrl }, undefined, 2)],

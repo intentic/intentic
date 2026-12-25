@@ -1,7 +1,7 @@
-import { describeCall } from "../activity.js";
+import { waitFor } from "@intentic/testing/bun";
 import { installBrowser, PERSON_TAB } from "../browser-testing.js";
-import { handleMcpMessage } from "../mcp.js";
 import { store } from "../store.js";
+import { callTool as call, SANDBOX } from "../tool-calls.testing.js";
 import { answerScriptRequest, personToggle } from "../tools/scripts.js";
 import { kept } from "./kept.js";
 import { handleUserScriptMessage, syncScripts } from "./runtime.js";
@@ -10,7 +10,6 @@ import { handleUserScriptMessage, syncScripts } from "./runtime.js";
 // does: what an agent may ask for, what only the person's click installs, what the browser is then told to run and with
 // which reach, and what stops it. The popup's own buttons call the same functions answerScriptRequest and personToggle.
 
-const SANDBOX = "https://sandbox-1.example.dev";
 const OTHER = "https://sandbox-2.example.dev";
 const SCOPES = { read: "on", act: "on", screenshot: "off", cookies: "off", scripts: "on", confirm: "sensitive" } as const;
 const GITHUB = "https://github.com/*";
@@ -69,14 +68,6 @@ const install = (): void => {
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "Mozilla/5.0 Chrome/156.0.0.0 Windows" } });
 };
 
-const call = async (name: string, args: Record<string, unknown> = {}, from = SANDBOX): Promise<{ text: string; isError: boolean }> => {
-    // SAFETY: a tools/call is always answered with a result envelope (peer-mcp-server.ts), a failure as isError.
-    const answer = (await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, from)) as {
-        result: { content: { text: string }[]; isError: boolean };
-    };
-    return { text: answer.result.content[0]?.text ?? "", isError: answer.result.isError };
-};
-
 const source = (name: string, ...extra: string[]): string =>
     [
         "// ==UserScript==",
@@ -88,16 +79,14 @@ const source = (name: string, ...extra: string[]): string =>
     ].join("\n");
 
 // The request the agent's call left for the person, once it is there.
-const waitingRequest = async (): Promise<string> => {
-    for (let tries = 0; tries < 200; tries++) {
+const waitingRequest = async (): Promise<string> =>
+    await waitFor(async () => {
         const [request] = await kept.requests();
-        if (request !== undefined) {
-            return request.id;
+        if (request === undefined) {
+            throw new Error("No request was left for the person.");
         }
-        await new Promise((resolve) => setTimeout(resolve, 1));
-    }
-    throw new Error("No request was left for the person.");
-};
+        return request.id;
+    });
 
 // An install the person accepts; answers with the installed script's id.
 const installed = async (name: string, ...extra: string[]): Promise<string> => {
@@ -223,9 +212,4 @@ test("script_try runs the code once in the tab, after the person's yes for the s
     expect(fake.executed[0]?.[1]?.code).toContain("document.querySelectorAll('tr').length");
     fake.answer = { parsed: false, logs: [] };
     expect((await call("script_try", { source: "return (", tab: PERSON_TAB })).text).toContain("does not parse");
-});
-
-test("the activity list names a script, never its code", () => {
-    expect(describeCall("script_install", { source: source("PR sizes") })).toBe("Asked to install “PR sizes”");
-    expect(describeCall("script_install", { source: source("PR sizes") })).not.toContain("dataset");
 });

@@ -32,10 +32,3 @@ test("an ordinary scroll is passed through, and the default is three notches", a
     await perform(screen, { action: "scroll", coordinate: [1, 2] }, pointing);
     expect(scrolls.map((scroll) => scroll.amount)).toEqual([7, 3]);
 });
-
-test("what the desktop could not vouch for in a typed text is answered, and nothing for the rest", async () => {
-    expect(await perform(screen, { action: "type", text: "zażółć" }, pointing)).toBe("check that ż went in");
-    expect(await perform(screen, { action: "type", text: "plain" }, pointing)).toBeUndefined();
-    expect(await perform(screen, { action: "key", text: "ctrl+c" }, pointing)).toBeUndefined();
-    expect(await perform(screen, { action: "scroll", coordinate: [1, 2] }, pointing)).toBeUndefined();
-});

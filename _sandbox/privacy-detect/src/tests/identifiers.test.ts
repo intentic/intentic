@@ -1,7 +1,7 @@
 import type { PersonalDataClass } from "@intentic/sandbox-contract/schemas/privacy";
 import { idCardValid, passportValid, peselValid } from "../checksums.js";
 import { detectPersonalData } from "../detect.js";
-import { corrupt, grouped, iban, idCard, luhn, nip, nrb, passport, pesel } from "./ids.testing.js";
+import { corrupt, documentNumber, grouped, iban, luhn, nip, nrb, pesel } from "./ids.testing.js";
 
 // Checksummed identifiers: every valid number below is computed from its algorithm (ids.testing.ts), every invalid one
 // is a valid one with a digit changed, so a test can only pass when the checksum itself is right.
@@ -48,11 +48,6 @@ describe("PESEL", () => {
             expect(found(text, "national-id"), text).toEqual([number]);
         }
     });
-
-    test("a sqlite row carries it between pipes", () => {
-        const number = pesel(1985, 1, 1);
-        expect(found(`1|Jan|Kowalski|${number}|2024-01-01`, "national-id")).toEqual([number]);
-    });
 });
 
 describe("NIP", () => {
@@ -93,23 +88,23 @@ describe("identity documents", () => {
     });
 
     test("an ID card number is found with or without the space", () => {
-        const number = idCard("AYW", "12345");
+        const number = documentNumber("AYW", "12345");
         expect(found(`dowód ${number}`, "identity-document")).toEqual([number]);
         expect(found(`dowód ${number.slice(0, 3)} ${number.slice(3)}`, "identity-document")).toEqual([`${number.slice(0, 3)} ${number.slice(3)}`]);
     });
 
     test("a passport number is found", () => {
-        const number = passport("EA", "765432");
+        const number = documentNumber("EA", "765432");
         expect(found(`paszport nr ${number}.`, "identity-document")).toEqual([number]);
     });
 
     test("a wrong check digit, lowercase letters or a longer run are not documents", () => {
-        const card = idCard("AYW", "12345");
+        const card = documentNumber("AYW", "12345");
         expect(found(corrupt(card, 3), "identity-document")).toEqual([]);
         expect(found(card.toLowerCase(), "identity-document")).toEqual([]);
         expect(found(`X${card}`, "identity-document")).toEqual([]);
         expect(found(`${card}1`, "identity-document")).toEqual([]);
-        expect(found(corrupt(passport("EA", "765432"), 2), "identity-document")).toEqual([]);
+        expect(found(corrupt(documentNumber("EA", "765432"), 2), "identity-document")).toEqual([]);
     });
 
     // An amount in a currency has an ID card's shape; it must not be read as one even when the check digit happens to

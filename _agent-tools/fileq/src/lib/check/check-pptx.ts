@@ -8,9 +8,10 @@
 // warning rather than ignored, a hidden or empty slide is a warning rather than a blocker, and placeholder geometry is
 // inherited from the layout and master before it is judged. The text-fit, placeholder, stretch and leftover-text checks
 // are this package's own.
+import { plural } from "@intentic/base/format";
 import { imageSize } from "image-size";
-import { error, inches, leftoverText, plural, warning, type CheckReport, type Finding } from "./finding.js";
-import { missingTargetFindings, NotAPackage, openPackage, packageFindings, type OoxmlPackage } from "./package.js";
+import { error, inches, leftoverText, warning, type CheckReport, type Finding } from "./finding.js";
+import { missingTargetFindings, openPackage, packageFindings, type OoxmlPackage } from "./package.js";
 import { estimateText, type Paragraph } from "./text-fit.js";
 import { childAt, childNamed, childrenNamed, everyElement, intAttr, isElement, textIn, type XmlElement } from "./xml-tree.js";
 
@@ -611,18 +612,9 @@ const slideFindings = (context: SlideContext, tree: XmlElement): Finding[] => {
 // --- the deck --------------------------------------------------------------------------------------------------
 
 export const checkPptx = (bytes: Uint8Array): CheckReport => {
-    let pkg: OoxmlPackage;
-    try {
-        pkg = openPackage(bytes);
-    } catch (cause) {
-        if (cause instanceof NotAPackage) {
-            return {
-                format: "pptx",
-                findings: [error("unreadable", "", `${cause.message}: this is not a PowerPoint file (or it is password-protected)`)],
-                notes: [],
-            };
-        }
-        throw cause;
+    const pkg = openPackage(bytes, "pptx", "a PowerPoint");
+    if ("findings" in pkg) {
+        return pkg;
     }
     const findings = packageFindings(pkg, PRESENTATION);
     const notes = pkg.skipped.map((part) => `not checked: ${part} is too large to read`);

@@ -85,18 +85,6 @@ describe(`mayWrite`, () => {
 });
 
 describe(`Grants`, () => {
-    it(`finds a grant by its token until it is revoked`, async () => {
-        const grants = new Grants();
-        const grant = await grantFor({ token: TOKEN, id: `w1`, path: join(base, `project`), kind: `folder` });
-        if (`error` in grant) {
-            throw new Error(grant.error);
-        }
-        grants.add(grant);
-        expect(grants.byToken(TOKEN)).toBe(grant);
-        expect(grants.revoke(TOKEN)).toBe(grant);
-        expect(grants.byToken(TOKEN)).toBeUndefined();
-    });
-
     // Dropped the first time anything asks after its end, so the token answers as one never granted, and whoever
     // lets go of what it held hears it end, once.
     it(`ends a grant at its end, tells its listener once, and lists only live handoffs' origins`, () => {

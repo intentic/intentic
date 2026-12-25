@@ -19,8 +19,6 @@ export interface EndedNote {
     readonly at: number;
 }
 
-export const PREVIEWS_DIR_ENV: string;
-export const DEFAULT_PREVIEWS_DIR: string;
 export const OWNER_ENV: string;
 export const RECORD_ENV: string;
 export const PREVIEW_PORTS: { readonly first: number; readonly last: number };
@@ -37,7 +35,6 @@ export function startTicksOf(pid: number, procRoot?: string): string | undefined
 export function ownerOf(pid: number, procRoot?: string): string | undefined;
 export function pidNamespaceOf(pid?: number | "self", procRoot?: string): string;
 export function parseRecord(text: string): PreviewRecord | undefined;
-export function recordIsLive(record: PreviewRecord, procRoot?: string): boolean;
 export function readRecords(dir?: string, procRoot?: string): PreviewRecord[];
 export function writeRecord(dir: string, record: PreviewRecord): string;
 export function touchRecord(path: string, at?: number): PreviewRecord | undefined;

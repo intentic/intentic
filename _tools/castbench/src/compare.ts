@@ -19,7 +19,7 @@ export interface Budget {
     readonly plusRtt?: boolean;
 }
 
-export interface Verdict {
+interface Verdict {
     readonly budget: Budget;
     readonly pipeline: string;
     readonly link: string;
@@ -30,7 +30,7 @@ export interface Verdict {
 }
 
 // Every number a budget or the comparison can name, by the dotted path budgets.json spells it with.
-export const METRICS = {
+const METRICS = {
     encoderCores: (run) => run.encoderCores,
     xvfbCores: (run) => run.xvfbCores,
     chromiumCores: (run) => run.chromiumCores,
@@ -51,14 +51,12 @@ export const METRICS = {
     "pasteMs.max": (run) => run.pasteMs.max,
 } as const satisfies Record<string, (run: RunResult) => number | null>;
 
-export type MetricPath = keyof typeof METRICS;
+type MetricPath = keyof typeof METRICS;
 
 const isMetric = (path: string): path is MetricPath => Object.hasOwn(METRICS, path);
 
-export const metricOf = (run: RunResult, path: MetricPath): number | null => METRICS[path](run);
-
 // A budget as budgets.json spells it, before its metric is known to be one castbench measures.
-export type BudgetInput = Omit<Budget, "metric"> & { readonly metric: string };
+type BudgetInput = Omit<Budget, "metric"> & { readonly metric: string };
 
 export interface BudgetsInput {
     readonly budgets?: readonly BudgetInput[];
@@ -78,7 +76,7 @@ export const parseBudgets = (file: BudgetsInput): Budget[] =>
     });
 
 // The limit a budget sets on `link`.
-export const limitOf = (budget: Budget, link: string): number => {
+const limitOf = (budget: Budget, link: string): number => {
     const bound = budget.max ?? budget.min ?? 0;
     return budget.plusRtt === true ? bound + parseLink(link).rttMs : bound;
 };
@@ -89,7 +87,7 @@ export const judge = (runs: readonly RunResult[], budgets: readonly Budget[]): V
         runs
             .filter((run) => run.workload === budget.workload && (budget.link === "*" || budget.link === run.link))
             .map((run) => {
-                const value = metricOf(run, budget.metric);
+                const value = METRICS[budget.metric](run);
                 const limit = limitOf(budget, run.link);
                 const pass = value === null ? null : budget.max === undefined ? value >= limit : value <= limit;
                 return { budget, pipeline: run.pipeline, link: run.link, value, limit, pass };
@@ -124,7 +122,7 @@ const COMPARED_METRICS: readonly MetricRow[] = [
 const shown = (value: number | null): string => (value === null ? "—" : String(value));
 
 // The change from baseline to run, as a signed percentage; blank where either is missing or the baseline is zero.
-export const changeOf = (run: number | null, baseline: number | null): string => {
+const changeOf = (run: number | null, baseline: number | null): string => {
     if (run === null || baseline === null) {
         return "";
     }
@@ -136,7 +134,7 @@ export const changeOf = (run: number | null, baseline: number | null): string =>
 };
 
 // Columns padded to their widest cell, the first left-aligned and the rest right-aligned.
-export const renderTable = (header: readonly string[], rows: readonly (readonly string[])[]): string => {
+const renderTable = (header: readonly string[], rows: readonly (readonly string[])[]): string => {
     const widths = header.map((cell, column) => Math.max(cell.length, ...rows.map((row) => (row[column] ?? "").length)));
     const line = (row: readonly string[]): string =>
         row
@@ -156,9 +154,9 @@ export const compareTable = (current: RunFile, baseline: RunFile | undefined): s
     for (const run of current.runs) {
         const before = counterpart(baseline, run);
         for (const metric of COMPARED_METRICS.filter((row) => row.workloads.includes(run.workload))) {
-            const now = metricOf(run, metric.path);
-            const then = before === undefined ? null : metricOf(before, metric.path);
-            rows.push([run.workload, run.link, metric.label, `${shown(now)}`, shown(then), changeOf(now, then)]);
+            const now = METRICS[metric.path](run);
+            const then = before === undefined ? null : METRICS[metric.path](before);
+            rows.push([run.workload, run.link, metric.label, shown(now), shown(then), changeOf(now, then)]);
         }
     }
     const header = ["workload", "link", "metric", current.runs[0]?.pipeline ?? "run", baseline === undefined ? "baseline" : `baseline (${baseline.runs[0]?.pipeline ?? "?"})`, "Δ"];

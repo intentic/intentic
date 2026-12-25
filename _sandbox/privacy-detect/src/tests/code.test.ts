@@ -102,28 +102,13 @@ class Julia:
         return [self.rng.integers(0, 600100200) for _ in range(steps)]
 `;
 
-describe("code and tool output", () => {
-    test("a TypeScript module", () => {
-        expect(finds(TYPESCRIPT)).toEqual([]);
-    });
-
-    test("a package.json", () => {
-        expect(finds(PACKAGE_JSON)).toEqual([]);
-    });
-
-    test("a git log with hashes and unix timestamps", () => {
-        expect(finds(GIT_LOG)).toEqual([]);
-    });
-
-    test("a list of UUIDs, one of them made of digits only", () => {
-        expect(finds(UUIDS)).toEqual([]);
-    });
-
-    test("an install and build log with paths, versions and addresses", () => {
-        expect(finds(INSTALL_LOG)).toEqual([]);
-    });
-
-    test("a Python module", () => {
-        expect(finds(PYTHON)).toEqual([]);
-    });
+test.each([
+    ["a TypeScript module", TYPESCRIPT],
+    ["a package.json", PACKAGE_JSON],
+    ["a git log with hashes and unix timestamps", GIT_LOG],
+    ["a list of UUIDs, one of them made of digits only", UUIDS],
+    ["an install and build log with paths, versions and addresses", INSTALL_LOG],
+    ["a Python module", PYTHON],
+])("nothing in %s is anybody's", (_kind, text) => {
+    expect(finds(text)).toEqual([]);
 });

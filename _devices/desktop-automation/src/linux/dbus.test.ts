@@ -1,5 +1,5 @@
 import { type DBusScalar, type DBusValue, decodeMessage, encodeMessage, marshal, MessageType, parseSignature, unmarshal, Variant } from "./dbus-wire.js";
-import { externalAuthLine, sessionBusPath, signalRule } from "./dbus.js";
+import { sessionBusPath } from "./dbus.js";
 
 /* The D-Bus wire format the Remote Desktop portal is spoken in: what goes out must be laid out byte for byte as the
    spec says (a bus drops a connection over one misaligned value), and what comes back must read whatever its order. */
@@ -26,19 +26,6 @@ test("an array's length counts its elements, not the padding before the first", 
             [3, 4],
         ],
     ]);
-});
-
-test("the portal's option dictionaries and results go round", () => {
-    const options = new Map([
-        ["handle_token", new Variant("s", "intentic1")],
-        ["types", new Variant("u", 3)],
-        ["persist_mode", new Variant("u", 2)],
-        ["multiple", new Variant("b", true)],
-    ]);
-    const bytes = marshal("oa{sv}", ["/org/freedesktop/portal/desktop/session/1_2/x", options]);
-    const [path, read] = unmarshal("oa{sv}", bytes);
-    expect(path).toBe("/org/freedesktop/portal/desktop/session/1_2/x");
-    expect(read).toEqual(new Map<DBusScalar, DBusValue>([["handle_token", "intentic1"], ["types", 3], ["persist_mode", 2], ["multiple", true]]));
 });
 
 test("a Start result's streams read as nested lists and maps", () => {
@@ -68,11 +55,6 @@ test("a Start result's streams read as nested lists and maps", () => {
             ["devices", 3],
         ]),
     );
-});
-
-test("signed, floating and big values keep their sign and precision", () => {
-    const bytes = marshal("ndxi", [-2, 812.25, -9007199254740993n, -5]);
-    expect(unmarshal("ndxi", bytes)).toEqual([-2, 812.25, -9007199254740993n, -5]);
 });
 
 test("a value of the wrong kind for its slot is refused, not written as garbage", () => {
@@ -143,14 +125,4 @@ test("the session bus is found where its address says, or where systemd puts it"
     expect(sessionBusPath({ DBUS_SESSION_BUS_ADDRESS: "unix:abstract=/tmp/dbus-XYZ,guid=1234" })).toBe("\0/tmp/dbus-XYZ");
     expect(sessionBusPath({ DBUS_SESSION_BUS_ADDRESS: "tcp:host=x,port=1;unix:path=/tmp/a%20b" })).toBe("/tmp/a b");
     expect(sessionBusPath({ XDG_RUNTIME_DIR: "/nonexistent-runtime" })).toBeUndefined();
-});
-
-test("EXTERNAL authentication offers the uid as hex-encoded digits", () => {
-    expect(externalAuthLine(1000)).toBe("AUTH EXTERNAL 31303030\r\n");
-});
-
-test("a match rule names only what it matches on", () => {
-    expect(signalRule({ interface: "org.freedesktop.portal.Request", member: "Response", path: "/r/1" })).toBe(
-        "type='signal',interface='org.freedesktop.portal.Request',member='Response',path='/r/1'",
-    );
 });

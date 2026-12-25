@@ -127,7 +127,6 @@ export interface MatchWhere {
 }
 
 export const QUEUE_SKIPPED_EXIT_CODE: 75;
-export const MATCH_LIMIT: number;
 export const SHIPPED_HEAVY_COMMANDS: HeavyCommandSettings & { readonly rules: readonly HeavyCommandRule[] };
 export const EARLIER_SHIPPED_RULES: readonly HeavyCommandRule[];
 export function mergeHeavyRules(overrides?: HeavyCommandOverrides, classes?: readonly HeavyClass[]): HeavyCommands;

@@ -134,22 +134,20 @@ export const defaultRequest = (env: Readonly<Record<string, string | undefined>>
 
 // GITHUB_OUTPUT lines in the runner's heredoc form, since a reason is a model's own sentence that may hold anything.
 // The delimiter is a UUID per call, so a value can never contain it.
-export const outputLines = (verdict: GateVerdict, delimiter: string): string => {
-    const entries: [string, string][] = [
-        ["outcome", verdict.outcome],
-        ["reason", verdict.reason],
-        ["run-id", verdict.runId],
-        ...(verdict.value === undefined ? [] : ([["value", verdict.value]] as [string, string][])),
-    ];
-    return entries.map(([key, value]) => `${key}<<${delimiter}\n${value}\n${delimiter}\n`).join("");
-};
+const heredoc = (delimiter: string, entries: Readonly<Record<string, string | undefined>>): string =>
+    Object.entries(entries)
+        .map(([key, value]) => (value === undefined ? "" : `${key}<<${delimiter}\n${value}\n${delimiter}\n`))
+        .join("");
+
+export const outputLines = (verdict: GateVerdict, delimiter: string): string =>
+    heredoc(delimiter, { outcome: verdict.outcome, reason: verdict.reason, "run-id": verdict.runId, value: verdict.value });
 
 // Step summary: the verdict where a person actually reads it, above the fold of the run page.
 export const summaryOf = (verdict: GateVerdict): string =>
     `### Intentic gate: ${verdict.outcome}\n\n${verdict.reason}\n\nRun \`${verdict.runId}\` holds the full transcript in the sandbox.\n`;
 
 // Workflow-command payload escaping, in the runner's own order: %, then CR, then LF.
-const escapeData = (value: string): string => value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+export const escapeData = (value: string): string => value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 
 // Fail is always an error; blocked is an error only when the step is set to fail on it, a warning otherwise, but always
 // visible.
@@ -170,16 +168,14 @@ export const stepExitOf = (verdict: GateVerdict, blockedAsFailure: boolean): num
 // GITHUB_OUTPUT lines for a run's ending, same heredoc form as a verdict's, since a summary is also a model's own
 // sentence.
 // `landed` appears only when a land was asked for, so an unasked workflow can't read a false as a refusal.
-export const runOutputLines = (outcome: RunOutcome, delimiter: string): string => {
-    const entries: [string, string][] = [
-        ["status", outcome.status],
-        ["conversation-id", outcome.conversationId],
-        ...(outcome.branch === undefined ? [] : ([["branch", outcome.branch]] as [string, string][])),
-        ["summary", outcome.summary],
-        ...(outcome.landed === undefined ? [] : ([["landed", String(outcome.landed)]] as [string, string][])),
-    ];
-    return entries.map(([key, value]) => `${key}<<${delimiter}\n${value}\n${delimiter}\n`).join("");
-};
+export const runOutputLines = (outcome: RunOutcome, delimiter: string): string =>
+    heredoc(delimiter, {
+        status: outcome.status,
+        "conversation-id": outcome.conversationId,
+        branch: outcome.branch,
+        summary: outcome.summary,
+        landed: outcome.landed === undefined ? undefined : String(outcome.landed),
+    });
 
 export const runSummaryOf = (outcome: RunOutcome): string =>
     `### Intentic agent: ${outcome.status}\n\n${outcome.summary}\n\nConversation \`${outcome.conversationId}\`${outcome.branch === undefined ? "" : ` on branch \`${outcome.branch}\``}${

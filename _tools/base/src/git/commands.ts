@@ -119,10 +119,8 @@ export const gitFullHead = async (dir: string, git: GitRunner = defaultGit): Pro
 
 // Tracked files only (git ls-files), so the UI tree skips node_modules/build noise; untracked files surface via status.
 export const gitListFiles = async (dir: string, git: GitRunner = defaultGit): Promise<string[]> =>
-    (await git(dir, ["ls-files"])).stdout
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== "");
+    // -z: without it git quotes a name with a letter past ASCII in it, `"caf\303\251.txt"`.
+    (await git(dir, ["ls-files", "-z"])).stdout.split("\0").filter((path) => path !== "");
 
 export type GitSyncResult =
     | { readonly status: "updated"; readonly behind: number; readonly head: string }

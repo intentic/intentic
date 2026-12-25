@@ -2,7 +2,6 @@ import {
     detectPasswordForm,
     detectUsernameStep,
     fillInputValue,
-    hostFromLocation,
     isContinueLike,
     isIncognitoContext,
     isUsernameField,
@@ -50,7 +49,7 @@ const noteUsernameStep = (): void => {
     if (isIncognitoContext()) {
         return;
     }
-    const host = hostFromLocation(location);
+    const host = location.hostname;
     const username = detectUsernameStep(document)?.value.trim();
     if (neverHosts.has(host) || username === undefined || username === "" || username.length > 256) {
         return;
@@ -63,7 +62,7 @@ const stepUsername = (host: string): string | undefined =>
     stepName !== undefined && stepName.host === host && Date.now() - stepName.at <= STEP_MS ? stepName.username : undefined;
 
 const captureFailedFlag = (): boolean => {
-    if (lastCapture === undefined || lastCapture.host !== hostFromLocation(location)) {
+    if (lastCapture === undefined || lastCapture.host !== location.hostname) {
         return false;
     }
     if (Date.now() - lastCapture.at > 20_000) {
@@ -81,7 +80,7 @@ const captureFromPage = async (): Promise<void> => {
     if (isIncognitoContext()) {
         return;
     }
-    const host = hostFromLocation(location);
+    const host = location.hostname;
     if (neverHosts.has(host)) {
         return;
     }
@@ -167,14 +166,8 @@ const isSubmitLike = (el: Element): boolean => {
     if (!(el instanceof HTMLElement)) {
         return false;
     }
-    if (el.matches('button[type="submit"], input[type="submit"]')) {
-        return true;
-    }
-    const role = el.getAttribute("role");
-    if (role === "button" && /\b(sign in|log in|continue|submit|register|create account)\b/i.test(el.textContent ?? "")) {
-        return true;
-    }
-    return false;
+    const words = /\b(sign in|log in|continue|submit|register|create account)\b/i;
+    return el.matches('button[type="submit"], input[type="submit"]') || (el.getAttribute("role") === "button" && words.test(el.textContent ?? ""));
 };
 
 const nearPassword = (el: Element): boolean => {
@@ -312,8 +305,7 @@ const pickFill = async (name: string, anchor: HTMLInputElement): Promise<void> =
     wait.style.cssText =
         "position:fixed;bottom:16px;right:16px;z-index:2147483647;padding:10px 14px;border-radius:8px;background:#111;color:#fff;font:13px system-ui;";
     document.documentElement.append(wait);
-    const response = await send<BgFill>({ channel: "passwords", type: "fill", name });
-    wait.remove();
+    const response = await send<BgFill>({ channel: "passwords", type: "fill", name }).finally(() => wait.remove());
     if (!response.ok) {
         return;
     }
@@ -321,11 +313,10 @@ const pickFill = async (name: string, anchor: HTMLInputElement): Promise<void> =
     if (form?.username !== undefined && response.username !== undefined) {
         fillInputValue(form.username, response.username);
     }
-    const passField = form?.capturePassword ?? (anchor.type === "password" ? anchor : undefined);
+    // The password field they asked at: a change-of-password form's capturePassword is the new one, never the kept one's.
+    const passField = anchor.type === "password" && anchor.isConnected ? anchor : form?.capturePassword;
     if (passField !== undefined) {
         fillInputValue(passField, response.password);
-    } else if (anchor.type === "password") {
-        fillInputValue(anchor, response.password);
     }
 };
 

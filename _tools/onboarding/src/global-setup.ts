@@ -67,18 +67,13 @@ export default async (): Promise<(() => Promise<void>) | void> => {
 
         writeWorldFile({
             apiUrl: world.apiUrl,
-            apiHostUrl: world.apiHostUrl,
             webUrl: world.webUrl,
             databaseUrl: world.databaseUrl,
-            apiInternalUrl: world.apiInternalUrl,
-            betterAuthSecret: world.betterAuthSecret,
         });
     } catch (cause) {
         await world.stop();
         throw cause;
     }
 
-    return async () => {
-        await world.stop();
-    };
+    return world.stop;
 };

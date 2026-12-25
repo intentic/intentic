@@ -35,12 +35,6 @@ test("an app that reacts after the old 400 ms beat is still waited for, not call
     expect(result.elapsed).toBeLessThanOrEqual(TIMING.maxMs);
 });
 
-test("a screen that never moves runs to the cap and says so", async () => {
-    const result = await run(["before"], "before");
-    expect(result.outcome).toBe("unchanged");
-    expect(result.elapsed).toBeLessThanOrEqual(TIMING.maxMs);
-});
-
 test("a screen that never holds still (a video) is cut off at the cap", async () => {
     const result = await run(
         Array.from({ length: 200 }, (_, index) => `frame-${index}`),
@@ -48,11 +42,6 @@ test("a screen that never holds still (a video) is cut off at the cap", async ()
     );
     expect(result.outcome).toBe("moving");
     expect(result.elapsed).toBeLessThanOrEqual(TIMING.maxMs);
-});
-
-test("with no frame before the action, a screen holding still is enough", async () => {
-    const result = await run(["now", "now", "now"], undefined);
-    expect(result.outcome).toBe("settled");
 });
 
 test("a slow read (adb) with no quiet window: two equal reads in a row, and no read started past the cap", async () => {

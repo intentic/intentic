@@ -12,15 +12,10 @@ test.each([
     ["Готово. Форма входу тепер відхиляє порожній пароль і їх.", "en", "uk"],
     ["完成了。登录表单现在会拒绝空密码。", "en", "zh"],
     ["ログインフォームは空のパスワードを拒否します。", "en", "ja"],
-])("%s is %#", (text, hint, language) => {
+    // Too short or too bare to tell: the reader's language, or English when there is none.
+    ["OK", "pl-PL", "pl"],
+    ["12345", "de", "de"],
+    ["", undefined, "en"],
+])("%j read by %s is %s", (text, hint, language) => {
     expect(guessLanguage(text, hint)).toBe(language);
-});
-
-test("a text too short to tell is the reader's language", () => {
-    expect(guessLanguage("OK", "pl-PL")).toBe("pl");
-    expect(guessLanguage("12345", "de")).toBe("de");
-});
-
-test("with no hint and nothing to go on, it is English", () => {
-    expect(guessLanguage("")).toBe("en");
 });

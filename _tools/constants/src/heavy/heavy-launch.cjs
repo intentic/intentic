@@ -20,11 +20,12 @@
 //   could start, for load that came mostly from other sandboxes, which holding this one's gate cannot end.
 "use strict";
 
-const { spawn, spawnSync } = require("node:child_process");
-const { accessSync, constants, readFileSync } = require("node:fs");
-const { availableParallelism, constants: osConstants, cpus: osCpus, loadavg } = require("node:os");
+const { spawn } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+const { availableParallelism, cpus: osCpus, loadavg } = require("node:os");
 const { basename, delimiter, dirname, join, resolve } = require("node:path");
 const { boundedCommand } = require("./heavy-rules.cjs");
+const { become, exitOf, runnable } = require("./heavy-turn.cjs");
 
 const GIB = 1024 ** 3;
 // What one cargo job takes at its peak, to size the jobs to the room: the `cargo-build` admission (7 GiB,
@@ -306,18 +307,8 @@ const parseArgs = (argv) => {
 
 // The program's path, as a shell would find it.
 const located = (name, env) => {
-    if (name.includes("/")) {
-        return resolve(name);
-    }
-    for (const dir of (env.PATH ?? "").split(delimiter).filter((entry) => entry !== "")) {
-        try {
-            accessSync(join(dir, name), constants.X_OK);
-            return join(dir, name);
-        } catch {
-            // allow(silent-catch): not here is exactly "keep looking"
-        }
-    }
-    return undefined;
+    const candidates = name.includes("/") ? [resolve(name)] : (env.PATH ?? "").split(delimiter).filter((entry) => entry !== "").map((entry) => join(entry, name));
+    return candidates.find(runnable);
 };
 
 // The children's CPU time this process has reaped, in seconds (/proc/self/stat cutime + cstime).
@@ -326,8 +317,6 @@ const childSeconds = () => {
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     return (Number(fields[13] ?? 0) + Number(fields[14] ?? 0)) / TICKS;
 };
-
-const exitOf = (code, signal) => code ?? (signal === null ? 1 : 128 + (osConstants.signals[signal] ?? 0));
 
 /** Runs the command as a child and prints what it ran under, then leaves with its code. */
 const runReported = (argv, env, before) => {
@@ -353,16 +342,6 @@ const runReported = (argv, env, before) => {
         );
         process.exit(exitOf(code, signal));
     });
-};
-
-/** This process becomes the command: same pid, so queue-run's reservation and every signal aimed at it still land. */
-const become = (argv, env) => {
-    // Node 22.15 and later; an older one a project pins runs it as a child instead.
-    if (process.execve !== undefined) {
-        process.execve(argv[0], argv, env);
-    }
-    const run = spawnSync(argv[0], argv.slice(1), { stdio: "inherit", env });
-    process.exit(exitOf(run.status, run.signal));
 };
 
 // The quiet wait or a class's wait for its cores; undefined when neither applies. A quiet one counts only the load outside
@@ -431,7 +410,7 @@ const main = async (argv, env = { ...process.env }) => {
         command = [taskset, "-c", pinTo.join(","), ...command];
     }
     if (!options.quiet) {
-        become(command, env);
+        become(command[0], command, env);
         return;
     }
     const pinned = taskset === undefined ? "" : `, pinned to cores ${pinTo.join(",")}`;
@@ -450,8 +429,12 @@ if (require.main === module) {
         if (argv.length === 0) {
             process.exit(127);
         }
-        become([located(argv[0], process.env) ?? argv[0], ...argv.slice(1)], process.env);
+        const program = located(argv[0], process.env);
+        if (program === undefined) {
+            process.exit(127);
+        }
+        become(program, [program, ...argv.slice(1)], process.env);
     });
 }
 
-module.exports = { parseProcStat, busyBetween, outsideBusy, waitForIdle, calmVerdict, idlestCpus, cargoChosen, cargoJobs, cargoParallelism, parseArgs, CARGO_JOB_BYTES, STUCK_MS };
+module.exports = { parseProcStat, busyBetween, waitForIdle, calmVerdict, idlestCpus, cargoParallelism, parseArgs };

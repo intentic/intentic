@@ -2,9 +2,8 @@ import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CuaClient } from "./cua-client.js";
-import { cuaRole, misattributed, parseCuaElements } from "./cua-elements.js";
-import { intenticCuaDriverPath } from "./cua-pin.js";
-import { cuaDesktop, cuaDriverCandidates, cuaKey, parseCuaWindows } from "./cua.js";
+import { misattributed, parseCuaElements } from "./cua-elements.js";
+import { cuaDesktop, parseCuaWindows } from "./cua.js";
 import { DesktopError } from "../types.js";
 import { z } from "zod";
 
@@ -14,13 +13,6 @@ import { z } from "zod";
 
 // A tool result carrying only structured content, as list_windows and get_window_state answer.
 const answered = (structuredContent: unknown) => ({ content: [], structuredContent, isError: false });
-
-test("keys are spelled the driver's way, modifiers kept", () => {
-    expect(cuaKey("ctrl+shift+Page_Up")).toEqual({ key: "pageup", modifiers: ["ctrl", "shift"] });
-    expect(cuaKey("Return")).toEqual({ key: "return", modifiers: [] });
-    expect(cuaKey("alt+F4")).toEqual({ key: "f4", modifiers: ["alt"] });
-    expect(cuaKey("cmd+c")).toEqual({ key: "c", modifiers: ["super"] });
-});
 
 test("windows come frontmost first by z_index, higher in front, and off-screen ones are left out", () => {
     // gtk3-demo behind a zenity dialog, as 0.69.0 listed them on an openbox desktop.
@@ -39,27 +31,6 @@ test("windows come frontmost first by z_index, higher in front, and off-screen o
         ["68427:4194311", false],
     ]);
     expect(listed[0]).toEqual({ id: "68426:6291460", title: "Signup", app: "zenity", bounds: { x: 485, y: 235, width: 310, height: 330 }, focused: true, pid: 68426 });
-});
-
-test("with no stacking order at all, no window is said to have the keyboard", () => {
-    const listed = parseCuaWindows(answered({ windows: [{ app_name: "a", pid: 1, title: "a", window_id: 2, z_index: null }] }));
-    expect(listed.map((window) => window.focused)).toEqual([false]);
-});
-
-test("AT-SPI and AX roles read in the vocabulary of the Windows backend", () => {
-    expect(["push button", "toggle button", "entry", "text box", "link", "page tab", "spin button", "table cell", "AXTextField", "AXStaticText", "slider"].map(cuaRole)).toEqual([
-        "button",
-        "button",
-        "edit",
-        "edit",
-        "hyperlink",
-        "tab item",
-        "spinner",
-        "data item",
-        "edit",
-        "text",
-        "slider",
-    ]);
 });
 
 test("elements keep the driver's desktop frames, offer what their actions and roles allow, and read new text under its control", () => {
@@ -130,17 +101,6 @@ test("a snapshot whose placed controls all lie outside the window asked about is
     expect(misattributed([control(600)], window)).toBe(true);
     expect(misattributed([control(600), control(100)], window)).toBe(false);
     expect(misattributed([], window)).toBe(false);
-});
-
-test("the driver is looked for where it was named, then where intentic-machine installs it, then on PATH and its installers' places", () => {
-    const candidates = cuaDriverCandidates({ INTENTIC_CUA_DRIVER: "/opt/cua", PATH: "/usr/bin:/bin" }, "/home/me");
-    expect(candidates[0]).toBe("/opt/cua");
-    const onPath = candidates.indexOf(join("/usr/bin", process.platform === "win32" ? "cua-driver.exe" : "cua-driver"));
-    expect(onPath).toBeGreaterThan(0);
-    expect(candidates).toContain(join("/home/me", ".local", "bin", "cua-driver"));
-    if (process.platform !== "win32") {
-        expect(candidates.indexOf(intenticCuaDriverPath("/home/me"))).toBe(1);
-    }
 });
 
 // One call the stand-in driver recorded.

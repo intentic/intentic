@@ -17,8 +17,8 @@ const STYLE_WARNING = /^Unrecognised (?:paragraph|run|table) style: '(.*)' \(Sty
 // and stays a line of its own, up to this many.
 const MAX_NOTES = 5;
 
-/** The notes of a conversion, from mammoth's messages; exported for tests. */
-export const notesOf = (messages: readonly { readonly message: string }[]): string[] => {
+/** The notes of a conversion, from mammoth's messages. */
+const notesOf = (messages: readonly { readonly message: string }[]): string[] => {
     const distinct = [...new Set(messages.map((message) => message.message))];
     // Counted by name, not id: the same template re-saved by another application renumbers every id.
     const styles = new Set(distinct.flatMap((warning) => STYLE_WARNING.exec(warning)?.[1] ?? []));

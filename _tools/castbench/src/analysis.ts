@@ -36,7 +36,7 @@ const inside = (at: number, window: MeasuredWindow): boolean => at >= window.fro
 // The markers that showed a frame newer than any before them, each with when it was decoded: what a person sees move.
 // A repeat of the same picture (a 30 fps capture of a page that did not change in between, a still being re-encoded) is
 // not new.
-export const newPictures = (markers: readonly MarkerRecord[]): MarkerRecord[] => {
+const newPictures = (markers: readonly MarkerRecord[]): MarkerRecord[] => {
     const fresh: MarkerRecord[] = [];
     let last: number | undefined;
     for (const marker of markers) {

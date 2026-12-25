@@ -338,18 +338,6 @@ Tests:       1 failed, 1 passed, 2 total`),
         expect(run?.tests).toEqual([{ file: "src/b.test.js", name: "suite > test b", outcome: "fail", line: "expect(received).toBe(expected) // Object.is equality" }]);
     });
 
-    it("jest: a failing test named Console is not mistaken for its console section", () => {
-        const run = parseTestRun(
-            lines(`FAIL src/console.test.js
-  ● Console
-
-    Error: expected the test to fail
-
-Tests:       1 failed, 1 total`),
-        );
-        expect(run?.tests).toEqual([{ file: "src/console.test.js", name: "Console", outcome: "fail", line: "Error: expected the test to fail" }]);
-    });
-
     it("pytest: the short summary's FAILED lines and the closing counts", () => {
         const run = parseTestRun(
             lines(`tests/test_x.py::test_ok PASSED

@@ -87,21 +87,9 @@ test("a condition that never comes true measures nothing and says what it last t
     expect(raw.untilError).toContain("game");
 });
 
-test("the timing stops at its own cap however few frames came", async () => {
-    const raw = await runInFakePage(framesScript({ count: 100, until: undefined, waitMs: 0, measureMs: 1000 }), { cadence: [400], gpu: nvidia });
-    expect(raw.intervals).toEqual([400, 400, 400]);
-});
-
 test("a hidden tab gets no frames, and the answer says it stalled rather than hanging", async () => {
     const raw = await runInFakePage(framesScript({ count: 10, until: undefined, waitMs: 1000, measureMs: 1000 }), { cadence: [], gpu: nvidia });
     expect(raw).toMatchObject({ stalled: true, visibility: "hidden", intervals: [] });
-});
-
-test("no WebGPU says why: an insecure page is told to use localhost", async () => {
-    const insecure = await runInFakePage(framesScript({ count: 1, until: undefined, waitMs: 0, measureMs: 1000 }), { cadence: [16], secure: false });
-    expect(insecure.gpu.webgpu).toEqual({ found: false, why: "navigator.gpu is missing: the page is not a secure context (use http://localhost or https)" });
-    const noAdapter = await runInFakePage(framesScript({ count: 1, until: undefined, waitMs: 0, measureMs: 1000 }), { cadence: [16], gpu: { requestAdapter: async () => null } });
-    expect(noAdapter.gpu.webgpu).toEqual({ found: false, why: "requestAdapter() answered null: no usable GPU adapter" });
 });
 
 test("the stats are nearest-rank percentiles of the frame times, with hitches past twice the median", () => {

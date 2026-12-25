@@ -5,11 +5,8 @@ import { MARKER, type MarkerValue, readMarker } from "./marker.js";
 // a frame the page drew reached the display, so a run splits its latency into Chromium's share (drawn → on the display)
 // and the pipeline's (on the display → decoded), which voxl's loadgen measures directly by drawing straight into X.
 
-export interface XwdLayout {
-    readonly width: number;
-    readonly height: number;
+interface XwdLayout {
     readonly bytesPerLine: number;
-    readonly bitsPerPixel: number;
     // Where the first row of pixels starts in the file: past the header and its colour map.
     readonly pixelOffset: number;
     // Byte offset of the green channel within a pixel: the marker is grey, so one channel is its brightness.
@@ -18,7 +15,7 @@ export interface XwdLayout {
 
 // The XWD file header (X11's XWDFileHeader): 25 big-endian 32-bit fields, then the window name, then `ncolors` 12-byte
 // colour entries, then the pixels.
-export const parseXwdHeader = (bytes: Uint8Array): XwdLayout => {
+const parseXwdHeader = (bytes: Uint8Array): XwdLayout => {
     if (bytes.byteLength < 100) {
         throw new Error("not an XWD file: shorter than its header");
     }
@@ -34,17 +31,14 @@ export const parseXwdHeader = (bytes: Uint8Array): XwdLayout => {
     // The green channel's byte within the 32-bit pixel, counted from the pixel's first byte in memory.
     const greenShift = Math.log2(greenMask & -greenMask) / 8;
     return {
-        width: field(4),
-        height: field(5),
         bytesPerLine: field(12),
-        bitsPerPixel,
         pixelOffset: headerSize + field(19) * 12,
         greenOffset: byteOrder === 0 ? greenShift : 3 - greenShift,
     };
 };
 
 // The marker as the framebuffer shows it, its corner at (x, y) on the screen.
-export const readFramebufferMarker = (file: Uint8Array, layout: XwdLayout, x: number, y: number): MarkerValue | undefined =>
+const readFramebufferMarker = (file: Uint8Array, layout: XwdLayout, x: number, y: number): MarkerValue | undefined =>
     readMarker((dx, dy) => file[layout.pixelOffset + (y + dy) * layout.bytesPerLine + (x + dx) * 4 + layout.greenOffset] ?? 0);
 
 export interface DisplayProbe {

@@ -24,14 +24,8 @@ export interface ShortFacts {
     readonly stuck?: boolean | undefined;
     readonly priced?: LearnedPrice | undefined;
 }
-export function knownKill(answer: ShortFacts): boolean;
 export function shortDecision(answer: ShortFacts, at: { readonly last: boolean }): ShortDecision;
 export function biggestProcesses(count?: number, proc?: string): BigProcess[];
-export function floorWords(
-    label: string,
-    answer: Pick<RoomAnswer, "freeBytes" | "needBytes" | "diagnosis" | "priced">,
-    at: { readonly waitedMs: number; readonly ceilingMs: number; readonly biggest?: readonly BigProcess[] },
-): string;
 export function waitWords(
     label: string,
     answer: Pick<RoomAnswer, "verdict" | "waitedMs" | "freeBytes" | "diagnosis" | "waitedFor" | "stuck" | "priced">,

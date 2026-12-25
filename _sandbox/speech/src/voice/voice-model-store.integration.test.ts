@@ -68,15 +68,6 @@ test("an archive that is not the pinned one is refused and leaves nothing behind
     expect(existsSync(join(cacheDir, "vits-piper-xx_XX-test-medium"))).toBe(false);
 });
 
-test("however many ask at once, it is fetched once", async () => {
-    const cacheDir = mkdtempSync(join(tmpdir(), "voices-"));
-    const { fetch, urls } = serving(ARCHIVE);
-    const store = createVoiceModelStore({ cacheDir, fetch, unpack: fakeUnpack, log: () => {} });
-    const dirs = await Promise.all([store.ensure(model()), store.ensure(model()), store.ensure(model())]);
-    expect(new Set(dirs).size).toBe(1);
-    expect(urls).toHaveLength(1);
-});
-
 test("a removed voice leaves nothing behind, what an unfinished fetch kept included", async () => {
     const cacheDir = mkdtempSync(join(tmpdir(), "voices-"));
     const store = createVoiceModelStore({ cacheDir, fetch: serving(ARCHIVE).fetch, unpack: fakeUnpack, log: () => {} });

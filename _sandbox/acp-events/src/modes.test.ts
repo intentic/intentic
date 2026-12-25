@@ -1,4 +1,4 @@
-import { bypassModeOf, isBypassMode, modeFor, noteMode, planModeOf, recordModes, type SessionModes } from "./modes.js";
+import { bypassModeOf, modeFor, noteMode, planModeOf, recordModes, type SessionModes } from "./modes.js";
 
 // The modes three real agents advertise, as their session/new answers name them.
 const DEVIN = [
@@ -66,9 +66,4 @@ describe("where a phase puts the session", () => {
         expect(modeFor(devin, "execute", undefined, false)).toBe("bypass");
         expect(modeFor(devin, "execute", "bypassPermissions", true)).toBe("accept-edits");
     });
-});
-
-test("a bypass mode is told apart from the rest", () => {
-    const devin = recorded(DEVIN, "accept-edits");
-    expect([isBypassMode(devin, "bypass"), isBypassMode(devin, "smart")]).toEqual([true, false]);
 });

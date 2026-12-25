@@ -10,7 +10,6 @@ import {
     OFFICIAL_SECURITY_REVIEW_POLICY,
     OFFICIAL_SECURITY_REVIEWER,
     type RegistryFile,
-    type RegistrySecurityReview,
     resolveSource,
 } from "@intentic/registry";
 
@@ -19,6 +18,7 @@ import {
 // as JSON data, never as instructions.
 
 type RegistryFileEntry = RegistryFile["plugins"][number];
+const CONTROL = /[\u0000-\u001f\u007f]/u;
 const PUBLIC_GIT_HOSTS = new Set(["bitbucket.org", "codeberg.org", "github.com", "gitlab.com"]);
 
 export interface SecurityAuditTarget {
@@ -31,8 +31,10 @@ export interface SecurityAuditTarget {
 
 const entryInstall = (file: RegistryFile, entry: RegistryFileEntry) => resolveSource(entry.source, "", file.metadata?.pluginRoot);
 
-const reviewChanged = (before: RegistrySecurityReview | undefined, after: RegistrySecurityReview | undefined): boolean =>
-    JSON.stringify(before) !== JSON.stringify(after);
+// Only an extension is admitted here, and a blocked one is not installable.
+const isExecutable = (entry: RegistryFileEntry): boolean => (entry.kind ?? "plugin") === "extension" && (entry.trust ?? "listed") !== "blocked";
+
+const same = (before: unknown, after: unknown): boolean => JSON.stringify(before) === JSON.stringify(after);
 
 // What needs fresh checks: a new entry, changed source identity, unblocking, or any edit to the evidence itself;
 // metadata-only edits reuse the existing review, stopping a run id being manufactured around an unmoved source pointer.
@@ -40,7 +42,7 @@ export const securityAuditTargets = (base: RegistryFile, candidate: RegistryFile
     const beforeByName = new Map(base.plugins.map((entry) => [entry.name, entry]));
     const targets: SecurityAuditTarget[] = [];
     for (const entry of candidate.plugins) {
-        if ((entry.kind ?? "plugin") !== "extension" || (entry.trust ?? "listed") === "blocked") {
+        if (!isExecutable(entry)) {
             continue;
         }
         const install = entryInstall(candidate, entry);
@@ -49,14 +51,13 @@ export const securityAuditTargets = (base: RegistryFile, candidate: RegistryFile
         }
         const before = beforeByName.get(entry.name);
         const previous = before === undefined ? undefined : entryInstall(base, before);
-        const newlyExecutable = before === undefined || (before.kind ?? "plugin") !== "extension" || (before.trust ?? "listed") === "blocked";
         const sameExecutable = previous?.url === install.url && previous.ref === install.ref && previous.path === install.path;
-        const unchanged = before !== undefined && JSON.stringify(before) === JSON.stringify(entry);
         if (
-            !newlyExecutable &&
+            before !== undefined &&
+            isExecutable(before) &&
             sameExecutable &&
-            !reviewChanged(before.securityReview, entry.securityReview) &&
-            (isCurrentSecurityReview(entry.securityReview, install) || unchanged)
+            same(before.securityReview, entry.securityReview) &&
+            (isCurrentSecurityReview(entry.securityReview, install) || same(before, entry))
         ) {
             continue;
         }
@@ -77,7 +78,7 @@ export const admissionProblems = (candidate: RegistryFile, targets: readonly Sec
     const problems: string[] =
         targets.length > 1 ? ["change one executable extension source per pull request so each audit has one complete subject"] : [];
     for (const entry of candidate.plugins) {
-        if ((entry.kind ?? "plugin") !== "extension" || (entry.trust ?? "listed") === "blocked") {
+        if (!isExecutable(entry)) {
             continue;
         }
         const install = entryInstall(candidate, entry);
@@ -100,7 +101,7 @@ export const admissionProblems = (candidate: RegistryFile, targets: readonly Sec
             url.password !== "" ||
             url.search !== "" ||
             url.hash !== "" ||
-            /[\u0000-\u001f\u007f]/u.test(install.url)
+            CONTROL.test(install.url)
         ) {
             problems.push(
                 `${entry.name}: source must use github.com, gitlab.com, codeberg.org or bitbucket.org over HTTPS, with no credentials, port, query or fragment`,
@@ -112,10 +113,9 @@ export const admissionProblems = (candidate: RegistryFile, targets: readonly Sec
             (install.path === "" ||
                 install.path.startsWith("/") ||
                 install.path.split(/[\\/]/u).includes("..") ||
-                /[\u0000-\u001f\u007f]/u.test(install.path))
+                CONTROL.test(install.path))
         ) {
             problems.push(`${entry.name}: source path must stay inside the reviewed checkout`);
-            continue;
         }
     }
     return problems;

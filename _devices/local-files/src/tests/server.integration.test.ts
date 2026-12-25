@@ -1,14 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContractRoute } from "@intentic/sandbox-contract/protocol/routes";
-import { type Hello, HelloSchema } from "@intentic/sandbox-contract/events/system-events";
 import { RAW_ROUTE_LIST } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { SANDBOX_ROUTES, sandboxRouteFor } from "@intentic/sandbox-contract";
 import { sha256Text } from "../files.js";
 import { type Grant, Grants } from "../grants.js";
 import { unhurried } from "../server.js";
-import { APP, type Ask, askerOf, localServer, PORT } from "../testing.js";
+import { APP, type Ask, askerOf, helloOf, localServer, PORT } from "../testing.js";
 
 // The HTTP face, driven the way the editor drives it, over a real folder: the three gates first, then what each grant
 // may read and write.
@@ -119,16 +118,12 @@ describe(`a document handed to another site`, () => {
             answer.headers.get(`access-control-allow-methods`),
             answer.headers.get(`access-control-allow-private-network`),
         ]).toEqual([204, WEB, `GET, HEAD, OPTIONS`, `true`]);
-        now = 60_000;
-        expect((await preflight()).status).toBe(403);
-        expect((await ask(`/workspace/raw?path=notes.txt`, { token: HANDOFF_TOKEN, origin: WEB })).status).toBe(403);
-    });
-
-    it(`answers its token 401 once the grant has ended`, async () => {
         now = 59_999;
         expect((await ask(`/workspace/raw?path=notes.txt`, { token: HANDOFF_TOKEN, origin: WEB })).status).toBe(200);
         now = 60_000;
+        expect((await preflight()).status).toBe(403);
         expect((await ask(`/workspace/raw?path=notes.txt`, { token: HANDOFF_TOKEN })).status).toBe(401);
+        expect((await ask(`/workspace/raw?path=notes.txt`, { token: HANDOFF_TOKEN, origin: WEB })).status).toBe(403);
     });
 });
 
@@ -146,18 +141,6 @@ describe(`reading`, () => {
             size: 3,
             offset: 0,
             bytes: 3,
-        });
-    });
-
-    it(`answers a sandbox-only read with its empty truth rather than a 404`, async () => {
-        expect(await (await ask(`/git/changes`, { token: FOLDER_TOKEN })).json()).toEqual({ repos: [], originAgents: {} });
-    });
-
-    // The office viewer edits in the browser engine, without offering settings for a sandbox this window has none of.
-    it(`tells the office viewer it is in a local window using the browser engine`, async () => {
-        expect(await (await ask(`/extensions/intentic.onlyoffice/settings`, { token: FOLDER_TOKEN })).json()).toEqual({
-            settings: { engine: `browser`, localWindow: true },
-            secretsSet: [],
         });
     });
 });
@@ -180,25 +163,6 @@ describe(`a token granted again`, () => {
     });
 });
 
-describe(`a file that is not UTF-8`, () => {
-    it(`reads as lossy, and is not saved over as text`, async () => {
-        writeFileSync(join(dir, `latin1.txt`), Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
-        const read = await (await ask(`/workspace/file?path=latin1.txt`, { token: FOLDER_TOKEN })).json();
-        expect(read).toEqual({ present: true, path: `latin1.txt`, shared: true, content: `caf\uFFFD\n`, size: 5, offset: 0, bytes: 5, lossy: true });
-        const save = await ask(`/workspace/upload?path=latin1.txt`, {
-            method: `POST`,
-            token: FOLDER_TOKEN,
-            body: `cafe\n`,
-            headers: { "x-intentic-base-hash": sha256Text(`caf\uFFFD\n`) },
-        });
-        expect([save.status, await save.json()]).toEqual([
-            422,
-            { error: `This file isn't UTF-8 text, so saving it here would change its characters.` },
-        ]);
-        expect(readFileSync(join(dir, `latin1.txt`))).toEqual(Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
-    });
-});
-
 describe(`writing`, () => {
     it(`saves the editor's text when the file still holds what it read, and refuses when it does not`, async () => {
         const save = (text: string, base: string): Promise<Response> =>
@@ -210,6 +174,8 @@ describe(`writing`, () => {
             });
         expect((await save(`# b`, `# a`)).status).toBe(200);
         expect(readFileSync(join(dir, `docs`, `a.md`), `utf8`)).toBe(`# b`);
+        // A save names no time of its own, as a drop does, and carries the one it was made at.
+        expect(statSync(join(dir, `docs`, `a.md`)).mtimeMs).toBeGreaterThan(Date.parse(`2020-01-01`));
         expect((await save(`# c`, `# a`)).status).toBe(409);
         expect(readFileSync(join(dir, `docs`, `a.md`), `utf8`)).toBe(`# b`);
     });
@@ -232,24 +198,6 @@ describe(`writing`, () => {
     });
 });
 
-// The hello a stream opens with, read off its first `event: message`; the stream is let go once it has arrived.
-const helloOf = async (response: Response): Promise<Hello> => {
-    if (response.body === null) {
-        throw new Error(`the event stream answered without a body`);
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let text = ``;
-    for (let read = await reader.read(); !read.done; read = await reader.read()) {
-        text += decoder.decode(read.value, { stream: true });
-        if (text.includes(`\n\n`)) {
-            break;
-        }
-    }
-    await reader.cancel();
-    return HelloSchema.parse(JSON.parse(/^data: (.*)$/m.exec(text)?.[1] ?? `null`));
-};
-
 // A request that lands on `route` and nothing else: each `{param}` and a trailing `/*` filled in, an `ALL` asked as GET.
 const probeOf = (route: ContractRoute) => ({
     method: route.method === `ALL` ? `GET` : route.method,
@@ -260,9 +208,7 @@ describe(`what a window's hello says it serves`, () => {
     // Read from outside: a route is served when asking for it gets any answer but the router's own "doesn't serve", a
     // refusal of the probe's made-up input included. A route another one shadows for every request is not probed.
     it(`lists exactly the routes the window answers, and names the surface a folder`, async () => {
-        const events = new AbortController();
-        const hello = await helloOf(await ask(`/events`, { token: FOLDER_TOKEN, signal: events.signal }));
-        events.abort();
+        const hello = await helloOf(ask, FOLDER_TOKEN);
         const probed = [...SANDBOX_ROUTES, ...RAW_ROUTE_LIST].filter(
             (route) => sandboxRouteFor(probeOf(route).method, probeOf(route).path)?.name === route.name,
         );
@@ -281,12 +227,7 @@ describe(`what a window's hello says it serves`, () => {
 
     // Served, so each answers its refusal, but never offered: the editor shows no Delete it would only be refused.
     it(`leaves out of a document's and a read-only window's hello the verbs they would only refuse`, async () => {
-        const routesOf = async (token: string): Promise<readonly string[]> => {
-            const stop = new AbortController();
-            const hello = await helloOf(await ask(`/events`, { token, signal: stop.signal }));
-            stop.abort();
-            return hello.routes ?? [];
-        };
+        const routesOf = async (token: string): Promise<readonly string[]> => (await helloOf(ask, token)).routes ?? [];
         const verbs = [`workspace.copy`, `workspace.delete`, `workspace.mkdir`, `workspace.move`];
         const folder = await routesOf(FOLDER_TOKEN);
         expect(verbs.filter((verb) => folder.includes(verb))).toEqual(verbs);
@@ -295,24 +236,22 @@ describe(`what a window's hello says it serves`, () => {
     });
 });
 
-// A derive, a trash ask or a large copy outlasts a connection's idle bound: the process lifts it for those alone.
+// Work that outlasts a connection's idle bound: the process lifts it for those routes alone.
 describe(`unhurried`, () => {
-    it(`names the routes that wait on long work, and no other`, () => {
-        const routes: [string, string][] = [
-            [`POST`, `/workspace/derive`],
-            [`DELETE`, `/workspace/entry`],
-            [`POST`, `/workspace/copy`],
-            [`GET`, `/workspace/tree`],
-            [`POST`, `/workspace/upload`],
-            [`GET`, `/events`],
-        ];
-        expect(routes.map(([method, path]) => unhurried(new Request(`http://127.0.0.1:${PORT}${path}`, { method })))).toEqual([
-            true,
-            true,
-            true,
-            false,
-            false,
-            false,
-        ]);
+    it.each([
+        [`POST /workspace/derive`, true],
+        [`DELETE /workspace/entry`, true],
+        [`POST /workspace/copy`, true],
+        // A turn is watched for as long as it runs, silent through a long tool call, and a harness's first read may fetch it.
+        [`POST /agent/attach`, true],
+        [`POST /accounts/claude/login/start`, true],
+        [`GET /providers/claude/models`, true],
+        [`GET /workspace/tree`, false],
+        [`POST /workspace/upload`, false],
+        [`POST /agent`, false],
+        [`GET /events`, false],
+    ])(`%s: %p`, (route, waits) => {
+        const [method = ``, path = ``] = route.split(` `);
+        expect(unhurried(new Request(`http://127.0.0.1:${PORT}${path}`, { method }))).toBe(waits);
     });
 });

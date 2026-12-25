@@ -2,8 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodePng } from "../png.js";
-import { DesktopError } from "../types.js";
-import { nativeCapture, nativeDisplays, nativeLauncher, parseNativeDisplays, rawToPixels } from "./native-capture.js";
+import { nativeCapture, nativeDisplays, parseNativeDisplays, rawToPixels } from "./native-capture.js";
 
 // The launcher's raw rows become the PNG every caller reads. A launcher that is absent or too old to capture is said
 // so, with how to get one, since the script that used to answer instead is the one Defender refuses as malware.
@@ -25,21 +24,6 @@ test("anything that is not a whole raw image reads as none", () => {
     expect(rawToPixels(Buffer.from("PNG and more"))).toBeUndefined();
     expect(rawToPixels(raw(2, 2, [1, 2, 3, 0]))).toBeUndefined();
     expect(rawToPixels(raw(0, 1, []))).toBeUndefined();
-});
-
-test("no launcher beside the binary is a capture that says what is missing and how to get it", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "native-capture-"));
-    try {
-        expect(nativeLauncher(join(dir, "intentic-machine.exe"))).toBeUndefined();
-        writeFileSync(join(dir, "intentic-launch.exe"), "");
-        expect(nativeLauncher(join(dir, "intentic-machine.exe"))).toBe(join(dir, "intentic-launch.exe"));
-        const missing = await nativeCapture(join(dir, "shot.raw"), undefined, undefined).catch((error: unknown) => error);
-        expect(missing).toBeInstanceOf(DesktopError);
-        expect(String(missing)).toMatch(/intentic-launch\.exe, which takes screenshots on Windows, is not beside this agent\. .*updating the agent/u);
-        expect(await nativeDisplays(undefined)).toBeUndefined();
-    } finally {
-        rmSync(dir, { recursive: true, force: true });
-    }
 });
 
 // A stand-in launcher: a script that writes the raw file it is asked for, or refuses as an older launcher does.

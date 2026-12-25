@@ -101,7 +101,11 @@ export class Archives {
 
     /** The folder archives are unpacked in, emptied of what an earlier run left there. */
     ready(): Promise<string> {
-        return (this.#home ??= this.#cleared());
+        return (this.#home ??= this.#cleared().catch((error: unknown) => {
+            // Tried again by the next archive opened.
+            this.#home = undefined;
+            throw error;
+        }));
     }
 
     /** The folder of what the archive at `abs` holds, unpacked on the first ask: its real path. */

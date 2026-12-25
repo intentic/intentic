@@ -27,7 +27,7 @@ export const startAttempt = (options?: { readonly switchAccount?: boolean }): At
     return { state, verifier, path: `/desktop-auth?state=${state}&challenge=${challenge}${switchAccount}` };
 };
 
-export interface AuthLink {
+interface AuthLink {
     readonly handoff: string;
     readonly state: string;
     readonly profile?: string;
@@ -75,7 +75,7 @@ declare global {
     }
 }
 
-export interface DeepLinks {
+interface DeepLinks {
     /** The first `intentic:` link this page asked for that starts with `prefix`, waiting up to `timeoutMs` for one. */
     readonly next: (prefix: string, timeoutMs?: number) => Promise<string>;
     /** Every `intentic:` link asked for so far, in order. */

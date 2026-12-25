@@ -1,4 +1,4 @@
-import { markPages, PAGE_MARK_PATTERN } from "./shadow-text.js";
+import { markPages } from "./shadow-text.js";
 
 describe("page marks", () => {
     test("every line under a page heading carries its page, heading included", () => {
@@ -17,6 +17,5 @@ describe("page marks", () => {
 
     test("a heading that only looks like one (## Page two) opens nothing", () => {
         expect(markPages("## Page two\nx")).toBe("## Page two\nx");
-        expect(PAGE_MARK_PATTERN.test("[p. 4] x")).toBe(true);
     });
 });

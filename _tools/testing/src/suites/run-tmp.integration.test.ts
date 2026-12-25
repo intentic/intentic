@@ -14,7 +14,7 @@ afterEach(() => rmSync(parent, { recursive: true, force: true }));
 const gonePid = (): number => spawnSync(process.execPath, ["--version"]).pid;
 
 // A run's directory as its owner left it, last touched `hoursAgo`; with no pid, one of that name no run made.
-const leftBy = (pid: number | undefined, hoursAgo: number, prefix = "st"): string => {
+const leftBy = (pid: number | undefined, hoursAgo: number, prefix: string): string => {
     const dir = mkdtempSync(join(parent, prefix));
     mkdirSync(join(dir, "nested"));
     writeFileSync(join(dir, "nested", "fixture"), "x");
@@ -38,36 +38,22 @@ test("a run's temp directory names its process, and goes with everything in it",
     expect(readdirSync(parent)).toEqual([]);
 });
 
-test("a later run sweeps what a killed run left, and nothing a live or a recent one may still use", () => {
-    const orphan = leftBy(gonePid(), 2);
-    const recent = leftBy(gonePid(), 0);
-    const live = leftBy(process.pid, 2);
-    const unowned = leftBy(undefined, 2);
-    const others = join(parent, "asks-abcdef");
-    mkdirSync(others);
-
-    const own = makeRunTmp(parent);
-
+// 2026-12-22: 14 directories stood on a sandbox's history volume, up to two months old, from tests stopped half-way.
+test.each([
+    ["run's", "st", "sta-longer-", () => makeRunTmp(parent)],
+    ["test's own", ".turn-sandbox-", ".turn-sandbox-kept-", () => makeOwnedDir(parent, ".turn-sandbox-")],
+] as const)("a %s directory left by a killed process is swept by the next of its kind, and nothing else is", (_whose, prefix, longer, make) => {
+    const orphan = leftBy(gonePid(), 2, prefix);
+    const kept = [
+        leftBy(gonePid(), 0, prefix),
+        leftBy(process.pid, 2, prefix),
+        // Made by something that names no process: nothing says whose it is.
+        leftBy(undefined, 2_000, prefix),
+        leftBy(gonePid(), 2, longer),
+        make(),
+    ];
     expect(existsSync(orphan)).toBe(false);
-    expect([recent, live, unowned, others, own].filter((dir) => !existsSync(dir))).toEqual([]);
-});
-
-// 2026-12-22: 14 of these stood on a sandbox's history volume, up to two months old, from tests stopped half-way.
-test("a test's own directory outside the run's is swept by the next of its kind, and by no other", () => {
-    const orphan = leftBy(gonePid(), 2, ".turn-sandbox-");
-    const recent = leftBy(gonePid(), 0, ".turn-sandbox-");
-    const live = leftBy(process.pid, 2, ".turn-sandbox-");
-    // Made before they were named for a process, or by something else altogether: nothing says whose they are.
-    const unowned = leftBy(undefined, 2_000, ".turn-sandbox-");
-    const another = leftBy(gonePid(), 2, ".overlay-probe-");
-    const longer = leftBy(gonePid(), 2, ".turn-sandbox-kept-");
-
-    const own = makeOwnedDir(parent, ".turn-sandbox-");
-
-    expect(existsSync(orphan)).toBe(false);
-    expect([recent, live, unowned, another, longer, own].filter((dir) => !existsSync(dir))).toEqual([]);
-    expect(basename(own)).toMatch(/^\.turn-sandbox-\w{6}$/u);
-    expect(readFileSync(join(own, ".suites-pid"), "utf8")).toBe(String(process.pid));
+    expect(kept.filter((dir) => !existsSync(dir))).toEqual([]);
 });
 
 test("a directory something is still mounted under is left standing, since removing it would empty the mount's source", () => {

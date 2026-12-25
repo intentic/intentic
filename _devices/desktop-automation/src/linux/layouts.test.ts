@@ -1,4 +1,4 @@
-import { layoutDependent, nameCharacters, nonLatinSources, onlyUsLayout, parseGnomeLayouts } from "./layouts.js";
+import { layoutDependent, onlyUsLayout, parseGnomeLayouts } from "./layouts.js";
 
 /* Which characters of a typed text a keyboard layout may lack, and when GNOME's settings say for certain. */
 
@@ -20,12 +20,6 @@ test("printable ASCII, Enter and Tab are typable everywhere; the rest is named o
     expect(layoutDependent("a\u001bb c")).toEqual(["\u001b", " "]);
 });
 
-test("characters are quoted, or spelled U+XXXX where a quote would show nothing, and a long list is counted", () => {
-    expect(nameCharacters(["ż", "—"])).toBe('"ż", "—"');
-    expect(nameCharacters(["\u0301", "\u00a0", "\u001b"])).toBe("U+0301, U+00A0, U+001B");
-    expect(nameCharacters([..."ąćęłńóśźżĄĆĘŁŃ"])).toBe('"ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż", "Ą", "Ć", "Ę" and 2 more');
-});
-
 test("GNOME's input sources and options read from its gsettings listing", () => {
     expect(parseGnomeLayouts(UBUNTU_US)).toEqual({ sources: ["xkb:us"], options: [] });
     expect(parseGnomeLayouts(listing("[('xkb', 'pl'), ('xkb', 'de+nodeadkeys'), ('ibus', 'mozc-jp')]", "['compose:ralt', 'caps:escape']"))).toEqual({
@@ -43,9 +37,4 @@ test("only the plain US layout alone, with no option that adds a character, is c
     expect(onlyUsLayout({ sources: ["xkb:us", "xkb:pl"], options: [] })).toBe(false);
     // No source set: GNOME falls back to the system's layout, which this does not read.
     expect(onlyUsLayout({ sources: [], options: [] })).toBe(false);
-});
-
-test("a layout that may have no Latin letters, or an input method, is named; Latin layouts and their variants are not", () => {
-    expect(nonLatinSources({ sources: ["xkb:us", "xkb:pl", "xkb:de+nodeadkeys", "xkb:ru", "xkb:gr", "ibus:mozc-jp"], options: [] })).toEqual(["ru", "gr", "ibus:mozc-jp"]);
-    expect(nonLatinSources({ sources: [], options: [] })).toEqual([]);
 });

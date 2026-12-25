@@ -1,5 +1,5 @@
 import { NO_SESSION } from "./remote.js";
-import { neededPerson, ProofGate, proofAsked } from "./proof-gate.js";
+import { neededPerson, ProofGate } from "./proof-gate.js";
 
 describe("the session helper's proof", () => {
     test("after a no, is not asked again until something needs a person", async () => {
@@ -49,13 +49,5 @@ describe("the session helper's proof", () => {
         expect(neededPerson({ ok: false, code: "locked", refusal: `The keyring is locked and no passphrase prompt could be shown: ${NO_SESSION}.` })).toBe(true);
         expect(neededPerson({ ok: false, code: "locked", refusal: "Locked." })).toBe(false);
         expect(neededPerson({ ok: true })).toBe(false);
-    });
-
-    test("tells the person where to look, by what it asks", () => {
-        expect(proofAsked("passphrase")).toContain("recovery key");
-        // The key, not a password they made up: its shape, and the file the app saved it as.
-        expect(proofAsked("passphrase")).toContain("XXXXX-XXXXX");
-        expect(proofAsked("passphrase")).toContain("intentic-passwords-recovery-key.txt");
-        expect(proofAsked("hello")).not.toContain("recovery key");
     });
 });

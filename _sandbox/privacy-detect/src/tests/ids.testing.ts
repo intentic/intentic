@@ -26,15 +26,9 @@ export const nip = (first9: string): string => {
     return `${first9}${check}`;
 };
 
-// A Polish ID card number from its series letters and the five digits after the check digit.
-export const idCard = (letters: string, digits: string): string => {
-    const weights = [7, 3, 1, 7, 3, 1, 7, 3];
-    const sum = [...`${letters}${digits}`].reduce((total, ch, index) => total + alnum(ch) * (weights[index] ?? 0), 0);
-    return `${letters}${sum % 10}${digits}`;
-};
-
-// A Polish passport number from its two letters and the six digits after the check digit.
-export const passport = (letters: string, digits: string): string => {
+// A Polish ID card number (three letters, five digits) or passport number (two and six) from its letters and the digits
+// after its check digit.
+export const documentNumber = (letters: string, digits: string): string => {
     const weights = [7, 3, 1, 7, 3, 1, 7, 3];
     const sum = [...`${letters}${digits}`].reduce((total, ch, index) => total + alnum(ch) * (weights[index] ?? 0), 0);
     return `${letters}${sum % 10}${digits}`;

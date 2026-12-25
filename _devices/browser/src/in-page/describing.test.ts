@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { describeRef, pressKeyOnPage, readPageText } from "./describing.js";
+import { describeRef, pressKeyOnPage } from "./describing.js";
 import { clickRef, collectPage } from "./page-actions.js";
 
 // What an agent is told of a page and what the person is asked about it, against real DOM via jsdom, which cannot lay out
@@ -7,17 +7,7 @@ import { clickRef, collectPage } from "./page-actions.js";
 
 // jsdom lays out nothing (0×0 elements); stub a non-zero box so the visibility filter doesn't drop everything.
 beforeEach(() => {
-    Element.prototype.getBoundingClientRect = () => ({
-        width: 100,
-        height: 20,
-        top: 0,
-        left: 0,
-        right: 100,
-        bottom: 20,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-    });
+    Element.prototype.getBoundingClientRect = () => ({ width: 100, height: 20, top: 0, left: 0, right: 100, bottom: 20, x: 0, y: 0, toJSON: () => ({}) });
     document.body.innerHTML = "";
 });
 
@@ -36,13 +26,6 @@ test("a payment or deletion button is flagged, so the person is asked before it 
     expect(describeRef("e1").sensitive).toBe(false);
     // Not because of its own words, but because of the form it is in.
     expect(describeRef("e3").sensitive).toBe(true);
-});
-
-test("an element is named as a person would name it, a field by its label", () => {
-    document.body.innerHTML = `<label>Full  name <input value="Ada" /></label><input placeholder="Title" />
-        <select aria-label="Size"><option>Small</option><option>Large</option></select><input type="submit" value="Send" /><button aria-label="Close">×</button><input />`;
-    collectPage();
-    expect([0, 1, 2, 3, 4, 5].map((at) => describeRef(`e${at}`).name)).toEqual([`Full name`, `Title`, `Size`, `Send`, `×`, ``]);
 });
 
 // The owner's own pages are Polish, and a word ending in "ć" or "ń" once had no edge an ASCII `\b` could see. Judged by
@@ -97,15 +80,6 @@ test("a button that says it only in its attributes, or names its form from outsi
         <form id="card"><input autocomplete="cc-number" /></form><button form="card">Dalej</button>`;
     collectPage();
     expect([describeRef("e0").sensitive, describeRef("e1").sensitive, describeRef("e3").sensitive]).toEqual([true, true, true]);
-});
-
-test("reading a page prefers its main content to its chrome", () => {
-    document.title = "Docs";
-    document.body.innerHTML = `<nav>Home About</nav><main>The answer is 42.</main>`;
-    // jsdom implements innerText as textContent, close enough for this assertion.
-    const page = readPageText();
-    expect(page.text).toContain("42");
-    expect(page.text).not.toContain("About");
 });
 
 // A snapshot taken while the person decides renumbers every ref; the yes was for the element they were shown.

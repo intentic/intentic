@@ -16,7 +16,7 @@ export const MARKER_HEIGHT = MARKER.block * MARKER.rows;
 const FRAME_BITS = 16;
 const MS_BITS = 24;
 const CHECK_BITS = 8;
-export const MARKER_BITS = FRAME_BITS + MS_BITS + CHECK_BITS;
+const MARKER_BITS = FRAME_BITS + MS_BITS + CHECK_BITS;
 
 // The 24-bit millisecond clock the marker carries: the low bits of the epoch, which every process on one machine reads
 // alike. It wraps every 4.7 hours, so a latency is read modulo it (latencyMs).
@@ -33,7 +33,7 @@ export interface MarkerValue {
 export const markerClock = (epochMs: number): number => Math.floor(epochMs) % MS_MODULUS;
 
 // CRC-8/SMBUS: polynomial 0x07, no reflection, zero start.
-export const crc8 = (bytes: Iterable<number>): number => {
+const crc8 = (bytes: Iterable<number>): number => {
     let crc = 0;
     for (const byte of bytes) {
         crc ^= byte & 0xff;
@@ -45,13 +45,13 @@ export const crc8 = (bytes: Iterable<number>): number => {
 };
 
 // The check byte: CRC-8 over the five value bytes. A torn read flips some blocks and not others, which this sees.
-export const markerCheck = (frame: number, ms: number): number => crc8([frame >> 8, frame & 0xff, ms >> 16, (ms >> 8) & 0xff, ms & 0xff]);
+const markerCheck = (frame: number, ms: number): number => crc8([frame >> 8, frame & 0xff, ms >> 16, (ms >> 8) & 0xff, ms & 0xff]);
 
 const bitsOf = (value: number, count: number): boolean[] => Array.from({ length: count }, (_, index) => ((value >> (count - 1 - index)) & 1) === 1);
 
 // The marker's blocks in reading order (row by row, left to right), white for a set bit: frame, ms, check, each most
 // significant bit first.
-export const markerBits = (value: MarkerValue): boolean[] => {
+const markerBits = (value: MarkerValue): boolean[] => {
     const frame = ((value.frame % FRAME_MODULUS) + FRAME_MODULUS) % FRAME_MODULUS;
     const ms = ((value.ms % MS_MODULUS) + MS_MODULUS) % MS_MODULUS;
     return [...bitsOf(frame, FRAME_BITS), ...bitsOf(ms, MS_BITS), ...bitsOf(markerCheck(frame, ms), CHECK_BITS)];

@@ -87,7 +87,7 @@ const runOne = async (context: {
     readonly chromiumPid: number | undefined;
 }): Promise<RunResult> => {
     const { options, workload, link, castd } = context;
-    const relay = await startRelay({ path: castd.path }, link, { queueMs: options.queueMs });
+    const relay = await startRelay(castd.path, link, options.queueMs);
     const viewer = await openViewer(context.viewer, context.origin);
     try {
         const config: DecoderConfig = { url: castd.url(relay.port), peer: options.peer === true };
@@ -128,9 +128,9 @@ const runOne = async (context: {
             workload,
             link: link.name,
             seconds: round1(seconds),
-            encoderCores: castd.pids !== undefined ? coresOf(0, encoderTicks, seconds) : null,
-            xvfbCores: coresOf(0, xvfbTicks, seconds),
-            chromiumCores: context.chromiumPid === undefined ? null : coresOf(0, browserTicks, seconds),
+            encoderCores: castd.pids !== undefined ? coresOf(encoderTicks, seconds) : null,
+            xvfbCores: coresOf(xvfbTicks, seconds),
+            chromiumCores: context.chromiumPid === undefined ? null : coresOf(browserTicks, seconds),
             carrier: log.carrier,
             ...analyze(log, { from, to }, { moving: MOVING.has(workload), firstSeen }),
         };

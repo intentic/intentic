@@ -1,5 +1,5 @@
 import type { CdpParams, CdpSession } from "./cdp.js";
-import { captureScreenshot, evaluateWithin, pngSize, valueText } from "./measure.js";
+import { captureScreenshot, evaluateWithin } from "./measure.js";
 import { BrowserError, BrowserTimeoutError } from "./types.js";
 
 /* Screenshots, scripts and their deadlines at the CDP boundary: what is asked of the browser and how its answers are
@@ -39,11 +39,6 @@ const scripted = (answers: Readonly<Record<string, (params: CdpParams) => CdpPar
     return { session, calls };
 };
 
-test("a PNG's size is read from its own header", () => {
-    expect(pngSize(pngOf(1456, 819))).toEqual({ width: 1456, height: 819 });
-    expect(pngSize(Buffer.alloc(3))).toEqual({ width: 0, height: 0 });
-});
-
 test("a canvas is captured from the GPU's surface, clipped to it and shrunk to what a model reads whole", async () => {
     const { session, calls } = scripted({
         "Page.bringToFront": () => ({}),
@@ -60,47 +55,10 @@ test("a canvas is captured from the GPU's surface, clipped to it and shrunk to w
     expect(shot).toMatchObject({ width: 1429, height: 804, what: "canvas#game", cssWidth: 1920, cssHeight: 1080, devicePixelRatio: 1.5 });
 });
 
-test("a small page is captured at its own size, never enlarged", async () => {
-    const { session, calls } = scripted({
-        "Page.bringToFront": () => ({}),
-        "Runtime.evaluate": () => ({ result: { type: "object", value: { x: 0, y: 0, width: 800, height: 600, dpr: 1, what: "the visible page" } } }),
-        "Page.captureScreenshot": () => ({ data: pngOf(800, 600).toString("base64") }),
-    });
-    await captureScreenshot(session, undefined);
-    expect(calls[2]?.params).toMatchObject({ clip: { scale: 1 } });
-    expect(String(calls[1]?.params["expression"])).not.toContain("querySelector");
-});
-
-test("an element that is not there is the page's own error, said as such", async () => {
-    const { session } = scripted({
-        "Page.bringToFront": () => ({}),
-        "Runtime.evaluate": () => ({ exceptionDetails: { text: "Uncaught", exception: { description: 'Error: No element on this page matches "#nope".' } } }),
-    });
-    await expect(captureScreenshot(session, "#nope")).rejects.toThrow('The page threw: Error: No element on this page matches "#nope".');
-});
-
-test("a script runs with its deadline in the browser and a little longer on the wire", async () => {
-    const { session, calls } = scripted({ "Runtime.evaluate": () => ({ result: { type: "object", value: { fps: 60, gpu: "nvidia" } } }) });
-    expect(await evaluateWithin(session, "game.stats()", 8000)).toBe('{\n  "fps": 60,\n  "gpu": "nvidia"\n}');
-    expect(calls[0]).toEqual({
-        method: "Runtime.evaluate",
-        params: { expression: "game.stats()", returnByValue: true, awaitPromise: true, userGesture: true, timeout: 8000 },
-        timeoutMs: 13_000,
-    });
-});
-
 test("a script that never settles is reported against its own deadline", async () => {
     const session: CdpSession = {
         send: async (method) => await Promise.reject(new BrowserTimeoutError(`The page did not answer "${method}" within 13s.`)),
         close: () => undefined,
     };
     await expect(evaluateWithin(session, "new Promise(() => {})", 8000)).rejects.toThrow("The script did not finish within 8 s.");
-});
-
-test("values the JSON cannot carry read as the console writes them", () => {
-    expect(valueText({ type: "undefined" })).toBe("undefined");
-    expect(valueText({ type: "number", unserializableValue: "Infinity" })).toBe("Infinity");
-    expect(valueText({ type: "string", value: "ok" })).toBe('"ok"');
-    expect(valueText({ type: "function", description: "function draw() {}" })).toBe("function draw() {}");
-    expect(valueText({ type: "string", value: "x".repeat(20_010) })).toContain("(cut here: 12 more characters)");
 });

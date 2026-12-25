@@ -11,7 +11,7 @@ import { errorMessage } from "@intentic/base/errors";
 
 const run = promisify(execFile);
 
-export interface Certificate {
+interface Certificate {
     readonly dir: string;
     readonly keyPath: string;
     readonly certPath: string;

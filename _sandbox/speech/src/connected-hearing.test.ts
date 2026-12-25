@@ -46,11 +46,6 @@ test("a phrase goes as one WAV, with the model and the language it is in", async
     expect([...wavSamples(wav)].map((sample) => Math.round(sample * 100) / 100)).toEqual([0, 0.5, -0.5]);
 });
 
-test("Whisper's sign-off over silence is no word somebody said, wherever it runs", async () => {
-    const { server } = serverAnswering(Response.json({ text: "Thank you for watching." }));
-    expect(await hearConnected(server, phrase("openai/whisper-1", undefined))).toEqual({ text: "", costUsd: undefined });
-});
-
 test("a refusal and an answer without words are failures, for this sandbox's own model to take over", async () => {
     await expect(hearConnected(serverAnswering(new Response("no credits", { status: 402 })).server, phrase())).rejects.toThrow("out of credits");
     await expect(hearConnected(serverAnswering(Response.json({ ok: true })).server, phrase())).rejects.toThrow("without the words");

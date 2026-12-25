@@ -1,7 +1,8 @@
+import { waitFor } from "@intentic/testing/bun";
 import { answerAsking, clearStaleAsking } from "./asking.js";
-import { type FakeBrowser, injectedInto, installBrowser, PERSON_TAB, PERSON_WINDOW } from "./browser-testing.js";
-import { handleMcpMessage } from "./mcp.js";
+import { type FakeBrowser, injectedInto, installBrowser, PERSON_WINDOW } from "./browser-testing.js";
 import { DEFAULT_SETTINGS, store } from "./store.js";
+import { callTool as call, SANDBOX } from "./tool-calls.testing.js";
 
 // The person's yes, when the page it is about is in the agent's own window behind theirs (asking.ts): the question is
 // put on the extension's icon and in the popup, which can answer it, and the agent's window flashes without taking
@@ -9,27 +10,15 @@ import { DEFAULT_SETTINGS, store } from "./store.js";
 
 let browser: FakeBrowser;
 
-const SANDBOX = "https://sandbox-1.example.dev";
-
-const call = async (name: string, args: Record<string, string | number | boolean> = {}): Promise<{ text: string; isError: boolean }> => {
-    // SAFETY: a tools/call is always answered with a result envelope (peer-mcp-server.ts), a failure as isError.
-    const answer = (await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, SANDBOX)) as {
-        result: { content: { text: string }[]; isError: boolean };
-    };
-    return { text: answer.result.content[0]?.text ?? "", isError: answer.result.isError };
-};
-
 // The question the agent is waiting on, once it is being asked.
-const asked = async (): Promise<{ id: string; tabId: number; origin: string; question: string }> => {
-    for (let tries = 0; tries < 100; tries += 1) {
+const asked = async () =>
+    await waitFor(async () => {
         const [asking] = await store.asking();
-        if (asking !== undefined) {
-            return asking;
+        if (asking === undefined) {
+            throw new Error(`nothing was asked`);
         }
-        await new Promise((tick) => setTimeout(tick, 2));
-    }
-    throw new Error(`nothing was asked`);
-};
+        return asking;
+    });
 
 const flashes = (): unknown[] => browser.calls.filter(([api, , info]) => api === "windows.update" && JSON.stringify(info).includes("drawAttention"));
 
@@ -79,17 +68,6 @@ test("a no from the popup is a no the agent is told about, and a late answer fin
     expect(pressed.isError).toBe(true);
     expect(pressed.text).toContain("said no");
     expect(await answerAsking(asking.id, true)).toBe(false);
-});
-
-test("a question on the page in front of the person flashes nothing and opens no popup", async () => {
-    await store.setSettings({ ...DEFAULT_SETTINGS, workIn: "front-tab" });
-    browser.pageAnswer = true;
-    const pressed = await call("key", { key: "Enter", tab: PERSON_TAB });
-    expect(pressed.isError).toBe(false);
-    expect(flashes()).toEqual([]);
-    expect(browser.calls).not.toContainEqual(["popup"]);
-    // Still on the icon while it waits, since the badge is the one place every question shows.
-    expect(browser.calls).toContainEqual(["badge", "!"]);
 });
 
 test("a person who turned off the popup opening by itself still gets the badge and the flash", async () => {

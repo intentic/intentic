@@ -13,23 +13,18 @@ import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcrip
 // Drops terminal/browser facts, init, usage/rate-limit, and commands (no ACP slot); cards, errors and the session fact
 // are handled in bridge.ts.
 
-// Container root every path in an ACP message is expressed against; named once in @intentic/constants.
-const SANDBOX_ROOT = WORKSPACE_ROOT;
-
 export const editorPath = (path: string, cwd: string): string => {
     if (isAbsolute(path)) {
-        if (path === SANDBOX_ROOT) {
+        if (path === WORKSPACE_ROOT) {
             return cwd;
         }
-        return path.startsWith(`${SANDBOX_ROOT}/`) ? join(cwd, path.slice(SANDBOX_ROOT.length + 1)) : path;
+        return path.startsWith(`${WORKSPACE_ROOT}/`) ? join(cwd, path.slice(WORKSPACE_ROOT.length + 1)) : path;
     }
     return join(cwd, path);
 };
 
-const mapLocations = (locations: readonly ToolCallLocation[] | undefined, cwd: string): AcpToolCallLocation[] | undefined =>
-    locations === undefined
-        ? undefined
-        : locations.map((location) => ({ path: editorPath(location.path, cwd), ...(location.line !== undefined ? { line: location.line } : {}) }));
+const mapLocations = (locations: readonly ToolCallLocation[], cwd: string): AcpToolCallLocation[] =>
+    locations.map((location) => ({ path: editorPath(location.path, cwd), ...(location.line === undefined ? {} : { line: location.line }) }));
 
 const mapContentEntry = (entry: ToolCallContent, cwd: string): AcpToolCallContent => {
     if (entry.type === "text") {
@@ -49,33 +44,16 @@ const mapContentEntry = (entry: ToolCallContent, cwd: string): AcpToolCallConten
     };
 };
 
-const mapContent = (content: readonly ToolCallContent[] | undefined, cwd: string): AcpToolCallContent[] | undefined =>
-    content === undefined ? undefined : content.map((entry) => mapContentEntry(entry, cwd));
-
-const toolCall = (tool: TranscriptTool, cwd: string): SessionUpdate => {
-    const locations = mapLocations(tool.locations, cwd);
-    const content = mapContent(tool.content, cwd);
-    return {
-        sessionUpdate: "tool_call",
+const toolCall = (tool: TranscriptTool, cwd: string, first: boolean): SessionUpdate => {
+    const shared = {
         toolCallId: tool.id,
-        title: tool.target !== undefined ? `${tool.name}: ${tool.target}` : tool.name,
-        kind: tool.category,
-        status: tool.status === "interrupted" ? "failed" : tool.status,
-        ...(locations !== undefined ? { locations } : {}),
-        ...(content !== undefined ? { content } : {}),
+        status: tool.status === "interrupted" ? ("failed" as const) : tool.status,
+        ...(tool.locations === undefined ? {} : { locations: mapLocations(tool.locations, cwd) }),
+        ...(tool.content === undefined ? {} : { content: tool.content.map((entry) => mapContentEntry(entry, cwd)) }),
     };
-};
-
-const toolCallUpdate = (tool: TranscriptTool, cwd: string): SessionUpdate => {
-    const locations = mapLocations(tool.locations, cwd);
-    const content = mapContent(tool.content, cwd);
-    return {
-        sessionUpdate: "tool_call_update",
-        toolCallId: tool.id,
-        status: tool.status === "interrupted" ? "failed" : tool.status,
-        ...(locations !== undefined ? { locations } : {}),
-        ...(content !== undefined ? { content } : {}),
-    };
+    return first
+        ? { sessionUpdate: "tool_call", title: tool.target === undefined ? tool.name : `${tool.name}: ${tool.target}`, kind: tool.category, ...shared }
+        : { sessionUpdate: "tool_call_update", ...shared };
 };
 
 /** One session's translator: attach frames in, ACP updates out, tracking which tool calls it has announced. */
@@ -95,12 +73,11 @@ export const createTranslator = (cwd: string): ((frame: AttachFrame) => SessionU
             case "thinking":
                 return [{ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: patch.text } }];
             // One card per patch: a helper's nested calls arrive as patches of their own, never inside their parent's.
-            case "tool":
-                if (announced.has(patch.tool.id)) {
-                    return [toolCallUpdate(patch.tool, cwd)];
-                }
+            case "tool": {
+                const first = !announced.has(patch.tool.id);
                 announced.add(patch.tool.id);
-                return [toolCall(patch.tool, cwd)];
+                return [toolCall(patch.tool, cwd, first)];
+            }
             // A helper's reasoning has no place in ACP's updates, which carry only the session's own thought.
             case "toolThinking":
                 return [];

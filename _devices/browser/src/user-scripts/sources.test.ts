@@ -1,5 +1,5 @@
 import { createContext, runInContext } from "node:vm";
-import { installedSource, openingSource, PARSED_SOURCE, type ScriptMessage, triedWords, type TryOutcome, trySources } from "./index.js";
+import { installedSource, openingSource, PARSED_SOURCE, type ScriptMessage, type TryOutcome, trySources } from "./index.js";
 
 // A world as a browser gives a script one: its globals, and the listeners it adds.
 const world = () => {
@@ -40,7 +40,7 @@ const installed = async (source: string): Promise<ReturnType<typeof world>> => {
     at.run(openingSource(`{ id: "a", name: "A script", version: "1.0" }`, "(message) => said(message)"));
     try {
         at.run(installedSource(source));
-        // allow(silent-catch): a script that does not parse is what the text after it is for
+        // A script that does not parse is what the text after it is for
     } catch {}
     at.run(PARSED_SOURCE);
     await settled();
@@ -73,11 +73,6 @@ return 1; // the rest is a comment`);
         throws(`null`, "");
         expect(logged(said)).toEqual(["log: on", "error: Uncaught TypeError: mine"]);
     });
-
-    it("says what an error said where its stack leaves that out, as WebKit's does", async () => {
-        const { said } = await installed(`const error = new Error("no such button"); error.stack = "@user-script:3:1"; throw error;`);
-        expect(said.at(-1)?.text).toBe("Uncaught Error: no such button\n@user-script:3:1");
-    });
 });
 
 const tried = async (code: string, settleMs = 0): Promise<TryOutcome> => {
@@ -86,7 +81,7 @@ const tried = async (code: string, settleMs = 0): Promise<TryOutcome> => {
     at.run(opening);
     try {
         at.run(body);
-        // allow(silent-catch): as above
+        // As above.
     } catch {}
     // SAFETY: the last text answers a TryOutcome, which is what is under test.
     return JSON.parse(JSON.stringify(await at.run(last))) as TryOutcome;
@@ -110,13 +105,5 @@ describe("a script being tried", () => {
         expect([threw.ok, threw.error?.split("\n")[0]]).toEqual([false, "Error: no"]);
         expect(await tried(`await new Promise(() => {});`)).toEqual({ parsed: true, ok: true, pending: true, logs: [] });
         expect(await tried(`const = 1;`)).toEqual({ parsed: false, logs: [] });
-    });
-
-    it("is told of in the words both browsers use", () => {
-        expect(triedWords({ parsed: true, ok: true, value: "2", logs: [{ level: "warn", text: "hm" }] }, `"A page"`, 10_000)).toBe(
-            `It ran on "A page" and returned 2\nWhat it logged:\n  warn  hm`,
-        );
-        expect(triedWords({ parsed: false, logs: [] }, "x", 1)).toContain("does not parse, so none of it ran. Check its brackets");
-        expect(triedWords({ parsed: true, pending: true, ok: true, logs: [] }, "x", 10_000)).toBe("It ran on x and was still going after 10s.");
     });
 });

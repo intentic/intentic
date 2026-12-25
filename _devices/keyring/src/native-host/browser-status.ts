@@ -16,10 +16,10 @@ import { keyringPaths } from "../address.js";
 const BROWSER_STATUS_FILE = "browsers.json";
 
 /** How the extension in one browser stands: saving, present but lacking all-sites access or the switch, or turned off by the person. */
-export const BrowserExtensionStateSchema = z.enum(["capturing", "needs-permission", "off"]);
+const BrowserExtensionStateSchema = z.enum(["capturing", "needs-permission", "off"]);
 export type BrowserExtensionState = z.infer<typeof BrowserExtensionStateSchema>;
 
-export const BrowserStatusSchema = z
+const BrowserStatusSchema = z
     .object({
         name: z.string().min(1).max(100),
         extension: BrowserExtensionStateSchema,

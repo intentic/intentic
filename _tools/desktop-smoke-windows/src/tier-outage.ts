@@ -37,7 +37,7 @@ import {
 } from "./outage.js";
 import { appWindows, findInstalledApp } from "./probe.js";
 
-export interface OutageTierOptions {
+interface OutageTierOptions {
     /** A built editor (`_editor/web/dist`) to serve for the API-only scenario; without one that scenario is skipped. */
     readonly editorDist: string | undefined;
 }

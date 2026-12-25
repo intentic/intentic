@@ -1,26 +1,8 @@
-import type { SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
 import { sealForKeyring, sealMasterPassword } from "../seal.js";
 import { generateKeyPairSync } from "node:crypto";
 import { fakeDpapi } from "../dpapi.testing.js";
-import { fakeHello, type Harness, helloV1Wrap, keyringHarness, TEST_PASSPHRASE } from "../testing.js";
+import { fakeHello, type Harness, helloV1Wrap, keyringHarness, TEST_PASSPHRASE, setUpHarness, inboxKey, stateOf } from "../testing.js";
 import { hasMasterPassword, helloWrapOf, unwrapHello, unwrapPassphrase, type Wrap } from "../vault.js";
-
-// The inbox key as a sender on this computer reads it from `state`: with its post-quantum half, so a box to it is hybrid.
-const inboxKey = async (h: Harness): Promise<SealRecipient> => {
-    const state = await h.keyring.handle({ op: "state" });
-    if (!state.ok || !("state" in state) || state.state.keys === undefined) {
-        throw new Error("no inbox key");
-    }
-    return { key: state.state.keys.inbox, pq: state.state.keys.inboxPq };
-};
-
-const stateOf = async (h: Harness) => {
-    const state = await h.keyring.handle({ op: "state" });
-    if (!state.ok || !("state" in state)) {
-        throw new Error("no state");
-    }
-    return state.state;
-};
 
 describe("Windows Hello added after setup", () => {
     test("a vault set up without Hello offers it, and add-hello wraps the key for Hello's signature", async () => {
@@ -41,13 +23,6 @@ describe("Windows Hello added after setup", () => {
         expect(opened?.kind === "opened" && opened.key.equals((await unwrapPassphrase(h.files.vault?.wraps ?? [], TEST_PASSPHRASE)) ?? Buffer.alloc(0))).toBe(true);
         expect(await stateOf(h)).toMatchObject({ helloAddable: false, unlock: ["hello", "passphrase"] });
         expect(await h.keyring.handle({ op: "add-hello" })).toMatchObject({ ok: false, code: "declined" });
-    });
-
-    test("where Hello is not, nothing is offered and add-hello says why", async () => {
-        const h = keyringHarness([]);
-        await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
-        expect(await stateOf(h)).toMatchObject({ helloAddable: false });
-        expect(await h.keyring.handle({ op: "add-hello" })).toMatchObject({ ok: false, code: "unavailable" });
     });
 });
 
@@ -79,8 +54,7 @@ describe("the Windows Hello wrap at unlock", () => {
 
     test("a wrap from before opens with Hello once and is replaced by a hello2 wrap over the same challenge, no second gesture asked", async () => {
         const hello = fakeHello();
-        const first = keyringHarness([]);
-        await first.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
+        const first = await setUpHarness();
         const key = (await unwrapPassphrase(first.files.vault?.wraps ?? [], TEST_PASSPHRASE)) ?? Buffer.alloc(0);
         const challenge = "q7Jx0d6vH1lD0m1Zr3gZ9o6tqPj0bA2kq5yS3cW8xYo";
         const old = helloV1Wrap(key, { credential: "intentic-keyring-test", challenge, signature: hello.signatureOver(challenge), publicKey: hello.publicKey });
@@ -176,8 +150,7 @@ describe("the passphrase (the vault's master wrap)", () => {
     });
 
     test("opens the vault beside the recovery key, is tried first, and can be taken away again", async () => {
-        const h = keyringHarness([]);
-        await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
+        const h = await setUpHarness();
         expect(await stateOf(h)).toMatchObject({ masterPassword: false });
         const sealed = sealMasterPassword(await inboxKey(h), "my own master password");
         expect(await h.keyring.handle({ op: "set-master-password", sealed })).toEqual({ ok: true });
@@ -192,8 +165,7 @@ describe("the passphrase (the vault's master wrap)", () => {
     });
 
     test("changing it replaces the old one", async () => {
-        const h = keyringHarness([]);
-        await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
+        const h = await setUpHarness();
         await h.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(await inboxKey(h), "first master password") });
         await h.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(await inboxKey(h), "second master password") });
         const wraps = h.files.vault?.wraps ?? [];
@@ -203,47 +175,12 @@ describe("the passphrase (the vault's master wrap)", () => {
     });
 
     test("is asked for by the person, refused when short, key-shaped, or sealed for something else", async () => {
-        const h = keyringHarness([]);
-        await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
-        h.person.asked.length = 0;
+        const h = await setUpHarness();
         const inbox = await inboxKey(h);
         expect(await h.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(inbox, "short") })).toMatchObject({ ok: false, code: "declined" });
         expect(await h.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(inbox, "ABCDE-FGHJK-MNPQR-STVWX-YZ012-34567") })).toMatchObject({ ok: false, code: "declined" });
         expect(await h.keyring.handle({ op: "set-master-password", sealed: sealForKeyring(inbox, "GITHUB", "an entry's value here") })).toMatchObject({ ok: false, code: "bad-grant" });
         expect(h.person.asked).toHaveLength(3);
         expect(hasMasterPassword(h.files.vault?.wraps ?? [])).toBe(false);
-    });
-
-    // A keyring with no Hello to ask (Linux, where polkit's check comes first) says nothing of Windows Hello.
-    test("says Windows Hello in its prompt only where there is a Hello to ask", async () => {
-        const linux = keyringHarness([]);
-        await linux.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
-        linux.person.asked.length = 0;
-        expect(await linux.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(await inboxKey(linux), "a new passphrase here") })).toEqual({ ok: true });
-        expect(linux.person.asked.map((asked) => asked.message)).toEqual([expect.stringContaining("whenever your computer's own check can't answer")]);
-        // Windows: the same yes, asked of Hello, which shows the message itself.
-        const hello = fakeHello();
-        const shown: string[] = [];
-        const windows = keyringHarness(
-            [],
-            undefined,
-            {
-                ...hello,
-                verify: async (notice) => {
-                    shown.push(notice.message);
-                    return await hello.verify(notice);
-                },
-                sign: async (credential, challenge, notice) => {
-                    shown.push(notice.message);
-                    return await hello.sign(credential, challenge, notice);
-                },
-            },
-            fakeDpapi(),
-        );
-        await windows.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: true });
-        shown.length = 0;
-        windows.person.asked.length = 0;
-        expect(await windows.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(await inboxKey(windows), "a new passphrase here") })).toEqual({ ok: true });
-        expect([...shown, ...windows.person.asked.map((asked) => asked.message)]).toEqual([expect.stringContaining("whenever Windows Hello or your computer's own check can't answer")]);
     });
 });

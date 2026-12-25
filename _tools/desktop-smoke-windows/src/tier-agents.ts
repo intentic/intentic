@@ -13,7 +13,7 @@ import { assistantReplied, controlTokenSeedScript, controlTokenStore, sameStore 
 import { containersPublishing, publishedHostPort } from "./probe.js";
 import { run } from "./run.js";
 
-export interface AgentsTierOptions {
+interface AgentsTierOptions {
     /** Container tier 2 brought up. */
     readonly container: string;
     /** Docker volume with an already-connected AI account; absent, the turn stands down naming it. */

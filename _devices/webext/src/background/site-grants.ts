@@ -1,3 +1,4 @@
+import { serialLock } from "@intentic/base/async";
 import type { WebExtGrant } from "@intentic/sandbox-contract/webext";
 import { siteOf } from "./policy.js";
 import { store } from "./store.js";
@@ -17,12 +18,7 @@ export const owner = async (detail: string): Promise<void> => await store.append
 
 // One at a time: the pick and Chrome's grant can arrive together, and the pick is spent by whichever files it first.
 // A step that failed still lets the next one run (`work` is both handlers), and its error reaches its own caller.
-let queue: Promise<unknown> = Promise.resolve();
-const serial = async <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next;
-    return await next;
-};
+const serial = serialLock();
 
 // The site is Chrome's now: the mode goes on file, and the agent's request for it (if that was the one) is answered.
 const file = async (origin: string, mode: WebExtGrant["mode"]): Promise<void> => {

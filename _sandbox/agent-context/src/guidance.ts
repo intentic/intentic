@@ -13,10 +13,3 @@ export const CONTEXT_REUSE_GUIDANCE =
     "already ran. Re-reading either to check it costs a round trip and tells you nothing you do not have. Read a " +
     "path a second time only when you have reason to think it CHANGED: something you wrote, something a command " +
     "you ran wrote. An Edit's result already states what the file became, so it never needs confirming by re-Read.";
-
-// The sandbox says this with its own wait and watch tools; this is the rule in the tools every session has.
-export const BACKGROUND_WAIT_GUIDANCE =
-    "Never idle in the shell. A command that will outlive a few seconds takes `run_in_background: true`, and you " +
-    "collect its output when it finishes rather than polling it. `sleep N` in a Bash command is not a way to wait: it " +
-    "bills the wait to the turn and costs a model round trip per poll, and a sleep sized to land just under the tool " +
-    "timeout is the most expensive way to do nothing.";

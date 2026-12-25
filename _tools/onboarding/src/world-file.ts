@@ -16,12 +16,8 @@ export interface WorldFile {
     /** Set when the tier did not run; every spec skips with this sentence as its reason. */
     readonly standDown?: string;
     readonly apiUrl?: string;
-    /** The api as a container elsewhere on this machine reaches it, what the compose bootstrap curls. */
-    readonly apiHostUrl?: string;
     readonly webUrl?: string;
     readonly databaseUrl?: string;
-    readonly apiInternalUrl?: string;
-    readonly betterAuthSecret?: string;
 }
 
 export const writeWorldFile = (world: WorldFile): void => {

@@ -103,6 +103,19 @@ const watchFolders = (root: string, add: (path: string | undefined) => void, log
     const watchers = new Map<string, FSWatcher>();
     let closed = false;
     let capped = false;
+    // A folder gone or replaced takes its watch and every one below it along: a watch left on it would stand for the
+    // folder made again under its name, whose changes it never hears.
+    const drop = (rel: string): void => {
+        if (!watchers.has(rel)) {
+            return;
+        }
+        for (const [held, watcher] of watchers) {
+            if (held === rel || held.startsWith(`${rel}/`)) {
+                watcher.close();
+                watchers.delete(held);
+            }
+        }
+    };
     const watchDir = async (rel: string, scope: IgnoreScope): Promise<void> => {
         if (closed || watchers.has(rel)) {
             return;
@@ -118,14 +131,17 @@ const watchFolders = (root: string, add: (path: string | undefined) => void, log
         // allow(silent-catch): a folder whose .gitignore cannot be read has unknown rules, and the explorer lists nothing
         // under it (walk.ts), so there is nothing it shows to watch.
         const own = await scope.descend(abs, rel).catch(() => undefined);
-        if (own === undefined || closed) {
+        if (own === undefined || closed || watchers.has(rel)) {
             return;
         }
         let watcher: FSWatcher;
         try {
-            watcher = watch(abs, (_event, name) => {
+            watcher = watch(abs, (event, name) => {
                 const path = name === null ? undefined : rel === `` ? String(name) : `${rel}/${String(name)}`;
                 add(path);
+                if (path !== undefined && event === `rename`) {
+                    drop(path);
+                }
                 // A folder that just appeared is watched too, unless the rules say nobody opens it.
                 if (path !== undefined && !own.isIgnored(String(name), path, true) && !isLockedWorkspacePath(path)) {
                     void readdir(join(root, path)).then(

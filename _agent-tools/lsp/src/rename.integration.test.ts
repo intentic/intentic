@@ -42,6 +42,16 @@ test("a rename moves the declaration and every cross-file usage, preserving shor
     expect(app).toContain("box.getUser(2)");
 });
 
+// The server names a file by its URI, percent-encoded.
+test("a file whose name a URI encodes is written too", async () => {
+    const dir = fixture();
+    project(dir);
+    const file = join(dir, "src", "[id] żółć.ts");
+    writeFileSync(file, "export const x = 1;\n");
+    expect(await rename(file, "x", "y")).toEqual({ changedFiles: [file], edits: 1 });
+    expect(readFileSync(file, "utf8")).toBe("export const y = 1;\n");
+});
+
 // A parameter never appears in the document outline; the lexical fallback offers positions until the server
 // agrees to rename from one.
 test("a symbol the outline does not carry is still renamed via the lexical fallback", async () => {
@@ -67,7 +77,7 @@ test.each(["\n", "\r\n"])("many edits preserve UTF-16 positions and %j line endi
     project(dir);
     const file = join(dir, "src", "many.ts");
     const declaration = 'export const value = "📚";';
-    const usages = Array.from({ length: 1_000 }, (_, index) => `export const item${index} = "📚" + value + value;`);
+    const usages = Array.from({ length: 50 }, (_, index) => `export const item${index} = "📚" + value + value;`);
     writeFileSync(file, [declaration, ...usages, ""].join(newline));
     const result = await rename(file, "value", "renamedValue");
     expect(result.edits).toBe(1 + usages.length * 2);

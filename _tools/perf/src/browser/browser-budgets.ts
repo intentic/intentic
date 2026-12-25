@@ -29,14 +29,6 @@ export const BROWSER_BUDGETS: readonly Budget[] = [
         value: (measured) => measured["chat-typing"]!["vue.renders"]! / TYPED.length,
         max: 6,
     },
-];
-
-/**
- * Budgets on scenarios the record workflow (perf-record.yml) has not recorded yet. Judged on every run like the rest,
- * so a regression fails CI from the day the scenario lands; moved into BROWSER_BUDGETS by the change that commits the
- * scenario's first recording, which budgets.test.ts holds them to from then on, headroom and all.
- */
-export const UNRECORDED_BROWSER_BUDGETS: readonly Budget[] = [
     {
         name: "chat-edge-drag: elements restyled per frame of the drag",
         // Measured at 1,092 over 24 frames (45 each; Chromium 156, 2026-11-19), most of it the release, where the board

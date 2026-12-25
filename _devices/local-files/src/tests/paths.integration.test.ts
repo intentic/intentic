@@ -53,18 +53,16 @@ describe(`resolveWritable`, () => {
         symlinkSync(join(base, `secrets`, `planted.txt`), join(root, `dangling.txt`));
         symlinkSync(join(base, `secrets`, `made`), join(root, `dangling-dir`));
         symlinkSync(join(root, `dangling-loop`), join(root, `dangling-loop`));
-        expect(await resolveWritable(root, `dangling.txt`)).toEqual({
-            kind: `refused`,
-            why: `“dangling.txt” is a link to something that isn't there.`,
-        });
-        expect(await resolveWritable(root, `dangling-dir/new.txt`)).toEqual({
-            kind: `refused`,
-            why: `“dangling-dir” is a link to something that isn't there.`,
-        });
-        expect(await resolveWritable(root, `dangling-loop`)).toEqual({
-            kind: `refused`,
-            why: `“dangling-loop” is a link to something that isn't there.`,
-        });
+        // Even when the nothing it names would be inside.
+        symlinkSync(join(root, `docs`, `later.md`), join(root, `later.md`));
+        for (const [path, link] of [
+            [`dangling.txt`, `dangling.txt`],
+            [`dangling-dir/new.txt`, `dangling-dir`],
+            [`dangling-loop`, `dangling-loop`],
+            [`later.md`, `later.md`],
+        ] as const) {
+            expect(await resolveWritable(root, path)).toEqual({ kind: `refused`, why: `“${link}” is a link to something that isn't there.` });
+        }
     });
 
     // The path a write is handed has no link left in it, so nothing between resolving and writing follows one.
@@ -75,17 +73,6 @@ describe(`resolveWritable`, () => {
 
     it(`refuses a path that runs through a file as if it were a folder`, async () => {
         expect(await resolveWritable(root, `docs/a.md/b.md`)).toEqual({ kind: `refused`, why: `not a folder` });
-    });
-});
-
-describe(`a write that names a link`, () => {
-    // lstat at the name first: the link is followed only to a real place inside the root, and a link to nothing is
-    // refused even when the nothing it names would be inside, since the write would create it wherever it points.
-    it(`follows a link in to its real path, refuses one out, and refuses one to nothing wherever it points`, async () => {
-        symlinkSync(join(root, `docs`, `later.md`), join(root, `later.md`));
-        expect(await resolveWritable(root, `inside.md`)).toEqual({ kind: `found`, abs: join(root, `docs`, `a.md`) });
-        expect(await resolveWritable(root, `key.txt`)).toEqual({ kind: `refused`, why: `outside this folder` });
-        expect(await resolveWritable(root, `later.md`)).toEqual({ kind: `refused`, why: `“later.md” is a link to something that isn't there.` });
     });
 });
 

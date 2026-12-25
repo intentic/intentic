@@ -2,15 +2,17 @@ import { escapeRegExp } from "@intentic/base/escape";
 
 /* The two things every zip-of-XML deriver needs and no library is worth pulling in for: entity decoding for text pulled out of XML by regex. */
 
+const NAMED: Readonly<Record<string, string>> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+
+// One pass, so an escaped escape is decoded once; a reference to no character (past U+10FFFF) stays as it was written.
 export const decodeEntities = (text: string): string =>
-    text
-        .replaceAll("&lt;", "<")
-        .replaceAll("&gt;", ">")
-        .replaceAll("&quot;", '"')
-        .replaceAll("&apos;", "'")
-        .replaceAll(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-        .replaceAll(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
-        .replaceAll("&amp;", "&");
+    text.replaceAll(/&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g, (written, hex?: string, decimal?: string, name?: string) => {
+        if (name !== undefined) {
+            return NAMED[name] ?? written;
+        }
+        const code = hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
+        return code <= 0x10_ff_ff ? String.fromCodePoint(code) : written;
+    });
 
 /** The value of `name="…"` (or `name='…'`) inside a tag's attribute text, decoded; undefined when absent. */
 export const attributeOf = (attributes: string, name: string): string | undefined => {

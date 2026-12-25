@@ -1,4 +1,3 @@
-import { requires } from "@intentic/testing/requires";
 /* The CLI end to end against a loopback fixture site: fetch, cache, query filtering, crawl with robots and caps, budget clipping. */
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -6,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { captureCli, type CliOutcome } from "@intentic/agent-cli/testing";
+import { requires } from "@intentic/testing/requires";
 import { app } from "./app.js";
 import { chromiumAvailable } from "./lib/browser.js";
 
@@ -46,9 +46,13 @@ beforeAll(async () => {
             req.socket.destroy();
             return;
         }
-        // An answer slower than any deadline a test gives it.
+        // Never answered.
         if (req.url === "/slow") {
-            setTimeout(() => res.end("late"), 3000).unref();
+            return;
+        }
+        if (req.url === "/huge") {
+            res.writeHead(200, { "content-type": "text/plain" });
+            res.end(Buffer.alloc(11 * 1024 * 1024, "word "));
             return;
         }
         // One paragraph on one long line: no line boundary falls inside a budget.
@@ -73,6 +77,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+    server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     delete process.env["WEBQ_HOME"];
     rmSync(home, { recursive: true, force: true });
@@ -111,20 +116,24 @@ describe("webq fetch", () => {
         expect(out).toContain(`continue with Read ${path} from line ${line}, or raise --budget]`);
     });
 
-    it("serves the second fetch from cache", async () => {
-        const { out } = await webq("fetch", `${base}/a`, "--budget", "0");
-        expect(out).toContain("· cache");
+    it("serves the second fetch from cache, unless --fresh", async () => {
+        expect((await webq("fetch", `${base}/a`, "--budget", "0")).out).toContain("· cache");
+        expect((await webq("fetch", `${base}/a`, "--budget", "0", "--fresh")).out).toContain("· network");
     });
 
-    it("bypasses the cache under --fresh", async () => {
-        const { out } = await webq("fetch", `${base}/a`, "--budget", "0", "--fresh");
-        expect(out).toContain("· network");
+    // The static fetch stops at 10 MB: every reading of it says so, the cached one too.
+    it("a page past the byte cap says it is cut short, from the cache as well", async () => {
+        expect((await webq("fetch", `${base}/huge`, "--budget", "0")).out).toContain("this page is cut short");
+        const cached = await webq("fetch", `${base}/huge`, "--budget", "0");
+        expect(cached.out).toContain("· cache");
+        expect(cached.out).toContain("this page is cut short");
     });
 
     it("keeps only query-relevant blocks and says what it kept", async () => {
-        const { out } = await webq("fetch", `${base}/sub/c`, "--query", "backoff policy", "--budget", "200", "--fresh");
-        expect(out).toContain("webhook retry policy with backoff");
-        expect(out).toMatch(/query (kept|matched)/);
+        const { out } = await webq("fetch", `${base}/sub/c`, "--query", "topics agents research", "--budget", "200");
+        expect(out).toContain("query kept 12/13 blocks");
+        expect(out).not.toContain("policy with backoff");
+        expect((await webq("fetch", `${base}/sub/c`, "--query", "backoff", "--budget", "200")).out).toContain("query matched too little (1/13 blocks): kept the whole page");
     });
 
     it("fences non-HTML text content instead of parsing it", async () => {
@@ -156,13 +165,6 @@ describe("webq fetch", () => {
         expect(exitCode).toBe(2);
         expect(err).toBe("webq: error: usage: No flag registered for --max-pages\nwebq: next: webq fetch --help\n");
     });
-
-    it("emits machine-readable output under --json", async () => {
-        const { out } = await webq("fetch", `${base}/a`, "--json");
-        const parsed = JSON.parse(out) as { title: string; path: string; source: string };
-        expect(parsed.title).toBe("Alpha");
-        expect(parsed.path).toContain(home);
-    });
 });
 
 describe("webq crawl", () => {
@@ -180,6 +182,12 @@ describe("webq crawl", () => {
         expect(files).toContain("index.json");
         expect(files.join(" ")).not.toContain("blocked");
         expect(readFileSync(join(outDir, "index.md"), "utf8")).toContain("| Alpha |");
+    });
+
+    it("--include and --exclude take globs, matched anywhere in the URL", async () => {
+        const { out } = await webq("crawl", `${base}/`, "--exclude", "*/sub/*", "--exclude", "*.pdf", "--out", join(home, "crawl-globs"));
+        expect(out).toContain("2 pages");
+        expect(out).toContain("filtered 1");
     });
 
     it("visits query-relevant links first under a tight cap", async () => {

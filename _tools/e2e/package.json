@@ -5,7 +5,6 @@
     "type": "module",
     "scripts": {
         "typecheck": "bun check",
-        "e2e:browser": "playwright test",
         "e2e:mobile": "node --experimental-strip-types mobile/audit.mts",
         "e2e:skeletons": "node --experimental-strip-types skeletons/fidelity.mts",
         "e2e:skeletons:replay": "node --experimental-strip-types skeletons/replay.mts",
@@ -18,10 +17,8 @@
     "devDependencies": {
         "@axe-core/playwright": "catalog:",
         "@intentic/constants": "workspace:*",
-        "@intentic/localhost-https": "workspace:*",
         "@intentic/prisma": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
-        "@intentic/testing": "workspace:*",
         "@intentic/tsconfig": "workspace:*",
         "@playwright/test": "catalog:",
         "@prisma/adapter-pg": "catalog:",

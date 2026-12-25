@@ -10,6 +10,8 @@ import { scanRegistry } from "./scan.js";
 
 /* The scan's entry point, run from a checkout of the registry repo itself. */
 
+const readRegistry = async (path: string) => RegistryFileSchema.parse(JSON.parse(await readFile(path, "utf8")));
+
 const scan = async (): Promise<void> => {
     const token = process.env[`GITHUB_TOKEN`];
     if (token === undefined || token === ``) {
@@ -19,29 +21,26 @@ const scan = async (): Promise<void> => {
     const scannedAt = process.env[`SCANNED_AT`] ?? new Date().toISOString();
     const root = process.env[`REGISTRY_DIR`] ?? process.cwd();
 
-    const file = RegistryFileSchema.parse(JSON.parse(await readFile(join(root, REGISTRY_FILE), "utf8")));
+    const file = await readRegistry(join(root, REGISTRY_FILE));
     const result = await scanRegistry(file, githubReader(token), scannedAt);
 
     await writeScanOutputs(root, file, result);
     process.stdout.write(`${scanSummary(result)}\n`);
 };
 
-const option = (args: readonly string[], name: string): string => {
+const optionalOption = (args: readonly string[], name: string): string | undefined => {
     const at = args.indexOf(name);
     const value = at === -1 ? undefined : args[at + 1];
-    if (value === undefined || value === "") {
+    return value === "" ? undefined : value;
+};
+
+const option = (args: readonly string[], name: string): string => {
+    const value = optionalOption(args, name);
+    if (value === undefined) {
         throw new Error(`${name} is required`);
     }
     return value;
 };
-
-const optionalOption = (args: readonly string[], name: string): string | undefined => {
-    const at = args.indexOf(name);
-    const value = at === -1 ? undefined : args[at + 1];
-    return value === undefined || value === "" ? undefined : value;
-};
-
-const readRegistry = async (path: string) => RegistryFileSchema.parse(JSON.parse(await readFile(path, "utf8")));
 
 const writeActionOutputs = async (targets: readonly unknown[], needsGate: boolean, needsAttestation: boolean, request: string): Promise<void> => {
     const path = process.env["GITHUB_OUTPUT"];

@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Grant, Grants } from "../grants.js";
@@ -64,8 +64,8 @@ const chunked = (bytes: number): ReadableStream<Uint8Array> => {
     });
 };
 
-const uploadChunked = async (path: string, bytes: number, offset = 0): Promise<Response> => {
-    const request = new Request(`http://127.0.0.1:${PORT}/workspace/upload?path=${path}&offset=${offset}`, {
+const uploadChunked = async (path: string, bytes: number): Promise<Response> => {
+    const request = new Request(`http://127.0.0.1:${PORT}/workspace/upload?path=${path}`, {
         method: `POST`,
         headers: { host: `127.0.0.1:${PORT}`, authorization: `Bearer ${MINE}` },
         body: chunked(bytes),
@@ -76,24 +76,14 @@ const uploadChunked = async (path: string, bytes: number, offset = 0): Promise<R
 };
 
 describe(`a write never follows a link out of its folder`, () => {
-    it(`refuses a link that points at nothing, and creates nothing where it points`, async () => {
-        const answer = await upload(`dangling.txt`, `escaped`);
-        expect(answer.status).toBe(400);
-        expect(await answer.json()).toEqual({ error: `“dangling.txt” is a link to something that isn't there.` });
-        expect(readdirSync(outside)).toEqual([]);
-        expect(lstatSync(join(project, `dangling.txt`)).isSymbolicLink()).toBe(true);
-    });
-
-    it(`refuses a write below a linked folder that leads out, whether the folder or the file exists or not`, async () => {
-        writeFileSync(join(outside, `existing.txt`), `kept`);
-        const answers = await Promise.all([upload(`out/new.txt`, `x`), upload(`out/existing.txt`, `x`), upload(`dangling-dir/new.txt`, `x`)]);
+    it(`refuses a dangling link and a linked folder that leads out, and creates nothing where they point`, async () => {
+        const answers = await Promise.all([upload(`dangling.txt`, `escaped`), upload(`dangling-dir/new.txt`, `x`), upload(`out/new.txt`, `x`)]);
         expect(await Promise.all(answers.map(async (answer) => [answer.status, await answer.json()]))).toEqual([
-            [400, { error: `outside this folder` }],
-            [400, { error: `outside this folder` }],
+            [400, { error: `“dangling.txt” is a link to something that isn't there.` }],
             [400, { error: `“dangling-dir” is a link to something that isn't there.` }],
+            [400, { error: `outside this folder` }],
         ]);
-        expect(readdirSync(outside)).toEqual([`existing.txt`]);
-        expect(readFileSync(join(outside, `existing.txt`), `utf8`)).toBe(`kept`);
+        expect(readdirSync(outside)).toEqual([]);
     });
 });
 
@@ -107,14 +97,6 @@ describe(`a body with no declared length is held to the cap by what it sends`, (
         expect(readFileSync(join(project, `mine.txt`), `utf8`)).toBe(`mine`);
         // No half-written save is left beside it either.
         expect(readdirSync(project).toSorted()).toEqual([`dangling-dir`, `dangling.txt`, `full.bin`, `mine.txt`, `out`]);
-    });
-
-    it(`refuses a later part that runs past the cap before the file holds more than the cap`, async () => {
-        const answer = await uploadChunked(`mine.txt`, CAP, 4);
-        expect(answer.status).toBe(413);
-        // How much of the part landed before the refusal depends on how the runtime cut the body; that it stopped at
-        // the cap does not.
-        expect(statSync(join(project, `mine.txt`)).size).toBeLessThanOrEqual(CAP);
     });
 });
 

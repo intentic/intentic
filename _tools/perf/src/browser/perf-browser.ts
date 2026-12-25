@@ -5,9 +5,8 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { chromium, type Browser } from "playwright";
 import { conclude, publish, recordingRefusal, rerecordOf, type Reading } from "../baseline.js";
-import { BROWSER_BUDGETS, UNRECORDED_BROWSER_BUDGETS } from "./browser-budgets.js";
+import { BROWSER_BUDGETS } from "./browser-budgets.js";
 import { startDemo, type DemoServer } from "./demo.js";
-import { describeDisagreements, disagreements } from "./determinism.js";
 import type { ProbeOptions } from "./page-probe.js";
 import { readingOf } from "./reading.js";
 import { SCENARIOS, type Scenario } from "./scenarios.js";
@@ -118,7 +117,15 @@ try {
     await server.stop();
 }
 
-const unstable = selected.map((scenario) => describeDisagreements(scenario.name, disagreements(readings.get(scenario.name) ?? []))).filter(Boolean);
+// Every metric whose value differs between any two runs, one missing from a run included.
+const unstable = selected.flatMap((scenario) => {
+    const taken = readings.get(scenario.name) ?? [];
+    return [...new Set(taken.flatMap((reading) => Object.keys(reading)))]
+        .toSorted()
+        .map((metric) => ({ metric, values: taken.map((reading) => reading[metric]) }))
+        .filter(({ values }) => values.some((value) => value !== values[0]))
+        .map(({ metric, values }) => `${scenario.name} ${metric}: ${values.map((value) => value ?? "—").join(", ")}`);
+});
 if (unstable.length > 0) {
     process.stdout.write(`not deterministic across ${runs} runs (each value in run order):\n${unstable.join("\n")}\n`);
     process.exit(1);
@@ -141,7 +148,7 @@ const outcome = conclude({
     },
     // Exact counts, so any move is named in the report; the budgets are what fail.
     tolerance: () => 0,
-    budgets: [...BROWSER_BUDGETS, ...UNRECORDED_BROWSER_BUDGETS],
+    budgets: BROWSER_BUDGETS,
     update: args.includes("--update"),
     complete: only === undefined,
     binding: ["chromium", "playwright", "viewport", "platform"],

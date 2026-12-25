@@ -11,13 +11,12 @@ interface Phrases {
     readonly image: string;
 }
 
+const polish = (n: number, one: string, few: string, many: string): string =>
+    `${n} ${n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+
 const PHRASES = {
     en: { code: (n) => `Code, ${n} ${n === 1 ? "line" : "lines"}.`, table: (n) => `A table of ${n} ${n === 1 ? "row" : "rows"}.`, image: "An image." },
-    pl: {
-        code: (n) => `Kod, ${n} ${n === 1 ? "linia" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "linie" : "linii"}.`,
-        table: (n) => `Tabela, ${n} ${n === 1 ? "wiersz" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "wiersze" : "wierszy"}.`,
-        image: "Obraz.",
-    },
+    pl: { code: (n) => `Kod, ${polish(n, "linia", "linie", "linii")}.`, table: (n) => `Tabela, ${polish(n, "wiersz", "wiersze", "wierszy")}.`, image: "Obraz." },
     de: { code: (n) => `Code, ${n} ${n === 1 ? "Zeile" : "Zeilen"}.`, table: (n) => `Eine Tabelle mit ${n} ${n === 1 ? "Zeile" : "Zeilen"}.`, image: "Ein Bild." },
     es: { code: (n) => `Código, ${n} ${n === 1 ? "línea" : "líneas"}.`, table: (n) => `Una tabla de ${n} ${n === 1 ? "fila" : "filas"}.`, image: "Una imagen." },
     fr: { code: (n) => `Du code, ${n} ${n === 1 ? "ligne" : "lignes"}.`, table: (n) => `Un tableau de ${n} ${n === 1 ? "ligne" : "lignes"}.`, image: "Une image." },

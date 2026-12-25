@@ -78,7 +78,7 @@ export const belowFloor = (answer) => answer.verdict !== "run" && answer.freeByt
  * Whether a command short of room is known to be killed if it starts: it was measured to take more than is free now (its
  * peak itself, not the margin on top that prices it).
  */
-export const knownKill = (answer) =>
+const knownKill = (answer) =>
     answer.verdict !== "run" && answer.priced !== undefined && answer.freeBytes !== undefined && answer.freeBytes < answer.priced.peakBytes;
 
 /**
@@ -143,7 +143,7 @@ const biggestWords = (biggest) =>
         : ` Holding the most now: ${biggest.map((entry) => `${entry.name} (pid ${entry.pid}, ${gib(entry.bytes)}${entry.owner === undefined ? "" : `, conversation ${entry.owner}`})`).join(", ")}.`;
 
 /** What a command held below the floor is told, each round: what is short, what holds the memory, and what to do. */
-export const floorWords = (label, answer, { waitedMs, ceilingMs, biggest = [] }) => {
+const floorWords = (label, answer, { waitedMs, ceilingMs, biggest = [] }) => {
     const still = answer.diagnosis === undefined ? "" : ` (${answer.diagnosis})`;
     const priced = answer.priced === undefined ? "" : `, since ${peakWords(answer.priced)}`;
     return (

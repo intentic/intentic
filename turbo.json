@@ -184,7 +184,7 @@
         // The gated real-infra tiers (@intentic/sandbox, @intentic/api): a Docker daemon plus whatever
         // credentials each suite names, and every one of them self-skips when its own env is absent: which is
         // what lets the nightly CI job be nothing but `pnpm e2e`. A tier that CANNOT self-skip does not belong
-        // under this name; see e2e:browser.
+        // under this name.
         //
         // A suite says which credentials it needs with `e2eTier` (`@intentic/testing/e2e`), and the list below
         // is what lets those reach it: a variable missing here is invisible to the suite no matter what CI
@@ -211,8 +211,7 @@
                 // real Fly machines. Spends machines, volumes and snapshots on the org this credential names.
                 "HOSTED_FLY_API_TOKEN",
                 "HOSTED_FLY_ORG",
-                // Points the sandbox-daemon tier at a published image instead of a source build (e2e:browser
-                // passes the same variable through for the same reason).
+                // Points the sandbox-daemon tier at a published image instead of a source build.
                 "SANDBOX_E2E_IMAGE",
                 "SUITES_SILENCE_MS",
                 // How many jobs share the runner host: `suites` sizes its bun fan-out against it, and strict
@@ -268,25 +267,10 @@
             "cache": false,
             "passThroughEnv": ["INTENTIC_E2E_PROVIDERS", "INTENTIC_CURSOR_SDK_DIR", "CI_HOST_JOBS"]
         },
-        // The browser tier (@intentic/e2e), named apart from `e2e` for the same reason e2e:hermetic is: it
-        // asks for a provisioning of its own. Its whole stack is addressed on LOCALHOST: compose postgres on
-        // :5440, the https API on :6480, vite on :47145, the daemon container on :18787: and CI jobs run in a
-        // container that reaches Docker through the HOST's socket, which publishes those ports on the HOST's
-        // network namespace, not the job's loopback (`docker compose up postgres` there leaves the server off
-        // localhost, and the migrate that follows dies P1001). ci-base carries no Chromium either. Sharing the `e2e` name
-        // is what swept it into the nightly, where it can only fail; under its own it runs where its stack is
-        // real: a dev machine, `pnpm e2e:browser`.
-        "e2e:browser": {
-            "dependsOn": ["^build"],
-            "cache": false,
-            "passThroughEnv": ["SANDBOX_E2E_IMAGE"]
-        },
         // The mobile geometry gate (_tools/e2e/mobile/audit.mts): a phone-shaped browser walked over every
         // mobile route, failing on a blank surface, anything drawn off-screen, or a target under the WCAG floor.
         //
-        // Its own task rather than part of e2e:browser, for the reason that suite's own comment above gives:
-        // e2e:browser needs a whole LOCALHOST stack: compose postgres, the https API, a daemon container, and
-        // so cannot run in CI at all. This one drives the hermetic demo build, exactly as the shots harness
+        // It drives the hermetic demo build, exactly as the shots harness
         // does, so it needs a Chromium and nothing else. That is the entire point: a target-size rule nobody
         // runs is a target-size rule that decays, and this one is cheap enough for every merge request.
         //

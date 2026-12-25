@@ -10,7 +10,7 @@ import { sandboxContainerName } from "./parse.js";
 import { dockerContainerOs, dockerDesktopReachable, dockerInspectRunning, dockerLogs, dockerReachable, findInstalledApp, missingContainerEnv, sandboxHealth } from "./probe.js";
 import { run } from "./run.js";
 
-export interface SetupTierOptions {
+interface SetupTierOptions {
     /** Sandbox image the setup should pull; CI points this at the freshly published one. */
     readonly sandboxImage: string;
     /** ic.exe built from this checkout, handed to the shim through its own local-dev override. */

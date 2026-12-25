@@ -1,5 +1,5 @@
 /* The machine-wide OCR slots: flock locks in a directory every process shares. */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requires } from "@intentic/testing/requires";
@@ -14,51 +14,33 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
-describe("ocrSlotCount", () => {
-    test("one slot per eight cores and per 8 GiB, never none and never more than two", () => {
-        expect(ocrSlotCount(4, 64 * 1024 ** 3)).toBe(1);
-        expect(ocrSlotCount(16, 64 * 1024 ** 3)).toBe(2);
-        expect(ocrSlotCount(64, 256 * 1024 ** 3)).toBe(2);
-        expect(ocrSlotCount(16, 12 * 1024 ** 3)).toBe(1);
-        expect(ocrSlotCount(1, 1024 ** 3)).toBe(1);
-    });
+test("one slot per eight cores and per 8 GiB, never none and never more than two", () => {
+    const GiB = 1024 ** 3;
+    expect([ocrSlotCount(4, 64 * GiB), ocrSlotCount(16, 64 * GiB), ocrSlotCount(64, 256 * GiB), ocrSlotCount(16, 12 * GiB), ocrSlotCount(1, GiB)]).toEqual([1, 2, 2, 1, 1]);
 });
 
-describe("runInOcrSlot", () => {
-    const flock = requires(onPath("flock"), "flock (util-linux) on PATH");
-    // Each run notes when it starts and ends in one shared log, so overlapping runs interleave there.
-    const run = (name: string, slots: number) =>
-        runInOcrSlot("sh", ["-c", `echo "start ${name}" >> ${dir}/log; sleep 0.4; echo "end ${name}" >> ${dir}/log; echo done ${name}`], {
-            slots,
-            lockDir: dir,
-            timeoutMs: 30_000,
-        });
-    const log = (): string[] => readFileSync(join(dir, "log"), "utf8").trim().split("\n");
+const flock = requires(onPath("flock"), "flock (util-linux) on PATH");
+const run = (script: string, options: { slots?: number; lockDir?: string } = {}) =>
+    runInOcrSlot("sh", ["-c", script], { slots: 1, lockDir: dir, timeoutMs: 30_000, ...options });
 
-    test.skipIf(!flock.runs)(flock.title("with one slot, a second run waits for the first to end"), async () => {
-        const [first, second] = await Promise.all([run("a", 1), run("b", 1)]);
-        expect(first.stdout.text).toBe("done a\n");
-        expect(second.stdout.text).toBe("done b\n");
-        const lines = log();
-        expect(lines).toHaveLength(4);
-        expect(lines[0]?.replace(/ .$/, "")).toBe("start");
-        expect(lines[1]).toBe(lines[0]?.replace("start", "end"));
-    });
+test.skipIf(!flock.runs)(flock.title("with one slot, runs take turns, each keeping its own output"), async () => {
+    // Making the folder fails while another run still holds it.
+    const results = await Promise.all(["a", "b", "c"].map((name) => run(`mkdir ${dir}/held || exit 9; sleep 0.05; rmdir ${dir}/held; echo ${name}`)));
+    expect(results.map((result) => [result.exitCode, result.stdout.text])).toEqual([
+        [0, "a\n"],
+        [0, "b\n"],
+        [0, "c\n"],
+    ]);
+});
 
-    test.skipIf(!flock.runs)(flock.title("with two slots, two runs go at once"), async () => {
-        await Promise.all([run("a", 2), run("b", 2)]);
-        expect(log().map((line) => line.split(" ")[0])).toEqual(["start", "start", "end", "end"]);
-    });
+test.skipIf(!flock.runs)(flock.title("with two slots, two runs go at once"), async () => {
+    // Each ends only once it has seen the other start.
+    const meet = (own: string, other: string) => run(`touch ${dir}/${own}; until [ -e ${dir}/${other} ]; do sleep 0.02; done; echo met`, { slots: 2 });
+    const results = await Promise.all([meet("a", "b"), meet("b", "a")]);
+    expect(results.map((result) => result.stdout.text)).toEqual(["met\n", "met\n"]);
+});
 
-    test.skipIf(!flock.runs)(flock.title("the command's own exit code and output come back"), async () => {
-        const result = await runInOcrSlot("sh", ["-c", "echo read; exit 1"], { slots: 1, lockDir: dir, timeoutMs: 30_000 });
-        expect(result.exitCode).toBe(1);
-        expect(result.stdout.text).toBe("read\n");
-    });
-
-    test.skipIf(!flock.runs)(flock.title("a lock directory flock cannot use costs the slot, not the run"), async () => {
-        const result = await runInOcrSlot("sh", ["-c", "echo read"], { slots: 1, lockDir: join(dir, "missing", "deeper"), timeoutMs: 30_000 });
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout.text).toBe("read\n");
-    });
+test.skipIf(!flock.runs)(flock.title("the command's own exit code comes back, and a lock directory flock cannot use costs the slot, not the run"), async () => {
+    expect(await run("echo read; exit 1")).toMatchObject({ exitCode: 1, stdout: { text: "read\n" } });
+    expect(await run("echo read", { lockDir: join(dir, "missing", "deeper") })).toMatchObject({ exitCode: 0, stdout: { text: "read\n" } });
 });

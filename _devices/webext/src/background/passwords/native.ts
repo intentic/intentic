@@ -41,7 +41,12 @@ const bumpIdle = (): void => {
         clearTimeout(idleTimer);
     }
     idleTimer = setTimeout(() => {
-        closeNativePort();
+        // A fill the person is still being asked about would lose its answer with the port.
+        if (pending.size > 0) {
+            bumpIdle();
+        } else {
+            closeNativePort();
+        }
     }, IDLE_MS);
 };
 
@@ -126,13 +131,12 @@ const ensurePort = (): NativePortLike => {
     return next;
 };
 
-export const nativeRequest = async (
-    body: KeyringNativeRequest | (Record<string, unknown> & Pick<KeyringNativeRequest, "type">),
-    options?: { timeoutMs?: number },
-): Promise<KeyringNativeResponse> => {
-    const id = typeof (body as { id?: string }).id === "string" ? (body as { id: string }).id : crypto.randomUUID().slice(0, 32);
+type WithoutId<T> = T extends { readonly id: string } ? Omit<T, "id"> : never;
+
+export const nativeRequest = async (body: WithoutId<KeyringNativeRequest>): Promise<KeyringNativeResponse> => {
+    const id = crypto.randomUUID().slice(0, 32);
     const request = KeyringNativeRequestSchema.parse({ ...body, id });
-    const timeoutMs = options?.timeoutMs ?? (request.type === "fill" ? TIMEOUT_FILL_MS : TIMEOUT_DEFAULT_MS);
+    const timeoutMs = request.type === "fill" ? TIMEOUT_FILL_MS : TIMEOUT_DEFAULT_MS;
     const p = ensurePort();
     return await new Promise<KeyringNativeResponse>((resolve, reject) => {
         const timer = setTimeout(() => {

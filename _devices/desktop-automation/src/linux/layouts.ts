@@ -21,7 +21,7 @@ const typableEverywhere = (char: string): boolean => char === "\n" || char === "
 export const layoutDependent = (text: string): string[] => [...new Set([...text.replaceAll("\r", "\n")].filter((char) => !typableEverywhere(char)))];
 
 // Characters as a sentence names them: quoted, or as U+XXXX where a quote would show nothing (a control, a space, a mark).
-export const nameCharacters = (chars: readonly string[]): string => {
+const nameCharacters = (chars: readonly string[]): string => {
     const named = chars
         .slice(0, MOST_NAMED)
         .map((char) => (/^[\p{L}\p{N}\p{P}\p{S}]$/u.test(char) ? `"${char}"` : `U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`));
@@ -58,7 +58,7 @@ export const onlyUsLayout = (layouts: GnomeLayouts): boolean =>
 const LATIN_LAYOUTS = new Set(['us', 'gb', 'ie', 'au', 'nz', 'ca', 'za', 'ng', 'gh', 'ke', 'tz', 'ph', 'id', 'my', 'jp', 'kr', 'cn', 'de', 'at', 'ch', 'fr', 'be', 'nl', 'es', 'latam', 'pt', 'br', 'it', 'mt', 'epo', 'se', 'no', 'dk', 'fi', 'is', 'fo', 'ee', 'lv', 'lt', 'pl', 'cz', 'sk', 'hu', 'ro', 'si', 'hr', 'ba', 'al', 'tr', 'az', 'vn']);
 
 // The input sources that may have no Latin letters, as a sentence names them ("ru", "ibus:mozc-jp").
-export const nonLatinSources = (layouts: GnomeLayouts): string[] =>
+const nonLatinSources = (layouts: GnomeLayouts): string[] =>
     layouts.sources
         .filter((source) => !(source.startsWith("xkb:") && LATIN_LAYOUTS.has(source.slice("xkb:".length).split("+")[0] ?? "")))
         .map((source) => source.replace(/^xkb:/, ""));

@@ -184,24 +184,17 @@ test("a page that reformats what was typed says what the field now reads, and a 
 
 test("a rich editor that ignores its DOM being written takes the text through beforeinput, and its Send wakes up", async () => {
     const { host, send, editor } = modelEditor({ paste: true });
+    editor.lines = ["an old draft"];
     collectPage();
     // What fill used to do: the DOM shows the text for a moment, the editor puts its own back, and Send stays off.
     host.textContent = "draw a fox";
     await new Promise((done) => setTimeout(done, 0));
-    expect(editor.lines.join("")).toBe("");
-    expect(send.disabled).toBe(true);
+    expect(editor.lines).toEqual(["an old draft"]);
 
+    // What was there is replaced, not added to.
     expect(await fill("e0", "draw a fox")).toEqual({ ok: true, message: "typed" });
     expect(editor.lines).toEqual(["draw a fox"]);
     expect(send.disabled).toBe(false);
-});
-
-test("text an editor already holds is replaced, not added to", async () => {
-    const { editor } = modelEditor({ paste: true });
-    editor.lines = ["an old draft"];
-    collectPage();
-    expect((await fill("e0", "a new one")).ok).toBe(true);
-    expect(editor.lines).toEqual(["a new one"]);
 });
 
 test("execCommand, where the browser runs it, is the way in, as Chrome edits a ProseMirror composer", async () => {
@@ -241,21 +234,6 @@ test("several lines into an editor that takes no paste are typed line by line, b
     collectPage();
     expect((await fill("e0", "one\ntwo")).ok).toBe(true);
     expect(editor.lines).toEqual(["one", "two"]);
-});
-
-test("a plain contenteditable with no editor behind it is written at the selection, lines as breaks", async () => {
-    document.body.innerHTML = `<div contenteditable="true">was here</div>`;
-    const host = document.querySelector("div");
-    collectPage();
-    expect(await fill("e0", "line one\nline two")).toEqual({ ok: true, message: "typed" });
-    expect(host?.innerHTML).toBe("line one<br>line two");
-});
-
-test("a ref on an editor's wrapper types into the editor inside it", async () => {
-    document.body.innerHTML = `<div role="textbox" aria-label="Message"><div contenteditable="true"></div></div>`;
-    collectPage();
-    expect((await fill("e0", "hi")).ok).toBe(true);
-    expect(document.querySelector("[contenteditable]")?.textContent).toBe("hi");
 });
 
 test("an editor that does not take the text is reported as such, and nothing is submitted", async () => {

@@ -12,7 +12,7 @@ export const ENGINE_CONNECT_TOKEN = `windows-engine-smoke-token`;
 /** The Run key value a non-default distro's engine would register (ic's engine/windows.rs `autostart_value`). */
 export const ENGINE_RUN_VALUE = `IntenticEngine-${ENGINE_DISTRO}`;
 
-export interface EngineStatus {
+interface EngineStatus {
     readonly engine: string;
     readonly installed: boolean;
     readonly running: boolean;
@@ -29,8 +29,7 @@ export const engineStatusOf = (stdout: string): EngineStatus | undefined => {
     const line = stdout
         .split(/\r?\n/)
         .map((text) => text.trim())
-        .reverse()
-        .find((text) => text.startsWith(`{`));
+        .findLast((text) => text.startsWith(`{`));
     if (line === undefined) {
         return undefined;
     }

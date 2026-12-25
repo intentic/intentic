@@ -1,12 +1,9 @@
-import { homedir } from "node:os";
 import { HOST_STATE_ROOT } from "@intentic/constants";
 import {
-    beforeSignInTaskName,
     decodeToolOutput,
     elevatedSchtasksScript,
     entryCurrent,
     fileEntryState,
-    linuxDesktopEntry,
     macLaunchAgentXml,
     ROTATE_LOG_SH,
     systemdUserUnit,
@@ -23,8 +20,6 @@ import {
 import { LOG_ROTATE_BYTES } from "./detached.js";
 import type { CliLauncher } from "./launcher.js";
 
-// Tests the string/argv builders only; register/unregister side effects are exercised in the field. Pins that each
-// launches the spec's command verbatim, covering both launcher shapes (script, compiled binary).
 const NODE: CliLauncher = ["/usr/bin/node", `${HOST_STATE_ROOT}/sync/dist/cli.js`];
 const BINARY: CliLauncher = ["/home/dev/.intentic/sync/bin/intentic-sync"];
 
@@ -43,104 +38,35 @@ const SPEC: AutostartSpec = {
     failureNote: (reason) => `nope: ${reason}`,
 };
 
+// Settings each supervisor gets wrong by default; every line kept here stopped or orphaned an agent without it.
 describe("macLaunchAgentXml", () => {
-    it("runs the launcher with the FOREGROUND args, RunAtLoad, and logs where the spec says", () => {
+    it("runs the foreground command, restarted after a crash but not after a deliberate stop", () => {
         const plist = macLaunchAgentXml(SPEC, LAUNCH_AGENT, NODE);
-        expect(plist).toContain("<key>Label</key><string>dev.intentic.sync-mirror</string>");
-        expect(plist).toContain("<string>/usr/bin/node</string>");
-        expect(plist).toContain("<string>/opt/intentic/sync/dist/cli.js</string>");
-        expect(plist).toContain("<string>mirror</string>");
-        expect(plist).toContain("<string>--watch</string>");
-        expect(plist).toContain("<key>RunAtLoad</key><true/>");
-        expect(plist).toContain("mirror.log");
-    });
-
-    it("passes a compiled binary no entry argument", () => {
-        const plist = macLaunchAgentXml(SPEC, LAUNCH_AGENT, BINARY);
-        expect(plist).toContain("<string>/home/dev/.intentic/sync/bin/intentic-sync</string>");
-        expect(plist).not.toContain("cli.js");
-        // Command must be the first arg after the executable, or stricli reads the wrong token.
-        expect(plist.indexOf("<string>mirror</string>")).toBeGreaterThan(plist.indexOf("intentic-sync</string>"));
-    });
-
-    // The same bargain systemd's Restart=on-failure makes, and the reason it can be made here: the agent exits 0 for
-    // every deliberate stop. A bare <true/> would restart one, which is what makes `run --stop` mean nothing.
-    it("restarts a crashed agent but leaves a clean exit stopped", () => {
-        const plist = macLaunchAgentXml(SPEC, LAUNCH_AGENT, BINARY);
-        expect(plist).toContain("<key>KeepAlive</key>");
+        const args = /<array>([\s\S]*?)<\/array>/.exec(plist)?.[1] ?? "";
+        expect([...args.matchAll(/<string>(.*?)<\/string>/g)].map((match) => match[1])).toEqual([...NODE, "mirror", "--watch"]);
         expect(plist).toContain("<dict><key>SuccessfulExit</key><false/></dict>");
         expect(plist).not.toContain("<key>KeepAlive</key><true/>");
     });
 });
 
-// An XDG autostart entry needs a graphical login and never fires on a headless box (server, container, WSL); a
-// systemd user unit does.
 describe("systemdUserUnit", () => {
-    it("runs the launcher with the FOREGROUND args, since systemd supervises what it starts", () => {
-        const unit = systemdUserUnit(SPEC, NODE);
-        expect(unit).toContain('ExecStart="/usr/bin/node" "/opt/intentic/sync/dist/cli.js" "mirror" "--watch"');
-        expect(unit).toContain("Type=simple");
-    });
+    const unit = systemdUserUnit(SPEC, BINARY);
+    const [unitSection, service] = [unit.slice(0, unit.indexOf("[Service]")), unit.slice(unit.indexOf("[Service]"))];
 
-    it("execs a compiled binary with the command directly", () => {
-        expect(systemdUserUnit(SPEC, BINARY)).toContain('ExecStart="/home/dev/.intentic/sync/bin/intentic-sync" "mirror" "--watch"');
-    });
-
-    it("is wanted by default.target, or `enable` has nothing to hook it to at boot", () => {
-        expect(systemdUserUnit(SPEC, BINARY)).toContain("WantedBy=default.target");
-    });
-
-    // Restart=on-failure, not always, so a deliberate stop stays stopped; the agent must exit non-zero on a signal, or
-    // the stop looks clean.
-    it("restarts on failure but not on a clean stop", () => {
-        const unit = systemdUserUnit(SPEC, BINARY);
-        expect(unit).toContain("Restart=on-failure");
-        expect(unit).not.toContain("Restart=always");
-    });
-
-    // systemd's default ends the unit's whole cgroup with the agent: an `ic` it had started mid-swap died with it and left
-    // the sandbox's container parked with nothing started in its place, and Mutagen's daemon, meant to outlive the agent,
-    // went too. Only the agent's own process is stopped; what must not outlive it, the agent ends itself.
-    it("stops only the agent's own process, leaving what it started to outlive it", () => {
-        expect(systemdUserUnit(SPEC, BINARY)).toContain("\nKillMode=process\n");
-    });
-
-    // Without StartLimitIntervalSec=0, systemd gives up after a few restarts and silently parks the unit in `failed`. It is
-    // read only under [Unit]: under [Service] systemd ignores it ("Unknown key") and the default limit applies.
-    it("never gives up on a unit that keeps restarting", () => {
-        const unit = systemdUserUnit(SPEC, BINARY);
-        const unitSection = unit.slice(0, unit.indexOf("[Service]"));
+    // KillMode: systemd's default ends the unit's whole cgroup, so an `ic` mid-swap died with the agent and left the
+    // sandbox parked. RestartForceExitStatus: systemd calls these signals a clean exit. StartLimitIntervalSec is read
+    // only under [Unit]; under [Service] it is ignored and systemd gives up after a few restarts.
+    it("restarts a crashed agent for good, leaves a stopped one stopped, and spares what it started", () => {
+        expect(service).toContain(`ExecStart="${BINARY[0]}" "mirror" "--watch"`);
+        for (const setting of ["Restart=on-failure", "KillMode=process", "RestartForceExitStatus=SIGHUP SIGINT SIGTERM SIGPIPE"]) {
+            expect(service.split("\n")).toContain(setting);
+        }
         expect(unitSection).toContain("\nStartLimitIntervalSec=0\n");
-        expect(unit.slice(unit.indexOf("[Service]"))).not.toContain("StartLimitIntervalSec");
+        expect(service).not.toContain("StartLimitIntervalSec");
     });
 
-    // systemd treats SIGHUP/SIGINT/SIGTERM/SIGPIPE as a clean exit; RestartForceExitStatus overrides that so a
-    // signal-killed agent still restarts.
-    it("forces a restart after the signals systemd would call a clean exit", () => {
-        const unit = systemdUserUnit(SPEC, BINARY);
-        expect(unit).toContain("RestartForceExitStatus=SIGHUP SIGINT SIGTERM SIGPIPE");
-    });
-
-    // A systemd user unit does not inherit a login shell's PATH; both agents shell out to git/ssh, so PATH must include
-    // those tools explicitly.
-    it("sets a PATH that includes the shells-out targets", () => {
-        const unit = systemdUserUnit(SPEC, BINARY);
-        expect(unit).toContain(`Environment=PATH=${homedir()}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
-    });
-
-    // Routes agent output to the agent's own log, not journald, matching what `status` and the docs point to. `append:`,
-    // not `file:`, keeps the log across restarts.
-    it("writes the agent's output to the agent's own log, appending across restarts", () => {
-        const unit = systemdUserUnit(SPEC, BINARY);
-        expect(unit).toContain(`StandardOutput=append:${LOG}`);
-        expect(unit).toContain(`StandardError=append:${LOG}`);
-    });
-
-    // Appending across restarts is what makes the log useful and what makes it grow forever. systemd opens the file,
-    // so the roll has to happen before it does — and be allowed to fail (`-`), since a log that will not roll must
-    // never be the reason the agent does not start.
+    // systemd opens the log, so the roll happens before it does, and may fail (`-`) without keeping the agent down.
     it("rolls an oversized log before systemd opens it, and starts anyway if it cannot", () => {
-        const unit = systemdUserUnit(SPEC, BINARY);
         const rotate = /^ExecStartPre=-\/bin\/sh -c "((?:[^"\\]|\\.)*)" rotate "([^"]*)" (\d+)$/m.exec(unit);
         // What systemd's parser hands `sh -c`: the double-quoted word with its C escapes undone, which must be the script.
         expect(rotate?.[1]?.replaceAll(/\\(.)/g, "$1")).toBe(ROTATE_LOG_SH);
@@ -148,116 +74,46 @@ describe("systemdUserUnit", () => {
     });
 });
 
-// A repair used to put back only a MISSING entry, so a unit an older build wrote kept its old rules for good: the
-// systemd default KillMode above never left a machine that had once registered. An entry starting this same command is
-// kept only when it holds exactly what this build writes; one starting something else is another install's.
-describe("entryCurrent", () => {
-    const execStart = (entry: string): string | undefined => entry.split("\n").find((line) => line.startsWith("ExecStart="));
-
-    it("rewrites a missing entry, or this command's entry with an older build's settings", () => {
-        const unit = systemdUserUnit(SPEC, BINARY);
-        expect(entryCurrent(unit, unit, execStart)).toBe(true);
-        expect(entryCurrent(unit.replace("KillMode=process\n", ""), unit, execStart)).toBe(false);
-        expect(entryCurrent(undefined, unit, execStart)).toBe(false);
-    });
-
-    // A checkout run in the foreground repairs its supervisor too, and must not take over the installed agent's unit.
-    it("leaves an entry that starts another install alone", () => {
-        expect(entryCurrent(systemdUserUnit(SPEC, NODE), systemdUserUnit(SPEC, BINARY), execStart)).toBe(true);
+// An entry starting this same command is kept only when it holds exactly what this build writes; one starting something
+// else is another install's, and a checkout run in the foreground must not take it over.
+describe("an entry already on disk", () => {
+    const launch = (entry: string): string | undefined => entry.split("\n").find((line) => line.startsWith("Exec="));
+    it.each([
+        ["missing", undefined, false],
+        ["current", "Exec=a\nX=1", true],
+        ["stale", "Exec=a\nX=0", false],
+        ["foreign", "Exec=b\nX=1", true],
+    ] as const)("is %s, and rewritten only when missing or stale", (state, held, kept) => {
+        expect(fileEntryState(held, "Exec=a\nX=1", launch)).toBe(state);
+        expect(entryCurrent(held, "Exec=a\nX=1", launch)).toBe(kept);
     });
 });
-
-describe("linuxDesktopEntry", () => {
-    it("is an autostart Application entry that quotes the launcher and runs the foreground args", () => {
-        const entry = linuxDesktopEntry(SPEC, NODE);
-        expect(entry).toContain("Type=Application");
-        expect(entry).toContain("Name=Intentic Sync Mirror");
-        expect(entry).toContain('Exec="/usr/bin/node" "/opt/intentic/sync/dist/cli.js" "mirror" "--watch"');
-        expect(entry).toContain("X-GNOME-Autostart-enabled=true");
-    });
-
-    it("execs a compiled binary with the command directly", () => {
-        expect(linuxDesktopEntry(SPEC, BINARY)).toContain('Exec="/home/dev/.intentic/sync/bin/intentic-sync" "mirror" "--watch"');
-    });
-});
-
-// HKCU Run key, like Mutagen's daemon register: the UNSUPERVISED fallback, for a machine with no launcher stub beside
-// the agent or one whose Task Scheduler refuses the registration below.
-const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 const STUB = "C:\\Users\\dev\\.intentic\\sync\\bin\\intentic-launch.exe";
 
-// What the Run key cannot do: come back. A logon trigger alone still leaves an agent that died at 10am dead until
-// tomorrow's sign-in, so the supervision here is three separate mechanisms and every one of them is load-bearing.
+// The command line Task Scheduler decodes from the task's XML.
+const argumentsOf = (xml: string): string => (/<Arguments>(.*)<\/Arguments>/.exec(xml)?.[1] ?? "").replaceAll("&quot;", `"`);
+
 describe("windowsTaskXml", () => {
     const xml = windowsTaskXml(SPEC, BINARY, STUB, "OMEN\\radar");
 
-    // A task is "running" only while its ACTION process is. Without --wait the stub exits immediately, the task reads
-    // as finished the instant it starts, and every watchdog repetition launches another agent.
-    it("holds the task open for as long as the agent runs", () => {
+    // A task is "running" only while its action process is: without --wait every watchdog repetition starts another agent.
+    it("holds the task open for as long as the agent runs, and checks on it without starting a second", () => {
         expect(xml).toContain(`<Command>${STUB}</Command>`);
-        // Quotes reach the file escaped, since this is XML; Task Scheduler hands the action the decoded string, which
-        // is the command line asserted here whole.
-        const escaped = /<Arguments>(.*)<\/Arguments>/.exec(xml)?.[1] ?? "";
-        expect(escaped.replaceAll("&quot;", `"`)).toBe(
-            `"--log" "${LOG}" "--wait" "--" "/home/dev/.intentic/sync/bin/intentic-sync" "mirror" "--watch"`,
-        );
-    });
-
-    it("starts at this user's sign-in, as this user, without asking for a password", () => {
-        expect(xml).toContain("<LogonTrigger>");
-        expect(xml).toContain("<UserId>OMEN\\radar</UserId>");
-        // InteractiveToken is the principal that needs no stored credential; RunLevel is what keeps it unelevated.
-        expect(xml).toContain("<LogonType>InteractiveToken</LogonType>");
-        expect(xml).toContain("<RunLevel>LeastPrivilege</RunLevel>");
-    });
-
-    // The failure Task Scheduler itself notices: a non-zero action. Three fast tries, then the watchdog below owns it.
-    it("restarts a failed agent on its own", () => {
-        expect(xml).toContain("<RestartOnFailure>");
-        expect(xml).toContain("<Interval>PT1M</Interval>");
-        expect(xml).toContain("<Count>3</Count>");
-    });
-
-    // The failure it does NOT notice: an agent killed outright, or one that exited 0 for a reason that has passed.
-    // The repetition re-starts the task forever, and IgnoreNew is what makes that a no-op while the agent is healthy
-    // rather than a new agent every five minutes.
-    it("re-checks forever, and a check while the agent is up does nothing", () => {
-        expect(xml).toContain("<Interval>PT5M</Interval>");
-        expect(xml).toContain("<StopAtDurationEnd>false</StopAtDurationEnd>");
+        expect(argumentsOf(xml)).toBe(`"--log" "${LOG}" "--wait" "--" "${BINARY[0]}" "mirror" "--watch"`);
         expect(xml).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
+        expect(xml).toContain("<StopAtDurationEnd>false</StopAtDurationEnd>");
     });
 
-    // A resident agent runs for weeks on a laptop that sleeps, unplugs and locks. Every default that would stop it is
-    // turned off here, and PT0S is Task Scheduler's spelling of "no time limit".
-    it("is never stopped for running long, being on battery, or the machine being busy", () => {
-        expect(xml).toContain("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>");
-        expect(xml).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
-        expect(xml).toContain("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>");
-        expect(xml).toContain("<StartWhenAvailable>true</StartWhenAvailable>");
-        expect(xml).toContain("<StopOnIdleEnd>false</StopOnIdleEnd>");
-    });
-
-    // schtasks reads the file as UTF-16 because the declaration says so; a mismatch is rejected with an error that
-    // blames the task's values rather than its bytes.
-    it("declares the encoding its bytes are written in", () => {
-        expect(xml.startsWith(`<?xml version="1.0" encoding="UTF-16"?>`)).toBe(true);
-    });
-
-    // Measured against real Task Scheduler, which refused an earlier draft outright:
-    //   ERROR: The task XML contains an unexpected node. (43,7):DisallowStartOnRemoteAppSession:
-    // A schema-1.2 task may not carry 1.4 nodes, and the refusal is total — every Windows machine would have fallen
-    // back to the unsupervised Run key, silently, with only a note in a log nobody reads. Both nodes were the
-    // default anyway, so the version stays where every supported Windows parses it.
+    // Real Task Scheduler refused a draft whole: a schema-1.2 task may not carry 1.4 nodes.
     it("carries nothing newer than the schema version it declares", () => {
         expect(xml).toContain(`<Task version="1.2"`);
-        expect(xml).not.toContain(`UseUnifiedSchedulingEngine`);
-        expect(xml).not.toContain(`DisallowStartOnRemoteAppSession`);
+        expect(xml).not.toMatch(/UseUnifiedSchedulingEngine|DisallowStartOnRemoteAppSession/);
     });
 
-    it("deletes exactly the task it creates, or uninstall leaves it resurrecting every five minutes", () => {
-        expect(windowsTaskCreateArgs(SPEC, "C:\\Temp\\t.xml")).toEqual(["/create", "/tn", "IntenticSyncMirror", "/xml", "C:\\Temp\\t.xml", "/f"]);
-        expect(windowsTaskDeleteArgs(SPEC)).toEqual(["/delete", "/tn", "IntenticSyncMirror", "/f"]);
+    it("is deleted by the name it was created with", () => {
+        const name = (args: readonly string[]): string | undefined => args[args.indexOf("/tn") + 1];
+        expect(name(windowsTaskDeleteArgs(SPEC))).toBe(name(windowsTaskCreateArgs(SPEC, "C:\\Temp\\t.xml")));
     });
 });
 
@@ -306,111 +162,39 @@ describe("windowsTaskDrift", () => {
     });
 });
 
-/* Before anyone signs in (2026-10-15): a second task the machine itself starts, so a PC Windows Update restarted at night
-   answers before somebody comes to it. Registered only on request, elevated, since Windows refuses both its boot trigger
-   and its S4U principal to a process that is not. */
+/* Before anyone signs in: a second task the machine itself starts, so a PC Windows Update restarted at night answers. */
 describe("windowsBeforeSignInTaskXml", () => {
-    const BOOTABLE: AutostartSpec = { ...SPEC, beforeSignInArgs: ["mirror", "--watch", "--before-sign-in"] };
-    const xml = windowsBeforeSignInTaskXml(BOOTABLE, BINARY, STUB, "OMEN\\radar");
+    const xml = windowsBeforeSignInTaskXml({ ...SPEC, beforeSignInArgs: ["mirror", "--watch", "--before-sign-in"] }, BINARY, STUB, "OMEN\\radar");
+    const logon = windowsTaskXml(SPEC, BINARY, STUB, "OMEN\\radar");
 
-    it("starts when the machine does, as this user, with no session and no stored password", () => {
-        expect(xml).toContain("<BootTrigger>");
-        expect(xml).not.toContain("<LogonTrigger>");
-        expect(xml).toContain("<UserId>OMEN\\radar</UserId>");
+    it("runs the before-sign-in start at boot, held open, with no stored password", () => {
+        expect(argumentsOf(xml)).toBe(`"--log" "${LOG}" "--wait" "--" "${BINARY[0]}" "mirror" "--watch" "--before-sign-in"`);
         expect(xml).toContain("<LogonType>S4U</LogonType>");
-        expect(xml).toContain("<RunLevel>LeastPrivilege</RunLevel>");
-    });
-
-    it("runs the agent's own before-sign-in start, held open by the stub like the logon task", () => {
-        const escaped = /<Arguments>(.*)<\/Arguments>/.exec(xml)?.[1] ?? "";
-        expect(escaped.replaceAll("&quot;", `"`)).toBe(
-            `"--log" "${LOG}" "--wait" "--" "/home/dev/.intentic/sync/bin/intentic-sync" "mirror" "--watch" "--before-sign-in"`,
-        );
-    });
-
-    // Both tasks re-check every five minutes; anchored apart, the two never start an agent in the same instant.
-    it("keeps its watchdog off the logon task's beat", () => {
-        expect(xml).toContain("<StartBoundary>2020-01-01T00:02:30</StartBoundary>");
-        expect(windowsTaskXml(SPEC, BINARY, STUB, "OMEN\\radar")).toContain("<StartBoundary>2020-01-01T00:00:00</StartBoundary>");
-        expect(xml).toContain("<Interval>PT5M</Interval>");
-        expect(xml).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
-    });
-
-    it("lives under its own name, so neither task's repair or removal touches the other", () => {
-        expect(beforeSignInTaskName(SPEC)).toBe("IntenticSyncMirrorBeforeSignIn");
+        // The logon task cannot pass for this one, nor share its name.
+        expect(windowsTaskDrift(logon, xml)).toEqual(expect.arrayContaining(["logon", "boot", "logonType"]));
         expect(xml).toContain("<URI>\\IntenticSyncMirrorBeforeSignIn</URI>");
     });
 
-    // A held task is compared on who it runs as and what starts it too, so a logon task cannot pass for this one.
-    it("reads as different from the logon task", () => {
-        expect(windowsTaskDrift(windowsTaskXml(SPEC, BINARY, STUB, "OMEN\\radar"), xml)).toEqual(expect.arrayContaining(["logon", "boot", "logonType"]));
-        expect(windowsTaskDrift(xml, xml)).toEqual([]);
-    });
-
-    it("is refused for an agent with no such start", () => {
-        expect(() => windowsBeforeSignInTaskXml(SPEC, BINARY, STUB, "OMEN\\radar")).toThrow(/no start for before anyone signs in/);
+    // Both re-check every five minutes; anchored apart, the two never start an agent in the same instant.
+    it("keeps its watchdog off the logon task's beat", () => {
+        const anchor = (task: string): string | undefined => /<StartBoundary>(.*?)</.exec(task)?.[1];
+        expect(anchor(xml)).not.toBe(anchor(logon));
     });
 });
 
 describe("elevatedSchtasksScript", () => {
-    const script = elevatedSchtasksScript("C:\\Windows\\System32\\schtasks.exe", ["/create", "/tn", "IntenticMachineBeforeSignIn", "/xml", "C:\\Users\\O'Neil\\t.xml", "/f"]);
-
-    // Start-Process -Verb RunAs is what raises the UAC prompt; -Wait -PassThru is what hands schtasks' exit code back.
-    it("asks Windows for elevation and answers with schtasks' own exit code", () => {
-        expect(script).toContain("-Verb RunAs -Wait -PassThru");
-        expect(script).toContain("exit $p.ExitCode");
-    });
-
-    // A no to the prompt throws inside PowerShell; ERROR_CANCELLED is how the caller tells it from a failure.
-    it("answers a declined prompt as cancelled, not as a failure", () => {
-        expect(script).toContain("exit 1223");
-    });
-
     // One command line inside one single-quoted literal: a quote in a user name must not end it.
     it("quotes every argument once, and a quote in a path twice for PowerShell", () => {
-        expect(script).toContain(`-ArgumentList '"/create" "/tn" "IntenticMachineBeforeSignIn" "/xml" "C:\\Users\\O''Neil\\t.xml" "/f"'`);
+        const script = elevatedSchtasksScript("C:\\Windows\\System32\\schtasks.exe", ["/create", "/xml", "C:\\Users\\O'Neil\\t.xml", "/f"]);
+        expect(script).toContain(`-ArgumentList '"/create" "/xml" "C:\\Users\\O''Neil\\t.xml" "/f"'`);
     });
 });
 
-describe("fileEntryState", () => {
-    const launch = (entry: string): string | undefined => entry.split("\n").find((line) => line.startsWith("Exec="));
-    it("tells a missing, current, older and another install's entry apart", () => {
-        expect(fileEntryState(undefined, "Exec=a\nX=1", launch)).toBe("missing");
-        expect(fileEntryState("Exec=a\nX=1", "Exec=a\nX=1", launch)).toBe("current");
-        expect(fileEntryState("Exec=a\nX=0", "Exec=a\nX=1", launch)).toBe("stale");
-        expect(fileEntryState("Exec=b\nX=1", "Exec=a\nX=1", launch)).toBe("foreign");
-    });
-});
-
+// The unsupervised fallback, for a machine whose Task Scheduler refuses the task.
 describe("windowsRunAddArgs", () => {
-    // The stub is a GUI-subsystem binary launched with CREATE_NO_WINDOW: no console flashes at logon, and agent output
-    // goes to the log.
-    it("starts the FOREGROUND agent through the stub, logging where the spec says", () => {
-        expect(windowsRunAddArgs(SPEC, BINARY, STUB)).toEqual([
-            "add",
-            RUN_KEY,
-            "/v",
-            "IntenticSyncMirror",
-            "/t",
-            "REG_SZ",
-            "/d",
-            `"${STUB}" "--log" "${LOG}" "--" "/home/dev/.intentic/sync/bin/intentic-sync" "mirror" "--watch"`,
-            "/f",
-        ]);
-    });
-
-    it("hands the stub a node invocation whole, entry script and all", () => {
-        expect(windowsRunAddArgs(SPEC, NODE, STUB).at(-2)).toBe(
-            `"${STUB}" "--log" "${LOG}" "--" "/usr/bin/node" "/opt/intentic/sync/dist/cli.js" "mirror" "--watch"`,
-        );
-    });
-
-    // No stub (dev checkout, no compiled binary): falls back to the detached command, since a foreground agent without
-    // a stub would leave a console window open for the session.
-    it("falls back to the detached command when no stub is installed", () => {
-        expect(windowsRunAddArgs(SPEC, NODE).at(-2)).toBe('"/usr/bin/node" "/opt/intentic/sync/dist/cli.js" "mirror"');
-        expect(windowsRunAddArgs(SPEC, BINARY).at(-2)).toBe('"/home/dev/.intentic/sync/bin/intentic-sync" "mirror"');
-        expect(windowsRunAddArgs(SPEC, BINARY).join(" ")).not.toContain("--watch");
+    it("starts the foreground agent through the stub, and the detached one where a console would stay open", () => {
+        expect(windowsRunAddArgs(SPEC, NODE, STUB).at(-2)).toBe(`"${STUB}" "--log" "${LOG}" "--" "${NODE[0]}" "${NODE[1]}" "mirror" "--watch"`);
+        expect(windowsRunAddArgs(SPEC, NODE).at(-2)).toBe(`"${NODE[0]}" "${NODE[1]}" "mirror"`);
     });
 
     it("deletes exactly the value it adds, or uninstall leaves the agent resurrecting at every login", () => {

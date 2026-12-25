@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { stderrOf } from "../errors.js";
 import { untranslatedEnv } from "../node/untranslated-env.js";
-import { clearStaleLock, contendedLockOf, gitProcessRunning, observeStaleLocks, STALE_LOCK_MS, type StaleLockCleared } from "./locks.js";
+import { clearStaleLock, contendedLockOf, gitProcessRunning, observeStaleLocks, STALE_LOCK_MS } from "./locks.js";
 
 // A stale lock is removed only on both pieces of evidence: its age, and no git running. Pinned against a fake /proc and
 // a lock file in a temp dir, never the machine's own.
@@ -53,17 +53,8 @@ test("a /proc that cannot be read says nothing, rather than that no git runs", a
     expect(await gitProcessRunning(await temp())).toBeUndefined();
 });
 
-test("the lock a git refused on is read off its own message", () => {
-    const stderr = "fatal: Unable to create '/repo/.git/index.lock': File exists.\n\nAnother git process seems to be running";
-    expect(contendedLockOf("/repo", stderr)).toBe("/repo/.git/index.lock");
-    expect(contendedLockOf("/repo", "cannot lock ref 'refs/heads/x': Unable to create 'refs/heads/x.lock': File exists.")).toBe(
-        "/repo/refs/heads/x.lock",
-    );
-    expect(contendedLockOf("/repo", "fatal: not a git repository")).toBeUndefined();
-});
-
-// The parser above against git's own refusal, so a git that rewords it fails here rather than leaving every stale lock
-// in place. The runner runs git untranslated (untranslatedEnv), and so does this.
+// Against git's own refusal, so a git that rewords it fails here rather than leaving every stale lock in place. The
+// runner runs git untranslated (untranslatedEnv), and so does this.
 test("git's own refusal on a held lock names the lock contendedLockOf reads", async () => {
     const dir = await temp();
     const env = untranslatedEnv(process.env);
@@ -96,7 +87,7 @@ describe("clearStaleLock", () => {
         await utimes(path, at, at);
         return { dir, path, stderr: `fatal: Unable to create '${path}': File exists.` };
     };
-    const seen: StaleLockCleared[] = [];
+    const seen: object[] = [];
     beforeEach(() => {
         seen.length = 0;
         observeStaleLocks((cleared) => seen.push(cleared));

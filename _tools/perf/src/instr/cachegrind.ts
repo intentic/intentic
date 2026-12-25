@@ -21,7 +21,7 @@ export const valgrindVersion = (): string | undefined => {
 };
 
 /** Reads cachegrind's `==pid== I refs: 1,234` summary line; undefined when the run produced none. */
-export const parseInstructions = (stderr: string): number | undefined => {
+const parseInstructions = (stderr: string): number | undefined => {
     const match = /^==\d+== I\s+refs:\s+([\d,]+)\s*$/mu.exec(stderr);
     return match?.[1] === undefined ? undefined : Number(match[1].replaceAll(",", ""));
 };

@@ -34,23 +34,14 @@ test("a case mismatch names the file any case finds", () => {
     expect(noteOf(`grep -rn foobar src`)).toBe("--- no matches. Would match: case-insensitive (-i) → 1 file (src/widget.ts)");
 });
 
-test("a match only in a gitignored file, or only in a hidden directory, is named by the ignored probe", () => {
-    expect(noteOf(`rg onlyInDist`)).toBe("--- no matches. Would match: in ignored/hidden files (-uu) → 1 file (dist/bundle.js)");
-    expect(noteOf(`rg HIDDEN_ONLY_TOKEN .`)).toBe("--- no matches. Would match: in ignored/hidden files (-uu) → 1 file (.secret/conf.cfg)");
-});
-
 test("a regex-syntax pattern that only matches as written is named by the literal probe", () => {
     expect(noteOf(`rg 'lookup[key+1]' src`)).toBe("--- no matches. Would match: as literal text (-F) → 1 file (src/widget.ts)");
     // grep prints `./src/widget.ts` from `.`; said as the shell's own relative path.
     expect(noteOf(`grep -r 'lookup[key+1]' .`)).toBe("--- no matches. Would match: as literal text (-F) → 1 file (src/widget.ts)");
 });
 
-test("a genuinely absent string earns no note", () => {
+test("an absent string, a command this does not read, and a search that did find something earn no note", () => {
     expect(noteOf(`rg -n zzz_totally_absent_zzz`)).toBeUndefined();
-    expect(noteOf(`grep -rn Zzz_Absent .`)).toBeUndefined();
-});
-
-test("a command this does not read, or a search that did find something, is not probed", () => {
     expect(noteOf(`rg foobar | grep -v test`)).toBeUndefined();
     expect(noteOf(`rg foobar; true`)).toBeUndefined();
     expect(noteOf(`rg "$X"`)).toBeUndefined();

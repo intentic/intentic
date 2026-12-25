@@ -1,7 +1,7 @@
 import { MEDIA_FLAGS, MEDIA_HEADER_LEN, MEDIA_KINDS } from "@intentic/sandbox-contract/browser-wire";
 
-// The fixed header of a binary message on a media socket, as browser-wire's MEDIA_HEADER_LEN states it, read and
-// written here for the decoder page and its tests. Big-endian throughout.
+// The fixed header of a binary message on a media socket, as browser-wire's MEDIA_HEADER_LEN states it, read
+// here for the decoder page. Big-endian throughout.
 
 export interface MediaHeader {
     readonly kind: number;
@@ -36,21 +36,6 @@ export const parseMediaHeader = (bytes: Uint8Array): MediaHeader | undefined => 
         stripeIndex: view.getUint8(12),
         stripeCount: view.getUint8(13),
     };
-};
-
-// A whole message: the header, then the payload (one Annex B access unit for video).
-export const encodeMediaMessage = (header: MediaHeader, payload: Uint8Array): Uint8Array<ArrayBuffer> => {
-    const message = new Uint8Array(MEDIA_HEADER_LEN + payload.byteLength);
-    const view = new DataView(message.buffer);
-    view.setUint8(0, header.kind);
-    view.setUint8(1, (header.key ? MEDIA_FLAGS.key : 0) | (header.refine ? MEDIA_FLAGS.refine : 0));
-    view.setUint32(2, header.id >>> 0);
-    view.setUint32(6, header.capturedMs >>> 0);
-    view.setUint16(10, header.stripeTop);
-    view.setUint8(12, header.stripeIndex);
-    view.setUint8(13, header.stripeCount);
-    message.set(payload, MEDIA_HEADER_LEN);
-    return message;
 };
 
 export const mediaPayload = (bytes: Uint8Array): Uint8Array => bytes.subarray(MEDIA_HEADER_LEN);

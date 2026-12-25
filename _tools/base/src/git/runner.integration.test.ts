@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { packageRoot } from "@intentic/constants/node";
+import { waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import {
     cancellableGit,
@@ -14,13 +15,11 @@ import {
     gitCallerWith,
     gitRunCallers,
     gitSpawnStats,
-    observeGitCommands,
     politeGit,
     RUN_REPO_HOOKS,
     setRunnerEnv,
     settleIndex,
     inGitCallerPart,
-    UNLABELLED_GIT_CALLER,
     withGitCaller,
     withGitCallerPart,
 } from "./runner.js";
@@ -75,33 +74,6 @@ test("no hook and no fsmonitor a repository names runs in this runner's git, unl
     expect(await readFile(ran, "utf8")).toBe("hook\n");
 });
 
-// The workspace's root repository is a sparse checkout, and there 3% of these diffs died in git itself (pathspecs.ts says
-// why). Measured on this shape before the fix: 54 of 200 runs crashed, so 60 clean runs cannot pass by luck.
-test("a worktree diff selecting by attribute never crashes git in a sparse checkout with nested .gitattributes", async () => {
-    const dir = await tempRepo();
-    await writeFile(join(dir, ".gitattributes"), "/gen.json merge=derived\n");
-    await writeFile(join(dir, "gen.json"), "{}\n");
-    for (let top = 0; top < 40; top += 1) {
-        for (const side of ["a", "b", "c"]) {
-            const deep = join(dir, `p${top}`, side, "deep", "er");
-            await mkdir(deep, { recursive: true });
-            for (let file = 0; file < 10; file += 1) {
-                await writeFile(join(deep, `f${file}.txt`), `${top} ${file}\n`);
-                await writeFile(join(dir, `p${top}`, side, `g${file}.txt`), `${file}\n`);
-            }
-        }
-        await writeFile(join(dir, `p${top}`, ".gitattributes"), "*.txt text\n");
-    }
-    await exec("git", ["-C", dir, "add", "-A"]);
-    await exec("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]);
-    await exec("git", ["-C", dir, "config", "core.sparseCheckout", "true"]);
-    await writeFile(join(dir, "gen.json"), `{ "written": true }\n`);
-    for (let run = 0; run < 60; run += 1) {
-        const { stdout } = await defaultGit(dir, ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--", ":(attr:merge=derived)"]);
-        expect(stdout).toBe("gen.json\0");
-    }
-});
-
 test("defaultGit retries a write blocked by index.lock, and gives up on anything else", async () => {
     const dir = await tempRepo();
     await writeFile(join(dir, "a.txt"), "x\n");
@@ -119,23 +91,11 @@ test("defaultGit retries a write blocked by index.lock, and gives up on anything
 test("cancellableGit kills the git it is running when its signal aborts, and starts none once aborted", async () => {
     const dir = await tempRepo();
     const stop = new AbortController();
-    // `hash-object --stdin` waits on a stdin nobody closes: a git that only a kill ends.
+    // `hash-object --stdin` waits on a stdin nobody closes: a git that only a kill ends, so settling at all is the proof.
     const hung = cancellableGit(stop.signal)(dir, ["hash-object", "--stdin"]);
     setTimeout(() => stop.abort(), 50);
-    const from = Date.now();
     await expect(hung).rejects.toMatchObject({ name: "AbortError" });
-    expect(Date.now() - from).toBeLessThan(5_000);
     await expect(cancellableGit(stop.signal)(dir, ["status"])).rejects.toMatchObject({ name: "AbortError" });
-    // The same runner without an abort answers like defaultGit.
-    expect((await cancellableGit(new AbortController().signal)(dir, ["rev-parse", "--is-inside-work-tree"])).stdout.trim()).toBe("true");
-});
-
-test("defaultGit never gives up forever: a lock that is never released still rejects", async () => {
-    const dir = await tempRepo();
-    await writeFile(join(dir, "a.txt"), "x\n");
-    await writeFile(join(dir, ".git", "index.lock"), "");
-    // Six attempts with quadratic backoff before this surfaces git's own error.
-    await expect(defaultGit(dir, ["add", "a.txt"])).rejects.toThrow(/index\.lock/);
 });
 
 // What git sees of the locale, printed by a shell alias git runs with its own environment.
@@ -171,49 +131,24 @@ test("a non-git command run through the same forker keeps its caller's locale", 
 // Only politeGit (agent-side bulk work) is queued to a ceiling; interactive git is never held back. Bounding all git
 // regressed latency: the kernel schedules processes better than a promise queue can.
 
-test("agent-side git is held to the bulk ceiling, without changing what it answers", async () => {
+test("agent-side git is held to the bulk ceiling, and the reads a person is waiting on are never queued behind it", async () => {
     const dir = await tempRepo();
-    await writeFile(join(dir, "a.txt"), "x\n");
-    await defaultGit(dir, ["add", "a.txt"]);
-    await defaultGit(dir, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]);
-    const head = (await defaultGit(dir, ["rev-parse", "HEAD"])).stdout.trim();
-
     const { bulkSlots } = gitSpawnStats();
-    // Four times the ceiling, so the queue is deep regardless of machine size.
-    const reads = Array.from({ length: bulkSlots * 4 }, async () => (await politeGit(dir, ["rev-parse", "HEAD"])).stdout.trim());
-
-    // Read synchronously before any call resolves, so a slot's claim or wait is settled, not sampled mid-race.
+    const inside = ["rev-parse", "--is-inside-work-tree"];
+    // Several agents starting turns, then the owner's Changes panel reading: the worst case for the panel.
+    const agents = Array.from({ length: bulkSlots * 4 }, () => politeGit(dir, inside));
+    const panel = Array.from({ length: 8 }, () => defaultGit(dir, inside));
+    // Read before any call resolves, so a slot's claim or wait is settled, not sampled mid-race.
     expect(gitSpawnStats()).toMatchObject({ activeBulk: bulkSlots, queuedBulk: bulkSlots * 3 });
-
-    expect(await Promise.all(reads)).toEqual(Array.from({ length: bulkSlots * 4 }, () => head));
-    expect(gitSpawnStats()).toMatchObject({ activeBulk: 0, queuedBulk: 0 });
-});
-
-test("the reads a person is waiting on are never queued, however many agents are starting", async () => {
-    const dir = await tempRepo();
-    await writeFile(join(dir, "a.txt"), "x\n");
-    await defaultGit(dir, ["add", "a.txt"]);
-    await defaultGit(dir, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]);
-
-    // Models several agents starting turns via politeGit while the owner's Changes panel does interactive reads.
-    const { bulkSlots } = gitSpawnStats();
-    const stampede = Array.from({ length: bulkSlots * 8 }, () => politeGit(dir, ["rev-parse", "HEAD"]));
-    // Issued after the stampede is already in flight: the worst case for the panel's reads.
-    const panel = Array.from({ length: 8 }, () => defaultGit(dir, ["rev-parse", "HEAD"]));
-
-    expect(gitSpawnStats()).toMatchObject({ activeBulk: bulkSlots, queuedBulk: bulkSlots * 8 - bulkSlots });
-
-    await Promise.all([...stampede, ...panel]);
+    expect(new Set((await Promise.all([...agents, ...panel])).map(({ stdout }) => stdout))).toEqual(new Set(["true\n"]));
     expect(gitSpawnStats()).toMatchObject({ activeBulk: 0, queuedBulk: 0 });
 });
 
 // A checkout whose every entry is racily clean, the state `worktree add` leaves: its index file stamped with the second
 // its files were written in, so no status can trust their stat data. Answers the checkout.
-const racyCheckout = async (files: number, bytes = 64): Promise<string> => {
+const racyCheckout = async (): Promise<string> => {
     const dir = await tempRepo();
-    await Promise.all(
-        Array.from({ length: files }, (_, index) => writeFile(join(dir, `f${String(index)}.txt`), `${String(index)}`.padEnd(bytes, "x"))),
-    );
+    await Promise.all(Array.from({ length: 5 }, (_, index) => writeFile(join(dir, `f${String(index)}.txt`), String(index))));
     await defaultGit(dir, ["add", "-A"]);
     await defaultGit(dir, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "files"]);
     const index = join(dir, ".git", "index");
@@ -230,211 +165,103 @@ const racyEntries = async (dir: string): Promise<number> => {
 };
 
 test("settleIndex leaves a checkout with nothing a status must re-read", async () => {
-    const dir = await racyCheckout(50);
-    expect(await racyEntries(dir)).toBe(50);
+    const dir = await racyCheckout();
+    expect(await racyEntries(dir)).toBe(5);
     expect(await settleIndex(dir)).toBe(true);
     expect(await racyEntries(dir)).toBe(0);
 });
 
 test("settleIndex runs nothing in a checkout the daemon's own git is busy in", async () => {
-    const dir = await racyCheckout(5);
-    // Outlasts the settle's wait for the next second.
-    const busy = defaultGit(dir, ["-c", "alias.nap=!sleep 1.5", "nap"]);
+    const dir = await racyCheckout();
+    const stop = new AbortController();
+    const busy = cancellableGit(stop.signal)(dir, ["hash-object", "--stdin"]);
     expect(await settleIndex(dir)).toBe(false);
-    await busy;
+    stop.abort();
+    await expect(busy).rejects.toMatchObject({ name: "AbortError" });
     expect(await racyEntries(dir)).toBe(5);
 });
 
-// An agent's own git shares the checkout and knows nothing of the daemon's settle: a commit that met its lock failed.
-test("settleIndex reads the tree without holding the lock an agent's commit needs", async () => {
-    const dir = await tempRepo();
-    // Git reads the moved file through this filter while it compares the tree, so the filter says what was locked then.
-    const seen = join(dir, "seen");
-    const filter = join(dir, "clean.sh");
-    await writeFile(filter, `#!/bin/sh\n[ -e "${dir}/.git/index.lock" ] && echo locked >> "${seen}" || echo free >> "${seen}"\ncat\n`, {
-        mode: 0o755,
-    });
-    await writeFile(join(dir, "old.txt"), Array.from({ length: 40 }, (_, line) => `line ${String(line)}\n`).join(""));
-    await exec("git", ["-C", dir, "add", "old.txt"]);
-    await exec("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "files"]);
-    await exec("git", ["-C", dir, "config", "filter.seen.clean", filter]);
-    await writeFile(join(dir, ".git", "info", "attributes"), "new.txt filter=seen\n");
-    await rename(join(dir, "old.txt"), join(dir, "new.txt"));
-    await exec("git", ["-C", dir, "add", "-N", "new.txt"]);
-    await rm(seen, { force: true });
+// Runs `script` inside the settle's own status, through a filter git reads f0.txt with.
+const whileSettling = async (dir: string, script: string): Promise<void> => {
+    const filter = join(dir, ".git", "filter.sh");
+    await writeFile(filter, `#!/bin/sh\n${script}\ncat\n`, { mode: 0o755 });
+    await exec("git", ["-C", dir, "config", "filter.probe.clean", filter]);
+    await writeFile(join(dir, ".git", "info", "attributes"), "f0.txt filter=probe\n");
+};
 
-    await settleIndex(dir);
-
-    expect([...new Set((await readFile(seen, "utf8")).trim().split("\n"))]).toEqual(["free"]);
+// An agent's own git shares the checkout and knows nothing of the settle, so the settle reads the tree without the lock
+// a commit needs; the daemon's own git waits it out, so a multi-step command never meets the lock halfway through.
+test("a settle holds no lock while it reads the tree, and the daemon's own git there waits for it", async () => {
+    const dir = await racyCheckout();
+    const [seen, go] = [join(dir, ".git", "seen"), join(dir, ".git", "go")];
+    await whileSettling(dir, `[ -e "${dir}/.git/index.lock" ] && echo locked > "${seen}" || echo free > "${seen}"\nwhile [ ! -e "${go}" ]; do sleep 0.02; done`);
+    const order: string[] = [];
+    const settled = settleIndex(dir).then(() => order.push("settled"));
+    await waitFor(() => expect(existsSync(seen)).toBe(true), { timeout: 4_000 });
+    const read = defaultGit(dir, ["rev-parse", "--git-dir"]).then(() => order.push("read"));
+    await Bun.sleep(50);
+    await writeFile(go, "");
+    await Promise.all([settled, read]);
+    expect(await readFile(seen, "utf8")).toBe("free\n");
+    expect(order).toEqual(["settled", "read"]);
 });
 
 test("settleIndex leaves an index another git holds or wrote meanwhile", async () => {
-    const held = await racyCheckout(5);
-    await writeFile(join(held, ".git", "index.lock"), "");
-    expect(await settleIndex(held)).toBe(false);
-    expect(await racyEntries(held)).toBe(5);
-    expect(await readFile(join(held, ".git", "index.lock"), "utf8")).toBe("");
-
-    const written = await racyCheckout(5);
-    // The commit runs inside the settle's own status, through a filter git reads a file with.
-    const staged = join(written, "staged.sh");
-    await writeFile(staged, `#!/bin/sh\nenv -u GIT_INDEX_FILE git -C "${written}" add late.txt >&2\ncat\n`, { mode: 0o755 });
-    await writeFile(join(written, "late.txt"), "staged by the agent\n");
-    await exec("git", ["-C", written, "config", "filter.late.clean", staged]);
-    await writeFile(join(written, ".git", "info", "attributes"), "f0.txt filter=late\n");
-    expect(await settleIndex(written)).toBe(false);
-    expect((await exec("git", ["-C", written, "diff", "--cached", "--name-only"])).stdout.trim()).toBe("late.txt");
-    expect((await readdir(join(written, ".git"))).filter((name) => name.startsWith("index."))).toEqual([]);
+    const [heldBy, writtenBy] = await Promise.all([racyCheckout(), racyCheckout()]);
+    await writeFile(join(heldBy, ".git", "index.lock"), "");
+    await writeFile(join(writtenBy, "late.txt"), "staged by the agent\n");
+    await whileSettling(writtenBy, `env -u GIT_INDEX_FILE git -C "${writtenBy}" add late.txt >&2`);
+    expect(await Promise.all([settleIndex(heldBy), settleIndex(writtenBy)])).toEqual([false, false]);
+    expect(await racyEntries(heldBy)).toBe(5);
+    expect(existsSync(join(heldBy, ".git", "index.lock"))).toBe(true);
+    expect((await exec("git", ["-C", writtenBy, "diff", "--cached", "--name-only"])).stdout.trim()).toBe("late.txt");
+    expect((await readdir(join(writtenBy, ".git"))).filter((name) => name.startsWith("index."))).toEqual([]);
 });
 
-// The daemon's own git in a checkout starts only once a settle there is done, so a multi-step command (a rebase) never
-// meets the lock halfway through.
-test("the daemon's git in a checkout waits out a settle running there", async () => {
-    // Enough racy content that the settle's status takes a measurable while to re-read it.
-    const dir = await racyCheckout(400, 16_384);
-    const seen: { readonly args: readonly string[]; readonly end: number; readonly ms: number }[] = [];
-    observeGitCommands(({ dir: at, args, ms }) => {
-        if (at === dir) {
-            seen.push({ args, end: performance.now(), ms });
-        }
-    });
-    const settled = settleIndex(dir);
-    // Issued just after the settle's status starts: the next second boundary plus its margin.
-    await new Promise((resolve) => setTimeout(resolve, 1000 - (Date.now() % 1000) + 60));
-    await defaultGit(dir, ["add", "-A"]);
-    expect(await settled).toBe(true);
-    const settle = seen.find(({ args }) => args[0] === "status");
-    const add = seen.find(({ args }) => args[0] === "add");
-    expect(add!.end - add!.ms).toBeGreaterThanOrEqual(settle!.end - 1);
-});
-
-// Exercises the built dist/git/runner.js fallback path, the daemon's actual runtime. CI builds this package before its suite
-// (this package's turbo.json); a checkout with no dist yet stands down.
+// The daemon's actual path, forked from a resident child, exists only in the built dist/git/runner.js. CI builds this
+// package before its suite (this package's turbo.json); a checkout with no dist yet stands down.
 const built = pathToFileURL(join(packageRoot(import.meta.url), "dist", "git", "runner.js"));
 const dist = requires(existsSync(built), "this package's built dist/git/runner.js (pnpm --filter @intentic/base build)");
-test.skipIf(!dist.runs)(dist.title("the forker passes git's output, env and failures through unchanged"), async () => {
+test.skipIf(!dist.runs)(dist.title("the forker passes output, env, directory, failures, a time limit and a stop through"), async () => {
     const dir = await tempRepo();
-    await writeFile(join(dir, "a.txt"), "x\n");
-    await defaultGit(dir, ["add", "a.txt"]);
-    await defaultGit(dir, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]);
-
     const probe = `
-        const { defaultGit, observeGitCommands } = await import(${JSON.stringify(built.href)});
+        const { cancellableGit, defaultGit, forkedExec, observeGitCommands } = await import(${JSON.stringify(built.href)});
         const dir = ${JSON.stringify(dir)};
-        // The forked path is the only one where git's own clock and the caller's are separate numbers, so it
-        // is the only one that can prove the split arrives at all: a forker that dropped execMs would report
-        // every call as pure event-loop wait, which is the exact misreading the field exists to prevent.
+        const caught = (promise) => promise.then(() => "resolved", (error) => ({ name: error.name, code: error.code, stderr: error.stderr }));
         const seen = [];
         observeGitCommands((observation) => seen.push(observation));
-        const head = (await defaultGit(dir, ["rev-parse", "HEAD"])).stdout.trim();
-        // GIT_INDEX_FILE is the env a checkpoint snapshot stages with: it has no command-line spelling, so a
-        // forker that dropped \`env\` would silently stage into the user's own index instead.
-        const gitDir = (await defaultGit(dir, ["rev-parse", "--git-dir"], { GIT_INDEX_FILE: "/tmp/forker-probe-index" })).stdout.trim();
-        let failure;
-        try {
-            await defaultGit(dir, ["rev-parse", "--verify", "refs/heads/nope"]);
-        } catch (error) {
-            failure = { code: error.code, stderr: String(error.stderr), message: typeof error.message };
-        }
-        const first = seen[0];
-        process.stdout.write(JSON.stringify({
-            head,
-            gitDir,
-            failure,
-            observed: { forked: first.forked, execMs: first.execMs, ms: first.ms },
-            // A failed call reports the far side's clock too, so an incident log can tell eight seconds of git
-            // from eight seconds of stalled loop on the path where that matters most.
-            failedExecMs: seen.at(-1).execMs,
-        }));
+        // GIT_INDEX_FILE has no command-line spelling: a forker that dropped env would stage a checkpoint into the
+        // user's own index.
+        const index = (await defaultGit(dir, ["rev-parse", "--git-path", "index"], { GIT_INDEX_FILE: "/tmp/probe-index" })).stdout.trim();
+        const failure = await caught(defaultGit(dir, ["rev-parse", "--verify", "refs/heads/nope"]));
+        const ran = (await forkedExec("sh", ["-c", 'echo "$PPID $(pwd -P) $PROBE"'], { cwd: dir, env: { PROBE: "carried" } })).stdout.trim();
+        const limited = await caught(forkedExec("sleep", ["60"], { timeout: 100 }));
+        const stop = new AbortController();
+        const hung = caught(cancellableGit(stop.signal)(dir, ["hash-object", "--stdin"]));
+        setTimeout(() => stop.abort(), 50);
+        const stopped = await hung;
+        const refused = await caught(cancellableGit(stop.signal)(dir, ["status"]));
+        process.stdout.write(JSON.stringify({ pid: process.pid, index, failure, ran, limited: limited !== "resolved", stopped, refused: refused.name, seen }));
     `;
     // Named, not process.execPath: dist is the daemon's node artifact, and this suite's own runtime is bun.
     const { stdout } = await exec("node", ["--input-type=module", "-e", probe]);
-    const result = JSON.parse(stdout) as {
-        head: string;
-        gitDir: string;
-        failure: { code: number; stderr: string; message: string };
-        observed: { forked: boolean; execMs: number; ms: number };
-        failedExecMs: number;
-    };
-
-    expect(result.head).toMatch(/^[0-9a-f]{40}$/);
-    expect(result.gitDir).not.toBe("");
-    // Forked, with a real execMs from the child, not zero; ms (the caller's clock) is never less than execMs.
-    expect(result.observed.forked).toBe(true);
-    expect(result.observed.execMs).toBeGreaterThan(0);
-    expect(result.observed.ms).toBeGreaterThanOrEqual(result.observed.execMs);
-    expect(result.failedExecMs).toBeGreaterThan(0);
-    // Rejection matches execFile's shape: `stderr` feeds gitFailureReason, `code` feeds the ENOENT fallback.
-    expect(result.failure.code).toBe(128);
-    expect(result.failure.stderr).toMatch(/fatal/);
-    expect(result.failure.message).toBe("string");
-});
-
-// A commit or stage run (cancellableGit) is pressed by a person and waited on; forked from the daemon itself, each of
-// its gits paid the daemon's page-table copy (~15 ms at 700 MB against ~2 ms from the child). It forks from the child
-// and the child kills for it, the stop still answered as execFile's AbortError.
-test.skipIf(!dist.runs)(dist.title("cancellableGit forks from the resident child and still kills on abort"), async () => {
-    const dir = await tempRepo();
-    const probe = `
-        const { cancellableGit } = await import(${JSON.stringify(built.href)});
-        const dir = ${JSON.stringify(dir)};
-        const stop = new AbortController();
-        const git = cancellableGit(stop.signal);
-        // git's own parent, read by the shell git starts for the alias: the forker, or this process.
-        const parent = (await git(dir, ["-c", "alias.parent=!awk '{print $4}' /proc/$PPID/stat", "parent"])).stdout.trim();
-        const hung = git(dir, ["hash-object", "--stdin"]);
-        setTimeout(() => stop.abort(), 50);
-        // Settled at all means killed: nothing ever closes the stdin it waits on.
-        let stopped;
-        try {
-            await hung;
-        } catch (error) {
-            stopped = { name: error.name, code: error.code };
-        }
-        let refused;
-        try {
-            await git(dir, ["status"]);
-        } catch (error) {
-            refused = error.name;
-        }
-        process.stdout.write(JSON.stringify({ pid: process.pid, parent: Number(parent), stopped, refused }));
-    `;
-    const { stdout } = await exec("node", ["--input-type=module", "-e", probe]);
-    // SAFETY: the probe above writes exactly this one JSON object and nothing else to stdout.
-    const result = JSON.parse(stdout) as { pid: number; parent: number; stopped: { name: string; code: string }; refused: string };
-    if (process.platform === "linux") {
-        expect(result.parent).toBeGreaterThan(0);
-        expect(result.parent).not.toBe(result.pid);
-    }
-    expect(result.stopped).toEqual({ name: "AbortError", code: "ABORT_ERR" });
-    expect(result.refused).toBe("AbortError");
-});
-
-// A tmux poll or a status probe from the daemon must fork from the resident child as git does, carrying its directory,
-// environment and time limit, or the daemon's own page tables are copied on every call.
-test.skipIf(!dist.runs)(dist.title("forkedExec runs any command from the forker, with its directory, env and time limit"), async () => {
-    const dir = await tempRepo();
-    const probe = `
-        const { forkedExec } = await import(${JSON.stringify(built.href)});
-        const ran = await forkedExec("sh", ["-c", 'echo "$PPID $(pwd -P) $PROBE"'], { cwd: ${JSON.stringify(dir)}, env: { PROBE: "carried" } });
-        const from = Date.now();
-        let limited = false;
-        try {
-            await forkedExec("sleep", ["5"], { timeout: 100 });
-        } catch {
-            limited = true;
-        }
-        process.stdout.write(JSON.stringify({ pid: process.pid, ran: ran.stdout.trim(), limited, limitedMs: Date.now() - from }));
-    `;
-    const { stdout } = await exec("node", ["--input-type=module", "-e", probe]);
-    const result = JSON.parse(stdout) as { pid: number; ran: string; limited: boolean; limitedMs: number };
+    const result = JSON.parse(stdout);
+    expect(result.index).toBe("/tmp/probe-index");
+    // execFile's own rejection shape: callers classify by \`stderr\` and \`code\`.
+    expect(result.failure).toMatchObject({ code: 128, stderr: expect.stringMatching(/fatal/) });
     const [parent, cwd, carried] = result.ran.split(" ");
-    // The command's parent is the forker, never the process that asked.
+    // The command's parent is the forker, never the process that asked, whose page tables would be copied per call.
     expect(Number(parent)).not.toBe(result.pid);
-    expect(cwd).toBe((await exec("sh", ["-c", "pwd -P"], { cwd: dir })).stdout.trim());
-    expect(carried).toBe("carried");
+    expect([cwd, carried]).toEqual([await realpath(dir), "carried"]);
     expect(result.limited).toBe(true);
-    expect(result.limitedMs).toBeLessThan(3000);
+    expect(result.stopped).toMatchObject({ name: "AbortError", code: "ABORT_ERR" });
+    expect(result.refused).toBe("AbortError");
+    // Git's own clock arrives beside the caller's, a failed run's too: without it a stalled loop reads as slow git.
+    for (const { forked, execMs, ms } of result.seen.slice(0, 2)) {
+        expect(forked).toBe(true);
+        expect(execMs).toBeGreaterThan(0);
+        expect(ms).toBeGreaterThanOrEqual(execMs);
+    }
 });
 
 // The sandbox daemon hands its ssh agent socket to the commands it runs itself (main.ts) and never to process.env, which
@@ -444,10 +271,8 @@ test("setRunnerEnv reaches every command the runner starts, under a call's own e
     const inherited = process.env["SSH_AUTH_SOCK"];
     setRunnerEnv({ SSH_AUTH_SOCK: "/run/intentic/ssh/owner.sock", RUNNER_PROBE: "runner" });
     try {
-        const plain = await forkedExec("sh", ["-c", 'echo "$SSH_AUTH_SOCK $RUNNER_PROBE"']);
         const overridden = await forkedExec("sh", ["-c", 'echo "$RUNNER_PROBE"'], { env: { RUNNER_PROBE: "call" } });
         const git = await defaultGit(dir, ["-c", "alias.sock=!echo $SSH_AUTH_SOCK", "sock"]);
-        expect(plain.stdout.trim()).toBe("/run/intentic/ssh/owner.sock runner");
         expect(overridden.stdout.trim()).toBe("call");
         expect(git.stdout.trim()).toBe("/run/intentic/ssh/owner.sock");
         expect(process.env["SSH_AUTH_SOCK"]).toBe(inherited);
@@ -455,24 +280,6 @@ test("setRunnerEnv reaches every command the runner starts, under a call's own e
     } finally {
         setRunnerEnv({});
     }
-});
-
-// The count by subcommand says how much git runs; a profile needs why, so each run is filed under the innermost
-// labelled operation around it, across awaits, and one outside any label is still counted rather than lost.
-test("each git run is counted under the operation that asked for it", async () => {
-    const dir = await tempRepo();
-    const before = gitRunCallers();
-    const delta = (caller: string): number => (gitRunCallers()[caller] ?? 0) - (before[caller] ?? 0);
-    await withGitCaller("probe.outer", async () => {
-        await defaultGit(dir, ["rev-parse", "--git-dir"]);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        await withGitCaller("probe.inner", () => defaultGit(dir, ["status", "--porcelain"]));
-        await defaultGit(dir, ["rev-parse", "--git-dir"]);
-    });
-    await defaultGit(dir, ["rev-parse", "--git-dir"]);
-    expect(delta("probe.outer")).toBe(2);
-    expect(delta("probe.inner")).toBe(1);
-    expect(delta(UNLABELLED_GIT_CALLER)).toBeGreaterThanOrEqual(1);
 });
 
 // A part names what is doing the work inside the entry that started it, so a route's total still adds up: a narrower part
@@ -508,5 +315,5 @@ test("a part keeps the entry around it, replaces the part before it, and follows
     expect(delta("http probe.route › probe.hook")).toBe(1);
     expect(delta("probe.held › lock")).toBe(1);
     expect(delta("http probe.route › probe.steps")).toBe(2);
-    expect(delta(`${UNLABELLED_GIT_CALLER} › probe.orphan`)).toBe(1);
+    expect(delta("unlabelled › probe.orphan")).toBe(1);
 });

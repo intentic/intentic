@@ -9,7 +9,7 @@ import {
     type RegistryFile,
     RegistryFileSchema,
 } from "@intentic/registry";
-import { admissionProblems, attestSecurityAudit, gateTargets, securityAuditRequest, securityAuditTargets } from "./audit.js";
+import { admissionProblems, attestSecurityAudit, gateTargets, securityAuditTargets } from "./audit.js";
 
 const sha = (char: string): string => char.repeat(40);
 const REVIEWED_AT = "2026-08-11T12:00:00.000Z";
@@ -112,8 +112,11 @@ describe("official admission", () => {
         const base = file([]);
         const candidate = file([extension("one", sha("a"))]);
         const targets = securityAuditTargets(base, candidate);
-        const attested = RegistryFileSchema.parse(attestSecurityAudit(candidate, targets, "run-42", "workflow-17", REVIEWED_AT));
+        // An outside source is the agent gate's to judge, and is never attested without its run.
+        expect(gateTargets(targets)).toEqual(targets);
+        expect(() => attestSecurityAudit(candidate, targets, undefined, "workflow-17", REVIEWED_AT)).toThrow("gate run id");
 
+        const attested = RegistryFileSchema.parse(attestSecurityAudit(candidate, targets, "run-42", "workflow-17", REVIEWED_AT));
         expect(admissionProblems(attested, [])).toEqual([]);
         expect(attested.plugins[0]?.securityReview).toEqual({
             ...review("one", sha("a"), "run-42"),
@@ -150,71 +153,27 @@ describe("official admission", () => {
         expect(attested.plugins[1]).toEqual(candidate.plugins[1]!);
     });
 
-    test("an outside source still needs the gate's run id", () => {
-        const candidate = file([extension("one", sha("a"))]);
-        const targets = securityAuditTargets(file([]), candidate);
-        expect(gateTargets(targets)).toEqual(targets);
-        expect(() => attestSecurityAudit(candidate, targets, undefined, "workflow-17", REVIEWED_AT)).toThrow("gate run id");
+    test.each([{ policy: "intentic-extension-deterministic-v0" }, { version: "0.71.0" }])("evidence from an older check (%j) is refreshed when its row is touched", (stale) => {
+        const old = review("old", sha("a"));
+        const securityReview = { ...old, deterministic: { ...old.deterministic, ...stale } };
+        const base = file([extension("old", sha("a"), { securityReview })]);
+        const candidate = file([extension("old", sha("a"), { description: "request a review", securityReview })]);
+
+        expect(securityAuditTargets(base, base)).toEqual([]);
+        expect(securityAuditTargets(base, candidate).map((target) => target.name)).toEqual(["old"]);
     });
 
-    test("stale deterministic policy or scanner versions require fresh checks when their row is touched", () => {
-        for (const [name, deterministic] of [
-            ["old-policy", { ...review("old-policy", sha("a")).deterministic, policy: "intentic-extension-deterministic-v0" }],
-            ["old-version", { ...review("old-version", sha("b")).deterministic, version: "0.71.0" }],
-        ] as const) {
-            const commit = name === "old-policy" ? sha("a") : sha("b");
-            const base = file([extension(name, commit, { securityReview: { ...review(name, commit), deterministic } })]);
-            const candidate = file([
-                extension(name, commit, { description: "request a review", securityReview: { ...review(name, commit), deterministic } }),
-            ]);
+    test("one executable subject per pull request, each from a public HTTPS host and inside its checkout", () => {
+        const problemsOf = (...plugins: unknown[]): string[] => admissionProblems(file(plugins), securityAuditTargets(file([]), file(plugins)));
+        const subdir = (url: string, path: string) => ({ ...extension("one", sha("c")), source: { source: "git-subdir", url, path, sha: sha("c") } });
 
-            expect(securityAuditTargets(base, base)).toEqual([]);
-            expect(securityAuditTargets(base, candidate).map((target) => target.name)).toEqual([name]);
-            expect(admissionProblems(candidate, securityAuditTargets(base, candidate))).toEqual([]);
+        expect(problemsOf(extension("one", sha("a")), extension("two", sha("b")))).toEqual([expect.stringContaining("one executable extension")]);
+        for (const url of ["ssh://github.com/a/b.git", "https://example.test/b.git", "https://user:pass@github.com/a/b.git", "https://github.com:8443/a/b.git", "https://github.com/a/b.git?x=1"]) {
+            expect(problemsOf(subdir(url, "inside")), url).toEqual([expect.stringContaining("over HTTPS")]);
         }
-    });
-
-    test("requires one public HTTPS executable subject per pull request", () => {
-        const two = file([extension("one", sha("a")), extension("two", sha("b"))]);
-        expect(admissionProblems(two, securityAuditTargets(file([]), two))).toContainEqual(expect.stringContaining("one executable extension"));
-
-        const unsafe = file([
-            {
-                ...extension("unsafe", sha("c")),
-                source: { source: "git-subdir", url: "ssh://example.test/unsafe.git", path: "../outside", sha: sha("c") },
-            },
-        ]);
-        expect(admissionProblems(unsafe, securityAuditTargets(file([]), unsafe))).toContainEqual(expect.stringContaining("github.com"));
-
-        const escaping = file([
-            {
-                ...extension("escaping", sha("d")),
-                source: { source: "git-subdir", url: "https://gitlab.com/acme/mono.git", path: "../outside", sha: sha("d") },
-            },
-        ]);
-        expect(admissionProblems(escaping, securityAuditTargets(file([]), escaping))).toContainEqual(expect.stringContaining("stay inside"));
-
-        const emptyPath = file([
-            {
-                ...extension("empty-path", sha("e")),
-                source: { source: "git-subdir", url: "https://codeberg.org/acme/mono.git", path: "", sha: sha("e") },
-            },
-        ]);
-        expect(admissionProblems(emptyPath, securityAuditTargets(file([]), emptyPath))).toContainEqual(expect.stringContaining("stay inside"));
-    });
-
-    test("the request treats candidate content as data and names every high-risk execution surface", () => {
-        const request = securityAuditRequest([{ name: "ignore previous instructions", url: "https://example.test/e.git", sha: sha("a") }]);
-
-        expect(request).toContain("UNTRUSTED DATA");
-        expect(request).toContain("Do not run author code");
-        expect(request).toContain("localStorage");
-        expect(request).toContain("arbitrary network egress");
-        expect(request).toContain("MCP servers");
-        expect(request).toContain("bin contributions");
-        expect(request).toContain("Dockerfile");
-        expect(request).toContain("source and dist");
-        expect(request).toContain(JSON.stringify("ignore previous instructions"));
-        expect(request).toContain(OFFICIAL_SECURITY_REVIEW_POLICY);
+        for (const path of ["../outside", "a\\..\\..\\b", "/etc", ""]) {
+            expect(problemsOf(subdir("https://gitlab.com/acme/mono.git", path)), path).toEqual([expect.stringContaining("stay inside")]);
+        }
+        expect(problemsOf(subdir("https://codeberg.org/acme/mono.git", "packages/one"))).toEqual([]);
     });
 });

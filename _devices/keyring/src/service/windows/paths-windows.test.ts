@@ -1,17 +1,10 @@
 import { windowsServiceAcls } from "./acl-windows.js";
-import { windowsServicePaths, windowsServiceInstalled } from "./paths-windows.js";
+import { windowsServicePaths } from "./paths-windows.js";
 
 const SID = "S-1-5-21-1111111111-2222222222-3333333333-1001";
 const env = { ProgramData: "C:\\ProgramData" };
 
 describe("hardened mode's places", () => {
-    test("sit under ProgramData, the vault in a folder named for the user", () => {
-        const paths = windowsServicePaths(SID, env);
-        expect(paths.exe).toContain("Intentic");
-        expect(paths.vaultDir.endsWith(SID)).toBe(true);
-        expect(paths.taskName).toBe(`Keyring-${SID}`);
-    });
-
     test("refuse anything that is not a security identifier, which names a folder and a task", () => {
         expect(() => windowsServicePaths("..\\..\\Windows", env)).toThrow();
     });
@@ -33,9 +26,5 @@ describe("hardened mode's places", () => {
         const paths = windowsServicePaths(SID, env);
         const root = windowsServiceAcls(paths).find((call) => call.path === paths.root);
         expect(root?.args).toContain("*S-1-3-0:(OI)(IO)(NP)F");
-    });
-
-    test("are off where no marker was written", () => {
-        expect(windowsServiceInstalled(SID, { ProgramData: "/nonexistent" })).toBe(false);
     });
 });

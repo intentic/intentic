@@ -1,28 +1,16 @@
 import { reportOf } from "./grok-subagents.js";
 
-describe("reportOf", () => {
-    it("keeps the words a person reads and cuts Grok's machine blocks", () => {
-        expect(reportOf("<subagent_meta>{\"id\":1}</subagent_meta>Done: 3 files.<subagent_result>raw</subagent_result>")).toBe("Done: 3 files.");
-    });
+test.each([
+    ["Grok's machine blocks", "<subagent_meta>{\"id\":1}</subagent_meta>Done: 3 files.<subagent_result>raw</subagent_result>", "Done: 3 files."],
+    ["a block up to the first closer of its own kind", "a<subagent_meta>x</subagent_result>y</subagent_meta>b</subagent_meta>c", "ab</subagent_meta>c"],
+    ["a block holding one of the other kind", "a<subagent_meta>x<subagent_result>y</subagent_result>z</subagent_meta>b", "ab"],
+    ["the other kind after an opener with no closer, which stands", "a<subagent_meta>b<subagent_result>c</subagent_result>d", "a<subagent_meta>bd"],
+    ["everything, when nothing else was said", "<subagent_result>x</subagent_result>  ", undefined],
+])("a report is cut of %s", (_cut, answer, report) => {
+    expect(reportOf(answer)).toBe(report);
+});
 
-    it("cuts a block to the first closer of its own kind, as before", () => {
-        expect(reportOf("a<subagent_meta>x</subagent_result>y</subagent_meta>b</subagent_meta>c")).toBe("ab</subagent_meta>c");
-        expect(reportOf("a<subagent_meta>x<subagent_result>y</subagent_result>z</subagent_meta>b")).toBe("ab");
-    });
-
-    it("leaves an opener with no closer standing, and still cuts the other kind after it", () => {
-        expect(reportOf("a<subagent_meta>b<subagent_result>c</subagent_result>d")).toBe("a<subagent_meta>bd");
-    });
-
-    it("has nothing to report for nothing or only machine blocks", () => {
-        expect(reportOf(undefined)).toBeUndefined();
-        expect(reportOf(null)).toBeUndefined();
-        expect(reportOf("<subagent_result>x</subagent_result>  ")).toBeUndefined();
-    });
-
-    it("answers on many openers with no closer, which the old pattern scanned in quadratic time", () => {
-        const flood = "<subagent_meta>".repeat(200_000);
-        // No clock: the old pattern was quadratic on this, so a return of it runs past the test's own timeout.
-        expect(reportOf(flood)?.length).toBe(4_000);
-    });
+test("many openers with no closer are read in one pass, not one per opener", () => {
+    // No clock: a pattern scanning to the end from each opener is quadratic on this and runs past the test's own timeout.
+    expect(reportOf("<subagent_meta>".repeat(200_000))?.length).toBe(4_000);
 });

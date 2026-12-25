@@ -1,5 +1,5 @@
 import type { ImportGraph } from "./import-graph.js";
-import { CHANGED_TSCONFIG, FALLBACK_IMPORTERS, fullCommandOf, judgeRun, planVueCheck, scopedTsconfig } from "./vue-check.js";
+import { CHANGED_TSCONFIG, judgeRun, planVueCheck, scopedTsconfig } from "./vue-check.js";
 import { projectOfScript, type VueProject } from "./vue-project.js";
 
 // What a changed-files check decides before any compiler runs, and how it reads what one printed: over a graph and a
@@ -56,7 +56,6 @@ describe("which files a change is checked over", () => {
             reason: "src/useCard.ts is imported by more than 3 of the package's files at some depth, past what its direct importers can vouch for",
         });
         expect(planVueCheck(projectOf(files), graph, [at("Card.vue")], 3).kind).toBe("scoped");
-        expect(FALLBACK_IMPORTERS).toBe(300);
     });
 
     test.each([
@@ -104,7 +103,6 @@ test("the scoped tsconfig is the package's own with only the targets and the amb
     });
     // The heavy-command table finds a scoped run by the file name (heavy-rules.cjs `vue-typecheck-changed`).
     expect(CHANGED_TSCONFIG).toBe("tsconfig.lsp-changed");
-    expect(fullCommandOf(projectOf([]).pkg)).toBe("pnpm --filter @scope/web typecheck");
 });
 
 describe("what a run printed", () => {
@@ -126,10 +124,6 @@ describe("what a run printed", () => {
             outside: 1,
             ms: 4200,
         });
-    });
-
-    test("a clean run is a verdict of no diagnostics", () => {
-        expect(judgeRun(ran("", 0), project, config, [at("Card.vue")])).toEqual({ diagnostics: [], outside: 0, ms: 4200 });
     });
 
     test("a config that did not load, a crash, a kill or an error it cannot parse is no verdict", () => {

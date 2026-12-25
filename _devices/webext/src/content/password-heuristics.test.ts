@@ -1,120 +1,69 @@
 import "@intentic/testing/dom";
-import {
-    classifyPasswordFields,
-    detectPasswordForm,
-    detectUsernameStep,
-    findUsernameNear,
-    isContinueLike,
-    isPasswordInput,
-    shouldSkipField,
-} from "./password-heuristics.js";
+import { detectPasswordForm, detectUsernameStep, isContinueLike } from "./password-heuristics.js";
 
 beforeEach(() => {
-    Element.prototype.getBoundingClientRect = () => ({
-        width: 100,
-        height: 20,
-        top: 0,
-        left: 0,
-        right: 100,
-        bottom: 20,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-    });
-    document.body.innerHTML = "";
+    // jsdom lays out nothing, and a field without a box is not one the person sees.
+    Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
 });
 
-test("login form picks the username field before the password", () => {
-    document.body.innerHTML = `
-        <form>
-            <input type="email" name="login" autocomplete="username" value="radarsu" />
-            <input type="password" name="pass" autocomplete="current-password" value="secret" />
-        </form>`;
+const show = (html: string): void => {
+    document.body.innerHTML = html;
+};
+
+test.each([
+    [
+        "a login",
+        `<form><input type="email" id="user" autocomplete="username" /><input type="password" id="saved" autocomplete="current-password" /></form>`,
+        "login",
+    ],
+    ["a sign-up", `<input id="user" name="user" /><input type="password" id="saved" autocomplete="new-password" /><input type="password" autocomplete="new-password" />`, "signup"],
+    ["a sign-up that names nothing", `<input id="user" name="account" /><input type="password" /><input type="password" id="saved" />`, "signup"],
+    // The new password is the one to keep, not the old one typed above it.
+    [
+        "a change of password",
+        `<input id="user" type="email" /><input type="password" autocomplete="current-password" /><input type="password" id="saved" autocomplete="new-password" />`,
+        "change",
+    ],
+    ["a newsletter box above", `<p><input type="email" name="newsletter" /></p><p><input id="user" name="login" /></p><p><input type="password" id="saved" /></p>`, "login"],
+])("%s is read with its user name and the password to keep", (_, html, kind) => {
+    show(html);
     const form = detectPasswordForm(document);
-    expect(form?.kind).toBe("login");
-    expect(form?.username?.name).toBe("login");
-    expect(form?.capturePassword.value).toBe("secret");
+    expect([form?.kind, form?.username?.id, form?.capturePassword.id]).toEqual([kind, "user", "saved"]);
 });
 
-test("sign-up with two password fields is classified as signup", () => {
-    document.body.innerHTML = `
-        <input name="user" />
-        <input type="password" autocomplete="new-password" />
-        <input type="password" autocomplete="new-password" />`;
-    expect(classifyPasswordFields(Array.from(document.querySelectorAll("input[type=password]")) as HTMLInputElement[])).toBe("signup");
-});
-
-test("change-password captures the new password field", () => {
-    document.body.innerHTML = `
-        <input type="password" autocomplete="current-password" value="old" />
-        <input type="password" autocomplete="new-password" value="new-one" />`;
-    const form = detectPasswordForm(document);
-    expect(form?.kind).toBe("change");
-    expect(form?.capturePassword.getAttribute("autocomplete")).toBe("new-password");
-    expect(form?.capturePassword.value).toBe("new-one");
-});
-
-test("one-time-code and card fields are skipped", () => {
-    document.body.innerHTML = `
-        <input autocomplete="one-time-code" value="123456" />
-        <input autocomplete="cc-number" name="card" />
-        <input type="password" value="keep" />`;
-    const otp = document.querySelector("input[autocomplete=one-time-code]") as HTMLInputElement;
-    const card = document.querySelector("input[name=card]") as HTMLInputElement;
-    expect(shouldSkipField(otp)).toBe(true);
-    expect(shouldSkipField(card)).toBe(true);
-    expect(isPasswordInput(document.querySelector('input[type="password"]') as HTMLInputElement)).toBe(true);
-});
-
-test("username heuristics match email and name patterns", () => {
-    document.body.innerHTML = `<input id="u" name="account" /><input type="password" id="p" />`;
-    const pass = document.getElementById("p") as HTMLInputElement;
-    const user = findUsernameNear(pass, document);
-    expect(user?.id).toBe("u");
+test("a one-time code or a card number is no password", () => {
+    show(`<input type="password" autocomplete="one-time-code" value="123456" /><input type="password" name="cvc" /><label>Card <input type="password" /></label>`);
+    expect(detectPasswordForm(document)).toBeUndefined();
 });
 
 describe("a sign-in in two steps", () => {
-    test("Google's first step: an e-mail filled in, autocomplete `username webauthn`, no password field yet", () => {
-        document.body.innerHTML = `
-            <div>
-                <input type="email" id="identifierId" name="identifier" autocomplete="username webauthn" value="person@example.com" />
-                <button type="button">Next</button>
-            </div>`;
-        expect(detectUsernameStep(document)?.id).toBe("identifierId");
-        expect(isContinueLike(document.querySelector("button") as HTMLButtonElement)).toBe(true);
+    test.each([
+        ["Google", `<input type="email" id="user" name="identifier" autocomplete="username webauthn" value="p@example.com" /><button type="button" id="on">Next</button>`],
+        ["Microsoft", `<form><input type="email" id="user" name="loginfmt" value="p@example.com" /><input type="submit" id="on" value="Next" /></form>`],
+        ["a button that is a div", `<input id="user" name="login" value="p" /><div role="button" id="on">Continue</div>`],
+    ])("the first step is seen: %s", (_, html) => {
+        show(html);
+        expect(detectUsernameStep(document)?.id).toBe("user");
+        expect(isContinueLike(document.getElementById("on")!)).toBe(true);
     });
 
-    test("Microsoft's first step: a submit input that says Next", () => {
-        document.body.innerHTML = `
-            <form>
-                <input type="email" name="loginfmt" autocomplete="username" value="person@example.com" />
-                <input type="submit" id="idSIButton9" value="Next" />
-            </form>`;
-        expect(detectUsernameStep(document)?.name).toBe("loginfmt");
-        expect(isContinueLike(document.getElementById("idSIButton9") as HTMLInputElement)).toBe(true);
-    });
-
-    test("no first step once a password field shows, or while the user name is empty", () => {
-        document.body.innerHTML = `<input type="email" autocomplete="username" value="person@example.com" /><input type="password" />`;
-        expect(detectUsernameStep(document)).toBeUndefined();
-        document.body.innerHTML = `<input type="email" autocomplete="username" value="" />`;
-        expect(detectUsernameStep(document)).toBeUndefined();
-    });
-
-    test("a search box or a one-time code is no user name", () => {
-        document.body.innerHTML = `<input type="search" name="q" value="shoes" /><input autocomplete="one-time-code" name="email-code" value="123456" />`;
+    test.each([
+        ["a password field shows", `<input type="email" value="p@example.com" /><input type="password" />`],
+        ["the user name is empty", `<input type="email" autocomplete="username" value="" />`],
+        ["it is a search box or a one-time code", `<input type="search" name="q" value="shoes" /><input autocomplete="one-time-code" name="email-code" value="123456" />`],
+    ])("it is no first step when %s", (_, html) => {
+        show(html);
         expect(detectUsernameStep(document)).toBeUndefined();
     });
 
     test("the field in focus wins when there are several", () => {
-        document.body.innerHTML = `<input type="email" id="a" value="first@example.com" /><input type="email" id="b" value="second@example.com" />`;
-        (document.getElementById("b") as HTMLInputElement).focus();
+        show(`<input type="email" value="first@example.com" /><input type="email" id="b" value="second@example.com" />`);
+        document.getElementById("b")?.focus();
         expect(detectUsernameStep(document)?.id).toBe("b");
     });
 
     test("a button that says nothing of moving on is not a continue", () => {
-        document.body.innerHTML = `<button type="button">Forgot email?</button><div role="button">Continue</div>`;
-        expect(isContinueLike(document.querySelector("button") as HTMLButtonElement)).toBe(false);
-        expect(isContinueLike(document.querySelector("[role=button]") as HTMLElement)).toBe(true);
+        show(`<button type="button">Forgot email?</button>`);
+        expect(isContinueLike(document.querySelector("button")!)).toBe(false);
     });
 });

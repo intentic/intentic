@@ -1,4 +1,5 @@
 /* Link harvesting for the crawler, off the ORIGINAL tree — pruning strips navigation, and navigation is exactly where a site's structure lives. */
+import { escapeRegExp } from "@intentic/base/escape";
 import { attr, elementsByTag, type Node, textOf } from "./dom.js";
 
 export interface Link {
@@ -45,3 +46,6 @@ export const sameOrigin = (a: string, b: string): boolean => {
         return false;
     }
 };
+
+/** A pattern where only `*` is special, as a regular expression's source: robots.txt rules and the crawl's URL filters. */
+export const globSource = (pattern: string): string => pattern.split("*").map(escapeRegExp).join(".*");

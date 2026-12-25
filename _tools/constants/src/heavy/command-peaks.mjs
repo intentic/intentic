@@ -196,15 +196,15 @@ const cargoWords = (args) => {
     return ["cargo", subcommand, ...[...selectors].toSorted()].join(" ");
 };
 
+// Volatile pid suffix in `lsp diag`'s per-run changed-files tsconfig (`tsconfig.lsp-changed.1868932.json`), normalized
+// so consecutive runs share one peak record instead of minting a fresh one-sample key every time.
+const VOLATILE_TSCONFIG = /\btsconfig\.lsp-changed\.\d+\.json$/u;
+
 /**
  * The words that say which command `argv` is (a line's words from `lineWords`, or a process's argv): its program and what
  * decides its size, with the wrappers, environment, redirections, pipes and test filters taken out, and a path under
  * `root` (the checkout it ran in) made relative to it. Undefined where no program is left.
  */
-// Volatile pid suffix in `lsp diag`'s per-run changed-files tsconfig (`tsconfig.lsp-changed.1868932.json`), normalized
-// so consecutive runs share one peak record instead of minting a fresh one-sample key every time.
-const VOLATILE_TSCONFIG = /\btsconfig\.lsp-changed\.\d+\.json$/u;
-
 export const commandWords = (argv, root) => {
     let words = commandOnly(argv.slice(0, MAX_INPUT_WORDS));
     for (let unwrapped = unwrapOnce(words); unwrapped !== undefined && words.length > 0; unwrapped = unwrapOnce(words)) {
@@ -277,6 +277,8 @@ export const checkoutOf = (cwd) => {
     }
 };
 
+const placeOf = (checkout) => (checkout === undefined ? "" : checkout.dir === "" ? checkout.repo : `${checkout.repo}/${checkout.dir}`);
+
 /**
  * The record a queued command's peak is kept under (`key`) and the words it is named by (`command`): `rule @repo/dir:
  * words`, the rule being the heavy-command rule that queued it.
@@ -284,11 +286,7 @@ export const checkoutOf = (cwd) => {
 export const commandSignature = ({ rule, command, cwd }) => {
     const checkout = cwd === undefined ? undefined : checkoutOf(cwd);
     const words = commandWords(command, checkout?.root);
-    if (words === undefined) {
-        return undefined;
-    }
-    const where = checkout === undefined ? "" : checkout.dir === "" ? checkout.repo : `${checkout.repo}/${checkout.dir}`;
-    return { key: `${rule} @${where}: ${words}`, command: words };
+    return words === undefined ? undefined : { key: `${rule} @${placeOf(checkout)}: ${words}`, command: words };
 };
 
 // (2026-11-25, the shinobi-society audit) WHICH LINE AN AGENT RAN, for a command that grew heavy without going through the
@@ -340,11 +338,6 @@ const isCommand = (segment) => {
     return !NO_COMMAND.has(program) && !(segment.operator === "|" && PIPE_FILTERS.has(program));
 };
 
-const placeOf = (cwd) => {
-    const checkout = cwd === undefined ? undefined : checkoutOf(cwd);
-    return checkout === undefined ? "" : checkout.dir === "" ? checkout.repo : `${checkout.repo}/${checkout.dir}`;
-};
-
 /**
  * The record an agent's whole line is kept under, and the words it is named by: `learned @repo/dir: words`. `cwd` is
  * where the line starts; a leading `cd` moves it. Undefined for a line that names no command.
@@ -352,13 +345,14 @@ const placeOf = (cwd) => {
 export const lineSignature = (line, cwd) => {
     const parts = [];
     let where = cwd;
-    let first;
+    let place = "";
     for (const segment of segmentsOf(lineWords(flatLine(line.slice(0, 4096))))) {
         const moved = movedTo(segment, where);
         where = moved ?? where;
-        const named = moved === undefined && isCommand(segment) ? commandWords(segment.words, where === undefined ? undefined : checkoutOf(where)?.root) : undefined;
+        const checkout = where === undefined ? undefined : checkoutOf(where);
+        const named = moved === undefined && isCommand(segment) ? commandWords(segment.words, checkout?.root) : undefined;
         if (named !== undefined) {
-            first ??= where;
+            place = parts.length === 0 ? placeOf(checkout) : place;
             parts.push(parts.length === 0 ? named : `${segment.operator} ${named}`);
         }
     }
@@ -366,11 +360,11 @@ export const lineSignature = (line, cwd) => {
         return undefined;
     }
     const command = parts.join(" ").slice(0, MAX_CHARS);
-    return { key: `${LEARNED_RULE} @${placeOf(first)}: ${command}`, command };
+    return { key: `${LEARNED_RULE} @${place}: ${command}`, command };
 };
 
 /** The command a queue-run process runs, from its argv (bash, queue-run, its flags, `--`, the command); undefined for any other. */
-export const queuedCommand = (argv) => {
+const queuedCommand = (argv) => {
     const at = argv.findIndex((word) => basename(word) === "queue-run");
     const separator = at === -1 ? -1 : argv.indexOf("--", at + 1);
     return separator === -1 || separator === argv.length - 1 ? undefined : argv.slice(separator + 1);
@@ -428,7 +422,6 @@ export const learnedCostBytes = (configuredBytes, peakBytes, limitBytes) =>
     peakBytes === undefined || !(peakBytes > 0)
         ? configuredBytes
         : Math.max(configuredBytes, Math.min(Math.ceil(peakBytes * PEAK_MARGIN), limitBytes ?? Number.POSITIVE_INFINITY));
-
 
 const gib = (bytes) => `${(bytes / GIB).toFixed(1)} GiB`;
 

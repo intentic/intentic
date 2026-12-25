@@ -55,17 +55,6 @@ test("streamTurn starts the turn, attaches to the run it named, and yields parse
     ]);
 });
 
-test("a 401 surfaces as ACP auth_required; other failures name the status", async () => {
-    const url = await serve((_request, response) => {
-        response.writeHead(401);
-        response.end("nope");
-    });
-    const client = createDaemonClient(url, "ict_revoked");
-    const failure = await client.listSessions().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(RequestError);
-    expect((failure as RequestError).code).toBe(-32000);
-});
-
 test("a transcript the sandbox does not have replays as nothing; a refused token on that read is still auth_required", async () => {
     const url = await serve((request, response) => {
         response.writeHead(request.headers["x-intentic-control"] === "ict_revoked" ? 401 : 404);

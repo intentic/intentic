@@ -46,61 +46,6 @@ export const docxBytes = (heading: string, paragraphs: readonly string[]): Uint8
         ].join(""),
     );
 
-const slideXml = (lines: readonly string[]): string =>
-    `<?xml version="1.0" encoding="UTF-8"?>
-<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
-<p:cSld><p:spTree>${lines.map((line) => `<p:sp><p:txBody><a:p><a:r><a:t>${xmlEscape(line)}</a:t></a:r></a:p></p:txBody></p:sp>`).join("")}</p:spTree></p:cSld>
-</p:sld>`;
-
-/** A presentation with one slide per entry of `slides`, each slide one text line per entry. */
-export const pptxBytes = (slides: readonly (readonly string[])[]): Uint8Array => {
-    const files: Record<string, Uint8Array> = {
-        "[Content_Types].xml": strToU8(
-            CONTENT_TYPES(
-                '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>',
-            ),
-        ),
-        "_rels/.rels": strToU8(RELS("ppt/presentation.xml")),
-        "ppt/presentation.xml": strToU8(
-            '<?xml version="1.0"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>',
-        ),
-    };
-    slides.forEach((lines, index) => {
-        files[`ppt/slides/slide${index + 1}.xml`] = strToU8(slideXml(lines));
-    });
-    return zipSync(files);
-};
-
-/**
- * Smallest well-formed one-page PDF with a text layer saying `text`; honest xref offsets keep it out of pdf.js's
- * damaged-file recovery path.
- */
-export const pdfBytes = (text: string): Uint8Array => {
-    const objects = [
-        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
-        `4 0 obj\n<< /Length ${text.length + 31} >>\nstream\nBT /F1 12 Tf 72 720 Td (${text}) Tj ET\nendstream\nendobj\n`,
-        "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
-    ];
-    const header = "%PDF-1.4\n";
-    const offsets: number[] = [];
-    let position = header.length;
-    for (const object of objects) {
-        offsets.push(position);
-        position += object.length;
-    }
-    const xref = [
-        "xref",
-        `0 ${objects.length + 1}`,
-        "0000000000 65535 f ",
-        ...offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n `),
-        "",
-    ].join("\n");
-    const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${position}\n%%EOF\n`;
-    return strToU8(`${header}${objects.join("")}${xref}${trailer}`);
-};
-
 /** One second of 8kHz mono 8-bit silence in a well-formed RIFF/WAVE container. */
 export const wavBytes = (): Uint8Array => {
     const sampleRate = 8000;
@@ -130,42 +75,6 @@ export const wavBytes = (): Uint8Array => {
     return bytes;
 };
 
-// Real encoded media, kept as bytes so the parser regressions run without an encoder on the host (CI has no ffmpeg).
-// Generated once with ffmpeg, -threads 1 -fflags +bitexact, and these inputs/options:
-// FLAC: wavBytes() as silence.wav; -i silence.wav -metadata_header_padding 0
-//       -metadata title="Fixture audio" -metadata artist="Fixture artist" tagged.flac
-// MP4:  -f lavfi -i color=c=black:s=16x16:r=1 -t 1 -c:v mpeg4 -flags:v +bitexact
-//       -metadata title="Fixture video" tagged.mp4
-export const flacBytes = (): Uint8Array =>
-    Uint8Array.from(
-        Buffer.from(
-            "ZkxhQwAAACICQAJAAAALAAALAfQA8AAAH0Ae4Bk2cWCcfWPP6JuSCtMThAAAPgYAAABmZm1wZWcCAAAAEwAAAHRpdGxlPUZpeHR1" +
-                "cmUgYXVkaW8VAAAAYXJ0aXN0PUZpeHR1cmUgYXJ0aXN0//gkCADKAAAAznb/+CQIAc0AAACiDv/4JAgCxAAAABaG//gkCAPDAAAA" +
-                "ev7/+CQIBNYAAAD/k//4JAgF0QAAAJPr//gkCAbYAAAAJ2P/+CQIB98AAABLG//4JAgI8gAAAK28//gkCAn1AAAAwcT/+CQICvwA" +
-                "AAB1TP/4JAgL+wAAABk0//gkCAzuAAAAnFn/+JQIDQMAAADDDA==",
-            "base64",
-        ),
-    );
-
-export const mp4Bytes = (): Uint8Array =>
-    Uint8Array.from(
-        Buffer.from(
-            "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAAGW1kYXQAAAGzABAHAAABthYFGCPbfgAAAzBtb292AAAAbG12" +
-                "aGQAAAAAAAAAAAAAAAAAAAPoAAAD6AABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAA" +
-                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACWnRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAD6AAAAAAAAAAA" +
-                "AAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAEAAAABAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAA" +
-                "AQAAA+gAAAAAAAEAAAAAAdJtZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAEAAAABAAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAA" +
-                "AAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAF9bWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAAB" +
-                "AAAADHVybCAAAAABAAABPXN0YmwAAADZc3RzZAAAAAAAAAABAAAAyW1wNHYAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAEAAQAEgA" +
-                "AABIAAAAAAAAAAEKTGF2YyBtcGVnNAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAABPZXNkcwAAAAADgICAPgABAASAgIAwIBEA" +
-                "AAAAAw1AAAAAiAWAgIAeAAABsAEAAAG1iRMAAAEAAAABIADEjYgADQCEAhRjBoCAgAECAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0" +
-                "AAAAAAADDUAAAACIAAAAGHN0dHMAAAAAAAAAAQAAAAEAAEAAAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAABAAAAAQAAABRzdHN6AAAA" +
-                "AAAAABEAAAABAAAAFHN0Y28AAAAAAAAAAQAAACwAAABidWR0YQAAAFptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAA" +
-                "AAAAAAAAAAAAAC1pbHN0AAAAJaluYW0AAAAdZGF0YQAAAAEAAAAARml4dHVyZSB2aWRlbw==",
-            "base64",
-        ),
-    );
-
 // OpenDocument/EPUB need `mimetype` first in the archive and stored (level 0), per spec.
 const storedMimetype = (mimetype: string): [Uint8Array, { level: 0 }] => [strToU8(mimetype), { level: 0 }];
 
@@ -191,6 +100,7 @@ export const odtBytes = (heading: string, paragraphs: readonly string[]): Uint8A
 <office:body><office:text>
 <text:h text:style-name="Heading_20_1" text:outline-level="1">${xmlEscape(heading)}</text:h>
 ${paragraphs.map((text) => `<text:p text:style-name="P1">${xmlEscape(text)}</text:p>`).join("\n")}
+<text:section text:name="s"><text:p>kept <text:span text:style-name="T1">inline</text:span></text:p></text:section><text:soft-page-break/>
 <office:annotation><text:p>a reviewer's comment, not the document</text:p></office:annotation>
 <text:list text:style-name="L1"><text:list-item><text:p>first item</text:p></text:list-item><text:list-item><text:p>second<text:s text:c="2"/>item</text:p></text:list-item></text:list>
 <table:table table:name="T1"><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell office:value-type="string"><text:p>cell a</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>cell b</text:p></table:table-cell></table:table-row></table:table>
@@ -658,3 +568,6 @@ export const pdfPagesBytes = (pages: readonly PdfPageFixture[]): Uint8Array => {
     out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n `).join("\n")}\ntrailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
     return strToU8(out);
 };
+
+/** One page of `text` as a text layer. */
+export const pdfBytes = (text: string): Uint8Array => pdfPagesBytes([{ content: `BT /F1 12 Tf 72 720 Td (${text}) Tj ET` }]);

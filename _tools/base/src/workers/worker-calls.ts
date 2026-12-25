@@ -87,9 +87,11 @@ export const workerCalls = <Ask extends object, News = never>(url: URL, workerDa
         const spawned = new Worker(url, { workerData });
         // A crash costs the calls in flight and no later one: the next call spawns a fresh worker.
         const fail = (error: Error): void => {
-            if (worker === spawned) {
-                worker = undefined;
+            // An uncaught error arrives as `error` and then `exit`; by the second, the calls in flight may be a new thread's.
+            if (worker !== spawned) {
+                return;
             }
+            worker = undefined;
             for (const waiter of pending.values()) {
                 waiter.reject(error);
             }
@@ -155,7 +157,8 @@ export const workerPool = <Ask extends object>(url: URL, workerData: unknown, si
         return added;
     };
     const rest = (thread: Thread): void => {
-        if (thread.busy > 0 || thread === threads[0]) {
+        // Not above 0: the first, which stays, or one `close` already let go of.
+        if (thread.busy > 0 || threads.indexOf(thread) <= 0) {
             return;
         }
         thread.idle = setTimeout(() => {

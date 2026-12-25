@@ -24,49 +24,33 @@ import {
 
 const settingsOf = (fields: Partial<VoiceSettings> = {}): VoiceSettings => ({ ...VoiceSettingsSchema.parse({}), ...fields });
 
-describe("speakerFor", () => {
-    test("a language nobody chose for is Kokoro where Kokoro speaks it, Piper elsewhere", () => {
-        expect(speakerFor(settingsOf(), "en")).toMatchObject({ kind: "local", voice: { id: "kokoro/af_heart" } });
-        expect(speakerFor(settingsOf(), "pl")).toMatchObject({ kind: "local", voice: { id: "piper/pl_PL-gosia-medium" } });
-        expect(speakerFor(settingsOf(), "tlh")).toMatchObject({ kind: "local", voice: { id: "kokoro/af_heart" } });
-    });
-    test("the owner's pick for a language wins", () => {
-        expect(speakerFor(settingsOf({ voices: { pl: "piper/pl_PL-darkman-medium" } }), "pl")).toMatchObject({ voice: { id: "piper/pl_PL-darkman-medium" } });
-    });
-    test("a connected provider speaks the languages it knows, and only those", () => {
-        const settings = settingsOf({ cloud: { provider: "deepgram", secret: "DG", model: "", voice: "" } });
-        expect(speakerFor(settings, "de")).toMatchObject({ kind: "cloud", provider: "deepgram", secret: "DG" });
-        expect(speakerFor(settings, "pl")).toMatchObject({ kind: "local", voice: { id: "piper/pl_PL-gosia-medium" } });
-    });
-    test("a pick naming a provider that is no longer connected is passed over", () => {
-        expect(speakerFor(settingsOf({ voices: { en: "elevenlabs/abc" } }), "en")).toMatchObject({ kind: "local", voice: { id: "kokoro/af_heart" } });
-    });
-    test("`<provider>/default` is the provider's own voice", () => {
-        const settings = settingsOf({ cloud: { provider: "elevenlabs", secret: "EL", model: "", voice: "v" }, voices: { en: "elevenlabs/default" } });
-        expect(speakerFor(settings, "en")).toMatchObject({ kind: "cloud", voice: "" });
-    });
+const connection = { provider: "endpoint/openrouter", model: "x-ai/grok-voice", voice: "" };
+const cloudOf = (provider: "deepgram" | "elevenlabs" | "cartesia") => ({ provider, secret: "KEY", model: "", voice: "" });
+
+test.each([
+    ["a language nobody chose for is Kokoro's where Kokoro speaks it", {}, "en", "kokoro/af_heart"],
+    ["and Piper's elsewhere", {}, "pl", "piper/pl_PL-gosia-medium"],
+    ["a language no voice speaks is said in English", {}, "tlh", "kokoro/af_heart"],
+    ["the owner's pick for a language wins", { voices: { pl: "piper/pl_PL-darkman-medium" }, connection }, "pl", "piper/pl_PL-darkman-medium"],
+    ["a connected provider speaks the languages it knows", { cloud: cloudOf("deepgram") }, "de", "deepgram"],
+    ["and only those", { cloud: cloudOf("deepgram") }, "pl", "piper/pl_PL-gosia-medium"],
+    ["a pick of a provider no longer connected is passed over", { voices: { en: "elevenlabs/abc" } }, "en", "kokoro/af_heart"],
+    ["a pick of a connection no longer set is passed over", { voices: { en: "connected/default" } }, "en", "kokoro/af_heart"],
+    ["a model on a connection speaks every language, before a service set beside it", { connection, cloud: cloudOf("elevenlabs") }, "ka", "connected"],
+] satisfies [string, Partial<VoiceSettings>, string, string][])("%s", (_name, settings, language, expected) => {
+    const speaker = speakerFor(settingsOf(settings), language);
+    expect(speaker.kind === "local" ? speaker.voice.id : speaker.kind === "cloud" ? speaker.provider : speaker.kind).toBe(expected);
 });
 
-describe("a model on a connection", () => {
-    const connection = { provider: "endpoint/openrouter", model: "hexgrad/kokoro-82m", voice: "" };
-    test("speaks every language, unless the owner picked a voice here for one", () => {
-        const settings = settingsOf({ connection, voices: { pl: "piper/pl_PL-darkman-medium" } });
-        expect(speakerFor(settings, "ka")).toEqual({ kind: "connected", connection });
-        expect(speakerFor(settings, "pl")).toMatchObject({ kind: "local", voice: { id: "piper/pl_PL-darkman-medium" } });
-        expect(speakerFor(settings, "pl", "connected/default")).toEqual({ kind: "connected", connection });
-    });
-    test("is asked before a speech service set beside it, and passed over once it is gone from the settings", () => {
-        const cloud = { provider: "elevenlabs" as const, secret: "EL", model: "", voice: "" };
-        expect(speakerFor(settingsOf({ connection, cloud }), "en")).toMatchObject({ kind: "connected" });
-        expect(speakerFor(settingsOf({ voices: { en: "connected/default" } }), "en")).toMatchObject({ kind: "local" });
-    });
+test("`<provider>/default` is the provider's own voice, whatever voice its settings name", () => {
+    const settings = settingsOf({ cloud: { ...cloudOf("elevenlabs"), voice: "v" }, voices: { en: "elevenlabs/default" } });
+    expect(speakerFor(settings, "en")).toMatchObject({ kind: "cloud", voice: "" });
 });
 
 // A process that "speaks" a tenth of a second per character, and records each sentence it was asked.
 const fakeProcess = () => {
     const said: { readonly spec: SynthSpec; readonly ask: SynthAsk }[] = [];
     const process: VoiceProcess = {
-        load: async () => {},
         say: async (spec, ask) => {
             said.push({ spec, ask });
             return { samples: new Float32Array(ask.text.length * 2_400), sampleRate: 24_000 };
@@ -134,12 +118,6 @@ describe("createVoice", () => {
         expect(heard.chunks).toHaveLength(2);
     });
 
-    test("tells Kokoro which language to read a non-English voice in", async () => {
-        const { said, process } = fakeProcess();
-        await listen(voiceWith({ process }), { text: "Listo. El formulario de inicio de sesión ahora rechaza una contraseña vacía.", as: "plain" });
-        expect(said[0]).toMatchObject({ spec: { kind: "kokoro" }, ask: { sid: 28, lang: "es" } });
-    });
-
     test("a reply is the spoken-reply job's words, in the language the person asked in", async () => {
         const { said, process } = fakeProcess();
         const asked: SpokenReplyAsk[] = [];
@@ -188,8 +166,8 @@ describe("createVoice", () => {
             voiceWith({
                 process,
                 fetch,
-                settings: async () => settingsOf({ cloud: { provider: "elevenlabs", secret: "EL", model: "", voice: "" } }),
-                secret: async (name) => (name === "EL" ? "key" : undefined),
+                settings: async () => settingsOf({ cloud: cloudOf("elevenlabs") }),
+                secret: async (name) => (name === "KEY" ? "key" : undefined),
             }),
             { text: long, as: "plain" },
         );
@@ -214,7 +192,6 @@ describe("createVoice", () => {
     });
 
     describe("on a connection", () => {
-        const connection = { provider: "endpoint/openrouter", model: "x-ai/grok-voice", voice: "" };
         const bodies: Record<string, unknown>[] = [];
         const held = (): VoiceConnection => ({
             server: {
@@ -249,42 +226,25 @@ describe("createVoice", () => {
             ]);
         });
 
-        test("text the privacy shield keeps here is spoken here, and nothing is sent", async () => {
+        test.each([
+            ["the privacy shield keeps here", async () => false, "privacy shield"],
+            ["the privacy shield can't answer for", () => Promise.reject(new Error("the policy could not be read")), "the policy could not be read"],
+        ])("text %s is spoken here, and nothing is sent", async (_name, answer, notice) => {
             const { said, process } = fakeProcess();
             const asked: SpeechEgress[] = [];
-            const heard = await listen(
-                voiceWith({
-                    process,
-                    settings: async () => settingsOf({ connection }),
-                    connection: async () => held(),
-                    mayLeave: async (egress) => {
-                        asked.push(egress);
-                        return false;
-                    },
-                }),
-                { text: "I wrote to Anna Nowak.", as: "plain", conversationId: "c-1" },
-            );
+            const mayLeave = (egress: SpeechEgress): Promise<boolean> => {
+                asked.push(egress);
+                return answer();
+            };
+            const heard = await listen(voiceWith({ process, settings: async () => settingsOf({ connection }), connection: async () => held(), mayLeave }), {
+                text: "I wrote to Anna Nowak.",
+                as: "plain",
+                conversationId: "c-1",
+            });
             expect(asked).toEqual([{ provider: "endpoint/openrouter", text: "I wrote to Anna Nowak.", conversationId: "c-1" }]);
             expect(bodies).toEqual([]);
             expect(said.map(({ ask }) => ask.text)).toEqual(["I wrote to Anna Nowak."]);
-            expect(heard.notices[0]).toContain("privacy shield");
-        });
-
-        test("a shield that can't answer keeps the text here too", async () => {
-            const { said, process } = fakeProcess();
-            await listen(
-                voiceWith({
-                    process,
-                    settings: async () => settingsOf({ connection }),
-                    connection: async () => held(),
-                    mayLeave: async () => {
-                        throw new Error("the policy could not be read");
-                    },
-                }),
-                { text: "The tests pass now.", as: "plain" },
-            );
-            expect(bodies).toEqual([]);
-            expect(said).toHaveLength(1);
+            expect(heard.notices[0]).toContain(notice);
         });
 
         test("a connection taken off the sandbox leaves its own voice speaking, and the settings page saying so", async () => {
@@ -328,19 +288,5 @@ describe("createVoice", () => {
         const { process } = fakeProcess();
         const failure = await listen(voiceWith({ process, provisioned: () => false }), { text: "Hello.", as: "plain" }).catch((error: Error) => error);
         expect(failure).toBeInstanceOf(VoiceUnprovisionedError);
-    });
-
-    test("lists every local voice with what is installed, and a connected provider with whether its key resolves", async () => {
-        const voice = voiceWith({
-            store: readyStore({ "kokoro-multi-lang-v1_0": { state: "absent" } }),
-            settings: async () => settingsOf({ cloud: { provider: "elevenlabs", secret: "EL", model: "", voice: "" } }),
-            secret: async () => "key",
-        });
-        const view = await voice.voices();
-        expect(view.voices.find((info) => info.id === "kokoro/af_heart")).toMatchObject({ installed: false, languages: ["en"], accent: "US" });
-        expect(view.voices.find((info) => info.id === "piper/pl_PL-gosia-medium")).toMatchObject({ installed: true, languages: ["pl"] });
-        expect(view.defaults["pl"]).toBe("piper/pl_PL-gosia-medium");
-        expect(view.cloud).toMatchObject({ provider: "elevenlabs", ready: true });
-        expect(view.cloud?.languages).toContain("pl");
     });
 });

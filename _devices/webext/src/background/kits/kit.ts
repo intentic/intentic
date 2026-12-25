@@ -2,9 +2,9 @@ import type { McpTool } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { JsonValue } from "@intentic/base/json";
 import { json, record, string } from "zod";
 import { agentWindow, openInAgentWindow, ownWindow } from "../agent-window.js";
-import { decide, originPattern, RefusedError } from "../policy.js";
-import { DECLINE_HOLD_MS, type SandboxKey, sandboxKey, store } from "../store.js";
-import { sandboxOrigins } from "../tools/tab-access.js";
+import { RefusedError } from "../policy.js";
+import { type SandboxKey, sandboxKey } from "../store.js";
+import { judgeSite } from "../tools/tab-access.js";
 import { untilTabLoaded } from "../tools/tab-loaded.js";
 
 // A SITE KIT is one site's whole job done in one tool call (2026-11-12). Driving a site through the generic page tools
@@ -27,52 +27,12 @@ export interface Kit {
     readonly tools: readonly McpTool<SandboxKey>[];
 }
 
-// Refuses, before anything is opened, when the agent may not act on `url`: the same decision targetTab makes for a tab
+// Refuses, before anything is opened, when the agent may not act on `url`: the decision targetTab makes for a tab
 // already there (tab-access.ts), made for a page not yet loaded. Its message names what to do next (ask_access).
 export const assertSiteAllowed = async (from: SandboxKey, url: string, need: "read" | "act"): Promise<void> => {
-    const pattern = originPattern(url);
-    const [scopes, paused, modes, origins, declined] = await Promise.all([
-        store.scopes(from),
-        store.paused(),
-        store.modes(),
-        sandboxOrigins(from),
-        store.declined(),
-    ]);
-    const granted = pattern !== undefined && pattern in modes && (await chrome.permissions.contains({ origins: [pattern] }));
-    const verdict = decide({
-        url,
-        granted,
-        mode: pattern === undefined ? undefined : modes[pattern],
-        need,
-        scopes,
-        paused,
-        own: origins.own,
-        others: origins.others,
-        declined: pattern !== undefined && Date.now() - (declined[pattern] ?? -Infinity) < DECLINE_HOLD_MS,
-    });
+    const verdict = await judgeSite(from, url, need);
     if (!verdict.allowed) {
         throw new RefusedError(`Nothing was opened. ${verdict.message}`);
-    }
-};
-
-// Runs one injected function and answers undefined, rather than throwing, when the page did not answer: the document
-// was replaced mid-call (a site that reloads on a route change), or the function threw. A kit's step is followed by a
-// read that says what actually happened, so a lost answer is a question to ask the page again, never a failure to
-// report: page.ts's `inject` turned ChatGPT's send, which moves the tab from / to /c/<id>, into "That page did not
-// answer" although the message had gone, and the agent retried it into a second send.
-export const injectTolerant = async <Args extends unknown[], Result>(
-    tabId: number,
-    func: (...args: Args) => Result,
-    args: Args,
-): Promise<Awaited<Result> | undefined> => {
-    try {
-        const [frame] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
-        const result = frame?.result;
-        // SAFETY: Chrome hands back what `func` returned, serialized; null and undefined are the only other answers.
-        return result === undefined || result === null ? undefined : (result as Awaited<Result>);
-    } catch {
-        // allow(silent-catch): a frame that went away mid-call answers nothing, which is what undefined says
-        return undefined;
     }
 };
 

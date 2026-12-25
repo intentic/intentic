@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CountStore, keptLineStat, readingId, readingIdOf } from "./count-cache.js";
+import { type CountStore, keptLineStat, readingIdOf } from "./count-cache.js";
 import { grammars } from "./grammars.js";
 
 const memoryStore = (): CountStore & { readonly rows: Map<string, { additions: number | null; deletions: number | null }> } => {
@@ -26,18 +26,15 @@ describe("readingIdOf", () => {
             const nested = id();
             expect(nested).not.toBe(first);
             writeFileSync(join(root, "node_modules", "dep", "package.json"), JSON.stringify({ name: "dep", version: "1.0.1" }));
-            expect(id()).not.toBe(nested);
+            const dependency = id();
+            expect(dependency).not.toBe(nested);
             // A suite or a declaration beside the build is not code that reads.
             writeFileSync(join(root, "dist", "index.d.ts"), "export declare const a: number;\n");
             writeFileSync(join(root, "dist", "index.test.ts"), "test(`x`, () => {});\n");
-            expect(id()).toBe(readingIdOf(join(root, "dist"), join(root, "package.json")));
+            expect(id()).toBe(dependency);
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
-    });
-
-    it("is a sha256 of this build", () => {
-        expect(readingId()).toMatch(/^[0-9a-f]{64}$/);
     });
 });
 

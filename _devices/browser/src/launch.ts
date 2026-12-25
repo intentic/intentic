@@ -17,7 +17,7 @@ import { BrowserError } from "./types.js";
 
 // The directory name a binary's profile gets: its own filename, so two browsers never share one. Both separators, not
 // node's `basename`: a Windows path is parsed here whenever it is read off a Windows registry on a non-Windows build.
-export const browserFamily = (binary: string): string => (binary.split(/[/\\]/).pop() ?? "").replace(/\.exe$/i, "").toLowerCase() || "browser";
+const browserFamily = (binary: string): string => (binary.split(/[/\\]/).pop() ?? "").replace(/\.exe$/i, "").toLowerCase() || "browser";
 
 // Beside the agents' homes, never inside one: this package is standalone, and the profile outlives any agent. One per
 // browser, not one shared: a user-data-dir records the version that wrote it, and Chromium refuses a profile from a
@@ -27,7 +27,7 @@ export const profileDir = (binary: string): string => join(homedir(), ".intentic
 
 // Only a Chromium-family binary speaks CDP, so a default of Firefox or Safari is a reason to fall back to the
 // guesses rather than to fail. Matches the name Edge, Brave, Opera and Vivaldi each ship under.
-export const isChromiumFamily = (path: string): boolean => /(chrome|chromium|edge|brave|vivaldi|opera|thorium)/i.test(path);
+const isChromiumFamily = (path: string): boolean => /(chrome|chromium|edge|brave|vivaldi|opera|thorium)/i.test(path);
 
 // The guesses, used only when the OS will not say which browser is the user's. Most-preferred first, and a
 // deliberately installed browser outranks the one the OS shipped: nobody installs Brave by accident, and every
@@ -149,14 +149,14 @@ const linuxDefault = async (): Promise<string | undefined> => {
 
 // The user's own choice, asked of the OS rather than guessed: which app their machine opens a link with. Only a
 // Chromium-family answer is usable, since nothing else speaks CDP.
-export const defaultBrowser = async (platform: NodeJS.Platform = process.platform): Promise<string | undefined> => {
+const defaultBrowser = async (platform: NodeJS.Platform = process.platform): Promise<string | undefined> => {
     const path = platform === "win32" ? await windowsDefault() : platform === "linux" ? await linuxDefault() : undefined;
     return path !== undefined && isChromiumFamily(path) && existsSync(path) ? path : undefined;
 };
 
 // The browser an OS installs and points its https association at on its own. Windows does this with Edge, so "the
 // default browser is Edge" is as true of a PC whose owner chose it as of one whose owner never chose anything.
-export const shippedWithOs = (path: string): boolean => /(msedge|microsoft-edge)/i.test(path);
+const shippedWithOs = (path: string): boolean => /(msedge|microsoft-edge)/i.test(path);
 
 // Which browser to open, from the OS's answer and what is actually installed (candidate order, most-preferred first).
 // The OS default wins, EXCEPT when it is the browser the OS shipped and something else was installed on purpose:

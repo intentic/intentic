@@ -1,5 +1,6 @@
 import { relative } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
+import { plural } from "@intentic/base/format";
 import type { Diagnostic } from "./report.js";
 import { fullCommandOf, planVueCheck, prepareVueCheck, type RunOptions, runVueCheck } from "./vue-check.js";
 import { type VuePackage, vuePackageOf } from "./vue-project.js";
@@ -42,8 +43,6 @@ export interface GroupReport {
 }
 
 const diagnosticLine = (d: Diagnostic): string => `${d.file}:${String(d.line)}:${String(d.column)}: ${d.category} TS${String(d.code)}: ${d.message}`;
-
-const plural = (count: number, one: string): string => `${String(count)} ${one}${count === 1 ? "" : "s"}`;
 
 /** One Vue package's verdict on `files`, as the lines `lsp diag` prints. */
 export const diagnoseVueGroup = async (group: VueGroup, options: RunOptions = {}): Promise<GroupReport> => {

@@ -94,7 +94,8 @@ export class SandboxPins {
         if (Object.keys(completed).length === 0) {
             return held;
         }
-        const next = { doc: { ...held.doc, pins: { ...held.doc.pins, ...completed } }, key: held.key };
+        const doc = this.vault.current(held);
+        const next = { doc: { ...doc, pins: { ...doc.pins, ...completed } }, key: held.key };
         await this.vault.commit(next);
         return next;
     }

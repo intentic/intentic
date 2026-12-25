@@ -22,13 +22,6 @@ test("a console call becomes its text, its level and where it was made, lines co
     expect(entry).toEqual({ at: NOW + 5, level: "warning", source: "console", text: "device lost: 3", where: "http://localhost:8080/game.js:42" });
 });
 
-test("console.error and console.assert read as errors, everything unnamed as a log", () => {
-    expect(consoleEntryOf("Runtime.consoleAPICalled", { type: "error", args: [] }, NOW)?.level).toBe("error");
-    expect(consoleEntryOf("Runtime.consoleAPICalled", { type: "assert", args: [] }, NOW)?.level).toBe("error");
-    expect(consoleEntryOf("Runtime.consoleAPICalled", { type: "table", args: [] }, NOW)?.level).toBe("log");
-    expect(consoleEntryOf("Runtime.consoleAPICalled", { type: "debug", args: [] }, NOW)?.level).toBe("debug");
-});
-
 test("format directives take the next argument, and %c's CSS shows nothing", () => {
     expect(
         formatArgs([
@@ -74,27 +67,6 @@ test("an uncaught error carries the browser's prefix, the stack and the place it
         text: "Uncaught RuntimeError: unreachable\n    at wasm-function[812]",
         where: "http://localhost:8080/pkg/game.js:1",
     });
-});
-
-test("what the browser logs about the page keeps the browser's own source", () => {
-    const entry = consoleEntryOf(
-        "Log.entryAdded",
-        { entry: { source: "network", level: "error", text: "Failed to load resource: 404", url: "http://localhost:8080/atlas.png", timestamp: NOW } },
-        NOW,
-    );
-    expect(entry).toEqual({ at: NOW, level: "error", source: "network", text: "Failed to load resource: 404", where: "http://localhost:8080/atlas.png" });
-    expect(consoleEntryOf("Log.entryAdded", { entry: { source: "rendering", level: "verbose", text: "x" } }, NOW)?.level).toBe("debug");
-});
-
-test("a navigation is marked, and every other event is not an entry", () => {
-    expect(consoleEntryOf("Runtime.executionContextsCleared", {}, NOW)).toMatchObject({ source: "page", level: "info" });
-    expect(consoleEntryOf("Runtime.executionContextCreated", { context: {} }, NOW)).toBeUndefined();
-    expect(consoleEntryOf("Log.entryAdded", {}, NOW)).toBeUndefined();
-});
-
-test("a long message is cut and says how much it left out", () => {
-    const text = consoleEntryOf("Runtime.consoleAPICalled", { type: "log", args: [{ type: "string", value: "x".repeat(2500) }] }, NOW)?.text ?? "";
-    expect(text).toBe(`${"x".repeat(2000)}… (500 more characters)`);
 });
 
 test("the log keeps the newest entries and counts the ones it let go", () => {

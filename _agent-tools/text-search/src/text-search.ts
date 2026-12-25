@@ -47,19 +47,26 @@ export interface TextScan {
 
 export class TextPatternError extends Error {}
 
-// What every run asks of rg besides where to look: the walk, the bounds, the pattern and its switches.
-const argsOf = (options: TextScanOptions): string[] => {
-    const args = ["--json", ...walkArgs(options), "--max-filesize", String(options.maxFileBytes ?? MAX_FILE_BYTES), "--max-count", String(MAX_PER_FILE + 1)];
-    if (options.literal === true) {
-        args.push("-F");
-    }
-    if (options.word === true) {
-        args.push("-w");
-    }
+// The pattern and the switches it is read under.
+const patternArgs = (options: TextScanOptions): string[] => [
+    ...(options.literal === true ? ["-F"] : []),
+    ...(options.word === true ? ["-w"] : []),
     // Any case unless asked, never rg's smart case, where a capital would narrow the search unasked.
-    args.push(options.caseSensitive === true ? "-s" : "-i", "-e", options.pattern);
-    return args;
-};
+    options.caseSensitive === true ? "-s" : "-i",
+    "-e",
+    options.pattern,
+];
+
+// What every run asks of rg besides where to look: the walk, the bounds, the pattern.
+const argsOf = (options: TextScanOptions): string[] => [
+    "--json",
+    ...walkArgs(options),
+    "--max-filesize",
+    String(options.maxFileBytes ?? MAX_FILE_BYTES),
+    "--max-count",
+    String(MAX_PER_FILE + 1),
+    ...patternArgs(options),
+];
 
 interface RgEvent {
     readonly type: string;
@@ -134,17 +141,8 @@ const collectorOf = (admits: (path: string) => boolean, maxHits: number, onGroup
 // Whether rg refuses the pattern itself (look-around, a backreference, a typo), told by its exit code rather than its
 // words: asked of nothing (its stdin, closed at once), a pattern it reads matches nothing and exits 1, and one it cannot
 // read exits 2 before reading anything.
-const refusesPattern = async (options: TextScanOptions): Promise<boolean> => {
-    const args = ["--no-config"];
-    if (options.literal === true) {
-        args.push("-F");
-    }
-    if (options.word === true) {
-        args.push("-w");
-    }
-    args.push("-e", options.pattern, "-");
-    return (await runOver(options, args, () => true)).code === 2;
-};
+const refusesPattern = async (options: TextScanOptions): Promise<boolean> =>
+    (await runOver(options, ["--no-config", ...patternArgs(options), "-"], () => true)).code === 2;
 
 // One ripgrep run over the scope, each file handed to `onGroup` as it completes and all of them returned in path order.
 export const scanText = async (options: TextScanOptions): Promise<TextScan> => {

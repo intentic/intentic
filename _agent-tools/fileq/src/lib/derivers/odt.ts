@@ -42,8 +42,8 @@ const DROP_SUBTREE = [
 const dropSubtrees = (xml: string): string =>
     DROP_SUBTREE.reduce((text, tag) => text.replaceAll(new RegExp(`<${tag}\\b[^>]*?(?:/>|>[\\s\\S]*?</${tag}>)`, "g"), ""), xml);
 
-/** content.xml's <office:text> body as the HTML webq's writer understands; exported for tests. */
-export const odfToHtml = (xml: string): string => {
+/** content.xml's <office:text> body as the HTML webq's writer understands. */
+const odfToHtml = (xml: string): string => {
     const start = xml.indexOf("<office:text");
     const end = xml.lastIndexOf("</office:text>");
     const body = dropSubtrees(start === -1 || end === -1 ? xml : xml.slice(start, end));

@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import { parseJsonOr } from "@intentic/base/json";
 import { detailOf } from "./run.js";
 
 // What the CLI decides and the one exchange it makes, kept separate from the process that acts on them. No schema
@@ -170,13 +171,7 @@ export const gateExchange = async ({ url, waitS, request }: Pick<GateCall, "url"
     if (!ok) {
         throw new GateExchangeError(`the gate answered ${status}: ${detailOf(text)}`);
     }
-    let body: unknown;
-    try {
-        body = JSON.parse(text);
-    } catch {
-        body = undefined;
-    }
-    const verdict = readVerdict(body);
+    const verdict = readVerdict(parseJsonOr(text, undefined));
     if (verdict === undefined) {
         throw new GateExchangeError(`the gate's answer was not a verdict: ${text.slice(0, 200)}`);
     }

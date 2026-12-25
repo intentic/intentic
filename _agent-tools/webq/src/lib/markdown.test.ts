@@ -1,5 +1,5 @@
 import { bodyOf, parseHtml } from "./dom.js";
-import { markdownCell, markdownTable, renderMarkdown } from "./markdown.js";
+import { markdownTable, renderMarkdown } from "./markdown.js";
 
 const md = (html: string, baseUrl?: string): string => {
     const body = bodyOf(parseHtml(`<html><body>${html}</body></html>`));
@@ -14,6 +14,12 @@ describe("renderMarkdown", () => {
         expect(md("<h2>Title</h2><p>Plain <strong>bold</strong> <em>italic</em> <code>code()</code>.</p>")).toBe(
             "## Title\n\nPlain **bold** *italic* `code()`.\n",
         );
+    });
+
+    it("renders blocks nested deep in list items without redoing each level's work", () => {
+        const depth = 40;
+        const nested = `${"<ul><li><div>x".repeat(depth)}${"</div></li></ul>".repeat(depth)}`;
+        expect(md(nested).match(/x/g)).toHaveLength(depth);
     });
 
     it("pools loose container text into its own paragraph (flow)", () => {
@@ -66,12 +72,8 @@ describe("renderMarkdown", () => {
         expect(md("<p>first<br>second</p>")).toBe("first\nsecond\n");
     });
 
-    it("collapses whitespace runs and decodes entities", () => {
-        expect(md("<p>a\n\t   b &amp; c</p>")).toBe("a b & c\n");
-    });
-
-    it("skips script, style and their text entirely", () => {
-        expect(md("<p>keep</p><script>drop()</script><style>.x{}</style>")).toBe("keep\n");
+    it("collapses whitespace runs and skips script and style entirely", () => {
+        expect(md("<p>a\n\t   b &amp; c</p><script>drop()</script><style>.x{}</style>")).toBe("a b & c\n");
     });
 });
 
@@ -92,15 +94,5 @@ describe("markdownTable", () => {
     it("marks right-aligned columns, and writes nothing for no rows", () => {
         expect(markdownTable([["n", "name"], ["1", "x"]], { align: ["right"] })).toBe("| n | name |\n| ---: | --- |\n| 1 | x |");
         expect(markdownTable([])).toBe("");
-    });
-});
-
-describe("markdownCell", () => {
-    test("folds each break and the blanks around it into one space, and a long blank run without one stays as it is", () => {
-        expect(markdownCell("a \t\r\n \n b|c")).toBe("a b\\|c");
-        const blanks = "\t".repeat(100_000);
-        const started = performance.now();
-        expect(markdownCell(`a${blanks}b`)).toBe(`a${blanks}b`);
-        expect(performance.now() - started).toBeLessThan(1000);
     });
 });

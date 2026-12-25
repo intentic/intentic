@@ -13,7 +13,7 @@ export const CHIP_SECONDS = 8;
 export const FILL_LABEL = "Fill with Intentic";
 
 // One focus change, as a watcher reports it.
-export const FocusEventSchema = z
+const FocusEventSchema = z
     .object({
         event: z.literal("focus"),
         password: z.boolean(),

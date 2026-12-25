@@ -8,8 +8,9 @@
 // at all is drawn on it (a cover image with no text is not), and the fourteen standard PDF fonts, which every reader
 // carries, are never reported as missing.
 import { errorMessage } from "@intentic/base/errors";
+import { plural } from "@intentic/base/format";
 import { getDocumentProxy, getResolvedPDFJS } from "unpdf";
-import { error, plural, warning, type CheckReport, type Finding } from "./finding.js";
+import { error, warning, type CheckReport, type Finding } from "./finding.js";
 
 // Past this, the rest of a long PDF is left unchecked and the notes say so.
 const MAX_PAGES = 500;

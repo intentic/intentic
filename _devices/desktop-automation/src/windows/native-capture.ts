@@ -23,7 +23,7 @@ import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame } from "../
 const LAUNCHER = "intentic-launch.exe";
 
 // Beside the running binary, where intentic-machine keeps it (local-agent launcher.ts); never looked up on PATH.
-export const nativeLauncher = (execPath: string = process.execPath): string | undefined => {
+const nativeLauncher = (execPath: string = process.execPath): string | undefined => {
     const candidate = join(dirname(execPath), LAUNCHER);
     return existsSync(candidate) ? candidate : undefined;
 };

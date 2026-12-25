@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { escapeRegExp } from "@intentic/base/escape";
 import { findTsconfig } from "./checker.js";
 import { LspSession } from "./lsp-rpc.js";
@@ -101,7 +101,7 @@ const lexicalCandidates = (text: string, name: string): Position[] => {
 const collectEdits = (edit: WorkspaceEdit): Map<string, TextEdit[]> => {
     const byFile = new Map<string, TextEdit[]>();
     const add = (uri: string, edits: readonly TextEdit[]): void => {
-        const file = new URL(uri).pathname;
+        const file = fileURLToPath(uri);
         const list = byFile.get(file) ?? [];
         list.push(...edits);
         byFile.set(file, list);

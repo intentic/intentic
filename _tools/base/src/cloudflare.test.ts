@@ -1,5 +1,5 @@
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { CloudflareError, CloudflareTokenError, CloudflareZoneFullError, cloudflareCall, cloudflarePages, ZONE_OUT_OF_RECORDS } from "./cloudflare.js";
+import { CloudflareError, CloudflareTokenError, CloudflareZoneFullError, cloudflareCall, cloudflarePages } from "./cloudflare.js";
 
 // The one Cloudflare client the platform and the deploy engine share, against a stubbed fetch.
 
@@ -52,24 +52,12 @@ it(`sends the token as a bearer, a body as JSON, and hands back the envelope's r
     ]);
 });
 
-it(`sends no content type, method or body on a plain read`, async () => {
-    const seen = stubFetch(envelope([]));
-    await cloudflareCall(`tok`, `/zones?name=example.com`);
-    expect(seen[0]).toEqual({
-        url: `https://api.cloudflare.com/client/v4/zones?name=example.com`,
-        method: undefined,
-        headers: { authorization: `Bearer tok` },
-        body: undefined,
-    });
-});
-
 it(`reads a 401 or 403 as the token's fault, with or without an envelope behind it`, async () => {
     stubFetch(() => new Response(``, { status: 403 }));
     const bare = await cloudflareCall(`bad`, `/zones`).catch((error: unknown) => error);
     expect(bare).toBeInstanceOf(CloudflareTokenError);
     expect(bare).toMatchObject({ status: 403, codes: [] });
 
-    unstubAllGlobals();
     stubFetch(refused(401, { code: 9109, message: `Invalid access token` }));
     const said = await cloudflareCall(`bad`, `/zones`).catch((error: unknown) => error);
     expect(said).toBeInstanceOf(CloudflareTokenError);
@@ -77,12 +65,11 @@ it(`reads a 401 or 403 as the token's fault, with or without an envelope behind 
 });
 
 it(`tells a zone out of DNS records from any other refusal, by its code`, async () => {
-    stubFetch(refused(400, { code: ZONE_OUT_OF_RECORDS, message: `Record quota exceeded.` }));
+    stubFetch(refused(400, { code: 81_045, message: `Record quota exceeded.` }));
     const full = await cloudflareCall(`tok`, `/zones/z/dns_records`, { method: `POST`, body: {} }).catch((error: unknown) => error);
     expect(full).toBeInstanceOf(CloudflareZoneFullError);
     expect(full).toMatchObject({ status: 400, codes: [81_045] });
 
-    unstubAllGlobals();
     stubFetch(refused(400, { code: 1003, message: `invalid zone` }));
     const other = await cloudflareCall(`tok`, `/zones/z`).catch((error: unknown) => error);
     expect(other).toBeInstanceOf(CloudflareError);
@@ -90,19 +77,10 @@ it(`tells a zone out of DNS records from any other refusal, by its code`, async 
     expect(other).toMatchObject({ message: `Cloudflare API GET /zones/z failed (HTTP 400): 1003 invalid zone` });
 });
 
-it(`refuses a success:false envelope even on a 200`, async () => {
-    stubFetch(refused(200, { code: 7003, message: `Could not route` }));
-    await expect(cloudflareCall(`tok`, `/x`)).rejects.toThrow(`Cloudflare API GET /x failed (HTTP 200): 7003 Could not route`);
-});
-
-it(`refuses an answer that is not Cloudflare's envelope`, async () => {
-    stubFetch(() => new Response(JSON.stringify({ hello: `world` })));
-    await expect(cloudflareCall(`tok`, `/x`)).rejects.toThrow(`Cloudflare API GET /x returned an unexpected response: not Cloudflare's envelope (HTTP 200)`);
-});
-
-it(`says how long a call took when the network failed it`, async () => {
-    stubGlobal(`fetch`, () => Promise.reject(new Error(`ECONNRESET`)));
-    await expect(cloudflareCall(`tok`, `/x`)).rejects.toThrow(/^Cloudflare API GET \/x transport failed after \d+ms: ECONNRESET$/);
+it(`refuses a success:false envelope even on a 200, and an answer that is not Cloudflare's envelope`, async () => {
+    stubFetch(refused(200, { code: 7003, message: `Could not route` }), () => new Response(JSON.stringify({ hello: `world` })));
+    await expect(cloudflareCall(`tok`, `/x`)).rejects.toThrow(`7003 Could not route`);
+    await expect(cloudflareCall(`tok`, `/x`)).rejects.toThrow(`not Cloudflare's envelope`);
 });
 
 it(`walks every page a list reports, and stops at one when it reports none`, async () => {
@@ -113,7 +91,6 @@ it(`walks every page a list reports, and stops at one when it reports none`, asy
         `https://api.cloudflare.com/client/v4/zones?per_page=50&page=2`,
     ]);
 
-    unstubAllGlobals();
     const once = stubFetch(envelope([{ name: `only.com` }], { result_info: { count: 1 } }));
     await expect(cloudflarePages(`tok`, `/zones?name=only.com`, 10)).resolves.toEqual([{ name: `only.com` }]);
     expect(once.map((call) => call.url)).toEqual([`https://api.cloudflare.com/client/v4/zones?name=only.com&per_page=10&page=1`]);

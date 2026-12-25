@@ -15,22 +15,10 @@ describe("readCappedBytes", () => {
         expect(pulled.count).toBeLessThanOrEqual(4);
     });
 
-    it("returns a body under the cap whole", async () => {
+    test.each([["under", 5000], ["of exactly", 3000]])("returns a body %s the cap whole", async (_which, cap) => {
         const { response, pulled } = streamedResponse(3, 1000, 0x62);
-
-        const read = await readCappedBytes(response, 5000);
-
-        expect(read).toEqual({ bytes: new Uint8Array(3000).fill(0x62), truncated: false });
+        expect(await readCappedBytes(response, cap)).toEqual({ bytes: new Uint8Array(3000).fill(0x62), truncated: false });
         expect(pulled.cancelled).toBe(false);
-    });
-
-    it("keeps a body of exactly the cap whole", async () => {
-        const { response } = streamedResponse(2, 1000);
-
-        const read = await readCappedBytes(response, 2000);
-
-        expect(read.truncated).toBe(false);
-        expect(read.bytes.byteLength).toBe(2000);
     });
 
     it("reads an absent body as empty", async () => {
@@ -38,35 +26,26 @@ describe("readCappedBytes", () => {
     });
 });
 
-describe("readCappedText", () => {
-    it("decodes a body under the cap as UTF-8", async () => {
-        expect(await readCappedText(new Response("zł€"), 100)).toEqual({ text: "zł€", truncated: false });
-    });
-
-    it("reports a body over the cap", async () => {
-        const { response } = streamedResponse(10, 100);
-
-        const read = await readCappedText(response, 250);
-
-        expect(read).toEqual({ text: "a".repeat(250), truncated: true });
-    });
+test("readCappedText decodes what was kept as UTF-8, and says when more was left", async () => {
+    expect(await readCappedText(new Response("zł€"), 100)).toEqual({ text: "zł€", truncated: false });
+    expect(await readCappedText(streamedResponse(10, 100).response, 250)).toEqual({ text: "a".repeat(250), truncated: true });
 });
 
-describe("readCappedBytes with a time limit", () => {
-    it("stops reading once the time is up and keeps what arrived, marked truncated", async () => {
-        let pulls = 0;
+test("a time limit stops the reading and keeps what arrived, marked truncated", async () => {
+    jest.useFakeTimers();
+    try {
+        // A chunk every 20 ms, forever.
         const body = new ReadableStream<Uint8Array>({
-            async pull(controller) {
-                pulls += 1;
-                await new Promise((resolve) => setTimeout(resolve, 20));
+            pull: (controller) => {
+                jest.setSystemTime(Date.now() + 20);
                 controller.enqueue(new Uint8Array(10));
             },
         });
-
         const read = await readCappedBytes(new Response(body), 1_000_000, { timeoutMs: 50 });
-
         expect(read.truncated).toBe(true);
         expect(read.bytes.byteLength).toBeGreaterThan(0);
-        expect(pulls).toBeLessThan(10);
-    });
+        expect(read.bytes.byteLength).toBeLessThan(100);
+    } finally {
+        jest.useRealTimers();
+    }
 });

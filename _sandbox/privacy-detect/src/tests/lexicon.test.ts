@@ -1,6 +1,5 @@
 import { detectPersonalData } from "../detect.js";
 import { builtInLexicon, createLexicon, type LexiconConfig } from "../lexicon.js";
-import { listWords, NAME_LIST_IDS, NAME_LISTS } from "../name-lists.js";
 import { fullNameAlone } from "../standalone.js";
 
 // The name lists as the owner sets them: a built-in list switched off is no longer read, and a list of their own is read
@@ -11,13 +10,6 @@ const names = (text: string, config: LexiconConfig = {}): string[] =>
     detectPersonalData(text, { classes: new Set(["person-name"]), lexicon: createLexicon(config) }).map((span) => span.value);
 
 describe("the name-list registry", () => {
-    test("names every list once, each with words", () => {
-        expect(NAME_LIST_IDS.size).toBe(NAME_LISTS.length);
-        for (const list of NAME_LISTS) {
-            expect(listWords(list).size, list.id).toBeGreaterThan(0);
-        }
-    });
-
     test("an unchanged configuration reads the built-in lexicon itself", () => {
         expect(createLexicon({})).toBe(builtInLexicon());
         expect(createLexicon({ off: [], own: [{ kind: "first-name", matching: "as-written", words: [] }] })).toBe(builtInLexicon());

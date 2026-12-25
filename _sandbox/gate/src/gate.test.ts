@@ -1,5 +1,5 @@
 import { type GateVerdict, GateVerdictSchema } from "@intentic/sandbox-contract/schemas/workflows";
-import { clientTimeoutMs, dialOf, exitOf, GateExchangeError, gateExchange, type GateDeps, parseArgs, readVerdict, WAIT_DEFAULT_S } from "./gate.js";
+import { dialOf, exitOf, GateExchangeError, gateExchange, type GateDeps, parseArgs, readVerdict, WAIT_DEFAULT_S } from "./gate.js";
 
 test("a URL, some words, and nothing else is a call with the defaults", () => {
     const parsed = parseArgs(["--url", "https://box.example/workflows/wf/gate?token=t", "commit", "abc123"], undefined);
@@ -9,29 +9,20 @@ test("a URL, some words, and nothing else is a call with the defaults", () => {
     });
 });
 
-test("the URL falls back to the environment, which is where a CI secret arrives", () => {
-    const parsed = parseArgs(["hello"], "https://box.example/workflows/wf/gate?token=t");
-    expect(parsed.kind).toBe("call");
-    expect(parsed.kind === "call" && parsed.call.url).toBe("https://box.example/workflows/wf/gate?token=t");
+test("the URL falls back to the environment, where a CI secret arrives; options land where they say", () => {
+    expect(parseArgs(["hello"], "https://box.example/g?token=t")).toMatchObject({ kind: "call", call: { url: "https://box.example/g?token=t" } });
+    expect(parseArgs(["--url", "https://u.example/g?token=t", "--wait", "300", "--blocked", "3"], undefined)).toMatchObject({
+        kind: "call",
+        call: { waitS: 300, blockedExit: 3 },
+    });
 });
 
-test("no URL from anywhere is an error, not a hang", () => {
-    expect(parseArgs(["hello"], undefined).kind).toBe("error");
-    expect(parseArgs([], "").kind).toBe("error");
-});
-
-test("options that need values refuse to run without them", () => {
-    expect(parseArgs(["--url"], undefined).kind).toBe("error");
-    expect(parseArgs(["--wait", "soon", "--url", "u"], undefined).kind).toBe("error");
-    expect(parseArgs(["--blocked", "-1", "--url", "u"], undefined).kind).toBe("error");
-    expect(parseArgs(["--frobnicate", "--url", "u"], undefined).kind).toBe("error");
-});
-
-test("wait and blocked land where they say", () => {
-    const parsed = parseArgs(["--url", "https://u.example/g?token=t", "--wait", "300", "--blocked", "3"], undefined);
-    expect(parsed.kind === "call" && parsed.call.waitS).toBe(300);
-    expect(parsed.kind === "call" && parsed.call.blockedExit).toBe(3);
-});
+test.each([[["hello"]], [["--url"]], [["--wait", "soon", "--url", "u"]], [["--blocked", "-1", "--url", "u"]], [["--frobnicate", "--url", "u"]]])(
+    "%j is refused, not guessed at",
+    (argv) => {
+        expect(parseArgs(argv, "").kind).toBe("error");
+    },
+);
 
 test("the wait rides beside the token without corrupting the URL", () => {
     // The token leaves the URL for the header, so the address that reaches every log names the door alone.
@@ -45,12 +36,6 @@ test("the wait rides beside the token without corrupting the URL", () => {
         headers: { authorization: "Bearer t" },
     });
     expect(dialOf("https://box.example/automations/a/fire")).toEqual({ url: "https://box.example/automations/a/fire", headers: {} });
-});
-
-// The client must outlast the server's hold, so the deadline that fires is the daemon's, which stops the
-// run, and never the client's, which would abandon it mid-spend.
-test("the HTTP timeout is a minute past the gate's own hold", () => {
-    expect(clientTimeoutMs(1800)).toBe(1860 * 1_000);
 });
 
 /* THE HAND VALIDATOR AGAINST THE CONTRACT: the one test that pays for this package having no dependencies. */

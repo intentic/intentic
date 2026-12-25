@@ -2,7 +2,7 @@ import { entriesFor, originKey, rulesServe } from "@intentic/sandbox-contract/po
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { z } from "zod";
 import { type Answer, NOT_SET_UP, refuse, type VaultAccess } from "./access.js";
-import { candidateOf, entryInfoOf, keptUnlockMs, liveEntries, placeWords, settingsOf, titleOf, usedEntry, withDefaults, withEntry } from "./entries.js";
+import { candidateOf, entryInfoOf, keptUnlockMs, liveEntries, placeWords, settingsOf, titleOf, withDefaults, withEntry } from "./entries.js";
 import { type ActivityItem, type EntryInfo, type KeyringResponse, type KeyringSettings, type KeyringSettingsPatch, KeyringSettingsSchema } from "../protocol.js";
 import { HISTORY_MAX, type StoredEntry } from "../vault.js";
 
@@ -295,7 +295,7 @@ export class AppOps {
         if (!value.ok) {
             return value;
         }
-        await this.vault.commit({ doc: withEntry(opened.doc, usedEntry(entry, this.vault.deps.now())), key: opened.key });
+        await this.vault.markUsed(opened, entry);
         await this.vault.record({ op: "fill", outcome: "granted", secret: name, target: placeWords(origin), asked: opened.asked, how: opened.how });
         return withUsername({ ok: true, value: value.value }, entry.rules.username);
     }

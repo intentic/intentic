@@ -5,13 +5,13 @@ export interface ScriptCoverage {
 }
 
 /** Whose code a script is: the editor's own source, the demo's fake backend, a dependency, or the harness itself. */
-export type Owner = "app" | "fixture" | "dependency" | "harness";
+type Owner = "app" | "fixture" | "dependency" | "harness";
 
 /**
  * Classifies a script by the URL the demo's Vite serves it under: workspace source as `/@fs/<repo>/…`, the demo's own
  * files root-relative under `/demo/`, pre-bundled packages under `node_modules/.vite/deps`.
  */
-export const ownerOf = (url: string): Owner => {
+const ownerOf = (url: string): Owner => {
     // Playwright's evaluations and init scripts carry no URL, or one that is not the server's; Vite's client is the
     // dev server's, not the page's.
     if (!/^https?:\/\//u.test(url)) {

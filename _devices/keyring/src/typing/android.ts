@@ -54,7 +54,7 @@ const KEY_FOR_CONTROL = new Map([
 
 type TypedPart = { readonly kind: "text"; readonly text: string } | { readonly kind: "key"; readonly code: string };
 
-export class UntypableValue extends Error {
+class UntypableValue extends Error {
     constructor() {
         super("Android's `input text` types plain ASCII only, and this value holds a character outside it: type it on the phone's own keyboard.");
         this.name = "UntypableValue";

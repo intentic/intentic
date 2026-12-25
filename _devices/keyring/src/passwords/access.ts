@@ -86,6 +86,10 @@ export interface VaultAccess {
     // The inner document while unlocked.
     readonly held: () => { readonly key: Buffer; readonly doc: VaultDocument } | undefined;
     readonly open: (file: VaultFile, request: OpenRequest) => Promise<Opened | Refusal>;
+    // The document as it is now, for an op that waited on something since it opened it: what was saved meanwhile stays.
+    readonly current: (opened: { readonly doc: VaultDocument; readonly key: Buffer }) => VaultDocument;
+    // `entry` as opened was handed out or typed: when, for the app's "last used", and proof that a captured value works.
+    readonly markUsed: (opened: { readonly doc: VaultDocument; readonly key: Buffer }, entry: StoredEntry) => Promise<void>;
     readonly commit: (opened: { readonly doc: VaultDocument; readonly key: Buffer }, pending?: PendingParts) => Promise<void>;
     readonly writeOpen: (open: OpenPart) => Promise<void>;
     readonly record: (record: AuditRecord) => Promise<void>;

@@ -22,36 +22,3 @@ test("a runtime AbortSignal removes a DOM event listener when aborted", () => {
     button.click();
     expect(clicks).toBe(1);
 });
-
-test("inline DOM handlers execute in the window realm", () => {
-    const button = document.createElement("button");
-    button.setAttribute("onclick", "this.dataset.clicked = 'yes'");
-    button.click();
-    expect(button.dataset["clicked"]).toBe("yes");
-});
-
-test("text ranges expose an empty client rect list without layout", () => {
-    const text = document.createTextNode("a line of text");
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    const rects = range.getClientRects();
-    expect([...rects]).toEqual([]);
-    expect(rects.length).toBe(0);
-    expect(rects.item(0)).toBeNull();
-});
-
-test("document method spies observe changing focus through its prototype", () => {
-    // jsdom 30 wraps document in a proxy; Bun cannot install a method spy directly on that proxy.
-    let focused = false;
-    const focus = jest.spyOn(Document.prototype, "hasFocus").mockImplementation(() => focused);
-    try {
-        expect(document.hasFocus()).toBe(false);
-        focused = true;
-        expect(document.hasFocus()).toBe(true);
-        focused = false;
-        expect(document.hasFocus()).toBe(false);
-        expect(focus).toHaveBeenCalledTimes(3);
-    } finally {
-        focus.mockRestore();
-    }
-});

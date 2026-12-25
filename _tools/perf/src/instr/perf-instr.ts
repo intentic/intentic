@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { conclude, publish, recordingRefusal, rerecordOf, type Reading } from "../baseline.js";
 import { INSTR_BUDGETS } from "./instr-budgets.js";
 import { countInstructions, NODE_FLAGS, valgrindVersion } from "./cachegrind.js";
-import { spread } from "./spread.js";
 
 const USAGE = `perf:instr [--update] [--only a,b] [--runs N] [--jobs N]
 
@@ -87,9 +86,10 @@ process.stderr.write(`measured ${names.length} scenarios × ${runs} in ${((Date.
 
 if (runs > 1) {
     for (const name of names) {
-        const { min, max, relative } = spread(counts.get(name)!);
+        const taken = counts.get(name)!;
+        const [min, max] = [Math.min(...taken), Math.max(...taken)];
         process.stdout.write(
-            `${name}: ${min.toLocaleString("en-US")} … ${max.toLocaleString("en-US")} (spread ${(relative * 1e6).toFixed(1)} ppm)\n`,
+            `${name}: ${min.toLocaleString("en-US")} … ${max.toLocaleString("en-US")} (spread ${(min === 0 ? 0 : ((max - min) / min) * 1e6).toFixed(1)} ppm)\n`,
         );
     }
     process.stdout.write("\n");

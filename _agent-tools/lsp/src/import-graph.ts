@@ -164,7 +164,8 @@ export const buildImportGraph = (source: GraphSource): ImportGraph => {
     // change there is traced through that library's own files (a barrel re-exporting it) to the project files above.
     const queue = [...source.files];
     const queued = new Set(queue);
-    for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+    // The queue grows while it is walked.
+    for (const file of queue) {
         const stat = statOf(file);
         if (stat === undefined) {
             continue;
@@ -207,20 +208,6 @@ export const importersAtAnyDepth = (graph: ImportGraph, file: string, stopAt = N
         }
     }
     return seen.size;
-};
-
-/** The files a check of `file` loads: it and everything it imports at any depth, within what the graph knows. */
-export const loadedBy = (graph: ImportGraph, roots: Iterable<string>): Set<string> => {
-    const seen = new Set<string>();
-    const queue = [...roots];
-    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-        if (seen.has(next)) {
-            continue;
-        }
-        seen.add(next);
-        queue.push(...(graph.imports.get(next) ?? []));
-    }
-    return seen;
 };
 
 /** The project files above `file`: its direct importers in `project`, reached through any files outside the project in

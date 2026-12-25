@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { filterRun, retainIn } from "../agent-output-filter.mjs";
 import { CACHE_MARKER } from "../cleaners.mjs";
-import { parseStatsFile, summarizeStats } from "../stats/filter-stats.mjs";
+import { parseStatsFile } from "../stats/filter-stats.mjs";
 import { estimateTokens } from "../token-estimate.mjs";
 
 // filterRun is the sandbox pane pipeline's whole pass, so these
@@ -61,16 +61,6 @@ test("a ledger that cannot be written costs the ledger, never the trim", () => {
     expect(out).not.toContain("retrieve-output");
 });
 
-test("the same output twice in one session collapses to a pointer at the first", () => {
-    const logsDir = tempDir();
-    const body = `${Array.from({ length: 60 }, (_, index) => `row ${index} of a report that repeats verbatim`).join("\n")}\n`;
-    const first = filterRun(body, { command: "cat report.txt", logsDir, runName: "s2-a.log", sessionKey: "s2" });
-    const second = filterRun(body, { command: "cat report.txt", logsDir, runName: "s2-b.log", sessionKey: "s2" });
-    expect(first.out).toBe(body);
-    expect(second.out).toBe(`${CACHE_MARKER}a previous run this session · retrieve-output ${join(logsDir, "raw-output", "s2-b.log")})\n`);
-    expect(readdirSync(join(logsDir, "output-cache"))).toEqual(["s2.json"]);
-});
-
 // #72: in-process subagents share their parent's session id, so the pane log names the same session for all of them.
 // Each agent's first run of a command is its own to see; a repeat collapses only for the agent that already saw it.
 test("two subagents of one session each see a shared command's output in full the first time", () => {
@@ -91,60 +81,6 @@ test("two subagents of one session each see a shared command's output in full th
     // Each agent's own repeat still collapses.
     expect(run("%4", "a1")).toContain(CACHE_MARKER);
     expect(readdirSync(join(logsDir, "output-cache")).toSorted()).toEqual(["agent-s3.json", "agent-s3~a1.json", "agent-s3~a2.json"]);
-});
-
-test("reading a pointer's kept output is never collapsed, however often it is read", () => {
-    const logsDir = tempDir();
-    const body = `${Array.from({ length: 60 }, (_, index) => `kept line ${index} that a pointer named`).join("\n")}\n`;
-    const kept = join(logsDir, "raw-output", "s4-a.log");
-    for (const command of [`retrieve-output ${kept}`, `retrieve-output ${kept}`, `cat ${kept}`, `cat ${kept}`]) {
-        expect(filterRun(body, { command, logsDir, runName: "s4-b.log", sessionKey: "s4" }).out).not.toContain(CACHE_MARKER);
-    }
-});
-
-test("without a logs directory nothing is kept and the trim still happens", () => {
-    const { out } = filterRun(LONG, { command: "./build.sh" });
-    expect(out).toContain("--- [exit 0, 0s] 300 lines filtered to 81\n");
-});
-
-test("new stages ledger their own savings and remain absent from holdout rows", () => {
-    const logsDir = tempDir();
-    const samples = [
-        {
-            id: "templates",
-            command: "node worker.js",
-            raw: Array.from({ length: 30 }, (_, index) => `INFO worker processed job ${index} in ${index}ms`).join("\n"),
-        },
-        {
-            id: "csv-schema",
-            command: "gh api",
-            raw: JSON.stringify(Array.from({ length: 20 }, (_, identifier) => ({ identifier, description: "ready", enabled: true }))),
-        },
-        {
-            id: "search",
-            command: "rg -n match",
-            raw: Array.from({ length: 200 }, (_, index) => `src/file${index % 4}.ts:${index + 1}:match text`).join("\n"),
-        },
-    ];
-    for (const sample of samples) {
-        const options = { command: sample.command, enabled: new Set([sample.id]), logsDir, runName: `${sample.id}.log`, now: () => 1234 };
-        const cleaned = filterRun(sample.raw, options);
-        expect(cleaned.stages.find((stage) => stage.id === sample.id)?.saved).toBeGreaterThan(0);
-        const held = filterRun(sample.raw, { ...options, holdout: 1, random: () => 0 });
-        expect(held.out).toBe(sample.raw);
-        expect(held.stages).toEqual([]);
-    }
-    const rows = parseStatsFile(readFileSync(join(logsDir, "filter-stats.jsonl"), "utf8"));
-    expect(rows).toHaveLength(6);
-    for (const [index, sample] of samples.entries()) {
-        expect(rows[index * 2]?.stageBytes?.[sample.id]).toBeGreaterThan(0);
-        expect(rows[index * 2 + 1]?.stageBytes).toEqual({});
-    }
-    const summary = summarizeStats(rows);
-    expect(summary.holdout).toEqual({ cleaned: 3, heldOut: 3 });
-    for (const sample of samples) {
-        expect(summary.perCleaner.find((stage) => stage.id === sample.id)?.savedTokens).toBeGreaterThan(0);
-    }
 });
 
 // What a command declares of its own output is ledgered in both arms, so the holdout can compare re-reads with and

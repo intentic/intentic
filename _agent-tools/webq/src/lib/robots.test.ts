@@ -19,14 +19,9 @@ describe("parseRobots", () => {
         expect(rules.sitemaps).toEqual(["https://ex.com/sitemap.xml"]);
     });
 
-    it("prefers a group naming webq over the wildcard", () => {
-        const rules = parseRobots(["User-agent: *", "Disallow: /", "", "User-agent: webq", "Disallow: /only-this"].join("\n"));
+    it("prefers a group naming webq, on any of its agent lines, over the wildcard and over a name webq merely contains", () => {
+        const rules = parseRobots(["User-agent: *", "Disallow: /", "", "User-agent: b", "Disallow: /not-us", "", "User-agent: other", "User-agent: webq", "Disallow: /only-this"].join("\n"));
         expect(rules.disallows).toEqual(["/only-this"]);
-    });
-
-    it("lets several user-agent lines share one group", () => {
-        const rules = parseRobots(["User-agent: a", "User-agent: *", "Disallow: /x"].join("\n"));
-        expect(rules.disallows).toEqual(["/x"]);
     });
 
     it("combines repeated groups naming webq", () => {
@@ -45,12 +40,6 @@ describe("parseRobots", () => {
         expect(isAllowed(rules, "/second/private")).toBe(false);
         expect(isAllowed(rules, "/second/public/page")).toBe(true);
     });
-
-    it("combines repeated wildcard groups when no named group matches", () => {
-        const rules = parseRobots(["User-agent: *", "Disallow: /first", "", "User-agent: *", "Disallow: /second"].join("\n"));
-        expect(rules.disallows).toEqual(["/first", "/second"]);
-        expect(isAllowed(rules, "/second")).toBe(false);
-    });
 });
 
 describe("isAllowed", () => {
@@ -62,10 +51,12 @@ describe("isAllowed", () => {
     });
 
     it("supports * wildcards and $ end anchors", () => {
-        const rules = parseRobots(["User-agent: *", "Disallow: /*.pdf$", "Disallow: /tmp/*"].join("\n"));
+        const rules = parseRobots(["User-agent: *", "Disallow: /*.pdf$", "Disallow: /tmp/*", "Disallow: /search?q="].join("\n"));
         expect(isAllowed(rules, "/report.pdf")).toBe(false);
         expect(isAllowed(rules, "/report.pdf.html")).toBe(true);
         expect(isAllowed(rules, "/tmp/x/y")).toBe(false);
+        // Everything else in a pattern is the character it is.
+        expect(isAllowed(rules, "/search?q=x")).toBe(false);
     });
 
     it("treats an empty disallow as allow-all", () => {

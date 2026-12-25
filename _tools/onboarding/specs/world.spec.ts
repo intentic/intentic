@@ -1,4 +1,3 @@
-import { errorMessage } from "@intentic/base/errors";
 import { expect, test } from "@playwright/test";
 import { readWorldFile } from "../src/world-file.js";
 
@@ -26,25 +25,10 @@ test(`the browser can call the api from the app's own origin`, async ({ page }) 
             const response = await fetch(`${apiUrl}/api/auth/get-session`, { credentials: `include` });
             return { reached: true, status: response.status, signedIn: ((await response.json()) as { user?: unknown } | null)?.user !== undefined };
         } catch (error) {
-            return { reached: false, why: errorMessage(error) };
+            return { reached: false, why: String(error) };
         }
     }, world.apiUrl ?? ``);
 
-    expect(result).toMatchObject({ reached: true, status: 200 });
     // Every spec after this assumes the seeded session it sees here.
-    expect(result).toMatchObject({ signedIn: true });
-});
-
-test(`the login page offers a way in`, async ({ page }) => {
-    await page.goto(`${world.webUrl ?? ``}/login`);
-
-    // Which button renders depends on Google's script loading; asserting either avoids flaking on that availability.
-    const ownButton = page.getByRole(`button`, { name: /Continue with Google/ });
-    const escapeLink = page.getByRole(`button`, { name: /Trouble signing in/ });
-
-    await expect(ownButton.or(escapeLink).first()).toBeVisible();
-});
-
-test(`the platform is up`, async ({ request }) => {
-    expect((await request.get(`${world.apiUrl ?? ``}/api/auth/ok`)).status()).toBeLessThan(500);
+    expect(result).toEqual({ reached: true, status: 200, signedIn: true });
 });

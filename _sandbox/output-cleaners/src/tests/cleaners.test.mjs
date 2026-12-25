@@ -12,58 +12,70 @@ const memoryStore = () => {
     return { lookup: (key) => map.get(key), record: (key, value) => map.set(key, value) };
 };
 
-test("parseCleaners: empty/undefined enables everything", () => {
-    expect(parseCleaners("")).toEqual(new Set(CLEANERS));
-    expect(parseCleaners(undefined)).toEqual(new Set(CLEANERS));
+const ALL = new Set(CLEANERS);
+
+test.each([
+    ["", ALL],
+    [undefined, ALL],
+    ["test, pnpm", new Set(["test", "pnpm"])],
+    ["-test,-cap", new Set(CLEANERS.filter((id) => id !== "test" && id !== "cap"))],
+    // A typo, or a cleaner since retired, is ignored: never thrown, and never "nothing on".
+    ["nonsense", ALL],
+    ["git,pnpm", new Set(["pnpm"])],
+])("the cleaner spec %j is read as an allow-list, or as all but the ones named with a minus", (spec, enabled) => {
+    expect(parseCleaners(spec)).toEqual(enabled);
 });
 
-test("parseCleaners: allow-list selects only the named cleaners", () => {
-    expect(parseCleaners("test,pnpm")).toEqual(new Set(["test", "pnpm"]));
+test("a passing command loses its noise lines unless its cleaner is off, and a failing one keeps every line", () => {
+    const passes = {
+        "pnpm install": ["Progress: resolved 100", "added 5 packages"],
+        "vitest run": ["✓ src/a.test.ts (3)", "Tests  5 passed (5)"],
+        "bun test src/rows.test.ts": ["(pass) parses a row [0.12ms]", " 2 pass"],
+    };
+    for (const [command, lines] of Object.entries(passes)) {
+        expect(cleanLines(lines, { command, exitCode: "0", enabled: ALL }).lines).toEqual(lines.slice(1));
+        expect(cleanLines(lines, { command, exitCode: "0", enabled: parseCleaners("-pnpm,-test") }).lines).toEqual(lines);
+        const failed = [...lines, `error: unexpected token in {"payload":"${"z".repeat(5000)}"}`];
+        expect(cleanLines(failed, { command, exitCode: "1", enabled: ALL }).lines).toEqual(failed);
+    }
 });
 
-test("parseCleaners: default-minus disables the named cleaners", () => {
-    const set = parseCleaners("-test,-cap");
-    expect(set.has("test")).toBe(false);
-    expect(set.has("cap")).toBe(false);
-    expect(set.has("pnpm")).toBe(true);
+// The launcher line the sandbox hands the filter, not the shell statement.
+const WRAPPED = (inner) => `nsenter --mount=/proc/1/ns/mnt --wd=WORKSPACE_ROOT -- nice -n 10 ionice -c 2 -n 7 bash -c '${inner}'`;
+
+test.each([
+    ["cd /work/intentic && cat src/app.ts", true],
+    ["sed -n '40,600p' src/app.ts", true],
+    ["git --no-pager diff --stat", true],
+    // A git option taking its value as a word of its own: the verb is the word after it.
+    ["git -C /history/worktrees/mellow-moth/intentic diff -- _sandbox", true],
+    ["git --git-dir /repo/.git --work-tree /repo show HEAD:src/app.ts", true],
+    ["git -C /repo log -p -- src/app.ts", true],
+    [WRAPPED("cd /work/intentic && cat src/app.ts"), true],
+    ["git -C /repo log --oneline", false],
+    ["cd /work && ls -R", false],
+    [WRAPPED("pnpm install --concat-logs"), false],
+])("%s is a deliberate read, kept past the log cap: %p", (command, read) => {
+    const lines = Array.from({ length: 400 }, (_, i) => `line ${i}`);
+    const kept = cleanLines(lines, { command, exitCode: "0", enabled: ALL }).lines.length;
+    expect(kept === 400).toBe(read);
+    expect(read || kept < 100).toBe(true);
 });
 
-test("parseCleaners: unknown tokens are ignored (fail-open), never thrown", () => {
-    expect(parseCleaners("nonsense")).toEqual(new Set(CLEANERS));
-    expect(parseCleaners("test,bogus")).toEqual(new Set(["test"]));
-    // `git` is a retired cleaner id; unknown tokens degrade to the allow-list, not a crash.
-    expect(parseCleaners("git,pnpm")).toEqual(new Set(["pnpm"]));
-});
-
-test("cleanLines: strips pnpm progress on success when enabled", () => {
-    const lines = ["Progress: resolved 100", "added 5 packages", "done"];
-    expect(cleanLines(lines, { command: "pnpm install", exitCode: "0", enabled: new Set(CLEANERS) }).lines).toEqual(["added 5 packages", "done"]);
+test("dedup folds a run of three or more identical lines and nothing shorter", () => {
+    const lines = ["b", "b", "info: retry", "info: retry", "info: retry", "info: retry", "done"];
+    expect(cleanLines(lines, { command: "echo", exitCode: "0", enabled: parseCleaners("dedup") }).lines).toEqual([
+        "b",
+        "b",
+        "info: retry",
+        "  … (3 more identical lines)",
+        "done",
+    ]);
 });
 
 test("cleanLines: a disabled cleaner leaves its noise untouched", () => {
     const lines = ["Progress: resolved 100", "added 5 packages"];
     expect(cleanLines(lines, { command: "pnpm install", exitCode: "0", enabled: parseCleaners("-pnpm") }).lines).toEqual(lines);
-});
-
-test("cleanLines: failure keeps everything (no command strip)", () => {
-    const lines = ["Progress: resolved 100", "error: boom"];
-    expect(cleanLines(lines, { command: "pnpm install", exitCode: "1", enabled: new Set(CLEANERS) }).lines).toEqual(lines);
-});
-
-test("cleanLines: cap elides the middle past MAX when enabled", () => {
-    const lines = Array.from({ length: 200 }, (_, i) => `line ${i}`);
-    const out = cleanLines(lines, { command: "echo", exitCode: "0", enabled: new Set(CLEANERS) }).lines;
-    expect(out.length).toBeLessThan(200);
-    expect(out.some((line) => /lines elided/.test(line))).toBe(true);
-});
-
-test("cleanLines: cap trims long-line output that never reaches the line limit", () => {
-    const lines = Array.from({ length: 40 }, (_, i) => `src/a${i}.css:1:${"x".repeat(2000)}`);
-    const out = cleanLines(lines, { command: "grep -rn x --include=*.css .", exitCode: "0", enabled: WITHOUT_WIDE }).lines;
-    expect(lines.length).toBeLessThan(100);
-    expect(out.length).toBeLessThan(lines.length);
-    expect(out.join("\n").length).toBeLessThan(20_000);
-    expect(out.some((line) => line.includes("lines elided"))).toBe(true);
 });
 
 test("cleanLines: a read gets a far larger byte budget than a log, and keeps its head", () => {
@@ -118,42 +130,11 @@ test("wide: a blob that fits the budget is shown whole, since it is what the com
     expect(over.map((line) => /… \d+ chars elided …/.test(line))).toEqual(Array.from({ length: 8 }, () => true));
 });
 
-// "The shell output filter was rewriting `ci-audit` to `n`" was `rg -rn ci-audit`: ripgrep's -r is --replace. The
-// filter's own folds keep every token, and the note names the flag that did it.
-test("files/hits: a token repeated across paths and hits survives every fold verbatim", () => {
-    const hits = Array.from({ length: 8 }, (_, i) => `_tools/scripts/ci-audit.mjs:${i + 1}:// ci-audit step ${i}: ci-audit`);
-    // Two directories, so the shared-root trim runs too; one of them is literally named `n`.
-    const paths = Array.from({ length: 12 }, (_, i) => `_tools/ci-audit/${i % 2 === 0 ? "ci-audit" : "n"}/ci-audit-${i}.mjs`);
-    const out = cleanLines([...hits, "", ...paths], { command: "rg -n ci-audit _tools", exitCode: "0", enabled: new Set(CLEANERS) }).lines;
-    expect(out).toEqual([
-        "_tools/scripts/ci-audit.mjs:1:// ci-audit step 0: ci-audit",
-        ...Array.from({ length: 7 }, (_, i) => `  ${i + 2}:// ci-audit step ${i + 1}: ci-audit`),
-        "",
-        "12 paths in 2 directories under _tools/ci-audit/:",
-        "ci-audit/ ci-audit-0.mjs ci-audit-2.mjs ci-audit-4.mjs ci-audit-6.mjs ci-audit-8.mjs ci-audit-10.mjs",
-        "n/ ci-audit-1.mjs ci-audit-3.mjs ci-audit-5.mjs ci-audit-7.mjs ci-audit-9.mjs ci-audit-11.mjs",
-    ]);
-});
-
 test("wide: a long line of words keeps every character", () => {
     // 2400 characters of prose, far past any line threshold; no run in it is machine-generated, so nothing is cut.
     const prose = Array.from({ length: 400 }, (_, i) => `word${i}`).join(" ");
     const lines = [`README.md:12:- ${prose}`];
     expect(cleanLines(lines, { command: "rg -n word README.md", exitCode: "0", enabled: new Set(CLEANERS) }).lines).toEqual(lines);
-});
-
-test("wide: cutting blobs first leaves the cap with nothing to drop", () => {
-    // Each line carries a 2 KB blob: 80 KB, over the log budget, so the cap would elide the middle lines outright.
-    const lines = Array.from({ length: 40 }, (_, i) => `src/a${i}.css:1:${"x".repeat(2000)}`);
-    const enabled = new Set(CLEANERS);
-    const { lines: out, stages } = cleanLines(lines, { command: "grep -rn x --include=*.css .", exitCode: "0", enabled });
-    // Every file is still named, which is what the cap alone could not do.
-    expect(out).toHaveLength(40);
-    expect(out.every((line, i) => line.startsWith(`src/a${i}.css:1:`))).toBe(true);
-    expect(stages.find((stage) => stage.id === "cap")).toBeUndefined();
-    // And smaller than the cap's own answer: 40 trimmed lines against the 16 KB budget the cap would have kept.
-    const capped = cleanLines(lines, { command: "grep -rn x --include=*.css .", exitCode: "0", enabled: WITHOUT_WIDE }).lines;
-    expect(out.join("\n").length).toBeLessThan(capped.join("\n").length);
 });
 
 test("diff: a generated file's hunks fold to a count, the source file beside it does not", () => {
@@ -179,93 +160,12 @@ test("diff: a diff of source files is handed back untouched", () => {
     expect(cleanLines(lines, { command: "git diff", exitCode: "0", enabled: new Set(CLEANERS) }).lines).toEqual(lines);
 });
 
-test("wide: a failure keeps its blobs verbatim", () => {
-    const lines = [`error: unexpected token in {"payload":"${"z".repeat(5000)}"}`];
-    expect(cleanLines(lines, { command: "curl -s http://api/x", exitCode: "1", enabled: new Set(CLEANERS) }).lines).toEqual(lines);
-});
-
-test("cleanLines: git global options before the verb still read as a deliberate read", () => {
-    const lines = Array.from({ length: 300 }, (_, i) => `+ line ${i}`);
-    for (const command of ["git --no-pager diff --stat", "git -c core.pager=cat diff", "git --no-pager show HEAD"]) {
-        expect(cleanLines(lines, { command, exitCode: "0", enabled: new Set(CLEANERS) }).lines).toHaveLength(300);
-    }
-    // A plain `git log` is still history, not a read.
-    expect(cleanLines(lines, { command: "git --no-pager log --oneline", exitCode: "0", enabled: new Set(CLEANERS) }).lines.length).toBeLessThan(100);
-});
-
-// Some git options take their value as a separate word (`-C <path>`); a naive skip must not stop at the value before it
-// reaches the verb.
-test("cleanLines: a git option that takes a separate value still reads as a deliberate read", () => {
-    const lines = Array.from({ length: 300 }, (_, i) => `+ line ${i}`);
-    for (const command of [
-        "git -C /history/worktrees/mellow-moth/intentic diff -- _sandbox",
-        "git -C /repo show HEAD:src/app.ts",
-        "git --git-dir /repo/.git --work-tree /repo diff",
-        "git -C /repo log -p -- src/app.ts",
-    ]) {
-        expect(cleanLines(lines, { command, exitCode: "0", enabled: new Set(CLEANERS) }).lines).toHaveLength(300);
-    }
-    // The value is skipped, not swallowed: `log` without `-p` stays a log no matter what precedes it.
-    expect(cleanLines(lines, { command: "git -C /repo log --oneline", exitCode: "0", enabled: new Set(CLEANERS) }).lines.length).toBeLessThan(100);
-});
-
-test("cleanLines: cap disabled keeps all lines", () => {
-    const lines = Array.from({ length: 200 }, (_, i) => `line ${i}`);
-    expect(cleanLines(lines, { command: "echo", exitCode: "0", enabled: parseCleaners("-cap") }).lines).toHaveLength(200);
-});
-
-test("cleanLines: a deliberate read is not capped at MAX, even behind a `cd … &&` prefix", () => {
-    const lines = Array.from({ length: 400 }, (_, i) => `line ${i}`);
-    for (const command of ["cd /work/intentic && cat src/app.ts", "sed -n '40,600p' src/app.ts", "git diff src/app.ts"]) {
-        expect(cleanLines(lines, { command, exitCode: "0", enabled: new Set(CLEANERS) }).lines).toHaveLength(400);
-    }
-});
-
-// Production passes `cleanLines` the launcher line, not the shell statement.
-const WRAPPED = (inner) => `nsenter --mount=/proc/1/ns/mnt --wd=WORKSPACE_ROOT -- nice -n 10 ionice -c 2 -n 7 bash -c '${inner}'`;
-
-test("cleanLines: a read is recognised through the nsenter/bash -c wrapper, with or without a `cd` prefix", () => {
-    const lines = Array.from({ length: 400 }, (_, i) => `line ${i}`);
-    for (const inner of ["cat /work/README.md", "sed -n 1,400p src/app.ts", "cd /work/intentic && cat src/app.ts", "git show HEAD -- src/app.ts"]) {
-        expect(cleanLines(lines, { command: WRAPPED(inner), exitCode: "0", enabled: new Set(CLEANERS) }).lines).toHaveLength(400);
-    }
-});
-
-test("cleanLines: a log is still capped through the wrapper, `cat` in a word is not the `cat` command", () => {
-    const lines = Array.from({ length: 400 }, (_, i) => `line ${i}`);
-    for (const inner of ["pnpm install --concat-logs", "cd /work && ls -R", "git log --oneline -400"]) {
-        expect(cleanLines(lines, { command: WRAPPED(inner), exitCode: "0", enabled: new Set(CLEANERS) }).lines.length).toBeLessThan(100);
-    }
-});
-
 test("cleanLines: a read past READ_MAX is trimmed from the end, not the middle", () => {
     const lines = Array.from({ length: 2400 }, (_, i) => `line ${i}`);
     const out = cleanLines(lines, { command: "cat big.ts", exitCode: "0", enabled: new Set(CLEANERS) }).lines;
     expect(out).toHaveLength(2001);
     expect(out[1999]).toBe("line 1999");
     expect(out.at(-1)).toContain("400 more lines elided");
-});
-
-test("cleanLines: a log-shaped command is still capped at MAX", () => {
-    const lines = Array.from({ length: 400 }, (_, i) => `line ${i}`);
-    for (const command of ["pnpm install", "git log --oneline -400", "cd /work && ls -R"]) {
-        expect(cleanLines(lines, { command, exitCode: "0", enabled: new Set(CLEANERS) }).lines.length).toBeLessThan(100);
-    }
-});
-
-test("filterOutput: strips ANSI and appends a footer with the handle when the trim is big enough to retrieve", () => {
-    const raw = `${[...Array.from({ length: 30 }, (_, i) => `Progress: resolved ${i}00, reused ${i}00, downloaded 0, added 0`), "\x1b[32mdone\x1b[0m"].join("\n")}\n`;
-    const out = filterOutput(raw, { command: "pnpm install", exitCode: "0", durationS: "1", retain: () => "/logs/x.log" }).out;
-    expect(out).toContain("done");
-    expect(out).not.toContain("\x1b[");
-    expect(out).toContain("retrieve-output /logs/x.log");
-});
-
-test("filterOutput: a small trim keeps the counts and drops the retrieval handle", () => {
-    const raw = `${[...Array.from({ length: 4 }, (_, i) => `Progress: resolved ${i}00, reused ${i}00, downloaded 0, added 0`), "done"].join("\n")}\n`;
-    const out = filterOutput(raw, { command: "pnpm install", exitCode: "0", durationS: "1", retain: () => "/logs/x.log" }).out;
-    expect(out).toContain("5 lines filtered to 1");
-    expect(out).not.toContain("retrieve-output");
 });
 
 test("filterOutput: a trim smaller than the footer it would buy keeps the trim and drops the footer", () => {
@@ -282,22 +182,6 @@ test("filterOutput: never emits more than it was given", () => {
         const { out } = filterOutput(raw, { command: "ls -la /empty", exitCode: "0", durationS: "1", retain: () => "/logs/x.log" });
         expect(out.length).toBeLessThanOrEqual(raw.length);
     }
-});
-
-test("filterOutput: no footer when nothing was dropped", () => {
-    expect(filterOutput("hello\nworld\n", { command: "echo hi", exitCode: "0", durationS: "0" }).out).toBe("hello\nworld\n");
-});
-
-test("cleaner: drops per-test pass lines on a passing run, keeps the summary", () => {
-    const lines = ["✓ src/a.test.ts (3)", "✓ src/b.test.ts (2)", "Test Files  2 passed (2)", "Tests  5 passed (5)"];
-    const out = cleanLines(lines, { command: "vitest run", exitCode: "0", enabled: new Set(CLEANERS) }).lines;
-    expect(out).toEqual(["Test Files  2 passed (2)", "Tests  5 passed (5)"]);
-});
-
-test("cleaner: drops bun's per-test pass lines on a passing run, keeps its summary", () => {
-    const lines = ["(pass) parses a row [0.12ms]", "(pass) refuses a blank one", " 2 pass", " 0 fail", "Ran 2 tests across 1 file. [12.00ms]"];
-    const out = cleanLines(lines, { command: "bun test src/rows.test.ts", exitCode: "0", enabled: new Set(CLEANERS) }).lines;
-    expect(out).toEqual([" 2 pass", " 0 fail", "Ran 2 tests across 1 file. [12.00ms]"]);
 });
 
 test("a stripper claims the command, not a filename that contains its name", () => {
@@ -317,31 +201,6 @@ test("a stripper claims the command, not a filename that contains its name", () 
     expect(matchedCleaners(WRAPPED("timeout 900 npx vitest run src/conversations"), enabled)).toEqual(["test"]);
     expect(matchedCleaners("cargo test --release", enabled)).toEqual(["test"]);
     expect(matchedCleaners("sudo apt-get install -y jq", enabled)).toEqual(["apt"]);
-});
-
-test("a stripper that no longer claims a command leaves its output entirely alone", () => {
-    // `PASS`/`✓` lines inside a listing are content; only a real test run may drop them.
-    const lines = ["✓ src/a.test.ts (4)", "PASS src/b.test.ts", "M  src/c.test.ts"];
-    expect(cleanLines(lines, { command: "cat notes/vitest.md", exitCode: "0", enabled: new Set(CLEANERS) }).lines).toEqual(lines);
-});
-
-test("cleaner: a failing run keeps everything (command cleaners skip on non-zero exit)", () => {
-    const lines = ["✓ src/a.test.ts (3)", "FAIL src/b.test.ts", "AssertionError: expected 1 to be 2"];
-    expect(cleanLines(lines, { command: "vitest run", exitCode: "1", enabled: new Set(CLEANERS) }).lines).toEqual(lines);
-});
-
-test("dedup: collapses a run of >=3 identical lines with a count", () => {
-    const lines = ["info: retry", "info: retry", "info: retry", "info: retry", "done"];
-    expect(cleanLines(lines, { command: "echo", exitCode: "0", enabled: parseCleaners("dedup") }).lines).toEqual([
-        "info: retry",
-        "  … (3 more identical lines)",
-        "done",
-    ]);
-});
-
-test("dedup: leaves distinct lines and short runs untouched", () => {
-    const lines = ["a", "b", "b", "c"];
-    expect(cleanLines(lines, { command: "echo", exitCode: "0", enabled: parseCleaners("dedup") }).lines).toEqual(lines);
 });
 
 const redacted = (lines, exitCode = "0") => cleanLines(lines, { command: "env", exitCode, enabled: parseCleaners("redact") }).lines;
@@ -564,16 +423,6 @@ test("hits cleaner: says each file once and indents its later hits, keeping ever
     ]);
 });
 
-test("hits cleaner: a column number survives, and one hit per file is left as it came", () => {
-    const withColumn = Array.from({ length: 6 }, (_, i) => `src/deep/module.ts:${10 + i}:4:const value${i} = ${i};`);
-    const out = cleanLines(withColumn, { command: "rg -n --column value src", exitCode: "0", enabled: parseCleaners("hits") }).lines;
-    expect(out[0]).toBe("src/deep/module.ts:10:4:const value0 = 0;");
-    expect(out[1]).toBe("  11:4:const value1 = 1;");
-    // Six distinct files fold to exactly what they replaced, so no fold is taken.
-    const scattered = Array.from({ length: 6 }, (_, i) => `src/mod-${i}.ts:${i}:import x`);
-    expect(cleanLines(scattered, { command: "rg -n import src", exitCode: "0", enabled: parseCleaners("hits") }).lines).toEqual(scattered);
-});
-
 test("hits cleaner: leaves short runs, timestamps and non-hit text alone", () => {
     const short = Array.from({ length: 5 }, (_, i) => `src/a.ts:${i}:x`);
     expect(cleanLines(short, { command: "rg -n x src", exitCode: "0", enabled: parseCleaners("hits") }).lines).toEqual(short);
@@ -623,10 +472,17 @@ test("collapseCached: reading kept output back is never collapsed, by retrieve-o
     }
 });
 
-test("collapseCached: different output for the same command is not a hit", () => {
+test("collapseCached: the same body from another command names the first to print it, kept short", () => {
     const store = memoryStore();
-    collapseCached(body("first"), "date", store);
-    expect(collapseCached(body("second"), "date", store).cached).toBe(false);
+    const long = `cd /work/intentic && ${"./node_modules/.bin/vitest run src/very/long/path ".repeat(6)}`;
+    expect(collapseCached(body("suite"), long, store).cached).toBe(false);
+    for (const command of ["pnpm test", "bun test"]) {
+        const again = collapseCached(body("suite"), command, store);
+        expect(again).toMatchObject({ cached: true, body: expect.stringContaining("the output of `cd /work/intentic && ./node_modules") });
+        expect(again.body.length).toBeLessThan(300);
+    }
+    // The same command printing something else is no repeat.
+    expect(collapseCached(body("changed"), long, store).cached).toBe(false);
 });
 
 // The floor also stops short bodies colliding across unrelated commands, and stops a small result being replaced by a
@@ -637,37 +493,6 @@ test("collapseCached: a body under the floor is never collapsed, and is never re
     expect(collapseCached("OK", "verify-install.sh", store, () => "/logs/x.log").cached).toBe(false);
     // It also cannot be named as the earlier producer for a different command that happens to print `OK` too.
     expect(collapseCached("OK", "sleep 90; cat /tmp/smoke-run1.log", store).body).toBe("OK");
-});
-
-test("collapseCached: an identical body from a DIFFERENT command collapses, naming the command that produced it", () => {
-    const store = memoryStore();
-    collapseCached(body("the file contents"), "cat src/a.ts", store, () => "/logs/x.log");
-    const second = collapseCached(body("the file contents"), "sed -n '1,50p' src/a.ts", store, () => "/logs/x.log");
-    expect(second.cached).toBe(true);
-    expect(second.body).toContain(CACHE_MARKER);
-    expect(second.body).toContain("`cat src/a.ts`");
-});
-
-test("collapseCached: the named command is truncated so the marker stays cheap", () => {
-    const store = memoryStore();
-    const long = `cd /work/intentic && ${"./node_modules/.bin/vitest run src/very/long/path ".repeat(6)}`;
-    collapseCached(body("suite"), long, store);
-    const second = collapseCached(body("suite"), "pnpm test", store);
-    expect(second.body).toContain("…");
-    expect(second.body.length).toBeLessThan(300);
-});
-
-test("collapseCached: the back-reference keeps naming the earliest command, not the latest", () => {
-    const store = memoryStore();
-    collapseCached(body("same"), "first-cmd", store);
-    collapseCached(body("same"), "second-cmd", store);
-    expect(collapseCached(body("same"), "third-cmd", store).body).toContain("`first-cmd`");
-});
-
-test("collapseCached: a body seen only under this same command still reads as a repeat, not a cross-reference", () => {
-    const store = memoryStore();
-    collapseCached(body("out"), "ls", store);
-    expect(collapseCached(body("out"), "ls", store).body).toContain("a previous run this session");
 });
 
 test("filterOutput: cache collapses a byte-identical success repeat, and is a no-op without a store", () => {
@@ -689,29 +514,6 @@ test("filterOutput: cache collapses a byte-identical success repeat, and is a no
     expect(repeat).toContain(CACHE_MARKER);
     // Without a store, the same input passes through unchanged.
     expect(filterOutput(raw, { command: "git branch -vv", exitCode: "0", durationS: "0", enabled: parseCleaners("-templates") }).out).toBe(raw);
-});
-
-test("filterOutput: a repeat too short to pay for the collapse marker is left alone", () => {
-    const store = memoryStore();
-    const raw = "hello\nworld\n";
-    const options = { command: "echo hi", exitCode: "0", durationS: "0", retain: () => "/logs/y.log", enabled: new Set(CLEANERS), cacheStore: store };
-    filterOutput(raw, options);
-    expect(filterOutput(raw, options).out).toBe(raw);
-});
-
-test("filterOutput: cache disabled leaves a repeat untouched", () => {
-    const store = memoryStore();
-    const raw = `${Array.from({ length: 20 }, (_, i) => `branch-${i} is up to date with origin/main and tracking it cleanly`).join("\n")}\n`;
-    filterOutput(raw, { command: "git branch -vv", exitCode: "0", durationS: "0", enabled: parseCleaners("-cache,-templates"), cacheStore: store });
-    expect(
-        filterOutput(raw, {
-            command: "git branch -vv",
-            exitCode: "0",
-            durationS: "0",
-            enabled: parseCleaners("-cache,-templates"),
-            cacheStore: store,
-        }).out,
-    ).toBe(raw);
 });
 
 // The one definition both masking lanes use: the terminal filter here and the daemon's tool results.

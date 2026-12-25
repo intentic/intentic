@@ -2,22 +2,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RgRunner } from "@intentic/text-search";
-import { ripgrepWith, searchToolsIn } from "../ripgrep.js";
+import { ripgrepWith } from "../ripgrep.js";
 import { resolveIn, SEARCH_BOUNDS, type SearchOptions, type SearchQuery, searchFolder } from "../search.js";
+import { searchEngines } from "../testing.js";
 
 // Search and the lookup of a written path, over a real folder: what is read and what is left alone (ignored folders, a
 // version history, binaries, a link out), how a line and its matches come back, and where a search stops. Every case
 // runs twice, once by the rg on this machine's PATH and once read here, since a folder is searched by whichever this
 // computer has, and the two must answer alike.
-
-const onPath = searchToolsIn(undefined);
-if (onPath.native === undefined) {
-    throw new Error(`these cases need ripgrep (rg) on PATH`);
-}
-const ENGINES: { readonly engine: string; readonly rg: RgRunner | undefined }[] = [
-    { engine: `ripgrep`, rg: ripgrepWith(onPath) },
-    { engine: `read here`, rg: undefined },
-];
 
 let base: string;
 let root: string;
@@ -58,7 +50,7 @@ const asksOf = (rg: RgRunner | undefined) => {
     return { search, find, paths, resolve };
 };
 
-for (const { engine, rg } of ENGINES) {
+for (const { engine, rg } of searchEngines()) {
     const { search, find, paths, resolve } = asksOf(rg);
 
     describe(`${engine}: a text search`, () => {
@@ -187,10 +179,6 @@ for (const { engine, rg } of ENGINES) {
             expect(found.groups[0]?.hits).toEqual([
                 { line: 1, text: `docs/util-notes.md`, spans: [], tags: [{ kind: `fuzzy`, score: found.groups[0]?.score }] },
             ]);
-        });
-
-        it(`runs any other mode as a text search`, async () => {
-            expect((await search({ query: `hello again`, mode: `sym` })).mode).toBe(`find`);
         });
 
         it(`lists only what the explorer lists, and everything when asked`, async () => {

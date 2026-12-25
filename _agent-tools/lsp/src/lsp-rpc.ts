@@ -8,18 +8,6 @@ interface Pending {
     reject: (error: Error) => void;
 }
 
-// A request the language server answered with a JSON-RPC error, keeping its `code` (-32601 MethodNotFound, -32801
-// ContentModified, …) for a caller to branch on rather than the server's sentence.
-class LspResponseError extends Error {
-    constructor(
-        message: string,
-        readonly code: number | undefined,
-    ) {
-        super(message);
-        this.name = "LspResponseError";
-    }
-}
-
 export class LspSession {
     private readonly child: ChildProcess;
     private readonly pending = new Map<number, Pending>();
@@ -31,6 +19,8 @@ export class LspSession {
         this.child = spawn(command, [...args], { cwd, stdio: ["pipe", "pipe", "ignore"] });
         this.child.stdout!.on("data", (chunk: Buffer) => this.receive(chunk));
         this.child.on("error", (error) => this.fail(error));
+        // A write to a server that has exited: unheard, it would end this process instead of the request.
+        this.child.stdin!.on("error", (error) => this.fail(error));
         this.child.on("close", () => this.fail(new Error("the language server exited before answering")));
     }
 
@@ -77,9 +67,9 @@ export class LspSession {
                 return;
             }
             this.pending.delete(id);
-            const error = message["error"] as { message?: string; code?: number } | undefined;
+            const error = message["error"] as { message?: string } | undefined;
             if (error !== undefined) {
-                pending.reject(new LspResponseError(error.message ?? "the language server declined the request", error.code));
+                pending.reject(new Error(error.message ?? "the language server declined the request"));
             } else {
                 pending.resolve(message["result"]);
             }

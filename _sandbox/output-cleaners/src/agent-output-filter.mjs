@@ -403,11 +403,6 @@ const withTestDigest = (raw, filtered, { command, outcomes, now }) => {
     return { out, stages: [...filtered.stages, { id: "tests", saved: filtered.out.length - out.length }] };
 };
 
-// One command's whole pass, every input already resolved by the runtime calling it. `logsDir` holds what a pass keeps:
-// `raw-output/` (the unfiltered text a footer points at), `output-cache/` (the per-session repeat detector) and
-// `filter-stats.jsonl` (the savings ledger); undefined keeps none of them. `runName` names this run's raw-output file
-// and must be unique per command; `sessionKey` scopes the cache. Never throws: any failure answers with the raw text, and redaction
-// runs on every path.
 // Per-conversation holdout: same SHA-256 bucket as MCP (mcp-output.ts's mcpHeldOut), so a conversation is in the same
 // arm on both paths. Falls back to per-command random when no conversation id is present.
 export const conversationHeldOut = (conversationId, holdout, random = Math.random) => {
@@ -456,6 +451,11 @@ const ledgerRow = (raw, out, { command, exitCode, durationS, enabled, heldOut, s
     return row;
 };
 
+// One command's whole pass, every input already resolved by the runtime calling it. `logsDir` holds what a pass keeps:
+// `raw-output/` (the unfiltered text a footer points at), `output-cache/` (the per-session repeat detector) and
+// `filter-stats.jsonl` (the savings ledger); undefined keeps none of them. `runName` names this run's raw-output file
+// and must be unique per command; `sessionKey` scopes the cache. Never throws: any failure answers with the raw text, and redaction
+// runs on every path.
 export const filterRun = (
     raw,
     {

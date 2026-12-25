@@ -52,7 +52,7 @@ const checked = new Map<string, boolean>();
  * exits 0). The sandbox image carries the command on every box and its models only with the privacy pack, so being on
  * PATH alone proves nothing.
  */
-export const ocrAvailable = (): boolean => {
+const ocrAvailable = (): boolean => {
     const path = process.env["PATH"] ?? "";
     let available = checked.get(path);
     if (available === undefined) {

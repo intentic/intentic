@@ -70,7 +70,7 @@ const pair = (value: DBusValue | undefined): [number, number] | undefined => {
 };
 
 // Start's `streams`, a(ua{sv}), as the monitors the person shared.
-export const parseStreams = (value: DBusValue | undefined): PortalStream[] =>
+const parseStreams = (value: DBusValue | undefined): PortalStream[] =>
     (isList(value) ? value : []).flatMap((stream) => {
         const [node, properties] = isList(stream) ? stream : [];
         if (!isNumber(node)) {
@@ -120,7 +120,7 @@ let tokens = 0;
 const nextToken = (): string => `intentic_${process.pid}_${++tokens}`;
 
 // The object path a request made with `token` answers on, built from the caller's bus name (":1.42" reads "1_42").
-export const requestPath = (uniqueName: string, token: string): string =>
+const requestPath = (uniqueName: string, token: string): string =>
     `/org/freedesktop/portal/desktop/request/${uniqueName.replace(/^:/, "").replaceAll(".", "_")}/${token}`;
 
 export interface Answer {

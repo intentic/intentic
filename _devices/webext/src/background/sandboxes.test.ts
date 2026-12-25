@@ -1,7 +1,7 @@
 import { type FakeBrowser, installBrowser, PERSON_TAB } from "./browser-testing.js";
 import { followLinkAlarm, LINK_ALARM } from "./link.js";
-import { handleMcpMessage } from "./mcp.js";
 import { store } from "./store.js";
+import { callTool } from "./tool-calls.testing.js";
 
 // One extension, several sandboxes (2026-10-28). Until then the extension held one sandbox, and pairing a second
 // replaced the first. Each paired sandbox now has its own token, its own switches, its own agent window and its own
@@ -13,13 +13,7 @@ const ON = { read: "on", act: "on", screenshot: "off", cookies: "off", scripts: 
 
 let browser: FakeBrowser;
 
-const call = async (from: string, name: string, args: Record<string, string | number | boolean> = {}): Promise<{ text: string; isError: boolean }> => {
-    // SAFETY: a tools/call is always answered with a result envelope (peer-mcp-server.ts), a failure as isError.
-    const answer = (await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, from)) as {
-        result: { content: { text: string }[]; isError: boolean };
-    };
-    return { text: answer.result.content[0]?.text ?? "", isError: answer.result.isError };
-};
+const call = async (from: string, name: string, args: Record<string, unknown> = {}) => await callTool(name, args, from);
 
 beforeEach(async () => {
     browser = installBrowser();

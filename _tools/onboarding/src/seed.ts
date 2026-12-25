@@ -3,13 +3,10 @@ import { PrismaClient } from "@intentic/prisma";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 // Sign-in is seeded, not performed, staging a later real Google sign-in. Gets a browser past the platform's session
-// cookie but not past the box, since a provisioned daemon verifies Google for real; SIGN_IN_IS_SEEDED skips that half.
+// cookie but not past the box, since a provisioned daemon verifies Google for real, so nothing past /workspace is walked.
 // Seeds a user row, a session row, and a cookie minted and proven the way the server mints it.
 
-// Whether this tier's sign-in is still seeded; flips to false with the change that makes it real.
-export const SIGN_IN_IS_SEEDED = true;
-
-export const SEED = {
+const SEED = {
     userId: `onboarding-user`,
     email: `onboarding@intentic.dev`,
     name: `Onboarding User`,
@@ -19,7 +16,7 @@ export const SEED = {
 export { GOOGLE_TOKEN_STORAGE_KEY } from "@intentic/constants";
 
 // Https world, so this is the `__Secure-`-prefixed cookie name, the same one the server and production use.
-export const SESSION_COOKIE_NAME = `__Secure-better-auth.session_token`;
+const SESSION_COOKIE_NAME = `__Secure-better-auth.session_token`;
 
 const signedCookie = (token: string, secret: string): string => `${token}.${createHmac(`sha256`, secret).update(token).digest(`base64`)}`;
 
@@ -30,7 +27,7 @@ const base64Json = (value: object): string => Buffer.from(JSON.stringify(value))
 export const fakeGoogleIdToken = (): string =>
     `${base64Json({ alg: `none`, typ: `JWT` })}.${base64Json({ exp: Math.floor(Date.now() / 1000) + 60 * 60, email: SEED.email })}.onboarding`;
 
-export interface SeededSession {
+interface SeededSession {
     readonly cookieName: string;
     readonly cookieValue: string;
 }

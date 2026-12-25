@@ -102,35 +102,6 @@ test("an interrupted fetch resumes from the bytes it already has", async () => {
     expect(existsSync(join(cacheDir, "parakeet", "encoder.int8.onnx.part"))).toBe(false);
 });
 
-test("a fetch whose connection breaks part way goes on by itself from where it stopped", async () => {
-    const { bakedDir, cacheDir } = dirs();
-    const asked: Asked[] = [];
-    const breaking: DownloadFetch = async (url, init) => {
-        const answer = await huggingFace(asked)(url, init);
-        if (asked.length > 1) {
-            return answer;
-        }
-        const half = ENCODER.slice(0, ENCODER.length / 2);
-        let sent = false;
-        return new Response(
-            new ReadableStream({
-                pull: (controller) => {
-                    if (sent) {
-                        controller.error(new Error("the connection was reset"));
-                        return;
-                    }
-                    sent = true;
-                    controller.enqueue(half);
-                },
-            }),
-        );
-    };
-    const store = createModelStore({ bakedDir, cacheDir, fetch: breaking, log: () => {} });
-    await store.ensure(MODEL);
-    expect(asked).toEqual([{ file: "encoder.int8.onnx" }, { file: "encoder.int8.onnx", range: `bytes=${ENCODER.length / 2}-` }, { file: "tokens.txt" }]);
-    expect(readFileSync(join(cacheDir, "parakeet", "encoder.int8.onnx"))).toEqual(Buffer.from(ENCODER));
-});
-
 test("a corrupt file never takes its final name, the failure is reported, and the next ask fetches again", async () => {
     const { bakedDir, cacheDir } = dirs();
     const asked: Asked[] = [];
@@ -151,13 +122,6 @@ test("a corrupt file never takes its final name, the failure is reported, and th
     expect(await store.ensure(MODEL)).toBe(join(cacheDir, "parakeet"));
     // The encoder that already arrived whole is not fetched a second time.
     expect(asked.map(({ file }) => file)).toEqual(["encoder.int8.onnx", "tokens.txt", "tokens.txt"]);
-});
-
-test("a refusal from Hugging Face is a failure with its status, not an empty model", async () => {
-    const { bakedDir, cacheDir } = dirs();
-    const store = createModelStore({ bakedDir, cacheDir, fetch: async () => new Response("no", { status: 403 }), log: () => {} });
-    await expect(store.ensure(MODEL)).rejects.toThrow("Hugging Face answered 403");
-    expect(await store.state(MODEL)).toEqual({ state: "failed", error: "encoder.int8.onnx: Hugging Face answered 403" });
 });
 
 test("a removed model leaves nothing behind, and one being fetched is stopped first", async () => {

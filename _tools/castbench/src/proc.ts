@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 // CPU time off /proc, the way voxl's bench/cpu.sh reads it: utime + stime of every thread of a process, in clock ticks.
 
-export interface ProcStat {
+interface ProcStat {
     readonly pid: number;
     readonly comm: string;
     readonly ppid: number;
@@ -50,7 +50,6 @@ const allStats = (): ProcStat[] =>
 // Every process under `root`, `root` included.
 export const processTree = (root: number): ProcStat[] => {
     const stats = allStats();
-    const tree: ProcStat[] = [];
     const wanted = new Set([root]);
     let grew = true;
     while (grew) {
@@ -62,12 +61,7 @@ export const processTree = (root: number): ProcStat[] => {
             }
         }
     }
-    for (const stat of stats) {
-        if (wanted.has(stat.pid)) {
-            tree.push(stat);
-        }
-    }
-    return tree;
+    return stats.filter((stat) => wanted.has(stat.pid));
 };
 
 // The processes running `comm` whose command line holds `arg`: a browser told apart from another by its profile dir.
@@ -85,7 +79,7 @@ export const processesWithArg = (comm: string, arg: string): number[] =>
         .map((stat) => stat.pid);
 
 // The CPU each of a set of processes had spent at one moment, by pid.
-export type TickSnapshot = ReadonlyMap<number, number>;
+type TickSnapshot = ReadonlyMap<number, number>;
 
 export const snapshotTicks = (pids: readonly number[]): TickSnapshot => {
     const ticks = new Map<number, number>();

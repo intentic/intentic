@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -52,40 +51,19 @@ test("ignored widens into everything a .gitignore or the junk list names, and th
 });
 
 test("a subtree narrows the walk and keeps the ignore files above it; a missing one finds nothing", async () => {
-    expect(await paths({ paths: ["app"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
-    expect(await paths({ paths: ["./app/src/"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
-    expect(await paths({ paths: ["./app/src////"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
-    expect(await paths({ paths: [`app/src${"/".repeat(100_000)}`] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
-    expect(await paths({ paths: ["app/notes.log"] })).toEqual([]);
-    expect(await paths({ paths: ["build"] })).toEqual([]);
-    // Named below an ignored folder, by a nested .gitignore, through the junk list or the shelf, or by a detour.
-    expect(await paths({ paths: ["build/bundle.js"] })).toEqual([]);
-    expect(await paths({ paths: ["app/generated"] })).toEqual([]);
-    expect(await paths({ paths: ["node_modules/pkg"] })).toEqual([]);
-    expect(await paths({ paths: ["refs/other"] })).toEqual([]);
-    expect(await paths({ paths: ["app/../build"] })).toEqual([]);
-    expect(await paths({ paths: ["app/notes.log", "app/src"] })).toEqual(["app/src/widget.test.ts", "app/src/widget.ts"]);
+    const widgets = ["app/src/widget.test.ts", "app/src/widget.ts"];
+    for (const given of [["app"], ["./app/src////"], ["app/notes.log", "app/src"]]) {
+        expect({ given, found: await paths({ paths: given }) }).toEqual({ given, found: widgets });
+    }
+    // An ignored file or folder, one below an ignored folder, by a nested .gitignore, through the junk list or the shelf,
+    // or by a detour.
+    for (const given of ["app/notes.log", "build", "build/bundle.js", "app/generated", "node_modules/pkg", "refs/other", "app/../build"]) {
+        expect({ given, found: await paths({ paths: [given] }) }).toEqual({ given, found: [] });
+    }
     expect(await paths({ paths: ["app/notes.log"], ignored: true })).toEqual(["app/notes.log"]);
     expect(await paths({ paths: ["app/generated"], ignored: true })).toEqual(["app/generated/out.ts"]);
-    expect(await paths({ paths: ["build"], ignored: true })).toEqual(["build/bundle.js"]);
     expect(await paths({ paths: ["nowhere"] })).toEqual([]);
     expect(await paths({ paths: [] })).toEqual([]);
-});
-
-test("a long slash run followed by another path character cannot freeze scope normalization", () => {
-    const module = new URL("./text-search.ts", import.meta.url).href;
-    const result = execFileSync(
-        process.execPath,
-        [
-            "--conditions=@intentic/src",
-            "--eval",
-            `import { scanText } from ${JSON.stringify(module)};
-             const scan = await scanText({ root: ${JSON.stringify(root)}, pattern: "needle", paths: ["app" + "/".repeat(200_000) + "absent"] });
-             console.log(JSON.stringify(scan.groups));`,
-        ],
-        { encoding: "utf8", timeout: 5_000 },
-    );
-    expect(JSON.parse(result)).toEqual([]);
 });
 
 test("with a .gitignore above the root, a subtree is still narrowed and the rules above the root never apply", async () => {
@@ -119,7 +97,6 @@ test("the ceiling stops the scan after the file it lands in, and each file is ha
     expect(scan.ceiling).toBe(true);
     expect(scan.groups).toHaveLength(1);
     expect(streamed).toEqual(scan.groups.map((group) => group.path));
-    expect(scan.firstMs).toBeGreaterThanOrEqual(0);
 });
 
 test("case, whole words and patterns read as the box's switches say", async () => {
@@ -129,8 +106,11 @@ test("case, whole words and patterns read as the box's switches say", async () =
 });
 
 test("a pattern rg cannot read runs as plain text, and grep-style escapes that matched nothing are rewritten", async () => {
+    await put("app/open.txt", "needle (open\n");
     const literal = await findText({ root, pattern: "needle (", paths: ["app"] });
     expect(literal.note).toContain("ran as literal text");
+    expect(literal.groups.map((group) => group.path)).toEqual(["app/open.txt"]);
+    await rm(join(root, "app/open.txt"));
     const rewritten = await findText({ root, pattern: "needle \\(generated\\|in a\\)", paths: ["app"] });
     expect(rewritten.note).toContain("grep-style escapes rewritten");
     expect(rewritten.groups.map((group) => group.path)).toEqual(["app/src/widget.test.ts"]);

@@ -69,8 +69,9 @@ beforeEach(() => {
 });
 
 it("asks the zone's own nameservers, found by walking up from the record", async () => {
-    dns.txt.set("10.0.0.1", [["published"]]);
-    dns.txt.set("10.0.0.2", [["published"]]);
+    // A long TXT record arrives in 255-byte strings.
+    dns.txt.set("10.0.0.1", [["publi", "shed"]]);
+    dns.txt.set("10.0.0.2", [["publi", "shed"]]);
     expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: ["published"], reached: "all" });
     // Four steps, not three: the record carries an extra label (`<id>.local.<zone>`), the kind of change a walk
     // hardcoded to a fixed depth would break on.
@@ -83,23 +84,12 @@ it("reports only what EVERY nameserver serves, so a half-propagated zone reads a
     expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: [], reached: "all" });
 });
 
-it("joins the strings a long TXT record arrives in", async () => {
-    dns.txt.set("10.0.0.1", [["first", "second"]]);
-    dns.txt.set("10.0.0.2", [["first", "second"]]);
-    expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: ["firstsecond"], reached: "all" });
-});
-
-it("reads a resolution failure as nothing published rather than an error", async () => {
-    dns.ns.clear();
-    expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: [], reached: "none" });
-});
-
 it("tells a nameserver answering no such record apart from one that never answers", async () => {
     dns.txt.set("10.0.0.1", [["published"]]);
     expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: [], reached: "all" });
     dns.silent.add("10.0.0.2");
     expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: [], reached: "some" });
-    dns.silent.add("10.0.0.1");
+    dns.ns.clear();
     expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: [], reached: "none" });
 });
 

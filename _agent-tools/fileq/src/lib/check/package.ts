@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { unzipSync, type UnzipFileInfo } from "fflate";
-import { error, type Finding } from "./finding.js";
+import { error, type CheckReport, type Finding } from "./finding.js";
 import { childrenNamed, parseXml, type XmlElement } from "./xml-tree.js";
 
 // An OOXML package (docx, pptx, xlsx) opened for checking: the zip's names, its XML parts parsed on demand, and the
@@ -37,11 +37,10 @@ export interface OoxmlPackage {
     readonly binaries: (parts: readonly string[]) => Readonly<Record<string, Uint8Array>>;
 }
 
-export class NotAPackage extends Error {}
-
 const isXmlPart = (name: string): boolean => name.endsWith(".xml") || name.endsWith(".rels") || name.endsWith(".vml");
 
-export const openPackage = (bytes: Uint8Array): OoxmlPackage => {
+/** The document opened for checking, or the report on a file that is not a package at all; `kind` is what it claims to be. */
+export const openPackage = (bytes: Uint8Array, format: string, kind: string): OoxmlPackage | CheckReport => {
     const names = new Set<string>();
     const skipped: string[] = [];
     let budget = MAX_XML_TOTAL_BYTES;
@@ -62,7 +61,8 @@ export const openPackage = (bytes: Uint8Array): OoxmlPackage => {
             },
         });
     } catch (cause) {
-        throw new NotAPackage(`not a readable zip package (${errorMessage(cause)})`);
+        const message = `not a readable zip package (${errorMessage(cause)}): this is not ${kind} file (or it is password-protected)`;
+        return { format, findings: [error("unreadable", "", message)], notes: [] };
     }
     const decoder = new TextDecoder();
     const texts = new Map<string, string>();

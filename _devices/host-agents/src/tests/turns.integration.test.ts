@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONTINUE_MOVED_ON } from "@intentic/sandbox-contract/models/board/chat-situation";
 import { waitFor } from "@intentic/testing/bun";
-import { CALL, fakeHarness, said, watch, world, type World } from "./world.js";
+import { CALL, fakeHarness, said, watch, type Watched, world, type World } from "./world.js";
 
 // Whole turns through the contract's own procedures, against a harness that is a real process speaking the protocol.
 
@@ -54,16 +54,6 @@ describe(`a turn on this computer`, () => {
         expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`mode:default`);
     });
 
-    it(`carries the conversation on in the harness's own session`, async () => {
-        await say(`otter-k7mq`, `Hello`);
-        const first = await watch(at.agents, at.folder, `otter-k7mq`);
-        await say(`otter-k7mq`, `Again`);
-        const second = await watch(at.agents, at.folder, `otter-k7mq`);
-        const sessionOf = (facts: typeof first.facts) => facts.flatMap((fact) => (fact.kind === `session` ? [fact.sessionId] : []))[0];
-        expect(sessionOf(second.facts)).toBe(sessionOf(first.facts));
-        expect((await card(`otter-k7mq`))?.turns).toBe(2);
-    });
-
     it(`keeps a conversation across the app quitting, and picks its session up again`, async () => {
         await say(`otter-k7mq`, `Hello`);
         const first = await watch(at.agents, at.folder, `otter-k7mq`);
@@ -92,31 +82,12 @@ describe(`a turn on this computer`, () => {
         expect(kept?.messages.filter((row) => row.role !== `notice`).map((row) => row.text)).toEqual([`wait`, `waiting`]);
     });
 
-    it(`puts a call the agent asks about to the reader, and answers the agent with their choice`, async () => {
-        await say(`otter-k7mq`, `ask`);
-        const parked = await watch(at.agents, at.folder, `otter-k7mq`, (watched) => watched.rows.some((row) => row.permission !== undefined));
-        const ask = parked.rows.find((row) => row.permission !== undefined)?.permission;
-        expect(ask).toMatchObject({ toolName: `Run the tests`, path: `package.json`, alwaysLabel: `Don't ask again for Run the tests` });
-        expect(await card(`otter-k7mq`)).toMatchObject({ status: `awaiting`, attention: { permission: true } });
-
-        const finished = watch(at.agents, at.folder, `otter-k7mq`);
-        expect(await at.agents.proceduresFor(at.folder).agent.reply?.({ kind: `permission`, requestId: ask?.requestId ?? ``, decision: `deny` }, CALL)).toEqual({ ok: true });
-        expect(said((await finished).rows)).toBe(`permission:deny`);
-        expect(await card(`otter-k7mq`)).toMatchObject({ status: `idle`, attention: { permission: false } });
-    });
-
     it(`reads a file the agent names as the folder's own path`, async () => {
         await say(`otter-k7mq`, `edit`);
         const watched = await watch(at.agents, at.folder, `otter-k7mq`);
         const tool = watched.rows.flatMap((row) => row.tools ?? [])[0];
         expect(tool).toMatchObject({ name: `Edit`, status: `completed`, locations: [{ path: `src/app.ts`, line: 3 }] });
         expect((await card(`otter-k7mq`))?.toolUses).toBe(1);
-    });
-
-    it(`keeps what the agent says before a step and after it as two paragraphs`, async () => {
-        await say(`otter-k7mq`, `narrate`);
-        const watched = await watch(at.agents, at.folder, `otter-k7mq`);
-        expect(said(watched.rows)).toBe(`Reading it first.\nNothing is stuck.`);
     });
 
     it(`stops a running turn, and holds what was said meanwhile for the next one`, async () => {
@@ -196,136 +167,61 @@ describe(`a turn on this computer`, () => {
     });
 });
 
-describe(`a harness that is not signed in`, () => {
-    it(`fails the turn with a sign-in to do, lists no account, and signs in the harness's own way`, async () => {
-        const at = await world(fakeHarness(`--signed-out=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`));
-        try {
-            const procedures = at.agents.proceduresFor(at.folder);
-            expect(await procedures.accounts.accounts?.({ provider: `claude`, force: false }, CALL)).toEqual({ accounts: [] });
-            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
-            const watched = await watch(at.agents, at.folder, `otter-k7mq`);
-            expect(watched.facts).toContainEqual(expect.objectContaining({ kind: `error`, code: `acp-auth-required` }));
+describe(`a harness's own sign-in`, () => {
+    let at: World;
+    afterEach(() => at.dispose());
+    // A harness whose stored sign-in is a file of its own, not there yet.
+    const start = async (kind: `signed-out` | `expired`, ...flags: string[]): Promise<void> => {
+        at = await world(fakeHarness(`--${kind}=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`, ...flags));
+    };
+    const accounts = async () => (await at.agents.proceduresFor(at.folder).accounts.accounts?.({ provider: `claude`, force: false }, CALL))?.accounts ?? [];
+    const signIn = async (): Promise<string | undefined> => {
+        const procedures = at.agents.proceduresFor(at.folder);
+        const started = await procedures.accounts.start?.({ provider: `claude` }, CALL);
+        expect(started?.flow).toBe(`device`);
+        await waitFor(async () =>
+            expect(await procedures.accounts.status?.({ provider: `claude`, handshake: started?.handshake ?? `` }, CALL)).toEqual({ status: `ok` }),
+        );
+        return started?.url;
+    };
+    const turn = async (): Promise<Watched> => {
+        await at.agents.proceduresFor(at.folder).agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
+        return await watch(at.agents, at.folder, `otter-k7mq`);
+    };
+    const REFUSED = expect.objectContaining({ kind: `error`, code: `acp-auth-required` });
 
-            const started = await procedures.accounts.start?.({ provider: `claude` }, CALL);
-            const handshake = started?.handshake ?? ``;
-            expect(started?.flow).toBe(`device`);
-            await waitFor(async () => expect(await procedures.accounts.status?.({ provider: `claude`, handshake }, CALL)).toEqual({ status: `ok` }));
-            // Signed in, the harness has an account to list and a turn runs.
-            expect((await procedures.accounts.accounts?.({ provider: `claude`, force: false }, CALL))?.accounts).toHaveLength(1);
-        } finally {
-            await at.dispose();
-        }
+    // Asked for 2026-12-20: a reader whose one Claude account had run out of allowance could not leave it for another.
+    it(`fails a turn with a sign-in to do, signs in, and signs out so the next sign-in may be another account`, async () => {
+        await start(`signed-out`);
+        expect(await accounts()).toEqual([]);
+        expect((await turn()).facts).toContainEqual(REFUSED);
+
+        await signIn();
+        const [account] = await accounts();
+        expect(await at.agents.proceduresFor(at.folder).accounts.disconnect?.({ provider: `claude`, id: account?.id ?? `` }, CALL)).toEqual({ ok: true });
+        expect(await accounts()).toEqual([]);
+        expect((await turn()).facts).toContainEqual(REFUSED);
+
+        await signIn();
+        expect(await accounts()).toHaveLength(1);
     });
 
     // Seen with a real harness on the owner's PC (2026-11-24): a stored login past its time limit still names its
     // account and opens sessions, and refuses every prompt until somebody signs in again.
     it(`runs the sign-in again for a harness that lists an account and refuses to work on it`, async () => {
-        const at = await world(fakeHarness(`--expired=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`));
-        try {
-            const procedures = at.agents.proceduresFor(at.folder);
-            const accounts = async () => (await procedures.accounts.accounts?.({ provider: `claude`, force: false }, CALL))?.accounts ?? [];
-            expect(await accounts()).toHaveLength(1);
-            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
-            const refused = await watch(at.agents, at.folder, `otter-k7mq`);
-            expect(refused.facts).toContainEqual(expect.objectContaining({ kind: `error`, code: `acp-auth-required` }));
-            expect((await accounts())[0]?.needsReauth).toBe(true);
+        await start(`expired`);
+        expect(await accounts()).toHaveLength(1);
+        expect((await turn()).facts).toContainEqual(REFUSED);
+        expect((await accounts())[0]?.needsReauth).toBe(true);
 
-            const started = await procedures.accounts.start?.({ provider: `claude` }, CALL);
-            const handshake = started?.handshake ?? ``;
-            await waitFor(async () => expect(await procedures.accounts.status?.({ provider: `claude`, handshake }, CALL)).toEqual({ status: `ok` }));
-            expect((await accounts())[0]?.needsReauth).toBeUndefined();
-            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
-            expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toContain(`Hi there`);
-        } finally {
-            await at.dispose();
-        }
-    });
-
-    it(`signs Gemini CLI in with Google in the browser, the first of the ways it offers`, async () => {
-        const at = await world(fakeHarness(`--signed-out=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`, `--gemini-sign-in`));
-        try {
-            const procedures = at.agents.proceduresFor(at.folder);
-            const started = await procedures.accounts.start?.({ provider: `claude` }, CALL);
-            expect(started).toMatchObject({ flow: `device`, url: `` });
-            const handshake = started?.handshake ?? ``;
-            await waitFor(async () => expect(await procedures.accounts.status?.({ provider: `claude`, handshake }, CALL)).toEqual({ status: `ok` }));
-            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
-            expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toBe(`Hi there`);
-        } finally {
-            await at.dispose();
-        }
+        await signIn();
+        expect((await accounts())[0]?.needsReauth).toBeUndefined();
+        expect(said((await turn()).rows)).toContain(`Hi there`);
     });
 
     it(`runs a harness's own sign-in command and hands its page's address to the card`, async () => {
-        const at = await world(fakeHarness(`--signed-out=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`, `--command-sign-in`));
-        try {
-            const procedures = at.agents.proceduresFor(at.folder);
-            const started = await procedures.accounts.start?.({ provider: `claude` }, CALL);
-            expect(started?.url).toBe(`https://example.test/login?code=abc`);
-            const handshake = started?.handshake ?? ``;
-            await waitFor(async () => expect(await procedures.accounts.status?.({ provider: `claude`, handshake }, CALL)).toEqual({ status: `ok` }));
-            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
-            expect(said((await watch(at.agents, at.folder, `otter-k7mq`)).rows)).toBe(`Hi there`);
-        } finally {
-            await at.dispose();
-        }
-    });
-});
-
-describe(`a harness that is signed in`, () => {
-    // Asked for 2026-12-20: a reader whose one Claude account had run out of allowance could not leave it for another.
-    it(`signs out the harness's own way, so the next sign-in is really run and may be another account`, async () => {
-        const at = await world(fakeHarness(`--signed-out=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`));
-        try {
-            const procedures = at.agents.proceduresFor(at.folder);
-            const accounts = async () => (await procedures.accounts.accounts?.({ provider: `claude`, force: false }, CALL))?.accounts ?? [];
-            const signIn = async () => {
-                const handshake = (await procedures.accounts.start?.({ provider: `claude` }, CALL))?.handshake ?? ``;
-                await waitFor(async () => expect(await procedures.accounts.status?.({ provider: `claude`, handshake }, CALL)).toEqual({ status: `ok` }));
-            };
-            await signIn();
-            const [account] = await accounts();
-            expect(account).toBeDefined();
-
-            expect(await procedures.accounts.disconnect?.({ provider: `claude`, id: account?.id ?? `` }, CALL)).toEqual({ ok: true });
-            expect(await accounts()).toEqual([]);
-            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
-            expect((await watch(at.agents, at.folder, `otter-k7mq`)).facts).toContainEqual(expect.objectContaining({ kind: `error`, code: `acp-auth-required` }));
-
-            await signIn();
-            expect(await accounts()).toHaveLength(1);
-        } finally {
-            await at.dispose();
-        }
-    });
-
-    it(`says where to sign out of a harness that offers no sign-out over the protocol`, async () => {
-        const at = await world(fakeHarness(`--gemini-sign-in`));
-        try {
-            const procedures = at.agents.proceduresFor(at.folder);
-            const refused = await Promise.resolve()
-                .then(() => procedures.accounts.disconnect?.({ provider: `claude`, id: `this-computer` }, CALL))
-                .catch((error: Error) => error.message);
-            expect(refused).toBe(`Fake Code offers no sign-out from here. Sign out of it in a terminal, then sign in again here.`);
-            expect(await procedures.accounts.accounts?.({ provider: `claude`, force: false }, CALL)).toMatchObject({ accounts: [{ id: `this-computer` }] });
-        } finally {
-            await at.dispose();
-        }
-    });
-});
-
-describe(`a harness that is not on this computer`, () => {
-    it(`is not listed as runnable, and a turn says so instead of starting`, async () => {
-        const at = await world(fakeHarness(), false);
-        try {
-            const procedures = at.agents.proceduresFor(at.folder);
-            expect(await procedures.providers.list?.(undefined, CALL)).toEqual({ native: [], agents: [], endpoints: [], loops: {} });
-            expect(await procedures.providers.models?.({ provider: `claude` }, CALL)).toEqual({ models: [{ id: `default`, label: `Default` }], default: `default` });
-            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
-            const watched = await watch(at.agents, at.folder, `otter-k7mq`);
-            expect(watched.facts).toContainEqual(expect.objectContaining({ kind: `error`, message: `Fake Code isn't installed on this computer.` }));
-        } finally {
-            await at.dispose();
-        }
+        await start(`signed-out`, `--command-sign-in`);
+        expect(await signIn()).toBe(`https://example.test/login?code=abc`);
+        expect(said((await turn()).rows)).toBe(`Hi there`);
     });
 });

@@ -14,7 +14,6 @@ export const RECOGNITION = {
 export interface RecognitionBatch {
     // NCHW float32: the lines, BGR, each scaled to the model's height and padded with zeros on the right to `width`.
     readonly tensor: Float32Array;
-    readonly count: number;
     readonly width: number;
     // How much of `width` each line itself fills; the rest is padding.
     readonly contentWidths: readonly number[];
@@ -52,7 +51,7 @@ export const recognitionBatch = (lines: readonly Raster[]): RecognitionBatch => 
             }
         }
     });
-    return { tensor, count: lines.length, width, contentWidths };
+    return { tensor, width, contentWidths };
 };
 
 export interface RecognizedChar {
@@ -67,8 +66,7 @@ export interface Recognition {
     // The mean of the kept characters' probabilities, as PaddleOCR scores a line.
     readonly score: number;
     readonly chars: readonly RecognizedChar[];
-    // Columns the output has, and how many of them cover the line rather than padding.
-    readonly columns: number;
+    // How many of the output's columns cover the line rather than padding.
     readonly contentColumns: number;
 }
 
@@ -106,7 +104,6 @@ export const decodeCtc = (probabilities: Float32Array, columns: number, alphabet
         text: chars.map((entry) => entry.char).join(""),
         score: scores.length === 0 ? 0 : scores.reduce((sum, value) => sum + value, 0) / scores.length,
         chars,
-        columns,
         contentColumns: columns * fill,
     };
 };

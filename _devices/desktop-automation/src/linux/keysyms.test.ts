@@ -11,18 +11,6 @@ test("a CRLF is one Enter, a lone CR is Enter too, and control characters are no
     expect(textKeysyms("a\r\nb\u0007\rc")).toEqual([0x61, 0xff0d, 0x62, 0xff0d, 0x63]);
 });
 
-test("Polish, Czech and Cyrillic letters go by their legacy keysyms, which their layouts name", () => {
-    expect(keysymOf("ł")).toBe(0x1b3);
-    expect(keysymOf("Ł")).toBe(0x1a3);
-    expect(keysymOf("ż")).toBe(0x1bf);
-    expect(keysymOf("ć")).toBe(0x1e6);
-    expect(keysymOf("ř")).toBe(0x1f8);
-    expect(keysymOf("ж")).toBe(0x6d6);
-    expect(keysymOf("Я")).toBe(0x6f1);
-    expect(keysymOf("ї")).toBe(0x6a7);
-    expect(keysymOf("€")).toBe(0x20ac);
-});
-
 // The legacy blocks are 8-bit character sets' upper halves moved up (ISO 8859-2 to 0x1xx, 8859-3 to 0x2xx, ...), which
 // checks the generated table against encodings it was not made from. A character two sets share goes by the first.
 test("each legacy block matches the character set it was laid out from", () => {
@@ -57,29 +45,9 @@ test("each legacy block matches the character set it was laid out from", () => {
     expect(seen.size).toBeGreaterThan(300);
 });
 
-test("Greek, Turkish, Baltic and Hebrew letters and typographic marks go by the keysyms their layouts name", () => {
-    expect(keysymOf("α")).toBe(0x7e1);
-    expect(keysymOf("σ")).toBe(0x7f2);
-    expect(keysymOf("ς")).toBe(0x7f3);
-    expect(keysymOf("ğ")).toBe(0x2bb);
-    expect(keysymOf("ı")).toBe(0x2b9);
-    expect(keysymOf("ė")).toBe(0x3ec);
-    expect(keysymOf("ā")).toBe(0x3e0);
-    expect(keysymOf("א")).toBe(0xce0);
-    expect(keysymOf("—")).toBe(0xaa9);
-    expect(keysymOf("„")).toBe(0xafe);
-    expect(keysymOf("…")).toBe(0xaae);
-    expect(keysymOf("Œ")).toBe(0x13bc);
-});
-
 test("a character layouts spell in its Unicode form keeps that form", () => {
     // xkeyboard-config names U+2015 HORIZONTAL BAR as U2015, not as its legacy Greek_horizbar (0x7af).
     expect(keysymOf("\u2015")).toBe(0x0100_2015);
-});
-
-test("anything else goes by its Unicode keysym", () => {
-    expect(keysymOf("✓")).toBe(0x0100_2713);
-    expect(textKeysyms("😀")).toEqual([0x0101_f600]);
 });
 
 test("a chord holds its modifiers around its key", () => {

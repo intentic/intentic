@@ -5,66 +5,24 @@ afterEach(() => {
     unstubAllEnvs();
 });
 
-test("no opt-in switch, no run: a plain `pnpm test` reaches none of these", () => {
-    const tier = e2eTier("sandbox daemon", { enabledBy: "INTENTIC_E2E" });
-    expect(tier.runs).toBe(false);
-});
+const tier = () => e2eTier("discord + whisper", { enabledBy: "INTENTIC_E2E", secrets: ["BOT_TOKEN", "SENDER_TOKEN"] });
 
-test("a switch left off says so, and is not read as non-empty", () => {
-    // The distinction the seam is built on: `0` is an instruction to stay off, and a "does it carry something"
-    // test would read it as an instruction to run.
-    stubEnv("INTENTIC_E2E", "0");
-    expect(e2eTier("sandbox daemon", { enabledBy: "INTENTIC_E2E" }).runs).toBe(false);
-    stubEnv("INTENTIC_E2E", "1");
-    expect(e2eTier("sandbox daemon", { enabledBy: "INTENTIC_E2E" }).runs).toBe(true);
-});
-
-test("asked for, and short of a credential: stands down rather than failing", () => {
-    // The bug this seam was written for. The nightly sets one switch for every tier at once, so a tier it was
-    // given no credentials for must skip: the previous spelling threw out of `beforeAll` and failed CI.
-    stubEnv("INTENTIC_E2E", "1");
-    const tier = e2eTier("intentic CLI end-to-end", { enabledBy: "INTENTIC_E2E", secrets: ["CLOUDFLARE_API_TOKEN"] });
-    expect(tier.runs).toBe(false);
-});
-
-test("what is missing is in the title, which is where the runner prints it", () => {
-    stubEnv("INTENTIC_E2E", "1");
-    stubEnv("DISCORD_E2E_SENDER_TOKEN", "sender");
-    const tier = e2eTier("discord + whisper", {
-        enabledBy: "INTENTIC_E2E",
-        secrets: ["DISCORD_E2E_BOT_TOKEN", "DISCORD_E2E_SENDER_TOKEN", "DISCORD_E2E_CHANNEL_ID"],
-    });
-    expect(tier.title).toContain("discord + whisper");
-    expect(tier.title).toContain("DISCORD_E2E_BOT_TOKEN");
-    expect(tier.title).toContain("DISCORD_E2E_CHANNEL_ID");
-});
-
-test("with e2e not asked for at all, the title stays plain: every tier is off and saying so is noise", () => {
-    const tier = e2eTier("discord + whisper", { enabledBy: "INTENTIC_E2E", secrets: ["DISCORD_E2E_BOT_TOKEN"] });
-    expect(tier.title).toBe("discord + whisper");
-});
-
-test("a credential CI defined with no value counts as missing", () => {
-    // CI hands an undefined-but-declared variable through as the empty string; taken as present it would
-    // start the tier and fail against the real service with an empty token.
-    stubEnv("INTENTIC_E2E", "1");
-    stubEnv("CLOUDFLARE_API_TOKEN", "");
-    expect(e2eTier("intentic CLI end-to-end", { enabledBy: "INTENTIC_E2E", secrets: ["CLOUDFLARE_API_TOKEN"] }).runs).toBe(false);
-});
-
-test("everything named, and the tier runs and hands back its credentials", () => {
-    stubEnv("INTENTIC_E2E", "true");
-    stubEnv("CLOUDFLARE_API_TOKEN", "cf-token");
-    const tier = e2eTier("intentic CLI end-to-end", { enabledBy: "INTENTIC_E2E", secrets: ["CLOUDFLARE_API_TOKEN"] });
-    expect(tier.runs).toBe(true);
-    expect(tier.secrets.CLOUDFLARE_API_TOKEN).toBe("cf-token");
-});
-
-test("reaching for a credential where the tier does not run throws, naming it", () => {
-    // Module scope executes even in a skipped file. A suite that lifts a token to a top-level `const` is back to
-    // failing on absence, so the read itself has to say that is what happened.
-    const tier = e2eTier("intentic CLI end-to-end", { enabledBy: "INTENTIC_E2E", secrets: ["CLOUDFLARE_API_TOKEN"] });
-    expect(() => tier.secrets.CLOUDFLARE_API_TOKEN).toThrow(
-        "intentic CLI end-to-end read CLOUDFLARE_API_TOKEN where the tier does not run: a secret may only be read inside the suite",
-    );
+test.each([
+    ["not asked for", "", "", "sender", false, "discord + whisper"],
+    ["switched off, which is not read as non-empty", "0", "", "sender", false, "discord + whisper"],
+    // The nightly sets one switch for every tier at once: one given no credentials skips and says so, where the previous
+    // spelling threw out of `beforeAll` and failed CI. An undefined variable reaches CI's jobs as the empty string.
+    ["asked for, short of a credential", "1", "", "sender", false, "discord + whisper, stood down, no BOT_TOKEN"],
+    ["asked for with everything", "true", "bot", "sender", true, "discord + whisper"],
+] as const)("%s", (_what, asked, bot, sender, runs, title) => {
+    stubEnv("INTENTIC_E2E", asked);
+    stubEnv("BOT_TOKEN", bot);
+    stubEnv("SENDER_TOKEN", sender);
+    expect(tier()).toMatchObject({ runs, title });
+    // Module scope runs even in a skipped file, so a credential read there has to say that is what happened.
+    if (runs) {
+        expect(tier().secrets.BOT_TOKEN).toBe("bot");
+    } else {
+        expect(() => tier().secrets.BOT_TOKEN).toThrow("read BOT_TOKEN where the tier does not run");
+    }
 });

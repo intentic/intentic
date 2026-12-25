@@ -5,8 +5,7 @@ import { join } from "node:path";
 // /opt/privacy-models, and PRIVACY_OCR_MODEL_DIR points elsewhere (a test, a checkout reading downloaded models). Its own
 // module, free of the runtime and the image decoder, so asking whether the reader is there costs no native library.
 
-export const PP_OCR_DIR_NAME = "pp-ocrv6";
-export const ocrModelDir = (): string => process.env["PRIVACY_OCR_MODEL_DIR"] ?? join("/opt/privacy-models", PP_OCR_DIR_NAME);
+export const ocrModelDir = (): string => process.env["PRIVACY_OCR_MODEL_DIR"] ?? "/opt/privacy-models/pp-ocrv6";
 
 export const DETECTOR = ["det", "inference.onnx"] as const;
 export const RECOGNIZER = ["rec", "inference.onnx"] as const;

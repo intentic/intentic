@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { cacheDir } from "./env.js";
 
-export type RenderMode = "static" | "browser";
+type RenderMode = "static" | "browser";
 
 export interface CacheEntry {
     readonly url: string;
@@ -12,6 +12,8 @@ export interface CacheEntry {
     readonly status: number;
     readonly contentType: string;
     readonly body: string;
+    /** The body is only the start of the page. */
+    readonly truncated?: boolean;
     readonly mode: RenderMode;
     readonly fetchedAt: number;
 }
@@ -24,6 +26,9 @@ const entryPath = (url: string, mode: RenderMode): string => {
 };
 
 export const cacheRead = async (url: string, mode: RenderMode, maxAgeS: number): Promise<CacheEntry | undefined> => {
+    if (maxAgeS === 0) {
+        return undefined;
+    }
     try {
         const raw = await readFile(entryPath(url, mode), "utf8");
         const entry = JSON.parse(raw) as CacheEntry;

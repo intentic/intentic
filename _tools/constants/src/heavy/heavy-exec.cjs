@@ -6,29 +6,20 @@
 // before the limit starts to run.
 "use strict";
 
-const { accessSync, constants } = require("node:fs");
 const { delimiter, join, resolve } = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { constants: osConstants } = require("node:os");
-const { takeTurn, pendingSpec } = require("./heavy-turn.cjs");
+const { become, exitOf, pendingSpec, runnable, takeTurn } = require("./heavy-turn.cjs");
 const { boundedCommand, cargoBuildArgs, matchInvocation, ruleById } = require("./heavy-rules.cjs");
 
 const [shims = "", program = "", ...args] = process.argv.slice(2);
 
 // The real program: the first executable of that name on the PATH that is not a wrapper. The PATH it runs with keeps the
 // wrappers, so a program it starts in turn (a package script's `bun test`) is judged the same way.
-const pathEntries = (process.env.PATH ?? "").split(delimiter).filter((entry) => entry !== "" && resolve(entry) !== resolve(shims));
-const real = pathEntries
+const real = (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter((entry) => entry !== "" && resolve(entry) !== resolve(shims))
     .map((entry) => join(entry, program))
-    .find((candidate) => {
-        try {
-            accessSync(candidate, constants.X_OK);
-            return true;
-        } catch {
-            // allow(silent-catch): absent or not executable is exactly "not this one"
-            return false;
-        }
-    });
+    .find(runnable);
 
 if (real === undefined) {
     process.stderr.write(`${program}: command not found\n`);
@@ -55,7 +46,7 @@ try {
 if (build !== undefined) {
     const compiled = spawnSync(process.execPath, [__filename, shims, program, ...build], { stdio: "inherit", env: buildEnv });
     if (compiled.status !== 0) {
-        process.exit(compiled.status ?? (compiled.signal === null ? 1 : 128 + (osConstants.signals[compiled.signal] ?? 0)));
+        process.exit(exitOf(compiled.status, compiled.signal));
     }
 }
 try {
@@ -72,8 +63,4 @@ try {
     // allow(silent-catch): a table that does not parse runs the program as if unjudged
 }
 // `real` passed the executable check above, so this execve does not fail the way that aborts a process.
-if (typeof process.execve === "function") {
-    process.execve(real, [program, ...args], process.env);
-}
-const run = spawnSync(real, args, { stdio: "inherit", env: process.env, argv0: program });
-process.exit(run.status ?? 1);
+become(real, [program, ...args], process.env);

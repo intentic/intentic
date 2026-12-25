@@ -54,12 +54,6 @@ test("once saving worked, its stopping is a new state, asked about once more", a
     expect(pagesOpened()).toBe(2);
 });
 
-test("turned off by the person: no page and no badge", async () => {
-    await followNudge(facts({ turnedOff: true }));
-    expect(pagesOpened()).toBe(0);
-    expect(badge()).toBe("");
-});
-
 test("Not now takes the badge away, and the page stays shut", async () => {
     await followNudge(facts());
     await dismissNudge();

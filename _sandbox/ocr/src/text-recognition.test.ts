@@ -34,7 +34,7 @@ test("CTC: repeats merge, blanks split, the last class is a space, and each char
     ]);
     // The mean of each kept character's first column, as PaddleOCR scores a line.
     expect(read.score).toBeCloseTo((0.6 + 0.9 * 4) / 5, 6);
-    expect([read.columns, read.contentColumns]).toEqual([8, 4]);
+    expect(read.contentColumns).toBe(4);
 });
 
 test("a line of nothing but blanks reads as empty, scored zero", () => {

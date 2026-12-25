@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, renameSync } from "node:fs";
+import { join } from "node:path";
 import { readTextIfExistsSync, writeFileAtomicSync } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
 import { agentHome } from "@intentic/local-agent";
@@ -19,15 +19,12 @@ export interface BridgeConfig {
     readonly model: string | undefined;
 }
 
-const readStored = (path: string): z.infer<typeof StoredConfigSchema> | undefined => {
-    const text = readTextIfExistsSync(path);
-    return text === undefined ? undefined : parseJsonWith(text, StoredConfigSchema);
-};
-
 // Environment first, then the login-written config file; undefined when neither supplies url+token (the
 // bridge then advertises its auth methods and answers session/new with auth_required).
-export const resolveConfig = (env: Record<string, string | undefined> = process.env, dir: string = CONFIG_DIR): BridgeConfig | undefined => {
-    const stored = readStored(join(dir, "config.json"));
+export const resolveConfig = (): BridgeConfig | undefined => {
+    const text = readTextIfExistsSync(join(CONFIG_DIR, "config.json"));
+    const stored = text === undefined ? undefined : parseJsonWith(text, StoredConfigSchema);
+    const { env } = process;
     const url = env["INTENTIC_SANDBOX_URL"] ?? stored?.url;
     const token = env["INTENTIC_CONTROL_TOKEN"] ?? stored?.token;
     if (url === undefined || url === "" || token === undefined || token === "") {
@@ -41,10 +38,10 @@ export const resolveConfig = (env: Record<string, string | undefined> = process.
     };
 };
 
-export const writeConfig = (config: { url: string; token: string; agent?: string }, dir: string = CONFIG_DIR): string => {
-    const path = join(dir, "config.json");
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(config, undefined, 2)}\n`, { mode: 0o600 });
+export const writeConfig = (config: { url: string; token: string; agent?: string }): string => {
+    const path = join(CONFIG_DIR, "config.json");
+    mkdirSync(CONFIG_DIR, { recursive: true });
+    writeFileAtomicSync(path, `${JSON.stringify(config, undefined, 2)}\n`, 0o600);
     return path;
 };
 
@@ -57,14 +54,9 @@ export type SessionMap = z.infer<typeof SessionMapSchema>;
 // the protocol) before the empty map replaces it; any other read failure throws rather than being written over.
 export const readSessions = (dir: string = CONFIG_DIR): SessionMap => {
     const path = join(dir, "sessions.json");
-    let text: string;
-    try {
-        text = readFileSync(path, "utf8");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return {};
-        }
-        throw error;
+    const text = readTextIfExistsSync(path);
+    if (text === undefined) {
+        return {};
     }
     const parsed = parseJsonWith(text, SessionMapSchema);
     if (parsed !== undefined) {
@@ -79,6 +71,6 @@ export const readSessions = (dir: string = CONFIG_DIR): SessionMap => {
 // Staged then renamed: a second bridge reading mid-write sees the whole previous map or the whole next one.
 export const writeSessions = (sessions: SessionMap, dir: string = CONFIG_DIR): void => {
     const path = join(dir, "sessions.json");
-    mkdirSync(dirname(path), { recursive: true });
+    mkdirSync(dir, { recursive: true });
     writeFileAtomicSync(path, `${JSON.stringify(sessions, undefined, 2)}\n`);
 };

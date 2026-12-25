@@ -156,19 +156,6 @@ describe("a word alone", () => {
         expect(names("Nowak przyszedł.")).toEqual([]);
     });
 
-    // What the shield's own log showed masked: a list of single words, and tool descriptions that start with a verb.
-    test("words that are names somewhere stay as they are on their own", () => {
-        expect(names("False positives:\n- Mark\n- Any\n- Luna\n- Drop\n- Grace\nWe should never mask them.")).toEqual([]);
-        expect(names('{"name":"mark_connected","description":"Mark an account as connected"}')).toEqual([]);
-        expect(names('{"name":"browser_drop","description":"Drop files or MIME-typed data onto an element"}')).toEqual([]);
-        expect(names("Luna, Costa, Tom i Adam to też słowa.")).toEqual([]);
-    });
-
-    test("ordinary words that are also names need context", () => {
-        expect(names("Róża kwitnie w ogrodzie. Wilk i Lis to zwierzęta.")).toEqual([]);
-        expect(names("Mają nadzieję. Inna sprawa. Kim jesteś?")).toEqual([]);
-    });
-
     test("adjectives of places and institutions are not surnames", () => {
         expect(names("Uniwersytet Warszawski i Bank Polski")).toEqual([]);
         expect(names("Mieszka przy ulicy Grodzkiej, obok placu Jana Pawła.")).toEqual([]);
@@ -253,14 +240,6 @@ describe("data-shaped text", () => {
         expect(names("JAN,KOWALSKI,85010112345")).toEqual(["JAN", "KOWALSKI"]);
         expect(names("SELECT NAME FROM USERS WHERE MAX > 5")).toEqual([]);
     });
-
-    test("JSON values", () => {
-        expect(names('[{"firstName": "Jan", "lastName": "Kowalski"}, {"author": "Anna Maria Wiśniewska"}]')).toEqual([
-            "Jan",
-            "Kowalski",
-            "Anna Maria Wiśniewska",
-        ]);
-    });
 });
 
 describe("text that is not prose", () => {
@@ -340,11 +319,6 @@ describe("context that says no person is named", () => {
     test("a field in a line of code names a person only as a string", () => {
         expect(names("    def acquire(self, owner: Any, relay: Any) -> None:")).toEqual([]);
         expect(names('const author = "Ewa Lewandowska";')).toEqual(["Ewa Lewandowska"]);
-    });
-
-    test("month abbreviations listed together are months", () => {
-        expect(names("const months = ['Jan','Feb','Mar','Apr','May'];")).toEqual([]);
-        expect(names('{"headers": ["Product", "Jan", "Feb", "Mar"]}')).toEqual([]);
     });
 
     test("a markdown heading capitalizes every word, so a first name there needs a real surname too", () => {

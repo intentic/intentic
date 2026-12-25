@@ -6,9 +6,10 @@
 // (surfsense_backend/app/artifacts/verification/formats/xlsx.py, Copyright (c) SurfSense, Apache-2.0,
 // https://github.com/MODSetter/SurfSense; see this package's NOTICE). Changed here: each finding names its cell, and a
 // formula with no saved value is a warning, since every spreadsheet application computes it on open.
+import { plural } from "@intentic/base/format";
 import { decodeEntities } from "../xml.js";
-import { error, excerpt, plural, warning, type CheckReport, type Finding } from "./finding.js";
-import { mainPartOf, missingTargetFindings, NotAPackage, openPackage, packageFindings, type OoxmlPackage } from "./package.js";
+import { error, excerpt, warning, type CheckReport, type Finding } from "./finding.js";
+import { mainPartOf, missingTargetFindings, openPackage, packageFindings, type OoxmlPackage } from "./package.js";
 import { childAt, childNamed, childrenNamed, isElement, type XmlElement } from "./xml-tree.js";
 
 const DEFAULT_MAIN = "xl/workbook.xml";
@@ -87,21 +88,6 @@ const uncachedFinding = (sheet: string, cells: readonly string[], recalculates: 
     );
 };
 
-const openWorkbook = (bytes: Uint8Array): OoxmlPackage | CheckReport => {
-    try {
-        return openPackage(bytes);
-    } catch (cause) {
-        if (cause instanceof NotAPackage) {
-            return {
-                format: "xlsx",
-                findings: [error("unreadable", "", `${cause.message}: this is not an Excel file (or it is password-protected)`)],
-                notes: [],
-            };
-        }
-        throw cause;
-    }
-};
-
 const namesFindings = (workbook: XmlElement | undefined): Finding[] => {
     const names = workbook === undefined ? undefined : childNamed(workbook, "x:definedNames");
     return (names === undefined ? [] : childrenNamed(names, "x:definedName")).flatMap((name) => {
@@ -152,7 +138,7 @@ const sheetsFindings = (pkg: OoxmlPackage, main: string, sheets: readonly XmlEle
 };
 
 export const checkXlsx = (bytes: Uint8Array): CheckReport => {
-    const pkg = openWorkbook(bytes);
+    const pkg = openPackage(bytes, "xlsx", "an Excel");
     if ("findings" in pkg) {
         return pkg;
     }

@@ -26,29 +26,8 @@ export const cacheCommand = buildCommand({
 });
 
 const measure = async (dir: string): Promise<{ entries: number; bytes: number }> => {
-    let entries = 0;
-    let bytes = 0;
-    const walkDir = async (current: string): Promise<void> => {
-        let names: string[];
-        try {
-            names = await readdir(current);
-        } catch {
-            return;
-        }
-        for (const name of names) {
-            const path = join(current, name);
-            const info = await stat(path).catch(() => undefined);
-            if (info === undefined) {
-                continue;
-            }
-            if (info.isDirectory()) {
-                await walkDir(path);
-            } else {
-                entries += 1;
-                bytes += info.size;
-            }
-        }
-    };
-    await walkDir(dir);
-    return { entries, bytes };
+    // No cache yet reads as an empty one.
+    const paths = await readdir(dir, { recursive: true }).catch((): string[] => []);
+    const files = (await Promise.all(paths.map((path) => stat(join(dir, path)).catch(() => undefined)))).filter((info) => info?.isFile() === true);
+    return { entries: files.length, bytes: files.reduce((sum, info) => sum + (info?.size ?? 0), 0) };
 };

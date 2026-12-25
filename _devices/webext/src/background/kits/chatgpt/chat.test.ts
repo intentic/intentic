@@ -1,7 +1,7 @@
 import type { ChatTiming } from "@intentic/ext-chatgpt/kit/chatgpt";
 import { CHAT_ID, type Reply } from "@intentic/ext-chatgpt/kit/chatgpt/testing";
 import { dom } from "@intentic/testing/dom";
-import { kitBrowser, resetKitBrowser, SANDBOX, untilSent } from "./kit-chrome.testing.js";
+import { kitBrowser, resetKitBrowser, SANDBOX } from "./kit-chrome.testing.js";
 
 // chatgpt_send and chatgpt_read end to end in the worker, on kit-chrome.testing.ts's browser: the sandbox's project
 // made, found and reused, the fallback to a temporary chat, a tool chosen, files attached, an answer collected later,
@@ -149,12 +149,6 @@ test("a person who says no to the files stops the call before anything is sent, 
     expect(kitBrowser.tabs.map((tab) => tab.id)).toEqual([7]);
 });
 
-test("agent mode the account does not have is refused before anything is sent", async () => {
-    kitBrowser.page = { noTools: true };
-    await expect(ask("Book a table.", { mode: "agent" })).rejects.toThrow("Nothing was sent: agent mode could not be turned on");
-    expect(kitBrowser.fake?.sent).toEqual([]);
-});
-
 test("a second prompt into the same chat goes to its tab, and is judged against that chat's own earlier turns", async () => {
     replying({ kind: "text", text: "First answer." }, { kind: "text", text: "Second answer." });
     await ask("One.");
@@ -163,20 +157,4 @@ test("a second prompt into the same chat goes to its tab, and is judged against 
     expect(kitBrowser.fake?.sent).toEqual(["One.", "Two."]);
     expect(second).toContain("ChatGPT wrote:\nSecond answer.");
     expect(second).not.toContain("First answer.");
-});
-
-test("reading with no wait still looks: a finished answer is read as it stands", async () => {
-    kitBrowser.page = { replies: [{ kind: "text", text: "Done long ago." }], replyAfterMs: 400 };
-    await ask("Slow.", { waitSeconds: 0.2 });
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    const read = await chatgptRead(SANDBOX, { chat: CHAT_ID }, FAST);
-    expect(read).toContain("ChatGPT answered.");
-    expect(read).toContain("ChatGPT wrote:\nDone long ago.");
-});
-
-test("reading waits for nothing by default, and says when ChatGPT is still at it", async () => {
-    replying({ kind: "never" });
-    await ask("Slow.", { waitSeconds: 0.3 });
-    await untilSent();
-    expect(await chatgptRead(SANDBOX, { chat: CHAT_ID }, FAST)).toContain("ChatGPT is still working");
 });

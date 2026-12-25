@@ -17,7 +17,7 @@ import { loadVueProject, typescriptOf, type VuePackage, type VueProject } from "
 // answers for it. Measured on `_editor/web` (2,977 files, aliases resolved): the median file has 36 such importers and
 // the p90 91; 291 have more than 100, 231 more than 300, 223 more than 500, so the line sits in the gap where the core
 // modules (stores, the contract's clients, composables most views use) begin, sending 8% of the files to the full check.
-export const FALLBACK_IMPORTERS = 300;
+const FALLBACK_IMPORTERS = 300;
 
 // The name the heavy-command table knows a scoped check by (heavy-rules.cjs `vue-typecheck-changed`): its own lane, priced
 // as `scoped-typecheck`.
@@ -133,11 +133,11 @@ const spawnVueTsc = (project: VueProject, config: string, options: RunOptions): 
         });
         let output = "";
         let stderr = "";
-        child.stdout.on("data", (chunk: Buffer) => {
-            output += String(chunk);
+        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+            output += chunk;
         });
-        child.stderr.on("data", (chunk: Buffer) => {
-            stderr += String(chunk);
+        child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+            stderr += chunk;
         });
         let timedOut = false;
         const timer = setTimeout(() => {

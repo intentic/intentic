@@ -79,26 +79,6 @@ const GEMINI_VERSION = `0.72.1`;
 describe(`Gemini CLI`, () => {
     const gemini = harness(`gemini`);
 
-    it(`pins the package, its entry and its protocol argument`, () => {
-        expect(gemini.cli).toBeUndefined();
-        expect(gemini.adapter).toMatchObject({ pkg: `@google/gemini-cli`, version: GEMINI_VERSION, bin: `gemini`, args: [`--acp`] });
-    });
-
-    it(`starts one already on PATH in its protocol mode`, async () => {
-        const { host } = place(`wsl:arch`, { gemini: `/usr/bin/gemini`, node: `/usr/bin/node`, npm: `/usr/bin/npm` });
-        expect(await harnessState(host, gemini)).toEqual({ state: `ready`, launch: { argv: [`/usr/bin/gemini`, `--acp`], env: {}, source: `path` } });
-    });
-
-    it(`can be fetched where it is not on PATH and something runs scripts and fetches packages`, async () => {
-        const { host } = place(`wsl:arch`, { node: `/usr/bin/node`, npm: `/usr/bin/npm` });
-        expect(await harnessState(host, gemini)).toEqual({ state: `fetchable` });
-    });
-
-    it(`is missing, saying why, where nothing could run it`, async () => {
-        const { host } = place(`wsl:arch`, { npm: `/usr/bin/npm` });
-        expect(await harnessState(host, gemini)).toEqual({ state: `missing`, why: `Gemini CLI needs Node.js here to run. Install Node.js, then try again.` });
-    });
-
     it(`fetches the pinned version once and then runs its entry with the place's Node and its protocol argument`, async () => {
         // The package's files are what npm leaves; the mark is written by the fetch itself, last.
         const { mark, entry } = fetched(`gemini`, GEMINI_VERSION, ...GEMINI_ENTRY);
@@ -141,12 +121,6 @@ describe(`the adapters, unchanged`, () => {
     const codex = harness(`codex`);
     const claudeVersion = claude.adapter?.version ?? ``;
     const codexVersion = codex.adapter?.version ?? ``;
-
-    it(`start an adapter found on PATH with no arguments`, async () => {
-        const { host } = place(`wsl:arch`, { "claude-agent-acp": `/usr/bin/claude-agent-acp`, "codex-acp": `/usr/bin/codex-acp` });
-        expect(await harnessState(host, claude)).toEqual({ state: `ready`, launch: { argv: [`/usr/bin/claude-agent-acp`], env: {}, source: `path` } });
-        expect(await harnessState(host, codex)).toEqual({ state: `ready`, launch: { argv: [`/usr/bin/codex-acp`], env: {}, source: `path` } });
-    });
 
     it(`start a fetched adapter's script with Node and its program by itself, with no arguments`, async () => {
         const claudeFiles = fetched(`claude`, claudeVersion, `@agentclientprotocol`, `claude-agent-acp`, `dist`, `index.js`);

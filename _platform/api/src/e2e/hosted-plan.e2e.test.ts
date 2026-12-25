@@ -34,7 +34,7 @@ const POSTGRES_IMAGE = `postgres:18.6-alpine3.24`;
 const API_ORIGIN = `http://api.test`;
 const WEB_ORIGIN = `http://web.test`;
 const BETTER_AUTH_SECRET = `hosted-plan-e2e-secret`;
-// An http api origin means Better Auth's plain cookie name, no __Secure- prefix (the browser tier has one).
+// An http api origin means Better Auth's plain cookie name, no __Secure- prefix.
 const SESSION_COOKIE = `better-auth.session_token`;
 const STRIPE = { secretKey: `sk_test_e2e_hosted_plan`, webhookSecret: `whsec_e2e_hosted_plan`, priceId: `price_e2e_hosted` };
 // The cheapest rung on sale, and the free plan's own ceiling: the boot check compares Stripe's amount against

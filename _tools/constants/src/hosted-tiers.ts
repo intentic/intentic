@@ -9,16 +9,6 @@
 /** Fly's published volume rate, USD per provisioned GB per 30 days, charged whether the machine is awake or not. */
 export const FLY_VOLUME_GB_USD = 0.15;
 
-// Stripe's card fee on one monthly charge, as a share plus a fixed amount; what reaches us is the price less both.
-export const STRIPE_FEE_SHARE = 0.029;
-export const STRIPE_FEE_USD = 0.3;
-
-/**
- * What the free rung is allowed to cost us in its worst month, as a deliberate acquisition price rather than an
- * accident. A change to free's shape or hours that breaks through this is a business decision, and the test says so.
- */
-export const FREE_TIER_MONTHLY_CEILING_USD = 3.5;
-
 /** Every rung there is, cheapest first, as a tuple so a schema can take it and the type cannot drift from the list. */
 export const HOSTED_TIER_IDS = ["free", "standard", "max"] as const;
 
@@ -40,7 +30,7 @@ export interface HostedTier extends HostedShape {
     /** What the rung is called wherever a reader meets it. */
     readonly name: string;
     // Awake hours a month, enforced at wake; a sleeping machine spends none. Never 0: a rung with no ceiling cannot be
-    // shown to pay for itself, and tierMonthlyCostUsd would read as free.
+    // shown to pay for itself.
     readonly monthlyHours: number;
     // Display only, and what the configured Stripe Price is checked against at boot; Stripe is what actually charges.
     readonly priceUsd: number;
@@ -84,12 +74,6 @@ export const hostedTier = (id: string): HostedTier => {
     }
     return tier;
 };
-
-/** What a month on this rung costs us if its owner spends every awake hour it allows, plus the disk, which always runs. */
-export const tierMonthlyCostUsd = (tier: HostedTier): number => tier.monthlyHours * tier.flyHourUsd + tier.volumeGb * FLY_VOLUME_GB_USD;
-
-/** What reaches us from one month's charge after the card fee; 0 for a rung nobody pays for. */
-export const tierNetRevenueUsd = (tier: HostedTier): number => (tier.priceUsd === 0 ? 0 : tier.priceUsd * (1 - STRIPE_FEE_SHARE) - STRIPE_FEE_USD);
 
 /**
  * Whether a machine moving from one rung to another needs a bigger disk. Fly volumes grow and never shrink, so a

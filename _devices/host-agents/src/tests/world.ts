@@ -45,11 +45,11 @@ export interface World {
     readonly dispose: () => Promise<void>;
 }
 
-export const world = async (harness: HarnessSpec = fakeHarness(), installed = true, browser?: HostAgentsOptions[`browser`]): Promise<World> => {
+export const world = async (harness: HarnessSpec = fakeHarness(), browser?: HostAgentsOptions[`browser`]): Promise<World> => {
     const home = await mkdtemp(join(tmpdir(), `host-agents-home-`));
     const root = await realpath(await mkdtemp(join(tmpdir(), `host-agents-folder-`)));
     const native = nativePlace();
-    const host: PlaceHost = { ...native, which: (bin) => Promise.resolve(bin === `fake-harness` && installed ? process.execPath : undefined) };
+    const host: PlaceHost = { ...native, which: (bin) => Promise.resolve(bin === `fake-harness` ? process.execPath : undefined) };
     const started = (): HostAgents =>
         createHostAgents({
             home,

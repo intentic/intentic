@@ -19,7 +19,7 @@ import { sandboxContainerName } from "./parse.js";
 import { dockerDesktopReachable, sandboxHealth } from "./probe.js";
 import { type RunResult, run } from "./run.js";
 
-export interface EngineTierOptions {
+interface EngineTierOptions {
     /** ic.exe built from this checkout. */
     readonly icBin: string;
     /** intentic-engine-<version>-x86_64.tar.gz built from this checkout (`build-intentic-engine.sh`). */

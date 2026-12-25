@@ -4,9 +4,9 @@
 import { neutralizeOutsideText } from "@intentic/base/outside-text";
 import { bm25Rank } from "./bm25.js";
 import { chromiumAvailable, renderPage } from "./browser.js";
-import { cacheRead, cacheWrite, DEFAULT_MAX_AGE_S, type RenderMode } from "./cache.js";
+import { type CacheEntry, cacheRead, cacheWrite } from "./cache.js";
 import { bodyOf, type Document, type Element, elementsByTag, metaOf, type PageMeta, parseHtml, remove, textOf, walk } from "./dom.js";
-import { httpFetch, USER_AGENT } from "./http.js";
+import { httpFetch } from "./http.js";
 import { extractLinks, type Link } from "./links.js";
 import { renderMarkdown } from "./markdown.js";
 import { pruneTree } from "./prune.js";
@@ -17,13 +17,12 @@ export type BrowserMode = "auto" | "never" | "force";
 export class BrowserMissing extends Error {}
 
 export interface FetchPageOptions {
-    readonly raw?: boolean;
+    readonly raw: boolean;
     readonly query?: string | undefined;
-    readonly browser?: BrowserMode;
+    readonly browser: BrowserMode;
     /** Cache freshness window in seconds; 0 means bypass reads (a write still lands). */
-    readonly maxAgeS?: number;
-    readonly timeoutMs?: number;
-    readonly maxBytes?: number;
+    readonly maxAgeS: number;
+    readonly timeoutMs: number;
     readonly threshold?: number | undefined;
 }
 
@@ -41,14 +40,12 @@ export interface PageResult {
     readonly notes: string[];
 }
 
-export const fetchPage = async (url: string, options: FetchPageOptions = {}): Promise<PageResult> => {
-    const browserMode = options.browser ?? "auto";
-    const maxAgeS = options.maxAgeS ?? DEFAULT_MAX_AGE_S;
-    const timeoutMs = options.timeoutMs ?? 20_000;
+export const fetchPage = async (url: string, options: FetchPageOptions): Promise<PageResult> => {
+    const { maxAgeS, timeoutMs } = options;
     const notes: string[] = [];
 
-    let acquired = browserMode === "force" ? undefined : await acquireStatic(url, options, maxAgeS, timeoutMs, notes);
-    if (acquired === undefined || (browserMode !== "never" && looksLikeAppShell(acquired.doc, acquired.body))) {
+    let acquired = options.browser === "force" ? undefined : await acquireStatic(url, maxAgeS, timeoutMs, notes);
+    if (acquired === undefined || (options.browser !== "never" && looksLikeAppShell(acquired.doc, acquired.body))) {
         const rendered = await acquireBrowser(url, maxAgeS, timeoutMs, notes);
         if (rendered !== undefined) {
             acquired = rendered;
@@ -83,8 +80,8 @@ export const fetchPage = async (url: string, options: FetchPageOptions = {}): Pr
     const links = extractLinks(doc, finalUrl);
 
     let prunedShare: number | undefined;
-    if (body !== undefined && options.raw !== true) {
-        prunedShare = pruneTree(body, options.threshold === undefined ? {} : { threshold: options.threshold });
+    if (body !== undefined && !options.raw) {
+        prunedShare = pruneTree(body, options.threshold);
     }
     if (body !== undefined && options.query !== undefined && options.query !== "") {
         notes.push(applyQueryFilter(body, options.query));
@@ -104,49 +101,36 @@ interface Acquired {
     readonly source: "cache" | "network" | "browser";
 }
 
-const acquireStatic = async (url: string, options: FetchPageOptions, maxAgeS: number, timeoutMs: number, notes: string[]): Promise<Acquired> => {
-    const cached = maxAgeS > 0 ? await cacheRead(url, "static", maxAgeS) : undefined;
-    if (cached !== undefined) {
-        return parsed(cached.body, cached.finalUrl, cached.status, cached.contentType, "cache");
+const acquireStatic = async (url: string, maxAgeS: number, timeoutMs: number, notes: string[]): Promise<Acquired> => {
+    const cached = await cacheRead(url, "static", maxAgeS);
+    let entry = cached;
+    if (entry === undefined) {
+        entry = { url, ...(await httpFetch(url, timeoutMs)), mode: "static", fetchedAt: Date.now() };
+        await cacheWrite(entry);
     }
-    const fetched = await httpFetch(url, {
-        timeoutMs,
-        userAgent: USER_AGENT,
-        ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
-    });
-    if (fetched.truncated) {
+    if (entry.truncated === true) {
         notes.push("byte cap hit mid-body: this page is cut short");
     }
-    await cacheWrite({
-        url,
-        finalUrl: fetched.finalUrl,
-        status: fetched.status,
-        contentType: fetched.contentType,
-        body: fetched.body,
-        mode: "static",
-        fetchedAt: Date.now(),
-    });
-    return parsed(fetched.body, fetched.finalUrl, fetched.status, fetched.contentType, "network");
+    return parsed(entry, cached === undefined ? "network" : "cache");
 };
 
 const acquireBrowser = async (url: string, maxAgeS: number, timeoutMs: number, notes: string[]): Promise<Acquired | undefined> => {
-    const mode: RenderMode = "browser";
-    const cached = maxAgeS > 0 ? await cacheRead(url, mode, maxAgeS) : undefined;
-    if (cached !== undefined) {
-        return parsed(cached.body, cached.finalUrl, cached.status, cached.contentType, "browser");
+    let entry = await cacheRead(url, "browser", maxAgeS);
+    if (entry === undefined) {
+        if (!(await chromiumAvailable())) {
+            notes.push("page looks JS-rendered but this image has no Chromium (browser feature pack): static HTML served best-effort");
+            return undefined;
+        }
+        const { finalUrl, html } = await renderPage(url, timeoutMs);
+        entry = { url, finalUrl, status: 200, contentType: "text/html", body: html, mode: "browser", fetchedAt: Date.now() };
+        await cacheWrite(entry);
     }
-    if (!(await chromiumAvailable())) {
-        notes.push("page looks JS-rendered but this image has no Chromium (browser feature pack): static HTML served best-effort");
-        return undefined;
-    }
-    const rendered = await renderPage(url, timeoutMs);
-    await cacheWrite({ url, finalUrl: rendered.finalUrl, status: 200, contentType: "text/html", body: rendered.html, mode, fetchedAt: Date.now() });
-    return parsed(rendered.html, rendered.finalUrl, 200, "text/html", "browser");
+    return parsed(entry, "browser");
 };
 
-const parsed = (html: string, finalUrl: string, status: number, contentType: string, source: Acquired["source"]): Acquired => {
-    const doc = isHtml(contentType) ? parseHtml(html) : parseHtml("");
-    return { doc, body: bodyOf(doc), rawBody: html, finalUrl, status, contentType, source };
+const parsed = ({ body, finalUrl, status, contentType }: CacheEntry, source: Acquired["source"]): Acquired => {
+    const doc = parseHtml(isHtml(contentType) ? body : "");
+    return { doc, body: bodyOf(doc), rawBody: body, finalUrl, status, contentType, source };
 };
 
 const isHtml = (contentType: string): boolean => contentType === "" || /text\/html|application\/xhtml/i.test(contentType);

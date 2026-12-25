@@ -9,7 +9,7 @@ const SLIDE_PART = /^ppt\/slides\/slide(\d+)\.xml$/;
 const NOTES_PART = /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/;
 
 // One slide part's XML → its paragraphs: `<a:t>` runs joined within each `<a:p>`, empties dropped.
-export const slideParagraphs = (xml: string): string[] =>
+const slideParagraphs = (xml: string): string[] =>
     [...xml.matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)]
         .map((paragraph) =>
             [...paragraph[0].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)]

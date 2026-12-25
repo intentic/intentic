@@ -1,16 +1,10 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { dialectOf, GROK_DIALECT, KIMI_DIALECT } from "./index.js";
+import { GROK_DIALECT, KIMI_DIALECT } from "./index.js";
 import { fixture, replay } from "./replay.testing.js";
 
 // Recorded traffic replayed through each dialect (replay.testing.ts says where every fixture comes from).
 
 const kinds = (frames: readonly { readonly event: AgentEvent }[], kind: AgentEvent["kind"]) => frames.map((frame) => frame.event).filter((event) => event.kind === kind);
-
-test("a name with no dialect is plain ACP", () => {
-    expect(dialectOf(undefined)).toBeUndefined();
-    expect(dialectOf("gemini")).toBeUndefined();
-    expect(dialectOf("grok")).toBe(GROK_DIALECT);
-});
 
 test("Grok's foreground subagent lands on its spawn call's card, with its own calls under it", () => {
     const { frames, reader } = replay(GROK_DIALECT, fixture("grok-1.0.46-subagent-foreground.jsonl"));

@@ -2,8 +2,8 @@ import { type AddressInfo, connect, createServer, type Server, type Socket } fro
 import { performance } from "node:perf_hooks";
 import { bottleneck, bytesInMs, type Link, slices } from "./link.js";
 
-// The hop every run's viewer connects through: a byte relay in front of castd, as netd is in a sandbox, shaped to the run's link. Over TCP on one machine, so what it can emulate is rate and
-// delay, and nothing else: a lost packet on a TCP link is a retransmit the kernel hides, so packet loss is not a thing
+// The hop every run's viewer connects through: a byte relay in front of castd, as netd is in a sandbox, shaped to the
+// run's link. Over TCP on one machine, so what it can emulate is rate and delay, and nothing else: a lost packet on a TCP link is a retransmit the kernel hides, so packet loss is not a thing
 // this proxy (or any userspace TCP proxy) can show.
 //
 // Server to viewer: serialized at the link's rate, then delayed by half the round trip. Viewer to server: delayed by
@@ -15,16 +15,8 @@ import { bottleneck, bytesInMs, type Link, slices } from "./link.js";
 // A slice small enough that a frame trickles out as on a real link: 4 KiB is 3.3 ms at 10 Mbit/s.
 const SLICE_BYTES = 4096;
 
-export interface RelayTarget {
-    // A Unix socket (castd's), or a TCP port on loopback.
-    readonly path?: string;
-    readonly port?: number;
-}
-
-export interface Relay {
+interface Relay {
     readonly port: number;
-    // Bytes carried to viewers so far, after shaping.
-    readonly downBytes: () => number;
     readonly close: () => Promise<void>;
 }
 
@@ -34,7 +26,7 @@ interface Direction {
 }
 
 // One direction of one connection through the link.
-const throttledDirection = (from: Socket, to: Socket, mbps: number | null, delayMs: number, queueMs: number, counted: (bytes: number) => void): Direction => {
+const throttledDirection = (from: Socket, to: Socket, mbps: number | null, delayMs: number, queueMs: number): Direction => {
     const link = bottleneck(mbps, delayMs);
     const queueBytes = bytesInMs(queueMs, mbps);
     const pending: { at: number; data: Buffer }[] = [];
@@ -46,9 +38,7 @@ const throttledDirection = (from: Socket, to: Socket, mbps: number | null, delay
         timer = undefined;
         const now = performance.now();
         while (pending.length > 0 && pending[0]!.at <= now) {
-            const { data } = pending.shift()!;
-            counted(data.byteLength);
-            to.write(data);
+            to.write(pending.shift()!.data);
         }
         if (pending.length > 0) {
             timer = setTimeout(flush, Math.max(0, pending[0]!.at - now));
@@ -90,16 +80,14 @@ const throttledDirection = (from: Socket, to: Socket, mbps: number | null, delay
     };
 };
 
-export const startRelay = async (target: RelayTarget, link: Link, options: { readonly queueMs?: number } = {}): Promise<Relay> => {
-    const queueMs = options.queueMs ?? 200;
-    let carried = 0;
+// Relays to the Unix socket at `path` (castd's).
+export const startRelay = async (path: string, link: Link, queueMs: number): Promise<Relay> => {
     const sockets = new Set<Socket>();
     const throttled = link.mbps !== null || link.rttMs > 0;
 
     const server: Server = createServer((viewer) => {
         viewer.setNoDelay(true);
-        const upstream = target.path === undefined ? connect({ host: "127.0.0.1", port: target.port ?? 0 }) : connect({ path: target.path });
-        upstream.setNoDelay?.(true);
+        const upstream = connect({ path });
         sockets.add(viewer).add(upstream);
         const drop = (): void => {
             viewer.destroy();
@@ -111,17 +99,12 @@ export const startRelay = async (target: RelayTarget, link: Link, options: { rea
         upstream.on("error", drop).on("close", drop);
         if (!throttled) {
             // The direct link: a relay hop and nothing else, the way netd carries a socket inside one machine.
-            upstream.on("data", (chunk: Buffer) => {
-                carried += chunk.byteLength;
-            });
             viewer.pipe(upstream);
             upstream.pipe(viewer);
             return;
         }
-        const down = throttledDirection(upstream, viewer, link.mbps, link.rttMs / 2, queueMs, (bytes) => {
-            carried += bytes;
-        });
-        const up = throttledDirection(viewer, upstream, null, link.rttMs / 2, Infinity, () => undefined);
+        const down = throttledDirection(upstream, viewer, link.mbps, link.rttMs / 2, queueMs);
+        const up = throttledDirection(viewer, upstream, null, link.rttMs / 2, Infinity);
         upstream.on("data", down.onData).on("end", down.onEnd);
         viewer.on("data", up.onData).on("end", up.onEnd);
     });
@@ -133,7 +116,6 @@ export const startRelay = async (target: RelayTarget, link: Link, options: { rea
     const address = server.address() as AddressInfo;
     return {
         port: address.port,
-        downBytes: () => carried,
         close: async () => {
             for (const socket of sockets) {
                 socket.destroy();

@@ -26,11 +26,6 @@ describe("bm25Rank", () => {
         expect(kept).not.toContain(blocks[2]);
     });
 
-    it("returns nothing for an empty or unmatched query", () => {
-        expect(bm25Rank(blocks, (block) => block, "")).toEqual([]);
-        expect(bm25Rank(blocks, (block) => block, "zebra")).toEqual([]);
-    });
-
     it("counts document frequency once per block and folds duplicate query terms", () => {
         const docs = ["webhook webhook", "webhook other", ""];
         const ranked = bm25Rank(docs, (block) => block, "webhooks webhook missing");
@@ -45,5 +40,6 @@ describe("bm25Rank", () => {
         expect(bm25Rank(docs, (block) => block.text, "webhook").map((entry) => entry.block)).toEqual(docs.slice(0, 2));
         expect(bm25Rank(["", "!"], (block) => block, "webhook")).toEqual([]);
         expect(bm25Rank([], (block: string) => block, "webhook")).toEqual([]);
+        expect(bm25Rank(blocks, (block) => block, "")).toEqual([]);
     });
 });

@@ -8,7 +8,7 @@ import { DERIVED_DIR, ignoreShadowsInGit, isFresh, parseSidecarFront, readSideca
 // Kept in the workspace's derived tree when there is a workspace, so its .gitignore covers them, else in the per-user
 // cache. A cache that cannot be read or written costs the speed-up, never the read.
 
-export const contentCacheDir = (workspaceRoot: string | undefined): string =>
+const contentCacheDir = (workspaceRoot: string | undefined): string =>
     workspaceRoot === undefined ? join(toolHome("fileq"), "by-hash") : join(workspaceRoot, DERIVED_DIR, ".by-hash");
 
 // The stamp made safe for a file name (`docx v2` → `docx-v2`); a hit is checked against the entry's own front matter.

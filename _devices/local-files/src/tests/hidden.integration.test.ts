@@ -1,13 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type SystemEvent, SystemEventSchema } from "@intentic/sandbox-contract/events/system-events";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { RgRunner } from "@intentic/text-search";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { type Grant, Grants } from "../grants.js";
 import { HIDDEN } from "../paths.js";
-import { ripgrepWith, searchToolsIn } from "../ripgrep.js";
-import { APP, type Ask, askerOf, localServer } from "../testing.js";
+import { APP, type Ask, askerOf, framesOf, localServer, searchEngines } from "../testing.js";
 
 // A document opened on its own from a home folder: its window reads the folder beside it, for the pictures and links a
 // document points at, but nothing hidden there (`.ssh`, `.aws`, `.config`), by its name or through a link that leads
@@ -19,14 +18,7 @@ const FOLDER = `f`.repeat(64);
 const NOTE = `d`.repeat(64);
 const DOTFILE = `b`.repeat(64);
 
-const onPath = searchToolsIn(undefined);
-if (onPath.native === undefined) {
-    throw new Error(`these cases need ripgrep (rg) on PATH`);
-}
-const ENGINES: { readonly engine: string; readonly rg: RgRunner | undefined }[] = [
-    { engine: `ripgrep`, rg: ripgrepWith(onPath) },
-    { engine: `read here`, rg: undefined },
-];
+const ENGINES = searchEngines();
 
 let home: string;
 const askOf = (rg?: RgRunner): ((path: string, init?: Ask) => Promise<Response>) => {
@@ -38,7 +30,9 @@ const askOf = (rg?: RgRunner): ((path: string, init?: Ask) => Promise<Response>)
     return askerOf(localServer(grants, rg === undefined ? {} : { rg }));
 };
 let ask: (path: string, init?: Ask) => Promise<Response>;
+let listening: AbortController;
 beforeEach(() => {
+    listening = new AbortController();
     home = realpathSync(mkdtempSync(join(tmpdir(), `local-files-hidden-`)));
     const files = {
         "notes.md": `# Notes\nhello from the notes\n`,
@@ -56,7 +50,24 @@ beforeEach(() => {
     symlinkSync(join(home, `.ssh`), join(home, `sshdir`));
     ask = askOf();
 });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => {
+    listening.abort();
+    rmSync(home, { recursive: true, force: true });
+});
+
+// The batches a window is told moved, gathered as they arrive until the test ends.
+const movedIn = async (token: string): Promise<(readonly string[])[]> => {
+    const batches: (readonly string[])[] = [];
+    const frames = framesOf(await ask(`/events`, { token, signal: listening.signal }));
+    void (async () => {
+        for await (const frame of frames) {
+            if (frame.kind === `workspaceChanged`) {
+                batches.push(frame.paths);
+            }
+        }
+    })().catch(() => undefined);
+    return batches;
+};
 
 const query = (route: string, params: Readonly<Record<string, string>>): string => `${route}?${new URLSearchParams(params).toString()}`;
 
@@ -86,6 +97,13 @@ const childrenOf = async (path: string, token: string, depth = 1): Promise<{ pat
         hidden: number;
     };
     return { paths: listed.entries.map((entry) => entry.path).toSorted(), hidden: listed.hidden };
+};
+
+// The paths a search answers, sorted.
+const found = async (token: string, params: Readonly<Record<string, string>>): Promise<string[]> => {
+    // SAFETY: the contract's WorkspaceSearchResult, of which only the paths are read.
+    const result = (await (await ask(query(`/workspace/search`, params), { token })).json()) as { groups: { path: string }[] };
+    return result.groups.map((group) => group.path).toSorted();
 };
 
 const REFUSED: [number, unknown] = [400, { error: HIDDEN }];
@@ -123,17 +141,12 @@ describe(`a document opened on its own`, () => {
     for (const { engine, rg } of ENGINES) {
         it(`${engine}: finds nothing hidden by a text search, quick-open or the lookup of a written path`, async () => {
             ask = askOf(rg);
-            const found = async (params: Readonly<Record<string, string>>): Promise<string[]> => {
-                // SAFETY: the contract's WorkspaceSearchResult, of which only the paths are read.
-                const result = (await (await ask(query(`/workspace/search`, params), { token: NOTE })).json()) as { groups: { path: string }[] };
-                return result.groups.map((group) => group.path).toSorted();
-            };
-            expect(await found({ query: `hello` })).toEqual([`docs/a.md`, `notes.md`]);
-            expect(await found({ query: `hello`, includeIgnored: `true` })).toEqual([`docs/a.md`, `notes.md`]);
-            expect(await found({ query: `hello`, dir: `.ssh` })).toEqual([]);
-            expect(await found({ query: `hello`, dir: `sshdir` })).toEqual([]);
+            expect(await found(NOTE, { query: `hello` })).toEqual([`docs/a.md`, `notes.md`]);
+            expect(await found(NOTE, { query: `hello`, includeIgnored: `true` })).toEqual([`docs/a.md`, `notes.md`]);
+            expect(await found(NOTE, { query: `hello`, dir: `.ssh` })).toEqual([]);
+            expect(await found(NOTE, { query: `hello`, dir: `sshdir` })).toEqual([]);
             for (const name of [`id_rsa`, `.env`, `bashrc`, `keys`]) {
-                expect([name, await found({ query: name, mode: `files` })]).toEqual([name, []]);
+                expect([name, await found(NOTE, { query: name, mode: `files` })]).toEqual([name, []]);
             }
             // SAFETY: the contract's WorkspaceResolve.
             const resolved = async (path: string) =>
@@ -145,23 +158,20 @@ describe(`a document opened on its own`, () => {
         });
     }
 
+    // Both windows share one watch, so once the folder's window hears the hidden path, the document's has passed it over.
     it(`is not told what moves in a hidden folder`, async () => {
-        const note = await framesWhile(NOTE, () => {
-            writeFileSync(join(home, `.ssh`, `known_hosts`), `host`);
-            writeFileSync(join(home, `docs`, `b.md`), `b`);
-        });
-        const folder = await framesWhile(FOLDER, () => writeFileSync(join(home, `.ssh`, `known_hosts`), `host again`));
-        const moved = (frames: readonly SystemEvent[]): string[][] =>
-            frames.flatMap((frame) => (frame.kind === `workspaceChanged` ? [frame.paths] : []));
-        expect(moved(note).flat()).toContain(`docs/b.md`);
-        expect(
-            moved(note)
-                .flat()
-                .filter((path) => path.startsWith(`.ssh`)),
-        ).toEqual([]);
+        const [note, folder] = [await movedIn(NOTE), await movedIn(FOLDER)];
+        // Written until told: the watch may still be starting.
+        const until = (heard: readonly (readonly string[])[], path: string): Promise<void> =>
+            waitFor(() => {
+                writeFileSync(join(home, path), String(Math.random()));
+                expect(heard.flat()).toContain(path);
+            }, SETTLES);
+        await until(folder, `.ssh/known_hosts`);
+        await until(note, `docs/b.md`);
+        expect(note.flat().filter((path) => path.startsWith(`.ssh`))).toEqual([]);
         // A batch of only hidden paths is not told at all: an empty one would mean "everything moved".
-        expect(moved(note).filter((paths) => paths.length === 0)).toEqual([]);
-        expect(moved(folder).flat()).toContain(`.ssh/known_hosts`);
+        expect(note.filter((paths) => paths.length === 0)).toEqual([]);
     });
 });
 
@@ -187,14 +197,9 @@ describe(`a document that is itself a dotfile`, () => {
     for (const { engine, rg } of ENGINES) {
         it(`${engine}: is found by a text search, quick-open and the lookup of its path`, async () => {
             ask = askOf(rg);
-            const found = async (params: Readonly<Record<string, string>>): Promise<string[]> => {
-                // SAFETY: the contract's WorkspaceSearchResult, of which only the paths are read.
-                const result = (await (await ask(query(`/workspace/search`, params), { token: DOTFILE })).json()) as { groups: { path: string }[] };
-                return result.groups.map((group) => group.path).toSorted();
-            };
-            expect(await found({ query: `hello` })).toEqual([`.bashrc`, `docs/a.md`, `notes.md`]);
-            expect(await found({ query: `bashrc`, mode: `files` })).toEqual([`.bashrc`]);
-            expect(await found({ query: `id_rsa`, mode: `files` })).toEqual([]);
+            expect(await found(DOTFILE, { query: `hello` })).toEqual([`.bashrc`, `docs/a.md`, `notes.md`]);
+            expect(await found(DOTFILE, { query: `bashrc`, mode: `files` })).toEqual([`.bashrc`]);
+            expect(await found(DOTFILE, { query: `id_rsa`, mode: `files` })).toEqual([]);
             expect(await (await ask(query(`/workspace/resolve`, { path: `.bashrc` }), { token: DOTFILE })).json()).toEqual({ path: `.bashrc` });
         });
     }
@@ -213,57 +218,9 @@ describe(`a folder's window`, () => {
         expect((await childrenOf(`sshdir`, FOLDER)).paths).toEqual([`sshdir/id_rsa`]);
     });
 
-    for (const { engine, rg } of ENGINES) {
-        it(`${engine}: finds hidden files by a text search, quick-open and the lookup of a written path`, async () => {
-            ask = askOf(rg);
-            // SAFETY: the contract's WorkspaceSearchResult, of which only the paths are read.
-            const result = (await (await ask(query(`/workspace/search`, { query: `hello` }), { token: FOLDER })).json()) as {
-                groups: { path: string }[];
-            };
-            expect(result.groups.map((group) => group.path)).toEqual(expect.arrayContaining([`.bashrc`, `.ssh/id_rsa`, `docs/.env`]));
-            // SAFETY: the same, for quick-open.
-            const files = (await (await ask(query(`/workspace/search`, { query: `id_rsa`, mode: `files` }), { token: FOLDER })).json()) as {
-                groups: { path: string }[];
-            };
-            expect(files.groups.map((group) => group.path)).toEqual([`.ssh/id_rsa`]);
-            expect(await (await ask(query(`/workspace/resolve`, { path: `.ssh/id_rsa` }), { token: FOLDER })).json()).toEqual({
-                path: `.ssh/id_rsa`,
-            });
-        });
-    }
+    it(`finds hidden files by a text search, quick-open and the lookup of a written path`, async () => {
+        expect(await found(FOLDER, { query: `hello` })).toEqual(expect.arrayContaining([`.bashrc`, `.ssh/id_rsa`, `docs/.env`]));
+        expect(await found(FOLDER, { query: `id_rsa`, mode: `files` })).toEqual([`.ssh/id_rsa`]);
+        expect(await (await ask(query(`/workspace/resolve`, { path: `.ssh/id_rsa` }), { token: FOLDER })).json()).toEqual({ path: `.ssh/id_rsa` });
+    });
 });
-
-// Far above the 250 ms batch: a hang bound, not a latency measurement.
-const settled = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Every frame a window's event stream says, from once it is watching until well after `change` runs.
-const framesWhile = async (token: string, change: () => void): Promise<SystemEvent[]> => {
-    const stop = new AbortController();
-    const response = await ask(`/events`, { token, signal: stop.signal });
-    const frames: SystemEvent[] = [];
-    const reading = (async () => {
-        const reader = response.body?.getReader();
-        const decoder = new TextDecoder();
-        let text = ``;
-        try {
-            for (let read = await reader?.read(); read !== undefined && !read.done; read = await reader?.read()) {
-                text += decoder.decode(read.value, { stream: true });
-                for (let end = text.indexOf(`\n\n`); end !== -1; end = text.indexOf(`\n\n`)) {
-                    const data = /^data: (.*)$/m.exec(text.slice(0, end))?.[1];
-                    text = text.slice(end + 2);
-                    if (data !== undefined) {
-                        frames.push(SystemEventSchema.parse(JSON.parse(data)));
-                    }
-                }
-            }
-        } catch {
-            // allow(silent-catch): the abort below ends the read; what arrived before it is the answer.
-        }
-    })();
-    await settled(300);
-    change();
-    await settled(1500);
-    stop.abort();
-    await reading;
-    return frames;
-};

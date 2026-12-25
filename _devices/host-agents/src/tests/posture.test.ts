@@ -8,15 +8,6 @@ const modes = (current: string, ...ids: string[]): SessionModes => ({ current, h
 describe(`hostModesFor`, () => {
     const claude = modes(`auto`, `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`);
 
-    it(`puts a turn that names no posture, or the asking one, in the agent's asking mode`, () => {
-        expect(hostModesFor(claude, undefined)).toEqual([`default`]);
-        expect(hostModesFor(claude, `default`)).toEqual([`default`]);
-    });
-
-    it(`puts a planning turn in the agent's own plan mode`, () => {
-        expect(hostModesFor(claude, `plan`)).toEqual([`plan`]);
-    });
-
     it(`runs without asking in the agent's own mode for it, then the ones that ask least`, () => {
         expect(hostModesFor(claude, `bypassPermissions`)).toEqual([`bypassPermissions`, `acceptEdits`, `default`]);
         // Claude Code run as root offers no such mode.

@@ -32,7 +32,7 @@ const RepoSchema = z.object({
     archived: z.boolean(),
 });
 
-const SearchSchema = z.object({ total_count: z.number(), incomplete_results: z.boolean(), items: z.array(RepoSchema) });
+const SearchSchema = z.object({ items: z.array(RepoSchema) });
 const RefSchema = z.object({ object: z.object({ sha: z.string() }) });
 
 const toRepo = (raw: z.infer<typeof RepoSchema>): GithubRepo => ({
@@ -44,7 +44,7 @@ const toRepo = (raw: z.infer<typeof RepoSchema>): GithubRepo => ({
     ...(raw.description !== null ? { description: raw.description } : {}),
 });
 
-// Caps at 1000 results (10 pages of 100); the caller logs total seen against what it read.
+// GitHub serves at most 1000 results of a search: 10 pages of 100.
 const PER_PAGE = 100;
 const MAX_PAGES = 10;
 
@@ -60,14 +60,10 @@ const optional = async (response: Response, what: string): Promise<Response | un
     return response;
 };
 
-export const githubReader = (token: string, fetchImpl: typeof fetch = fetch): GithubReader => {
-    const call = async (path: string): Promise<Response> =>
-        fetchImpl(`https://api.github.com${path}`, {
-            headers: {
-                accept: "application/vnd.github+json",
-                authorization: `Bearer ${token}`,
-                "x-github-api-version": "2022-11-28",
-            },
+export const githubReader = (token: string): GithubReader => {
+    const call = async (path: string, accept = "application/vnd.github+json"): Promise<Response> =>
+        await fetch(`https://api.github.com${path}`, {
+            headers: { accept, authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" },
         });
 
     return {
@@ -100,13 +96,7 @@ export const githubReader = (token: string, fetchImpl: typeof fetch = fetch): Gi
         async readFile(fullName, ref, path) {
             // Raw media type returns the file body itself, not base64 in a JSON envelope.
             const response = await optional(
-                await fetchImpl(`https://api.github.com/repos/${fullName}/contents/${path}?ref=${encodeURIComponent(ref)}`, {
-                    headers: {
-                        accept: "application/vnd.github.raw+json",
-                        authorization: `Bearer ${token}`,
-                        "x-github-api-version": "2022-11-28",
-                    },
-                }),
+                await call(`/repos/${fullName}/contents/${path}?ref=${encodeURIComponent(ref)}`, "application/vnd.github.raw+json"),
                 `${fullName}:${path}@${ref}`,
             );
             return response === undefined ? undefined : response.text();

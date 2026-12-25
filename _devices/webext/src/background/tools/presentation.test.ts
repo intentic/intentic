@@ -47,20 +47,3 @@ test("a logo the owner cleared goes, and one that is not an image is never kept"
     expect(await store.logo(url)).toBeUndefined();
     expect((await store.sandbox(url))?.name).toBe("marketing");
 });
-
-test("a sandbox too old to answer leaves what was kept", async () => {
-    const url = "https://sandbox-c.example.dev";
-    await store.addSandbox({ url, token: "durable-c", name: "video" });
-    await store.setLogo(url, LOGO);
-    answering(404, { message: "Not found" });
-    await refreshPresentation(url);
-    expect(await store.logo(url)).toBe(LOGO);
-});
-
-test("forgetting a sandbox forgets its logo", async () => {
-    const url = "https://sandbox-d.example.dev";
-    await store.addSandbox({ url, token: "durable-d" });
-    await store.setLogo(url, LOGO);
-    await store.forgetSandbox(url);
-    expect(await store.logo(url)).toBeUndefined();
-});

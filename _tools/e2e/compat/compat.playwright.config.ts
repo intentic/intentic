@@ -23,7 +23,7 @@ export default defineConfig({
         channel: `chromium`,
         locale: `en-US`,
         viewport: { width: 1280, height: 800 },
-        // The daemon runs with loopback auth off, which also leaves its CORS headers off; the browser tier says the same.
+        // The daemon runs with loopback auth off, which also leaves its CORS headers off.
         launchOptions: { args: [`--disable-web-security`] },
         trace: `retain-on-failure`,
     },

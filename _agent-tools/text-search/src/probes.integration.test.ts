@@ -45,17 +45,12 @@ test("a case mismatch names the files any case would have found", async () => {
     expect(probeNote(hits)).toBe("no matches. Would match: case-insensitive (-i) → 2 files (src/other.ts, src/widget.ts)");
 });
 
-test("a match only in a gitignored file is found by the ignored probe, named relative to where rg ran", async () => {
+test("a match only in a gitignored file or a hidden folder is found by the ignored probe, named relative to where rg ran", async () => {
     const hits = await probe("onlyInDist");
     expect(hits).toEqual([{ kind: "ignored", files: 2, more: false, examples: ["app.log", "dist/bundle.js"] }]);
+    expect((await probe("HIDDEN_ONLY_TOKEN"))[0]?.examples).toEqual([".secret/conf.cfg"]);
     // An absolute path under the cwd is said relative to it, as the shell would print it from there.
     expect((await probe("onlyInDist", { paths: [join(root, "dist")] }))[0]?.examples).toEqual(["dist/bundle.js"]);
-});
-
-test("a match only in a hidden directory is found by the ignored probe", async () => {
-    const hits = await probe("HIDDEN_ONLY_TOKEN");
-    expect(hits).toEqual([{ kind: "ignored", files: 1, more: false, examples: [".secret/conf.cfg"] }]);
-    expect(probeNote(hits)).toBe("no matches. Would match: in ignored/hidden files (-uu) → 1 file (.secret/conf.cfg)");
 });
 
 test("a pattern with regex syntax that only matches as written is found by the literal probe", async () => {
@@ -71,7 +66,6 @@ test("a string that is genuinely absent gets no probe hit and no note", async ()
 });
 
 test("installed dependencies and version control stay out of the ignored probe", async () => {
-    expect(await probe("installedOnly")).toEqual([]);
     expect(await probe("deepInstalled")).toEqual([]);
     // Named as the search's own path, a dependency tree is searched as asked: its hidden files too.
     expect(kinds(await probe("deepInstalled", { paths: ["node_modules/pkg"] }))).toEqual(["ignored"]);

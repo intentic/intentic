@@ -8,13 +8,10 @@ import { CONFIRM_BUTTON } from "./constants.js";
 import {
     asList,
     containerNames,
-    dockerOsType,
     installedApp,
     missingEnvNames,
     ownedBy,
     publishedPort,
-    titled,
-    webView2Version,
     type InstalledApp,
     type RunnerTask,
     type UninstallEntry,
@@ -69,7 +66,7 @@ export const userPath = async (): Promise<string> => {
     return result.stdout.trim();
 };
 
-/** WebView2 runtime's version, or undefined on a machine with none (Windows Server's usual state). */
+/** WebView2 runtime's version, or undefined on a machine with none (Windows Server's usual state; the installer fetches it). */
 export const webView2 = async (): Promise<string | undefined> => {
     const result = await powershell(
         `$ErrorActionPreference='SilentlyContinue'
@@ -80,7 +77,7 @@ export const webView2 = async (): Promise<string | undefined> => {
            Select-Object pv |
            ConvertTo-Json -Compress`,
     );
-    return webView2Version(asList<{ pv?: string }>(result.stdout));
+    return asList<{ pv?: string }>(result.stdout).find((entry) => (entry.pv ?? ``) !== ``)?.pv;
 };
 
 // Whether this process can see a desktop at all: a runner installed as a Windows service runs in session 0, with no
@@ -118,10 +115,14 @@ const ENGINE_VARS = [`DOCKER_HOST`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH`, `DO
 export const dockerDesktopReachable = async (): Promise<boolean> =>
     (await run(`docker`, [`info`, `--format`, `{{.OSType}}`], { env: Object.fromEntries(ENGINE_VARS.map((name) => [name, undefined])) })).code === 0;
 
-/** linux or windows, which kind of container this daemon can run. */
+/**
+ * linux or windows, which kind of container this daemon can run. Docker answering isn't enough: Windows-container mode
+ * exits 0 too, then fails the sandbox's Linux image pull with an unrelated error. It's Windows CI's default Docker mode,
+ * so every runner hits it before any user does.
+ */
 export const dockerContainerOs = async (): Promise<string | undefined> => {
     const result = await run(`docker`, [`info`, `--format`, `{{.OSType}}`]);
-    return result.code === 0 ? dockerOsType(result.stdout) : undefined;
+    return result.code === 0 ? result.stdout.trim().toLowerCase() || undefined : undefined;
 };
 
 export const dockerInspectRunning = async (container: string): Promise<boolean> => {
@@ -175,12 +176,12 @@ export const appWindows = async (executable: string): Promise<WindowInfo[]> => {
     return ownedBy(open, await appProcesses(executable));
 };
 
+// Matched on the distinctive half of the title, so a wording change doesn't turn into a failed build.
+const appWindowShowing = async (executable: string, fragment: string): Promise<WindowInfo | undefined> =>
+    (await appWindows(executable)).find((window) => window.title.includes(fragment));
+
 /** Whether one of the app's own windows is showing the named screen. */
-export const appWindowTitled = async (executable: string, fragment: string): Promise<boolean> =>
-    titled(
-        (await appWindows(executable)).map((window) => window.title),
-        fragment,
-    );
+export const appWindowTitled = async (executable: string, fragment: string): Promise<boolean> => (await appWindowShowing(executable, fragment)) !== undefined;
 
 const ANSWER_CLICKS = 3;
 const ANSWER_SETTLE_MS = 3_000;
@@ -197,7 +198,7 @@ export interface ConfirmOps {
 }
 
 const desktopOps = (executable: string, titleFragment: string): ConfirmOps => ({
-    showing: async () => (await appWindows(executable)).find((window) => window.title.includes(titleFragment)),
+    showing: () => appWindowShowing(executable, titleFragment),
     click: clickSetupButton,
     sleep: async (ms) => await new Promise<void>((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),

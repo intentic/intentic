@@ -4,7 +4,7 @@
 // - the failure count is the only input to the exit code
 import { errorMessage } from "@intentic/base/errors";
 
-export interface HarnessOptions {
+interface HarnessOptions {
     /** Where the transcript goes; defaults to stdout/stderr. */
     readonly write?: (line: string) => void;
     readonly writeError?: (line: string) => void;
@@ -21,10 +21,8 @@ export interface Harness {
     section: (description: string) => void;
     /** Verbatim diagnostic output (a log tail, a command's stderr), indented under the last line. */
     detail: (text: string) => void;
-/** Polls `predicate` until it answers true or the deadline passes, then records one assertion either way. */
+    /** Polls `predicate` until it answers true or the deadline passes, then records one assertion either way. */
     untilTrue: (seconds: number, description: string, predicate: () => boolean | Promise<boolean>) => Promise<boolean>;
-    /** How many assertions have failed so far. */
-    readonly failures: () => number;
     /** Prints the verdict and returns the process exit code. */
     report: (what: string) => number;
 }
@@ -77,7 +75,6 @@ export const createHarness = (options: HarnessOptions = {}): Harness => {
                 await sleep(POLL_INTERVAL_MS);
             }
         },
-        failures: () => failures,
         report: (what) => {
             if (failures > 0) {
                 writeError(`\n==> ${what}: ${failures} failed assertion(s)`);

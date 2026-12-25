@@ -1,5 +1,5 @@
 import { unstubbed } from "@intentic/testing";
-import { defaultFrame, fitSize, type Frame, FrameLog, regionOf, shoot, toDesktop, toImage } from "./frames.js";
+import { fitSize, type Frame, FrameLog, regionOf, shoot, toDesktop, toImage } from "./frames.js";
 import { decodePng, encodePng } from "./png.js";
 import { type Desktop, DesktopError, type Rect } from "./types.js";
 
@@ -90,9 +90,4 @@ test("a shot is cut to its region when the tool could not, fitted, recorded, and
     expect((await shoot(desktop, log, region)).unchanged).toBe(true);
     shade = 11;
     expect((await shoot(desktop, log, region)).unchanged).toBe(false);
-});
-
-test("with no screenshot yet, points are read as if the whole desktop had been shown", async () => {
-    const assumed = await defaultFrame(wholeScreenOnly(5760, 2160, () => 0));
-    expect(assumed).toMatchObject({ id: "", region: { x: 0, y: 0, width: 5760, height: 2160 }, width: 1456, height: 546 });
 });

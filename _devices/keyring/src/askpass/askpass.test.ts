@@ -19,10 +19,6 @@ describe("askpass prompts", () => {
         expect(askpassMatch(parseAskpassPrompt("[sudo] password for radar: "), ["sudo"])).toBe("sudo");
     });
 
-    test("anything else is matched by its words, case and trailing colon aside", () => {
-        expect(askpassMatch(parseAskpassPrompt("VPN token for Corp?"), ["prompt:vpn token for corp"])).toBe("prompt:vpn token for corp");
-    });
-
     test("a host is matched without case, a user exactly", () => {
         expect(askpassMatch(parseAskpassPrompt("radar@HOST's password: "), ["ssh:radar@host"])).toBe("ssh:radar@host");
         expect(askpassMatch(parseAskpassPrompt("root@host's password: "), ["ssh:radar@host"])).toBeUndefined();

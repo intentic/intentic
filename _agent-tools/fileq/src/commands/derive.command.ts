@@ -11,7 +11,7 @@ interface DeriveFlags {
     readonly ocrPages?: number;
 }
 
-export const outcomeLine = (outcome: Outcome): string => {
+const outcomeLine = (outcome: Outcome): string => {
     switch (outcome.kind) {
         case "derived":
             return `derived ${outcome.relPath} -> ${outcome.sidecarPath} (${outcome.tokens} tokens)`;

@@ -5,7 +5,7 @@ import { megabytes } from "@intentic/browser/files";
 import { array, literal, looseObject, record, string, unknown } from "zod";
 import { ownWindow } from "../agent-window.js";
 import type { handleMcpMessage } from "../mcp.js";
-import { type SandboxKey, store } from "../store.js";
+import { locked, type SandboxKey, store } from "../store.js";
 import { saveMediaFromTab } from "./media.js";
 
 // A file the agent's own click downloads (a site's Download button), copied into the sandbox instead of being left in
@@ -64,19 +64,22 @@ const NotesSchema = record(string(), array(string())).catch({});
 
 const keptNotes = async (): Promise<Record<string, string[]>> => NotesSchema.parse((await chrome.storage.session.get([NOTES_KEY]))[NOTES_KEY]);
 
-const addNote = async (from: SandboxKey, note: string): Promise<void> => {
-    const notes = await keptNotes();
-    await chrome.storage.session.set({ [NOTES_KEY]: { ...notes, [from]: [...(notes[from] ?? []), note].slice(-10) } });
-};
+// Under the store's queue: two copies ending together would each write over the other's note.
+const addNote = async (from: SandboxKey, note: string): Promise<void> =>
+    await locked(async () => {
+        const notes = await keptNotes();
+        await chrome.storage.session.set({ [NOTES_KEY]: { ...notes, [from]: [...(notes[from] ?? []), note].slice(-10) } });
+    });
 
-const takeNotes = async (from: SandboxKey): Promise<string[]> => {
-    const { [from]: mine, ...rest } = await keptNotes();
-    if (mine === undefined) {
-        return [];
-    }
-    await chrome.storage.session.set({ [NOTES_KEY]: rest });
-    return mine;
-};
+const takeNotes = async (from: SandboxKey): Promise<string[]> =>
+    await locked(async () => {
+        const { [from]: mine, ...rest } = await keptNotes();
+        if (mine === undefined) {
+            return [];
+        }
+        await chrome.storage.session.set({ [NOTES_KEY]: rest });
+        return mine;
+    });
 
 // The tab in this sandbox's own agent window on the site a download came from.
 const agentTabOn = async (from: SandboxKey, origin: string): Promise<number | undefined> => {

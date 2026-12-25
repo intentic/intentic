@@ -1,11 +1,12 @@
 import { createServer, type Server } from "node:http";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { addAppsToMonorepo, scaffoldMonorepo, templateArchiveUrl } from "./inject-template.js";
+import { addAppsToMonorepo, injectApps, scaffoldMonorepo, templateArchiveUrl } from "./inject-template.js";
+import { readTemplateManifest } from "./template-manifest.js";
 
 const exec = promisify(execFile);
 
@@ -23,6 +24,7 @@ const templateFiles: Readonly<Record<string, string>> = {
                 instance: ["_apps/landing"],
                 previews: [{ package: "landing", dev: "pnpm --filter {pkg} dev", port: 3000 }],
             },
+            api: { label: "API", description: "An API", instance: ["_apps/api", "_libs/api-contract"], previews: [] },
         },
     }),
     "package.json": '{ "name": "template-root" }',
@@ -30,6 +32,8 @@ const templateFiles: Readonly<Record<string, string>> = {
     "turbo.json": "{}",
     "_libs/ui/package.json": '{ "name": "@app_/ui" }',
     "_apps/landing/package.json": '{ "name": "@app_/landing" }',
+    "_apps/api/package.json": '{ "name": "@app_/api" }',
+    "_libs/api-contract/package.json": '{ "name": "@app_/api-contract" }',
 };
 
 // Writes a template checkout to disk and the source archive github.com would serve for it.
@@ -125,6 +129,20 @@ describe("template source fetch", () => {
         expect(lines.some((line) => line.includes("Adding landing"))).toBe(true);
         expect(existsSync(join(repoDir, "_apps/landing"))).toBe(true);
         expect(hits.some((url) => url.includes("git-upload-pack"))).toBe(false);
+    });
+
+    test("two instances of one template stand side by side, each named and marked for itself, sharing its libraries once", async () => {
+        const repoDir = join(root, "multi");
+        const sourceDir = join(root, "template");
+        const manifest = readTemplateManifest(sourceDir);
+        const packageOf = async (path: string): Promise<unknown> => JSON.parse(await readFile(join(repoDir, path, "package.json"), "utf8"));
+        await injectApps({ repoDir, sourceDir, manifest, apps: [{ template: "api", name: "api" }] });
+        await writeFile(join(repoDir, "_libs/api-contract/package.json"), '{ "name": "@app_/api-contract", "mine": true }');
+        await injectApps({ repoDir, sourceDir, manifest, apps: [{ template: "api", name: "admin-api" }] });
+        expect(await packageOf("_apps/api")).toEqual({ name: "@app_/api", intentic: { template: "api" } });
+        expect(await packageOf("_apps/admin-api")).toEqual({ name: "@app_/admin-api", intentic: { template: "api" } });
+        expect(await packageOf("_libs/api-contract")).toEqual({ name: "@app_/api-contract", mine: true });
+        await expect(injectApps({ repoDir, sourceDir, manifest, apps: [{ template: "nope", name: "nope" }] })).rejects.toThrow(/unknown app/);
     });
 
     test("a local checkout still scaffolds, over git", async () => {

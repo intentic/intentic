@@ -1,6 +1,6 @@
 import { createHash, type KeyObject, sign } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { pollUntil } from "../async.js";
+import { pollUntil, retry } from "../async.js";
 import { parseJsonOr } from "../json.js";
 import { resolveTxtAuthoritatively, type TxtLookup } from "./authoritative-dns.js";
 import { base64Url, buildCsr } from "./csr.js";
@@ -26,6 +26,9 @@ export const PROVIDER_SETTLE_MS = 30_000;
 // Retries for a request that never reached the CA; a slow connection is reliably followed by a fast one.
 const TRANSPORT_ATTEMPTS = 3;
 const TRANSPORT_RETRY_MS = 2_000;
+
+// Sends of one request before a CA that calls every nonce stale is believed.
+const NONCE_ATTEMPTS = 5;
 
 // Production directory; staging has the same shape but untrusted certs, for testing against real rate limits.
 export const LETS_ENCRYPT_DIRECTORY = "https://acme-v02.api.letsencrypt.org/directory";
@@ -97,20 +100,8 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
     const transport = options.fetchImpl ?? fetch;
     // Retries only a connection that never happened (a rejected fetch); an HTTP error status is the CA answering and
     // must pass through untouched, not be retried into a rate limit.
-    const doFetch = async (input: string, init?: RequestInit): Promise<Response> => {
-        for (let attempt = 1; ; attempt += 1) {
-            try {
-                // retries are sequential by definition
-                return await transport(input, init);
-            } catch (error) {
-                if (attempt >= TRANSPORT_ATTEMPTS) {
-                    throw error;
-                }
-                // ditto
-                await wait(TRANSPORT_RETRY_MS);
-            }
-        }
-    };
+    const doFetch = (input: string, init?: RequestInit): Promise<Response> =>
+        retry(() => transport(input, init), { attempts: TRANSPORT_ATTEMPTS, delayMs: () => TRANSPORT_RETRY_MS, wait });
     const { crv, kty, x, y } = options.accountKey.export({ format: "jwk" });
     if (kty !== "EC" || crv !== "P-256" || x === undefined || y === undefined) {
         throw new Error("the ACME account key must be a P-256 key");
@@ -132,7 +123,7 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
 
     // Flattened JWS with the URL bound into the protected header, and either `jwk` (no account yet) or `kid`, never
     // both. `payload: undefined` is POST-as-GET (an empty body); `{}` is a real answer, e.g. to a challenge.
-    const signedPost = async (url: string, payload: unknown): Promise<Response> => {
+    const signedPost = async (url: string, payload: unknown, attempt = 1): Promise<Response> => {
         const encode = (text: string): string => Buffer.from(text, "utf8").toString("base64url");
         const header = encode(JSON.stringify({ alg: "ES256", nonce, url, ...(kid === undefined ? { jwk: publicJwk } : { kid }) }));
         const body = payload === undefined ? "" : encode(JSON.stringify(payload));
@@ -144,9 +135,10 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
             body: JSON.stringify(jws),
         });
         nonce = response.headers.get("replay-nonce") ?? nonce;
-        // A stale nonce is the one failure the CA expects a client to simply retry with the fresh nonce returned.
-        if (response.status === 400 && (await isBadNonce(response.clone()))) {
-            return signedPost(url, payload);
+        // A stale nonce is the one failure the CA expects a client to simply retry with the fresh nonce returned; a CA
+        // (or a proxy in front of it) that keeps refusing gets its refusal reported instead of an endless exchange.
+        if (response.status === 400 && attempt < NONCE_ATTEMPTS && (await isBadNonce(response.clone()))) {
+            return signedPost(url, payload, attempt + 1);
         }
         return response;
     };
@@ -179,7 +171,6 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
     const published: string[] = [];
     try {
         for (const authzUrl of authorizations) {
-            // Authorizations are published and validated in order.
             const authz = await jsonOf(await signedPost(authzUrl, undefined));
             const identifier = (authz["identifier"] as { value?: string } | undefined)?.value ?? "";
             const challenges = Array.isArray(authz["challenges"]) ? (authz["challenges"] as Record<string, unknown>[]) : [];
@@ -191,18 +182,14 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
             const keyAuthorization = `${dns01["token"]}.${thumbprint}`;
             const recordName = `_acme-challenge.${identifier}`;
             const digest = base64Url(new Uint8Array(createHash("sha256").update(keyAuthorization).digest()));
-            // ditto
             await options.publishChallenge(recordName, digest);
             published.push(recordName);
-            // ditto
             await awaitPublication(recordName, digest, { ...options, resolveTxt, wait, now });
             // `{}`, not POST-as-GET, means "ready to be checked" on a challenge.
-            // ditto
             const accepted = await signedPost(dns01["url"], {});
             if (!accepted.ok) {
                 throw new Error(`the CA refused the dns-01 challenge for ${identifier}: ${await problemOf(accepted)}`);
             }
-            // ditto
             await awaitOrThrow(
                 async () => {
                     const state = await jsonOf(await signedPost(authzUrl, undefined));
@@ -221,8 +208,8 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
             throw new Error(`ACME finalize failed: ${await problemOf(finalized)}`);
         }
         // Issuance is asynchronous: the order stays `processing` until the certificate URL appears.
-        let certificateUrl =
-            typeof (await jsonOf(finalized.clone()))["certificate"] === "string" ? String((await jsonOf(finalized))["certificate"]) : undefined;
+        const certificateOf = (state: Record<string, unknown>): string | undefined => (typeof state["certificate"] === "string" ? state["certificate"] : undefined);
+        let certificateUrl = certificateOf(await jsonOf(finalized));
         if (certificateUrl === undefined) {
             await awaitOrThrow(
                 async () => {
@@ -230,7 +217,7 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
                     if (state["status"] === "invalid") {
                         throw new Error("the CA marked the order invalid after finalize");
                     }
-                    certificateUrl = typeof state["certificate"] === "string" ? state["certificate"] : undefined;
+                    certificateUrl = certificateOf(state);
                     return certificateUrl !== undefined;
                 },
                 { wait, now, what: "certificate issuance", timeoutMs: VALIDATION_TIMEOUT_MS, intervalMs: POLL_INTERVAL_MS },

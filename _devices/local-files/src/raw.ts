@@ -100,7 +100,8 @@ export const rawFor = (grant: Grant, { office, folder, resolve, cap = MAX_WRITE_
             if (refused !== undefined) {
                 return json({ error: REFUSAL_STATUS[refused].error }, REFUSAL_STATUS[refused].status);
             }
-            const mtime = Number(url.searchParams.get(`mtime`));
+            // A drop names its file's own time; an editor's save names none and keeps the time it was made at.
+            const mtime = Number(url.searchParams.get(`mtime`) ?? Number.NaN);
             // Looked at right before, and set on the entry itself: a link put where the file was since it landed is
             // neither followed nor given the time.
             if (Number.isFinite(mtime) && (await entryOf(target.abs))?.isFile() === true) {

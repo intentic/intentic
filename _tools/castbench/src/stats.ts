@@ -15,7 +15,7 @@ const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 // Nearest rank: the smallest sample with at least `p` of the samples at or below it. Never interpolated, so a p99 is a
 // latency some frame really had; undefined for no samples.
-export const quantile = (sorted: readonly number[], p: number): number | undefined => {
+const quantile = (sorted: readonly number[], p: number): number | undefined => {
     if (sorted.length === 0) {
         return undefined;
     }
@@ -72,33 +72,31 @@ export const summarizeRate = (counts: readonly number[]): RateSummary => {
 
 // A stall: the picture standing still for longer than this while the page kept drawing. Six frames of a 60 Hz page,
 // long enough that no capture rate a pipeline picks explains it, short enough that a person sees the hitch.
-export const STALL_MS = 100;
+const STALL_MS = 100;
 
-export interface Gaps {
+interface Gaps {
     readonly stalls: number;
     readonly maxGapMs: number | null;
 }
 
 // The gaps between successive new pictures, `times` in the order they arrived, counted from `from` (the window's start,
 // so a picture that never comes at all is a stall too) to `to`.
-export const gapsOf = (times: readonly number[], from: number, to: number, stallMs = STALL_MS): Gaps => {
+export const gapsOf = (times: readonly number[], from: number, to: number): Gaps => {
     const points = [from, ...times.filter((time) => time >= from && time <= to), to];
     let stalls = 0;
     let maxGap = 0;
     for (let index = 1; index < points.length; index++) {
         const gap = points[index]! - points[index - 1]!;
         maxGap = Math.max(maxGap, gap);
-        if (gap > stallMs) {
+        if (gap > STALL_MS) {
             stalls += 1;
         }
     }
     return { stalls, maxGapMs: to > from ? round1(maxGap) : null };
 };
 
-// CPU cores a process used between two readings of its clock ticks (utime + stime from /proc), over `seconds` of wall
-// time, at `ticksPerSecond` (USER_HZ, 100 on Linux).
-export const coresOf = (ticksBefore: number, ticksAfter: number, seconds: number, ticksPerSecond = 100): number =>
-    seconds > 0 ? round2((ticksAfter - ticksBefore) / ticksPerSecond / seconds) : 0;
+// CPU cores used: clock ticks (utime + stime from /proc, USER_HZ, 100 a second on Linux) over `seconds` of wall time.
+export const coresOf = (ticks: number, seconds: number): number => (seconds > 0 ? round2(ticks / 100 / seconds) : 0);
 
 // Mbit/s from bytes over milliseconds.
 export const mbpsOf = (bytes: number, ms: number): number => (ms > 0 ? round2((bytes * 8) / (ms / 1000) / 1e6) : 0);

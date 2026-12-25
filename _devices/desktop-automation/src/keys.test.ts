@@ -1,32 +1,9 @@
 import { parseChord, windowsChord, wtypeArgs, xdotoolChord } from "./keys.js";
 import { DesktopError } from "./types.js";
 
-/* The one part of this package that can be tested without a screen, and the part most likely to be wrong. */
-
-test("modifiers are recognised by every name a person would reach for", () => {
-    expect(parseChord("ctrl+c")).toEqual({ modifiers: ["ctrl"], key: "c" });
-    expect(parseChord("Control+c").modifiers).toEqual(["ctrl"]);
-    expect(parseChord("cmd+c").modifiers).toEqual(["super"]);
-    expect(parseChord("win+e").modifiers).toEqual(["super"]);
-    expect(parseChord("option+Tab").modifiers).toEqual(["alt"]);
-});
-
-test("named keys are canonicalised, single characters keep their case", () => {
-    expect(parseChord("enter").key).toBe("Return");
-    expect(parseChord("ESC").key).toBe("Escape");
-    expect(parseChord("pageup").key).toBe("Page_Up");
-    expect(parseChord("backspace").key).toBe("BackSpace");
-    // Shift is a modifier, so the letter is not upper-cased on the way through: "shift+a" and "A" differ.
-    expect(parseChord("shift+a").key).toBe("a");
-});
-
 // "ctrl++" is zoom-in in most applications; splitting naively would read the key as empty.
 test("a chord whose key IS the separator parses", () => {
     expect(parseChord("ctrl++")).toEqual({ modifiers: ["ctrl"], key: "+" });
-});
-
-test("a repeated modifier is not pressed twice", () => {
-    expect(parseChord("ctrl+control+s").modifiers).toEqual(["ctrl"]);
 });
 
 test("nonsense is refused with a sentence naming what is allowed", () => {

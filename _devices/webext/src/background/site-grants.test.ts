@@ -1,6 +1,6 @@
-import { handleMcpMessage } from "./mcp.js";
 import { choose, granted } from "./site-grants.js";
 import { CHOICE_HOLD_MS, store } from "./store.js";
+import { callTool, installAgentPage, SANDBOX } from "./tool-calls.testing.js";
 import { currentGrants } from "./tools/tab-access.js";
 
 // Allowing a site the agent asked for, as it happens in the person's browser: they pick Read or Read & act in the
@@ -9,48 +9,14 @@ import { currentGrants } from "./tools/tab-access.js";
 // list without it.
 
 const GITHUB = "https://github.com/*";
-const SANDBOX = "https://sandbox-1.example.dev";
 const OTHER = "https://sandbox-2.example.dev";
 
 // What Chrome holds right now; a test adds to it the way the dialog's Allow does.
 let held: string[] = [];
 
-const area = (storage: Map<string, unknown>) => ({
-    get: async (keys: string[]) => Object.fromEntries(keys.filter((key) => storage.has(key)).map((key) => [key, storage.get(key)])),
-    set: async (items: Record<string, unknown>) => {
-        for (const [key, value] of Object.entries(items)) {
-            storage.set(key, value);
-        }
-    },
-    remove: async (keys: string[]) => {
-        for (const key of keys) {
-            storage.delete(key);
-        }
-    },
-});
-
 const install = (origins: string[] = []): void => {
     held = origins;
-    const storage = new Map<string, unknown>();
-    const session = new Map<string, unknown>();
-    const fake = {
-        storage: {
-            local: area(storage),
-            session: area(session),
-        },
-        tabs: { query: async () => [] },
-        permissions: {
-            getAll: async () => ({ origins: held }),
-            contains: async (request: { origins?: string[] }) => (request.origins ?? []).every((origin) => held.includes(origin)),
-        },
-        action: {
-            setBadgeText: async () => undefined,
-            setBadgeBackgroundColor: async () => undefined,
-            setTitle: async () => undefined,
-            openPopup: async () => undefined,
-        },
-    };
-    Object.assign(globalThis, { chrome: fake, navigator: { userAgent: "Mozilla/5.0 Chrome/141.0.0.0 Windows" } });
+    installAgentPage({ tabs: () => [], held: () => held });
 };
 
 // Chrome's dialog answered Allow: the site is held, and `onAdded` names it.
@@ -108,12 +74,7 @@ test("a pick for one site is not spent by another's grant, and an old pick is no
 // Chrome holding a site is not the agent being allowed there: with Passwords on, Chrome holds every site.
 test("ask_access leaves a request for a site Chrome holds but the agent was never given", async () => {
     install([GITHUB]);
-    // SAFETY: a tools/call is answered with MCP's content list (mcp.ts `textResult`); a wrong shape fails the expect.
-    const answer = (await handleMcpMessage(
-        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask_access", arguments: { origin: "github.com", reason: "To read it." } } },
-        SANDBOX,
-    )) as { result: { content: { text: string }[] } };
-    expect(answer.result.content[0]?.text).toContain("Asked for github.com");
+    expect((await callTool("ask_access", { origin: "github.com", reason: "To read it." })).text).toContain("Asked for github.com");
     expect((await store.pending()).map((request) => request.origin)).toEqual([GITHUB]);
 });
 

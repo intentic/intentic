@@ -18,6 +18,7 @@ import {
     enablePasswordsInBrowser,
     followPasswordsGrant,
     handlePasswordContentMessage,
+    hostFromSender,
     passwordsCheck,
     passwordsStartup,
     passwordsUiStatus,
@@ -417,26 +418,13 @@ const handlePasswordChannel = async (message: Record<string, unknown>, sender: c
         return await store.neverSaveHosts();
     }
     if (type === "never") {
-        const host = hostFromPasswordSender(sender);
+        const host = hostFromSender(sender);
         if (host !== undefined) {
             await addNeverSaveHost(host);
         }
         return await handlePasswordContentMessage({ type: "never" }, sender);
     }
     return await handlePasswordContentMessage(message as PasswordContentMessage, sender);
-};
-
-const hostFromPasswordSender = (sender: chrome.runtime.MessageSender): string | undefined => {
-    const url = sender.tab?.url ?? sender.url;
-    if (url === undefined) {
-        return undefined;
-    }
-    try {
-        return new URL(url).hostname;
-    } catch {
-        // allow(silent-catch): an address that does not parse has no site to save or fill for, which is the answer
-        return undefined;
-    }
 };
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {

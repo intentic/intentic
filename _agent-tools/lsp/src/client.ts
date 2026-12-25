@@ -24,19 +24,14 @@ export interface DiagnoseOptions {
     readonly env?: RunEnv;
 }
 
-interface PooledAsk {
-    files: Set<string>;
-    env: RunEnv | undefined;
-    settle: Promise<DiagReport>;
-    resolve: (report: DiagReport) => void;
+interface QueuedAsk {
+    readonly files: Set<string>;
+    readonly env: RunEnv | undefined;
+    readonly answer: PromiseWithResolvers<DiagReport>;
 }
 
-interface Flight {
-    running: Promise<unknown>;
-    queued: PooledAsk | undefined;
-}
-
-const flights = new Map<string, Flight>();
+// The projects being checked right now, each with the ask that runs when its check ends, if one came meanwhile.
+const flights = new Map<string, QueuedAsk | undefined>();
 
 // Placement objects are per-turn; two placements are two namespaces even with the same tsconfig path.
 const placementIds = new WeakMap<CheckPlacement, number>();
@@ -62,16 +57,18 @@ const runPooled = async (
     limits: RunLimits | undefined,
     env: RunEnv | undefined,
 ): Promise<DiagReport> => {
-    const report = await checkProject(tsconfig, files, placement, limits, env);
-    const flight = flights.get(key);
-    const queued = flight?.queued;
-    if (queued === undefined) {
-        flights.delete(key);
-    } else {
-        flight!.queued = undefined;
-        flight!.running = runPooled(tsconfig, key, placement, [...queued.files], limits, queued.env).then(queued.resolve);
+    flights.set(key, undefined);
+    try {
+        return await checkProject(tsconfig, files, placement, limits, env);
+    } finally {
+        // Whatever became of this run: a project left marked in flight would answer no later ask.
+        const queued = flights.get(key);
+        if (queued === undefined) {
+            flights.delete(key);
+        } else {
+            queued.answer.resolve(runPooled(tsconfig, key, placement, [...queued.files], limits, queued.env));
+        }
     }
-    return report;
 };
 
 const checkCoalesced = (
@@ -82,24 +79,18 @@ const checkCoalesced = (
     env: RunEnv | undefined,
 ): Promise<DiagReport> => {
     const key = flightKey(tsconfig, placement);
-    const flight = flights.get(key);
-    if (flight === undefined) {
-        const running = runPooled(tsconfig, key, placement, files, limits, env);
-        flights.set(key, { running, queued: undefined });
-        return running;
+    if (!flights.has(key)) {
+        return runPooled(tsconfig, key, placement, files, limits, env);
     }
-    if (flight.queued === undefined) {
-        let deliver!: (report: DiagReport) => void;
-        const settle = new Promise<DiagReport>((accept) => {
-            deliver = accept;
-        });
-        flight.queued = { files: new Set(files), env, settle, resolve: deliver };
-    } else {
-        for (const file of files) {
-            flight.queued.files.add(file);
-        }
+    let queued = flights.get(key);
+    if (queued === undefined) {
+        queued = { files: new Set(), env, answer: Promise.withResolvers() };
+        flights.set(key, queued);
     }
-    return flight.queued.settle;
+    for (const file of files) {
+        queued.files.add(file);
+    }
+    return queued.answer.promise;
 };
 
 // A pooled run answers for the union of files asked; slice each asker's report to its own files.

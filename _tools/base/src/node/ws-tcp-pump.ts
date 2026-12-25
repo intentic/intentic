@@ -57,8 +57,6 @@ export interface PumpOptions {
     readonly queued?: readonly Buffer[];
     // A WebSocket that cannot pause has more than UNPAUSABLE_CEILING waiting for TCP: the caller closes the stream.
     readonly onOverflow: () => void;
-    // Overrides UNPAUSABLE_CEILING; a test's knob.
-    readonly ceiling?: number;
 }
 
 export interface Pump {
@@ -116,7 +114,7 @@ export const pumpTcpWebSocket = (tcp: PumpTcp, ws: PumpWebSocket, options: PumpO
                     wsPaused = true;
                     ws.pause();
                 }
-            } else if (tcp.writableLength > (options.ceiling ?? UNPAUSABLE_CEILING)) {
+            } else if (tcp.writableLength > UNPAUSABLE_CEILING) {
                 options.onOverflow();
             }
             return true;

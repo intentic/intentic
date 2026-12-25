@@ -15,7 +15,8 @@ import {
 import { type ListedModel, modelInfos, type ModelRemovalRefusal, removeListed } from "./held-models.js";
 import { createModelStore, type ModelState, type ModelStore } from "./model-store.js";
 import type { EmbedderSpec } from "./speaker-embedding.js";
-import { createSpeechProcess, shortNow, type SpeechProcess, type VadStream } from "./speech-engine.js";
+import { shortNow } from "./model-process.js";
+import { createSpeechProcess, type SpeechProcess, type VadStream } from "./speech-engine.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
 import { BAKED_SPEECH_MODELS_DIR, modelBytes, type PinnedModel, SPEAKER_MODEL, SPEECH_MODELS, VAD_MODEL } from "./speech-models.js";
 import type { VadSpec } from "./speech-vad.js";

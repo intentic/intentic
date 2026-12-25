@@ -31,12 +31,12 @@ export const parseLink = (name: string): Link => {
 };
 
 // How long the bottleneck takes to put `bytes` on the wire at `mbps`, in ms. Mbit/s is 1000 bits per ms.
-export const serializeMs = (bytes: number, mbps: number | null): number => (mbps === null ? 0 : (bytes * 8) / (mbps * 1000));
+const serializeMs = (bytes: number, mbps: number | null): number => (mbps === null ? 0 : (bytes * 8) / (mbps * 1000));
 
 // How many bytes `ms` of the link's rate is: the size of a queue given in time.
 export const bytesInMs = (ms: number, mbps: number | null): number => (mbps === null ? Infinity : (ms * mbps * 1000) / 8);
 
-export interface Bottleneck {
+interface Bottleneck {
     // When `bytes` handed to the link at `now` (ms, monotonic) arrive at the far end: queued behind what the link still
     // holds, serialized at the rate, then delayed by the one-way delay.
     readonly arrival: (bytes: number, now: number) => number;
@@ -57,7 +57,7 @@ export const bottleneck = (mbps: number | null, delayMs: number): Bottleneck => 
             freeAt = Math.max(freeAt, now) + serializeMs(bytes, mbps);
             return freeAt + delayMs;
         },
-        backlogBytes: (now) => (mbps === null ? 0 : (backlogMs(now) * mbps * 1000) / 8),
+        backlogBytes: (now) => (mbps === null ? 0 : bytesInMs(backlogMs(now), mbps)),
         msUntilBacklog: (bytes, now) => (mbps === null ? 0 : Math.max(0, backlogMs(now) - serializeMs(bytes, mbps))),
     };
 };

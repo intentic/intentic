@@ -5,14 +5,13 @@ import { gitCredentialAnswer, parseGitCredential, runGitCredential } from "../gi
 import { encodeNativeMessage, NativeFrames, NativeMessageTooLarge } from "../native-host/framing.js";
 import { type Ask, answerNative } from "../native-host/native-host.js";
 import { checkPhoneFill, presenceFingerprint } from "./phone.js";
-import { fakeSandbox, type Harness, keyringHarness, TEST_PASSPHRASE } from "../testing.js";
+import { fakeSandbox, type Harness, setUpHarness } from "../testing.js";
 
 // The ways a password reaches the vault from outside the app, each against a real keyring core: the browser
 // extension's native-messaging host, git's credential helper, and the paired phone's autofill.
 
 const setUp = async (): Promise<Harness> => {
-    const h = keyringHarness([]);
-    await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
+    const h = await setUpHarness();
     await h.keyring.handle({ op: "set-settings", patch: { remember: { browser: true, terminal: true, phone: true } } });
     h.person.asked.length = 0;
     return h;

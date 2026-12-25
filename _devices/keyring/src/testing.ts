@@ -1,6 +1,6 @@
 import { createCipheriv, generateKeyPairSync, hkdfSync, type KeyObject, randomBytes, sign as rsaSign } from "node:crypto";
 import type { KeyringGrant, KeyringGrantTarget, KeyringSandboxKeys } from "@intentic/sandbox-contract/schemas/keyring";
-import { grantNonce, type KeyringKeyPair, newSealKeyPair, newSignKeyPair, signGrant, pqPublicKey, signPqPublicKey } from "@intentic/sandbox-contract/keyring-seal";
+import { grantNonce, type KeyringKeyPair, type SealRecipient, newSealKeyPair, newSignKeyPair, signGrant, pqPublicKey, signPqPublicKey } from "@intentic/sandbox-contract/keyring-seal";
 import { noAudit, type AuditRecord } from "./audit.js";
 import { BackendReader } from "./backends.js";
 import { type ChoiceNotice, type Consent, type ConsentRequest, type HelloDriver, helloConsent, type ValueAnswer, type ValueNotice } from "./consent/consent.js";
@@ -258,6 +258,34 @@ export const keyringHarness = (sandboxes: readonly FakeSandbox[], runner?: Runne
         logged,
     };
     return harness;
+};
+
+export const stateOf = async (h: Harness) => {
+    const answer = await h.keyring.handle({ op: "state" });
+    if (!answer.ok || !("state" in answer)) {
+        throw new Error("no state");
+    }
+    return answer.state;
+};
+
+// The inbox key as a sender on this computer reads it from `state`: with its post-quantum half, so a box to it is hybrid.
+export const inboxKey = async (h: Harness): Promise<SealRecipient> => {
+    const { keys } = await stateOf(h);
+    if (keys === undefined) {
+        throw new Error("no inbox key");
+    }
+    return { key: keys.inbox, pq: keys.inboxPq };
+};
+
+// A keyring set up and unlocked, nobody asked yet.
+export const setUpHarness = async (sandboxes: readonly FakeSandbox[] = []): Promise<Harness> => {
+    const h = keyringHarness(sandboxes);
+    const answer = await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
+    if (!answer.ok) {
+        throw new Error(answer.refusal);
+    }
+    h.person.asked.length = 0;
+    return h;
 };
 
 export const passwordRules = (over: Partial<EntryRules> = {}): EntryRules => ({

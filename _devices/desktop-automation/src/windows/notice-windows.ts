@@ -152,7 +152,7 @@ namespace IntenticNotice {
 
 // The whole helper, with the hotkey (this package's key vocabulary, e.g. "Ctrl+Alt+Shift+P") spelled as
 // RegisterHotKey takes it.
-export const noticeScript = (hotkey: string): string => {
+const noticeScript = (hotkey: string): string => {
     const modifiers = parseChord(hotkey).modifiers.reduce((bits, modifier) => bits | MOD[modifier], 0);
     return [
         "$ErrorActionPreference = 'Stop'",

@@ -4117,18 +4117,12 @@ importers:
       '@intentic/constants':
         specifier: workspace:*
         version: link:../constants
-      '@intentic/localhost-https':
-        specifier: workspace:*
-        version: link:../localhost-https
       '@intentic/prisma':
         specifier: workspace:*
         version: link:../../_platform/prisma
       '@intentic/sandbox-contract':
         specifier: workspace:*
         version: link:../../_shared/sandbox-contract
-      '@intentic/testing':
-        specifier: workspace:*
-        version: link:../testing
       '@intentic/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig

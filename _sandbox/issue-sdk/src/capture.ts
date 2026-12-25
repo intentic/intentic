@@ -17,25 +17,25 @@ const isResourceError = (event: ErrorEvent): boolean => absent(event.error) && e
 
 // An unknown throw as a report; `catch` can receive anything (a string, a plain object, no stack), so whatever arrives
 // gets a readable message rather than grouping under "undefined".
-export const reportFrom = (value: unknown, kind: "crash" = "crash"): IssueReport => {
+export const reportFrom = (value: unknown): IssueReport => {
     if (value instanceof Error) {
         return {
-            kind,
+            kind: "crash",
             message: `${value.name}: ${value.message}`,
             ...(typeof value.stack === "string" ? { stack: value.stack } : {}),
         };
     }
     if (typeof value === "string") {
-        return { kind, message: value };
+        return { kind: "crash", message: value };
     }
     // `null`/`undefined` both stringify to the unhelpful "null"; named for what happened instead.
     if (absent(value)) {
-        return { kind, message: `Non-error thrown (${String(value)})` };
+        return { kind: "crash", message: `Non-error thrown (${String(value)})` };
     }
     try {
-        return { kind, message: JSON.stringify(value) ?? String(value) };
+        return { kind: "crash", message: JSON.stringify(value) ?? String(value) };
     } catch {
-        return { kind, message: `Non-error thrown (${typeof value})` };
+        return { kind: "crash", message: `Non-error thrown (${typeof value})` };
     }
 };
 

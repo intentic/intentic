@@ -97,10 +97,10 @@ export const STALL_PERCENT = 20;
 // Percent of full avg60 at which it does: lower than STALL_PERCENT, since a minute's average has smoothed the spikes.
 export const STALL_SUSTAINED_PERCENT = 10;
 // Percent of io `full` avg10, and of avg60, at which work nobody is waiting on waits for the disk (the `disk` clause).
-export const IO_STALL_PERCENT = 30;
-export const IO_STALL_SUSTAINED_PERCENT = 20;
+const IO_STALL_PERCENT = 30;
+const IO_STALL_SUSTAINED_PERCENT = 20;
 // The share of its swap limit past which swap counts as full, and the swapped pages count as used.
-export const SWAP_FULL_SHARE = 0.9;
+const SWAP_FULL_SHARE = 0.9;
 export const RESERVATION_MS = 90_000;
 // Where the daemon answers `GET /room`; never the daemon's own socket, which netd relays to the internet.
 export const ROOM_SOCKET = process.env.INTENTIC_ROOM_SOCKET ?? "/run/intentic/room.sock";
@@ -268,7 +268,7 @@ const readSync = (path) => {
     }
 };
 
-export const readReadingSync = () => readingFrom(readSync);
+const readReadingSync = () => readingFrom(readSync);
 
 const gib = (bytes) => `${(bytes / GIB).toFixed(1)} GiB`;
 
@@ -327,9 +327,10 @@ export const judge = (reading, { workload, attended, reservedBytes = 0, size, co
     if (freeBytes >= need) {
         return { verdict: "run", needBytes: need, freeBytes, reservedBytes };
     }
+    // Named, or a sandbox reading 3 GiB free would seem to refuse work that needs 2.
+    const held = reservedBytes > 0 ? `, and ${gib(reservedBytes)} held for work that just started` : "";
     // The machine, not the sandbox's own limit, is what ran out: saying "9 of 16 GiB used" would read as a wrong refusal.
     if (availableBytes !== undefined && availableBytes < limitBytes - counted) {
-        const held = reservedBytes > 0 ? `, and ${gib(reservedBytes)} held for work that just started` : "";
         return shortOf(`Sandbox memory is low: the machine it runs on has ${gib(availableBytes)} available${held}`);
     }
     // Resident and swapped are named apart once paging starts: the limit bounds resident pages only, so their sum can
@@ -339,8 +340,6 @@ export const judge = (reading, { workload, attended, reservedBytes = 0, size, co
         swapBytes > 0
             ? `${gib(usedBytes - swapBytes)} resident + ${gib(swapBytes)} swapped, against ${gib(limitBytes)}${swapFullOf(reading) ? ", with swap full" : ""}`
             : `${gib(usedBytes)} of ${gib(limitBytes)} used`;
-    // Named, or a sandbox reading 3 GiB free would seem to refuse work that needs 2.
-    const held = reservedBytes > 0 ? `, and ${gib(reservedBytes)} held for work that just started` : "";
     return shortOf(`Sandbox memory is low: ${used}${held}`, { limitBytes, residentBytes: usedBytes - swapBytes, swapBytes });
 };
 

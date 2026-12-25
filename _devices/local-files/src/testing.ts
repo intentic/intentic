@@ -3,11 +3,14 @@ import { join } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 import type { LocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import type { HostAgents } from "@intentic/host-agents";
+import { type Hello, HelloSchema, type SystemEvent, SystemEventSchema } from "@intentic/sandbox-contract/events/system-events";
 import { unstubbed } from "@intentic/testing";
+import { requires } from "@intentic/testing/requires";
 import type { RgRunner } from "@intentic/text-search";
 import { Archives } from "./archives/archives.js";
 import { DerivedTexts } from "./derived.js";
 import type { Grants } from "./grants.js";
+import { ripgrepWith, searchToolsIn } from "./ripgrep.js";
 import { createLocalFilesServer, type LocalFilesServer, type ServerDeps } from "./server.js";
 import type { Ask as AppAsk } from "./tree-verbs.js";
 import { Watches } from "./watch.js";
@@ -81,6 +84,41 @@ export const askerOf =
         return server.fetch(new Request(`http://127.0.0.1:${PORT}${path}`, { ...init, headers }), PORT);
     };
 
+// An event stream's frames as they arrive, heartbeats passed over; done with the caller's loop, the stream is let go.
+export async function* framesOf(response: Response): AsyncGenerator<SystemEvent> {
+    if (response.body === null) {
+        throw new Error(`the event stream answered without a body`);
+    }
+    let text = ``;
+    const decoder = new TextDecoder();
+    for await (const chunk of response.body) {
+        text += decoder.decode(chunk, { stream: true });
+        for (let end = text.indexOf(`\n\n`); end !== -1; end = text.indexOf(`\n\n`)) {
+            const data = /^data: (.*)$/m.exec(text.slice(0, end))?.[1];
+            text = text.slice(end + 2);
+            const frame = data === undefined ? undefined : SystemEventSchema.parse(JSON.parse(data));
+            if (frame !== undefined && frame.kind !== `heartbeat`) {
+                yield frame;
+            }
+        }
+    }
+}
+
+// The hello a window's event stream opens with.
+export const helloOf = async (ask: ReturnType<typeof askerOf>, token: string): Promise<Hello> => {
+    for await (const frame of framesOf(await ask(`/events`, { token }))) {
+        return HelloSchema.parse(frame);
+    }
+    throw new Error(`the event stream ended before its hello`);
+};
+
+// What searches a folder: the rg on this machine's PATH, and none, where the folder is read here. The two must answer alike.
+export const searchEngines = (): { readonly engine: string; readonly rg: RgRunner | undefined }[] => {
+    const tools = searchToolsIn(undefined);
+    const ripgrep = requires(tools.native !== undefined, `ripgrep (rg) on PATH`).runs ? [{ engine: `ripgrep`, rg: ripgrepWith(tools) }] : [];
+    return [...ripgrep, { engine: `read here`, rg: undefined }];
+};
+
 // A zip of `files`, stored unless `deflated`: every reader takes one, and it needs nothing but a checksum.
 export const zipOf = (files: Readonly<Record<string, string>>, { deflated = false }: { readonly deflated?: boolean } = {}): Uint8Array => {
     const locals: Buffer[] = [];
@@ -142,21 +180,4 @@ export const docxOf = (heading: string, paragraphs: readonly string[]): Uint8Arr
         ),
         "_rels/.rels": PACKAGE_RELS(`word/document.xml`),
         "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>${xml(heading)}</w:t></w:r></w:p>${paragraphs.map((text) => `<w:p><w:r><w:t xml:space="preserve">${xml(text)}</w:t></w:r></w:p>`).join(``)}</w:body></w:document>`,
-    });
-
-// A workbook of one sheet, every cell an inline string.
-export const xlsxOf = (sheet: string, rows: readonly (readonly string[])[]): Uint8Array =>
-    zipOf({
-        "[Content_Types].xml": CONTENT_TYPES(
-            `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
-        ),
-        "_rels/.rels": PACKAGE_RELS(`xl/workbook.xml`),
-        "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xml(sheet)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-        "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
-        "xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows
-            .map(
-                (cells, row) =>
-                    `<row r="${row + 1}">${cells.map((cell, column) => `<c r="${String.fromCodePoint(65 + column)}${row + 1}" t="inlineStr"><is><t>${xml(cell)}</t></is></c>`).join(``)}</row>`,
-            )
-            .join(``)}</sheetData></worksheet>`,
     });

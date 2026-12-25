@@ -106,7 +106,6 @@ export const ttsConfig = ({ kind, dir, threads }: SynthSpec): TtsConfig => ({
 const KEPT = 2;
 
 export interface Synthesizers {
-    readonly load: (spec: SynthSpec) => void;
     readonly say: (spec: SynthSpec, ask: SynthAsk) => Promise<Synthesized>;
 }
 
@@ -138,7 +137,6 @@ export const createSynthesizers = (): Synthesizers => {
     };
 
     return {
-        load: (spec) => void ttsFor(spec),
         say: async (spec, { text, sid, speed, lang }) => {
             const tts = ttsFor(spec);
             if (lang === undefined) {

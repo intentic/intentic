@@ -13,7 +13,7 @@ export interface RunResult {
     readonly stderr: string;
 }
 
-export interface RunOptions {
+interface RunOptions {
     readonly cwd?: string;
     /** Laid over this process's own environment; a key set to undefined is left out of the child's (node drops it). */
     readonly env?: Readonly<Record<string, string | undefined>>;
@@ -48,13 +48,10 @@ export const run = async (file: string, args: readonly string[], options: RunOpt
     }
 };
 
-/** Script text as PowerShell's -EncodedCommand wants it; pure, so the encoding is tested, not trusted. */
-export const encodeCommand = (script: string): string => Buffer.from(script, `utf16le`).toString(`base64`);
-
 export const powershell = async (script: string, options: RunOptions = {}): Promise<RunResult> =>
     await run(
         `powershell.exe`,
         // -NoProfile: a machine's profile isn't part of the product; -NonInteractive fails a hang loudly instead.
-        [`-NoProfile`, `-NonInteractive`, `-ExecutionPolicy`, `Bypass`, `-EncodedCommand`, encodeCommand(script)],
+        [`-NoProfile`, `-NonInteractive`, `-ExecutionPolicy`, `Bypass`, `-EncodedCommand`, Buffer.from(script, `utf16le`).toString(`base64`)],
         options,
     );

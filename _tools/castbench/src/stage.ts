@@ -47,7 +47,6 @@ const freeDisplay = (): number => {
     throw new Error(`no free X display between :${FIRST_DISPLAY} and :${LAST_DISPLAY}`);
 };
 
-
 const waitFor = async (what: string, ready: () => boolean, timeoutMs: number): Promise<void> => {
     const deadline = Date.now() + timeoutMs;
     while (!ready()) {

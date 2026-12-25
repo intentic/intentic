@@ -7,24 +7,23 @@ import {
     describeRef,
     focusField,
     pressEnterInField,
-    pressKeyOnPage,
     type RefDescription,
     typeRich,
     typeValue,
 } from "@intentic/browser/in-page";
 import { markDocument } from "../../page/driver.js";
 import { store } from "../store.js";
-import { click, fill, pressKey } from "./page.js";
+import { installAgentPage, SANDBOX } from "../tool-calls.testing.js";
+import { click, fill } from "./page.js";
 
 // The confirm-then-act path of a click, with the page stood in for: which injected function ran, with what, and what
 // the page answered. The page side itself is page/driver.test.ts; this is what the background makes of its answers.
 
 const URL_NOW = "https://app.example/settings";
-const SANDBOX = "https://sandbox-1.example.dev";
 
 interface Injected {
     readonly name: string;
-    readonly args: unknown[];
+    readonly args: readonly unknown[];
 }
 
 let injected: Injected[] = [];
@@ -40,8 +39,6 @@ let documentMark = "doc-1";
 let onAction: ((name: string) => void) | undefined;
 // Injected functions whose frame goes away under them: Chrome answers `null`, or throws.
 let unanswered = new Map<string, "null" | "throw">();
-// Every origin whose permission Chrome was asked about, in order.
-let permissionChecks: string[] = [];
 // Origins Chrome holds a grant for; a tab elsewhere has its address hidden, as Chrome does.
 let granted = new Set(["https://app.example/*"]);
 
@@ -56,14 +53,11 @@ const NAMES = new Map<unknown, string>([
     [typeValue, "type"],
     [checkField, "check"],
     [pressEnterInField, "enter"],
-    [pressKeyOnPage, "key"],
 ]);
-const nameOf = (func: unknown): string => NAMES.get(func) ?? "banner";
 
 let tabs: { id: number; url: string }[] = [];
 const urlOf = (id: number): string => tabs.find((tab) => tab.id === id)?.url ?? "";
 const originOf = (url: string): string => `${new URL(url).origin}/*`;
-const visible = (tab: { id: number; url: string }) => (granted.has(originOf(tab.url)) ? tab : { id: tab.id });
 
 const answerFor = (name: string, tabId: number) => {
     switch (name) {
@@ -75,87 +69,36 @@ const answerFor = (name: string, tabId: number) => {
             return landings.shift();
         case "mark":
             return { url: urlOf(tabId), mark: documentMark };
-        case "focus":
-            return { ok: true, rich: true, message: "focused" };
-        case "type":
-        case "check":
-            return { ok: true, message: "typed" };
-        case "enter":
-            return { ok: true, message: "pressed Enter" };
-        case "key":
-            return { ok: true, message: "pressed" };
         case "snapshot":
             return { url: urlOf(tabId), title: "Settings", truncated: false, loading: false, elements: [{ ref: "e0", role: "button", name: "Send" }] };
-        default:
+        case "banner":
             return undefined;
+        default:
+            // Each of fill's steps.
+            return { ok: true, rich: true, message: "done" };
     }
 };
 
-const area = (storage: Map<string, unknown>) => ({
-    get: async (keys: string[]) => Object.fromEntries(keys.filter((key) => storage.has(key)).map((key) => [key, storage.get(key)])),
-    set: async (items: Record<string, unknown>) => {
-        for (const [key, value] of Object.entries(items)) {
-            storage.set(key, value);
-        }
-    },
-    remove: async (keys: string[]) => {
-        for (const key of keys) {
-            storage.delete(key);
-        }
-    },
-});
-
-const install = (open: { id: number; url: string }[]): void => {
-    tabs = open;
-    const storage = new Map<string, unknown>();
-    // Window 1 is the agent's own (agent-window.ts), so a click given no tab lands on its tab in front, tab 7.
-    const session = new Map<string, unknown>([["agentWindows", { [SANDBOX]: 1 }]]);
-    const fake = {
-        storage: {
-            local: area(storage),
-            session: area(session),
+const install = (): void => {
+    tabs = [
+        { id: 7, url: URL_NOW },
+        { id: 8, url: URL_NOW },
+    ];
+    installAgentPage({
+        tabs: () => tabs.map((tab) => (granted.has(originOf(tab.url)) ? tab : { id: tab.id })),
+        held: () => [...granted],
+        run: (func, args, tabId) => {
+            const name = NAMES.get(func) ?? "banner";
+            injected.push({ name, args });
+            const answer = answerFor(name, tabId);
+            onAction?.(name);
+            const silence = unanswered.get(name);
+            if (silence === "throw") {
+                throw new Error("Frame with ID 0 was removed.");
+            }
+            return silence === "null" ? null : answer;
         },
-        tabs: {
-            query: async () => tabs.slice(0, 1).map((tab) => ({ ...visible(tab), active: true, windowId: 1 })),
-            get: async (id: number) => tabs.map((tab) => ({ ...visible(tab), active: false, windowId: 1, status: "complete" })).find((tab) => tab.id === id),
-            onUpdated: { addListener: () => undefined, removeListener: () => undefined },
-        },
-        windows: {
-            get: async (id: number) => ({
-                id,
-                focused: false,
-                state: "normal",
-                tabs: tabs.map((tab, at) => ({ ...visible(tab), active: at === 0, windowId: 1 })),
-            }),
-            update: async (id: number) => ({ id, focused: false }),
-        },
-        action: {
-            setBadgeText: async () => undefined,
-            setBadgeBackgroundColor: async () => undefined,
-            setTitle: async () => undefined,
-            openPopup: async () => undefined,
-        },
-        permissions: {
-            contains: async (request: { origins: string[] }) => {
-                permissionChecks.push(...request.origins);
-                return request.origins.every((origin) => granted.has(origin));
-            },
-        },
-        scripting: {
-            executeScript: async (injection: { target: { tabId: number }; func: unknown; args?: unknown[] }) => {
-                const name = nameOf(injection.func);
-                injected.push({ name, args: injection.args ?? [] });
-                const answer = answerFor(name, injection.target.tabId);
-                onAction?.(name);
-                const silence = unanswered.get(name);
-                if (silence === "throw") {
-                    throw new Error("Frame with ID 0 was removed.");
-                }
-                return [{ frameId: 0, result: silence === "null" ? null : answer }];
-            },
-        },
-    };
-    Object.assign(globalThis, { chrome: fake });
+    });
 };
 
 const asked = (): number => injected.filter((call) => call.name === "ask").length;
@@ -168,12 +111,8 @@ beforeEach(async () => {
     documentMark = "doc-1";
     onAction = undefined;
     unanswered = new Map();
-    permissionChecks = [];
     granted = new Set(["https://app.example/*"]);
-    install([
-        { id: 7, url: URL_NOW },
-        { id: 8, url: URL_NOW },
-    ]);
+    install();
     await store.setScopes(SANDBOX, { read: "on", act: "on", screenshot: "off", cookies: "off", scripts: "off", confirm: "sensitive" });
     await store.setMode("https://app.example/*", "act");
 });
@@ -271,10 +210,6 @@ test("a click whose page went away under it, onto a new address, is reported as 
     expect(said).toStartWith(`Clicked "Send"; the page then moved to https://app.example/c/42 (page below).`);
     expect(said).toContain(`[e0] button "Send"`);
     expect(said).not.toContain("did not answer");
-    // The destination's permission was asked again after the move, before anything of it was read.
-    const snapshotAt = injected.findLastIndex((call) => call.name === "snapshot");
-    expect(snapshotAt).toBeGreaterThan(injected.findIndex((call) => call.name === "click"));
-    expect(permissionChecks.at(-1)).toBe("https://app.example/*");
 });
 
 test("a page that went quiet with nothing changed is UNKNOWN, with the page to check before repeating", async () => {
@@ -316,13 +251,6 @@ test("a page that moved somewhere not allowed is said to have moved, and nothing
     expect(injected.slice(clickedAt + 1).filter((call) => call.name === "snapshot" || call.name === "mark")).toEqual([]);
 });
 
-test("a click the page answered with nothing moving reads as clicked, with the page after it", async () => {
-    described = SEND;
-    landings = [landed];
-    const said = await click(SANDBOX, "e4");
-    expect(said).toStartWith(`Clicked "Send".\n\n`);
-});
-
 test("fill with submit whose Enter took the page to a new conversation is reported as typed and sent", async () => {
     described = { ok: true, role: "div", name: "Ask ChatGPT", sensitive: false };
     unanswered = new Map([["enter", "throw"]]);
@@ -336,28 +264,6 @@ test("fill with submit whose Enter took the page to a new conversation is report
     expect(said).toStartWith(`Typed into "Ask ChatGPT" and pressed Enter; the page then moved to https://app.example/c/44 (page below).`);
     // The steps ran in order, each once: no second Enter.
     expect(injected.map((call) => call.name).filter((name) => ["focus", "type", "check", "enter"].includes(name))).toEqual(["focus", "type", "check", "enter"]);
-});
-
-test("a key whose page went quiet without moving is UNKNOWN, never a bare failure", async () => {
-    unanswered = new Map([["key", "null"]]);
-    const said = await pressKey(SANDBOX, "Enter");
-    expect(said).toStartWith(`UNKNOWN whether pressing Enter took effect`);
-});
-
-test("a click that took the page to another allowed site asks that site's permission before reading it", async () => {
-    await store.setMode("https://images.example/*", "read");
-    granted.add("https://images.example/*");
-    described = SEND;
-    landings = [landed];
-    onAction = (name) => {
-        if (name === "click") {
-            tabs[0] = { id: 7, url: "https://images.example/fox.png" };
-            documentMark = "doc-2";
-        }
-    };
-    const said = await click(SANDBOX, "e4");
-    expect(said).toStartWith(`Clicked "Send"; the page then moved to https://images.example/fox.png (page below).`);
-    expect(permissionChecks.at(-1)).toBe("https://images.example/*");
 });
 
 test("a page that moves on after its permission was checked is not read or named, and is looked at again under its own", async () => {

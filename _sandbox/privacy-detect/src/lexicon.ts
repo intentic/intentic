@@ -213,6 +213,4 @@ export const createLexicon = (config: LexiconConfig = {}): Lexicon => {
     return off.length === 0 && own.length === 0 ? BUILT_IN : lazyLexicon({ off, own });
 };
 
-export const wordInfo = (word: string, lexicon: Lexicon = BUILT_IN): WordInfo => lexicon.info(word);
-
-export const announcerOf = (word: string, dotted: boolean, lexicon: Lexicon = BUILT_IN): Announcer | undefined => lexicon.announcer(word, dotted);
+export const wordInfo = (word: string): WordInfo => BUILT_IN.info(word);

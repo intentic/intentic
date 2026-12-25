@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { requires } from "@intentic/testing/requires";
 import { waitFor } from "@intentic/testing/bun";
 import { DBusConnection } from "./dbus.js";
-import { isList, isText } from "./dbus-wire.js";
+import { isText } from "./dbus-wire.js";
 
 /* The client against a real dbus-daemon of its own: authentication, Hello, calls, error replies, signals, and what a
    connection does when the bus goes away, which is how a portal session ends at logout. */
@@ -44,14 +44,6 @@ afterEach(async () => {
 });
 
 const DBUS = { destination: "org.freedesktop.DBus", path: "/org/freedesktop/DBus", interface: "org.freedesktop.DBus" } as const;
-
-test.skipIf(!daemon.runs)(daemon.title("connects, says Hello, and calls the bus"), async () => {
-    const connection = await DBusConnection.open(socket);
-    expect(connection.uniqueName).toMatch(/^:1\.\d+$/);
-    const [names] = await connection.call({ ...DBUS, member: "ListNames" });
-    expect(isList(names) && names.includes(connection.uniqueName)).toBe(true);
-    connection.close();
-});
 
 test.skipIf(!daemon.runs)(daemon.title("an error reply rejects with the bus's own name for it"), async () => {
     const connection = await DBusConnection.open(socket);

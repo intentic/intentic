@@ -1,3 +1,4 @@
+import { waitFor } from "@intentic/testing/bun";
 import "@intentic/testing/dom";
 import type { Settings } from "./settings.js";
 
@@ -38,7 +39,6 @@ const drawn = (page: Document): Document => {
     }
     return page;
 };
-const frames = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 80));
 
 interface Link {
     intenticLooks?: Settings;
@@ -60,7 +60,11 @@ describe(`the script in a frame`, () => {
         drawn(document);
         // allow(test-dynamic-import): the script runs as it is loaded, and what it runs in has to stand before it.
         await import(`./page.js`);
-        await frames();
+        await waitFor(() => {
+            if (first.adoptedStyleSheets.length === 0) {
+                throw new Error(`the page was not drawn`);
+            }
+        });
     });
     afterAll(() => {
         link.intenticLooksTold?.(dark(false));
@@ -68,7 +72,6 @@ describe(`the script in a frame`, () => {
     });
 
     it(`goes on with the page that takes over the window of the empty one, and leaves the page's own frames alone`, async () => {
-        expect(first.adoptedStyleSheets.length).toBeGreaterThan(0);
         const cancelled: number[] = [];
         const cancel = globalThis.cancelAnimationFrame;
         const next = drawn(first.implementation.createHTMLDocument(`Next`));
@@ -76,9 +79,10 @@ describe(`the script in a frame`, () => {
 
         said.length = 0;
         dispatchEvent(new Event(`pagehide`));
-        await frames();
-        expect(next.adoptedStyleSheets.length).toBeGreaterThan(0);
-        expect(said.map((word) => (JSON.parse(word) as { readonly say: string }).say)).toContain(`hide`);
+        await waitFor(() => {
+            expect(next.adoptedStyleSheets.length).toBeGreaterThan(0);
+            expect(said.map((word) => (JSON.parse(word) as { readonly say: string }).say)).toContain(`hide`);
+        });
         // A frame's number begins again with the document: one asked for in the first is another's here.
         expect(cancelled.filter((frame) => frame !== 0)).toEqual([]);
         globalThis.cancelAnimationFrame = cancel;
@@ -86,8 +90,7 @@ describe(`the script in a frame`, () => {
         link.intenticLooksTold?.(dark(false));
         expect(next.adoptedStyleSheets).toEqual([]);
         link.intenticLooksTold?.(dark(true));
-        await frames();
-        expect(next.adoptedStyleSheets.length).toBeGreaterThan(0);
+        await waitFor(() => expect(next.adoptedStyleSheets.length).toBeGreaterThan(0));
     });
 
     it(`takes the app's answer from the word itself where the engine gives it there, and does without where it has none`, async () => {
@@ -110,9 +113,10 @@ describe(`the script in a frame`, () => {
         const next = drawn(first.implementation.createHTMLDocument(`Third`));
         Object.assign(globalThis, { document: next });
         dispatchEvent(new Event(`pagehide`));
-        await frames();
+        await waitFor(() => {
+            const rules = next.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules]);
+            expect(rules.some((rule) => rule.cssText.includes(`.house-ad`))).toBe(true);
+        });
         expect(heard).toEqual(expect.arrayContaining([`look`, `hide`]));
-        const rules = next.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText));
-        expect(rules.some((rule) => rule.includes(`.house-ad`))).toBe(true);
     });
 });

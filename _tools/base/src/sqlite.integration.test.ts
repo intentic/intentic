@@ -5,10 +5,13 @@ import { DatabaseSync } from "node:sqlite";
 import { IN_MEMORY, immediateTransaction, openSqlite } from "./sqlite.js";
 
 const dirs: string[] = [];
-const openTemp = (): DatabaseSync => {
+const tempDir = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "base-sqlite-"));
     dirs.push(dir);
-    const db = new DatabaseSync(join(dir, "test.db"));
+    return dir;
+};
+const openTable = (): DatabaseSync => {
+    const db = openSqlite(IN_MEMORY);
     db.exec("CREATE TABLE t (n INTEGER);");
     return db;
 };
@@ -18,12 +21,6 @@ afterEach(() => {
         rmSync(dir, { recursive: true, force: true });
     }
 });
-
-const tempDir = (): string => {
-    const dir = mkdtempSync(join(tmpdir(), "base-sqlite-"));
-    dirs.push(dir);
-    return dir;
-};
 
 // A pragma's one column, whatever SQLite names it (`busy_timeout` answers as `timeout`).
 const pragma = (db: DatabaseSync, name: string): unknown => Object.values(db.prepare(`PRAGMA ${name}`).get() ?? {})[0];
@@ -46,7 +43,7 @@ test("openSqlite keeps an in-memory database out of WAL, and a read-only open cr
 });
 
 test("immediateTransaction commits its work together, and a throw rolls every statement back", () => {
-    const db = openTemp();
+    const db = openTable();
     expect(immediateTransaction(db, () => db.prepare("INSERT INTO t (n) VALUES (?)").run(1).changes)).toBe(1);
     expect(() =>
         immediateTransaction(db, () => {
@@ -60,7 +57,7 @@ test("immediateTransaction commits its work together, and a throw rolls every st
 });
 
 test("an immediateTransaction inside another joins it, so the outer rollback takes the inner work too", () => {
-    const db = openTemp();
+    const db = openTable();
     expect(() =>
         immediateTransaction(db, () => {
             immediateTransaction(db, () => db.prepare("INSERT INTO t (n) VALUES (?)").run(1));
@@ -72,7 +69,7 @@ test("an immediateTransaction inside another joins it, so the outer rollback tak
 });
 
 test("immediateTransaction refuses asynchronous work and rolls back what it began", () => {
-    const db = openTemp();
+    const db = openTable();
     expect(() => immediateTransaction(db, async () => undefined)).toThrow("a transaction's work must be synchronous");
     expect(db.isTransaction).toBe(false);
     db.close();

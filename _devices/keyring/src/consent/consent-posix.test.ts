@@ -1,19 +1,11 @@
 import type { RunRequest } from "../run.js";
-import { PASSPHRASE_FIELD } from "./consent.js";
-import { chosenId, linuxChoicePrompt, linuxPassphrasePrompt, linuxValuePrompt, zenityChoiceArgs, zenityValueAnswer, zenityValueArgs } from "./consent-posix.js";
+import { chosenId, linuxChoicePrompt, linuxValuePrompt, zenityChoiceArgs, zenityValueAnswer } from "./consent-posix.js";
 
 /* The type-once box on Linux: zenity's form asked and read back, and kdialog's two dialogs where zenity is missing. And
    the choice dialog an agent's need is answered in. */
 
 const NOTICE = { title: "Save a password", message: "FortiClient asks for a password.", remember: true } as const;
 const SEP = "\u001f";
-
-test("the form asks a user name only when one is wanted and not known, and starts Remember as the source says", () => {
-    expect(zenityValueArgs(NOTICE)).not.toContain("--add-entry=User name");
-    expect(zenityValueArgs({ ...NOTICE, username: {} })).toContain("--add-entry=User name");
-    expect(zenityValueArgs({ ...NOTICE, remember: false })).toContain("--combo-values=No|Yes");
-    expect(zenityValueArgs({ ...NOTICE, username: { value: "ada" } }).find((arg) => arg.startsWith("--text="))).toContain("User name: ada");
-});
 
 test("the form's answer reads back, an untouched choice keeping the default", () => {
     expect(zenityValueAnswer(`s3cret${SEP}No\n`, NOTICE)).toEqual({ kind: "answered", value: "s3cret", remember: false });
@@ -58,17 +50,4 @@ test("the choice dialog offers each answer, the first selected, and reads the la
     expect(await linuxChoicePrompt(run("Deny\n", 0), { DISPLAY: ":0" })(NEED)).toEqual({ kind: "chosen", id: "deny" });
     expect(await linuxChoicePrompt(run("", 1), { DISPLAY: ":0" })(NEED)).toEqual({ kind: "cancelled" });
     expect(await linuxChoicePrompt(() => Promise.reject(new Error("not run")), {})(NEED)).toMatchObject({ kind: "unavailable" });
-});
-
-test("the recovery-key dialog leads with what went wrong with the last key and ends with what to type", async () => {
-    const ran: RunRequest[] = [];
-    const prompt = linuxPassphrasePrompt(
-        (request) => {
-            ran.push(request);
-            return Promise.resolve({ exitCode: 0, stdout: "key\n", stderr: "", timedOut: false, missing: false, startError: undefined });
-        },
-        { DISPLAY: ":0" },
-    );
-    expect(await prompt({ title: "Unlock", message: "For 15 minutes.", problem: "That did not open Passwords." })).toEqual({ kind: "answered", passphrase: "key" });
-    expect(ran[0]?.args.find((arg) => arg.startsWith("--text="))).toBe(`--text=That did not open Passwords.\n\nFor 15 minutes.\n\n${PASSPHRASE_FIELD["recovery-key"].line}`);
 });

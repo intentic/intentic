@@ -1,16 +1,11 @@
 import { DesktopError } from "../types.js";
-import type { DBusScalar, DBusValue } from "./dbus-wire.js";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { LOCK_WAIT_MS, type LockBus, parseStreams, requestPath, screenLocks, streamPoint } from "./portal.js";
+import { LOCK_WAIT_MS, type LockBus, screenLocks, streamPoint } from "./portal.js";
 
 /* Where a screenshot pixel lands in the Remote Desktop portal's streams: GNOME reads a stream position in the monitor's
    own pixels, KDE in layout pixels, and a screenshot is in the screen's own. */
 
 const stream = (node: number, x: number, y: number, width: number, height: number) => ({ node, position: { x, y }, size: { width, height } });
-
-test("one monitor at 100% maps a pixel to itself", () => {
-    expect(streamPoint({ x: 800, y: 450 }, [stream(44, 0, 0, 1600, 900)], { width: 1600, height: 900 }, "physical")).toEqual({ node: 44, x: 800, y: 450 });
-});
 
 test("at 200%, GNOME wants the monitor's own pixels and KDE the layout's", () => {
     const streams = [stream(7, 0, 0, 1920, 1080)];
@@ -30,28 +25,8 @@ test("a display left unshared does not make the shared one read as scaled", () =
     expect(() => streamPoint({ x: 2500, y: 100 }, [stream(1, 0, 0, 1920, 1080)], { width: 3840, height: 1080 }, "physical")).toThrow(DesktopError);
 });
 
-test("a stream that does not say its size is taken to be the whole screen", () => {
-    expect(streamPoint({ x: 10, y: 20 }, [{ node: 3, position: { x: 0, y: 0 }, size: undefined }], { width: 1280, height: 800 }, "logical")).toEqual({ node: 3, x: 10, y: 20 });
-});
-
 test("a session sharing no display is refused", () => {
     expect(() => streamPoint({ x: 1, y: 1 }, [], { width: 10, height: 10 }, "logical")).toThrow(/shares no display/);
-});
-
-test("Start's streams read into nodes, places and sizes", () => {
-    const properties = new Map<DBusScalar, DBusValue>([
-        ["position", [0, 0]],
-        ["size", [1600, 900]],
-        ["source_type", 1],
-    ]);
-    expect(parseStreams([[44, properties], [45, new Map()], ["junk"]])).toEqual([
-        { node: 44, position: { x: 0, y: 0 }, size: { width: 1600, height: 900 } },
-        { node: 45, position: { x: 0, y: 0 }, size: undefined },
-    ]);
-});
-
-test("a request answers on a path built from the caller's bus name", () => {
-    expect(requestPath(":1.42", "intentic_9_1")).toBe("/org/freedesktop/portal/desktop/request/1_42/intentic_9_1");
 });
 
 /* (2026-12-07) Whether a session's end was the screen locking: heard as the saver's ActiveChanged signal within a

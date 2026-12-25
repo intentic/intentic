@@ -16,7 +16,7 @@ import { listen } from "./hermetic.js";
 import { asList } from "./parse.js";
 
 /** The offline page as WebView2 serves the app's bundle on Windows (offline.rs `PAGE`). */
-export const OFFLINE_PAGE = `http://tauri.localhost/offline.html`;
+const OFFLINE_PAGE = `http://tauri.localhost/offline.html`;
 
 /** Hosts on RFC 2606's reserved TLD: they resolve for no one, so a scenario that leaks reaches nothing real. */
 export const OUTAGE_APP_URL = `https://app.e2e.test`;
@@ -26,12 +26,10 @@ export const OUTAGE_PLATFORM_URL = `https://api.e2e.test`;
 export const DEAD_PROXY = `http://127.0.0.1:9`;
 
 /** What the stub saw of one request, for telling the workspace's own loads apart from the offline page's checks. */
-export interface SeenRequest {
+interface SeenRequest {
     readonly method: string;
     readonly path: string;
     readonly accept: string;
-    readonly userAgent: string;
-    readonly at: number;
 }
 
 /**
@@ -130,16 +128,10 @@ export const pageAt = (pages: readonly PageTarget[], origin: string, path?: stri
     });
 
 /** What the stub's page reported of `window.__INTENTIC_DESKTOP__` (the page script in `READY_PAGE`). */
-export interface DesktopReport {
+interface DesktopReport {
     readonly desktop: boolean;
     readonly machineFace: boolean;
 }
-
-/** One `/__report?…` query read as a report. Pure. */
-export const reportOf = (query: URLSearchParams): DesktopReport => ({
-    desktop: query.get(`desktop`) === `true`,
-    machineFace: query.get(`machineFace`) === `true`,
-});
 
 // The workspace once it answers: a page that says what the app told it about itself, so the tier can hold the app to
 // "the face is offered only where there is one" without a debugger.
@@ -156,7 +148,7 @@ const CLOUDFLARE_PAGE = (status: number): string =>
     `<!doctype html><html><head><title>intentic.dev | ${status}: Cloudflare Tunnel error</title></head><body><h1>Error 1033</h1><p>Cloudflare is currently unable to resolve it.</p><p>[outage smoke: a dead platform host behind Cloudflare]</p></body></html>`;
 
 /** What the stub answers: an error status with Cloudflare's kind of page, the ready page, or an editor build. */
-export type StubMode = { readonly kind: `error`; readonly status: number } | { readonly kind: `ready` } | { readonly kind: `editor`; readonly dist: string; readonly apiUrl: string };
+type StubMode = { readonly kind: `error`; readonly status: number } | { readonly kind: `ready` } | { readonly kind: `editor`; readonly dist: string; readonly apiUrl: string };
 
 export interface OutageStub {
     readonly origin: string;
@@ -224,21 +216,16 @@ const answer = async (mode: StubMode, request: IncomingMessage, response: Server
 };
 
 /** The workspace's address for a scenario, answering as `mode` says until told otherwise, and remembering what it was asked. */
-export const startOutageStub = async (initial: StubMode, now: () => number = Date.now): Promise<OutageStub> => {
+export const startOutageStub = async (initial: StubMode): Promise<OutageStub> => {
     let mode = initial;
     const seen: SeenRequest[] = [];
     const reported: DesktopReport[] = [];
     const server = createServer((request, response) => {
         const path = request.url ?? `/`;
-        seen.push({
-            method: request.method ?? ``,
-            path,
-            accept: String(request.headers.accept ?? ``),
-            userAgent: String(request.headers[`user-agent`] ?? ``),
-            at: now(),
-        });
+        seen.push({ method: request.method ?? ``, path, accept: request.headers.accept ?? `` });
         if (path.startsWith(`/__report`)) {
-            reported.push(reportOf(new URL(path, `http://stub`).searchParams));
+            const query = new URL(path, `http://stub`).searchParams;
+            reported.push({ desktop: query.get(`desktop`) === `true`, machineFace: query.get(`machineFace`) === `true` });
             response.writeHead(204, { "cache-control": `no-store`, connection: `close` });
             response.end();
             return;

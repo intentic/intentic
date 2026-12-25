@@ -45,7 +45,7 @@ import { abortCurrentScript, abortOnPropertyRead, abortOnPropertyWrite, abortOnS
 // things off on a page and never write to it.
 
 /** One a page's script may be given: `run`'s text under `name`, and under every other name lists have for it. */
-export interface Scriptlet {
+interface Scriptlet {
     readonly name: string;
     readonly aliases: readonly string[];
     readonly uses: readonly ((...args: never[]) => unknown)[];

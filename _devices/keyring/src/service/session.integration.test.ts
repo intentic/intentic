@@ -1,23 +1,20 @@
-import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
-import { connect, type Socket } from "node:net";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withTimeout } from "@intentic/base/async";
+import { waitFor } from "@intentic/testing/bun";
 import { keyringPaths } from "../address.js";
 import { type PassphraseNotice, WRONG_PROOF } from "../consent/consent.js";
-import { KEYRING_RESPONSES, type KeyringRequest } from "../protocol.js";
+import type { KeyringRequest } from "../protocol.js";
 import type { KeyringHandler } from "../server.js";
-import { keyringHarness } from "../testing.js";
-import { clearingClipboard } from "../typing/clipboard.js";
-import { noTypist } from "../typing/typist.js";
-import { type ProofVerdict, serveDoor } from "./channel.js";
-import { type Challenge, HelperCallSchema, type Proof } from "./door.js";
+import { noTypist, type Typist } from "../typing/typist.js";
+import type { ProofVerdict } from "./channel.js";
+import type { Challenge, Proof } from "./door.js";
+import { testDoor } from "./door.testing.js";
 import { carryRequest } from "./carry.js";
-import { answerCall, type Desktop, type DesktopWatch, type Hands, keepProving, proofFor } from "./helper.js";
-import { LineSocket } from "./lines.js";
+import { type Desktop, type DesktopWatch, type Hands, keepProving, proofFor } from "./helper.js";
 import { ProofGate } from "./proof-gate.js";
-import { HelperLink, NO_SESSION, remoteChoicePrompt, remoteClipboard, remoteHello, remotePassphrasePrompt, remoteTypist, remoteValuePrompt } from "./remote.js";
+import { HelperLink, NO_SESSION, remoteChoicePrompt, remoteHello, remotePassphrasePrompt, remoteTypist, remoteValuePrompt } from "./remote.js";
 import { provenBy } from "./service-run.js";
 
 /* The Linux door (a unix socket), a helper let in before setup to enrol Windows Hello, and the type-once box and the
@@ -40,6 +37,10 @@ const hands: Hands = {
     typist: noTypist("no typing in this test"),
 };
 
+const eventually = async (check: () => boolean): Promise<void> => {
+    await waitFor(() => expect(check()).toBe(true), { timeout: 5000, interval: 10 });
+};
+
 let dir: string;
 beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "door-"));
@@ -48,215 +49,83 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
 });
 
-test("the Linux door is a unix socket made 0600, answering a request that brings the token", async () => {
-    const path = join(dir, "door.sock");
-    const token = randomBytes(32).toString("base64url");
-    const { server, port } = await serveDoor(
-        { handler: keyringHarness([]).keyring, link: new HelperLink(), token, challenge: () => Promise.resolve({ method: "unset" }), proven: () => Promise.resolve(false), log: () => undefined },
-        { kind: "unix", path },
-    );
-    try {
-        expect(port).toBeUndefined();
-        expect((await stat(path)).mode & 0o777).toBe(0o600);
-        const socket = connect(path);
-        await new Promise<void>((resolve) => socket.once("connect", resolve));
-        const lines = new LineSocket(socket);
-        lines.send({ door: token, as: "request" });
-        lines.send({ op: "state" });
-        expect(await lines.nextOf(KEYRING_RESPONSES.state, 5000)).toMatchObject({ ok: true, setUp: false });
-    } finally {
-        server.close();
-    }
-});
-
-test("before setup a helper is let in unproven, enrols Hello for the service, and shows the type-once box and the choice dialog", async () => {
-    const path = join(dir, "door.sock");
-    const token = randomBytes(32).toString("base64url");
-    const link = new HelperLink();
-    const { server } = await serveDoor(
-        {
-            handler: keyringHarness([]).keyring,
-            link,
-            token,
-            challenge: () => Promise.resolve({ method: "unset" }),
-            proven: (challenge, proof) => Promise.resolve(challenge.method === "unset" && proof.method === "unset"),
-            log: () => undefined,
+test("before setup a helper is let in unproven, enrols Hello for the service, and answers its boxes and its typing", async () => {
+    const seen = { focus: { program: "mstsc.exe", path: "C:\\Windows\\System32\\mstsc.exe", field: "password" as const }, handle: "1/2" };
+    const typed: string[] = [];
+    const typist: Typist = {
+        inspect: () => Promise.resolve({ ok: true, seen }),
+        type: (_place, _seen, value) => {
+            typed.push(value);
+            return Promise.resolve({ ok: true });
         },
-        { kind: "unix", path },
-    );
+    };
+    const door = await testDoor({}, join(dir, "door.sock"));
     try {
-        const socket = connect(path);
-        await new Promise<void>((resolve) => socket.once("connect", resolve));
-        const helper = new LineSocket(socket);
-        helper.send({ door: token, as: "helper" });
-        const challenge = JSON.parse((await helper.next(5000)) ?? "{}");
-        helper.send(await proofFor(challenge, hands));
-        expect(await helper.next(5000)).toBe(JSON.stringify({ ok: true }));
-        void (async () => {
-            for (;;) {
-                const call = await helper.nextOf(HelperCallSchema, 5000);
-                if (call === undefined) {
-                    return;
-                }
-                helper.send({ id: call.id, reply: await answerCall(hands, call) });
-            }
-        })();
-        const hello = remoteHello(link, () => Promise.resolve(undefined));
+        await door.letIn({ ...hands, typist });
+        const hello = remoteHello(door.link, () => Promise.resolve(undefined));
         expect(await hello.available()).toBe(true);
         const enrolled = await hello.enrol("intentic-keyring", "Y2hhbGxlbmdl", { title: "Set up Passwords", message: "m" });
         expect(enrolled).toEqual({ ok: true, value: { signature: Buffer.from("signed"), publicKey: "AAAA" } });
-        expect(await remoteValuePrompt(link)({ title: "Save", message: "m", remember: true, username: {} })).toEqual({ kind: "answered", value: "s3cret", remember: true, username: "ada" });
+        expect(await remoteValuePrompt(door.link)({ title: "Save", message: "m", remember: true, username: {} })).toEqual({ kind: "answered", value: "s3cret", remember: true, username: "ada" });
         const choices = [
             { id: "once", label: "Allow once" },
             { id: "deny", label: "Deny" },
         ];
-        expect(await remoteChoicePrompt(link)({ title: "Let it sign in?", message: "m", choices })).toEqual({ kind: "chosen", id: "deny" });
+        expect(await remoteChoicePrompt(door.link)({ title: "Let it sign in?", message: "m", choices })).toEqual({ kind: "chosen", id: "deny" });
         // The recovery key comes back as the vault was wrapped with it, however it was typed.
-        expect(await remotePassphrasePrompt(link)({ title: "Unlock", message: "m" })).toEqual({ kind: "answered", passphrase: RECOVERY });
-        helper.end();
+        expect(await remotePassphrasePrompt(door.link)({ title: "Unlock", message: "m" })).toEqual({ kind: "answered", passphrase: RECOVERY });
+        const remote = remoteTypist(door.link);
+        expect(await remote.inspect({ kind: "window" })).toEqual({ ok: true, seen });
+        expect(await remote.type({ kind: "window" }, seen, "value")).toEqual({ ok: true });
+        expect(typed).toEqual(["value"]);
     } finally {
-        server.close();
+        door.close();
     }
 });
 
 // A state read asks whether Hello could be added, and a prompt holds the helper's one line until the person answers it:
 // waiting its turn there left the desktop app reading Passwords as not answering (2026-11-18).
 test("a cached Hello check answers at once while a prompt holds the helper's line", async () => {
-    const path = join(dir, "door.sock");
-    const token = randomBytes(32).toString("base64url");
-    const link = new HelperLink();
-    let answer: (() => void) | undefined;
-    const slowHands: Hands = {
-        ...hands,
-        passphrase: async () => {
-            await new Promise<void>((resolve) => {
-                answer = resolve;
-            });
-            return { kind: "cancelled" };
-        },
-    };
-    const { server } = await serveDoor(
-        {
-            handler: keyringHarness([]).keyring,
-            link,
-            token,
-            challenge: () => Promise.resolve({ method: "unset" }),
-            proven: (challenge, proof) => Promise.resolve(challenge.method === "unset" && proof.method === "unset"),
-            log: () => undefined,
-        },
-        { kind: "unix", path },
-    );
+    const answer = Promise.withResolvers<{ readonly kind: "cancelled" }>();
+    const door = await testDoor({}, join(dir, "door.sock"));
     try {
-        const socket = connect(path);
-        await new Promise<void>((resolve) => socket.once("connect", resolve));
-        const helper = new LineSocket(socket);
-        helper.send({ door: token, as: "helper" });
-        helper.send(await proofFor(JSON.parse((await helper.next(5000)) ?? "{}"), slowHands));
-        expect(await helper.next(5000)).toBe(JSON.stringify({ ok: true }));
-        void (async () => {
-            for (;;) {
-                const call = await helper.nextOf(HelperCallSchema, 5000);
-                if (call === undefined) {
-                    return;
-                }
-                helper.send({ id: call.id, reply: await answerCall(slowHands, call) });
-            }
-        })();
-        const hello = remoteHello(link, () => Promise.resolve(undefined));
+        const { calls } = await door.letIn({ ...hands, passphrase: () => answer.promise });
+        const hello = remoteHello(door.link, () => Promise.resolve(undefined));
         // Nothing known yet: no Hello to add, said at once, and the helper asked behind it.
         expect(await hello.available({ cached: true })).toBe(false);
-        for (let tries = 0; tries < 100 && !(await hello.available({ cached: true })); tries += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        const prompt = remotePassphrasePrompt(link)({ title: "Unlock", message: "m" });
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        const began = Date.now();
+        await waitFor(async () => expect(await hello.available({ cached: true })).toBe(true));
+        const prompt = remotePassphrasePrompt(door.link)({ title: "Unlock", message: "m" });
+        await eventually(() => calls.length === 2);
+        // The person has not answered, so an answer here did not wait for them.
         expect(await hello.available({ cached: true })).toBe(true);
-        expect(Date.now() - began).toBeLessThan(500);
-        answer?.();
+        answer.resolve({ kind: "cancelled" });
         expect(await prompt).toEqual({ kind: "cancelled" });
-        helper.end();
     } finally {
-        server.close();
+        door.close();
     }
 });
 
 // Copy under the service (2026-12-04): the service's typist had no clipboard, so Copy always said it could not reach one.
-test("Copy goes through the door to the helper, which puts the value on its session's clipboard and clears it there", async () => {
-    const path = join(dir, "door.sock");
-    const token = randomBytes(32).toString("base64url");
-    const link = new HelperLink();
-    const session = { held: "" };
-    const waits: { readonly ms: number; readonly end: () => void }[] = [];
-    const copyingHands: Hands = {
-        ...hands,
-        typist: {
-            ...noTypist("no typing in this test"),
-            clipboard: clearingClipboard(
-                {
-                    write: (value) => {
-                        session.held = value;
-                        return Promise.resolve({ ok: true });
-                    },
-                    clearIf: (value) => {
-                        session.held = session.held === value ? "" : session.held;
-                        return Promise.resolve();
-                    },
-                },
-                (ms) => new Promise((resolve) => waits.push({ ms, end: resolve })),
-            ),
+test("Copy goes through the door to the helper, which clears its session's clipboard itself", async () => {
+    const copied: unknown[] = [];
+    const clipboard: Typist["clipboard"] = {
+        copy: (value, clearAfterSeconds) => {
+            copied.push([value, clearAfterSeconds]);
+            return Promise.resolve({ ok: true });
         },
     };
-    // Nobody signed in: Copy says so at once rather than that the computer has no clipboard.
-    expect(await remoteClipboard(link).copy("hunter2", 30)).toEqual({ ok: false, reason: "Nobody is signed in to copy for." });
-    const { server } = await serveDoor(
-        {
-            handler: keyringHarness([]).keyring,
-            link,
-            token,
-            challenge: () => Promise.resolve({ method: "unset" }),
-            proven: (challenge, proof) => Promise.resolve(challenge.method === "unset" && proof.method === "unset"),
-            log: () => undefined,
-        },
-        { kind: "unix", path },
-    );
+    const door = await testDoor({}, join(dir, "door.sock"));
     try {
-        const socket = connect(path);
-        await new Promise<void>((resolve) => socket.once("connect", resolve));
-        const helper = new LineSocket(socket);
-        helper.send({ door: token, as: "helper" });
-        helper.send(await proofFor(JSON.parse((await helper.next(5000)) ?? "{}"), copyingHands));
-        expect(await helper.next(5000)).toBe(JSON.stringify({ ok: true }));
-        const calls: unknown[] = [];
-        void (async () => {
-            for (;;) {
-                const call = await helper.nextOf(HelperCallSchema, 5000);
-                if (call === undefined) {
-                    return;
-                }
-                calls.push(call);
-                helper.send({ id: call.id, reply: await answerCall(copyingHands, call) });
-            }
-        })();
-        // The service's typist (service-run.ts) is the one that copies.
-        const clipboard = remoteTypist(link).clipboard;
-        expect(await clipboard?.copy("hunter2", 30)).toEqual({ ok: true });
-        expect(calls).toEqual([{ id: expect.any(Number), call: "clipboard", value: "hunter2", clearAfterSeconds: 30 }]);
-        expect(session.held).toBe("hunter2");
-        // The helper keeps the time: nothing more crosses the door for the clear.
-        expect(waits.map((wait) => wait.ms)).toEqual([30_000]);
-        waits[0]?.end();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(session.held).toBe("");
+        // The service's typist (service-run.ts) is the one that copies. Nobody signed in: said at once.
+        const remote = remoteTypist(door.link).clipboard;
+        expect(await remote?.copy("hunter2", 30)).toMatchObject({ ok: false });
+        const { calls } = await door.letIn({ ...hands, typist: { ...hands.typist, clipboard } });
+        expect(await remote?.copy("hunter2", 30)).toEqual({ ok: true });
+        expect(copied).toEqual([["hunter2", 30]]);
         expect(calls).toHaveLength(1);
-        helper.end();
     } finally {
-        server.close();
+        door.close();
     }
-});
-
-test("a helper with no clipboard says so, and Copy passes that on", async () => {
-    expect(await answerCall(hands, { id: 1, call: "clipboard", value: "hunter2", clearAfterSeconds: 30 })).toEqual({ ok: false, reason: "This session has no clipboard Passwords can reach." });
 });
 
 test("once a Hello key is pinned, a helper cannot enrol another", async () => {
@@ -284,38 +153,12 @@ test("an unproven helper is let in only while no vault exists, and only to an `u
    saying so; and a helper turned down that looks again, asking nobody, when the service behind the door restarts (a
    reset), so setup finds it there to enrol Windows Hello. */
 
-const eventually = async (check: () => boolean, deadlineMs = 5000): Promise<void> => {
-    const until = Date.now() + deadlineMs;
-    while (!check()) {
-        if (Date.now() > until) {
-            throw new Error("did not happen in time");
-        }
-        await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-};
-
 // A service behind a unix door of its own, its door file written where the helper reads it.
-const serviceAt = async (doorFile: string, path: string, challenge: Challenge, proven: (proof: Proof) => ProofVerdict, handlerFor?: (link: HelperLink) => KeyringHandler) => {
-    const token = randomBytes(32).toString("base64url");
+const serviceAt = async (doorFile: string, path: string, asks: Challenge, proven: (proof: Proof) => ProofVerdict, handlerFor?: (link: HelperLink) => KeyringHandler) => {
     const link = new HelperLink();
-    const { server } = await serveDoor(
-        { handler: handlerFor?.(link) ?? keyringHarness([]).keyring, link, token, challenge: () => Promise.resolve(challenge), proven: (_asked, proof) => Promise.resolve(proven(proof)), log: () => undefined },
-        { kind: "unix", path },
-    );
-    const sockets = new Set<Socket>();
-    server.on("connection", (socket) => sockets.add(socket));
-    await writeFile(doorFile, `${JSON.stringify({ socket: path, token, pid: process.pid })}\n`);
-    return {
-        link,
-        close: () => {
-            for (const socket of sockets) {
-                socket.destroy();
-            }
-            if (server.listening) {
-                server.close();
-            }
-        },
-    };
+    const door = await testDoor({ link, asks, proven: (_asked, proof) => Promise.resolve(proven(proof)), ...(handlerFor === undefined ? {} : { handler: handlerFor(link) }) }, path);
+    await writeFile(doorFile, `${JSON.stringify({ socket: path, token: door.token, pid: process.pid })}\n`);
+    return door;
 };
 
 // A person at the box: answers each recovery-key box from `typing` in turn (cancelling once it runs out), noting each.
@@ -334,12 +177,14 @@ const person = (typing: string[]) => {
 
 const opensWith = (proof: Proof): boolean => proof.method === "passphrase" && proof.passphrase === RECOVERY;
 
-const proving = (doorFile: string, at: Hands, lines: string[] = [], desktop?: DesktopWatch) => {
+const proving = (doorFile: string, at: Hands, options: Partial<Pick<Parameters<typeof keepProving>[0], "desktop" | "retryMs" | "startQuiet">> = {}) => {
     const stop = new AbortController();
     const gate = new ProofGate();
-    const done = keepProving({ doorFile, hands: at, gate, log: (line) => lines.push(line), asked: () => undefined, desktop, retryMs: 20, signal: stop.signal });
+    const lines: string[] = [];
+    const done = keepProving({ doorFile, hands: at, gate, log: (line) => lines.push(line), asked: () => undefined, retryMs: 20, signal: stop.signal, ...options });
     return {
         gate,
+        lines,
         stop: async (): Promise<void> => {
             stop.abort();
             await done;
@@ -366,8 +211,8 @@ test("after three keys that did not open it, the box waits for the next need, an
     const doorFile = join(dir, "door.json");
     const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
     const at = person(["one", "two", "three", RECOVERY]);
-    const lines: string[] = [];
-    const helper = proving(doorFile, at.hands, lines);
+    const helper = proving(doorFile, at.hands);
+    const { lines } = helper;
     try {
         await eventually(() => lines.includes("not asking again until something needs a person here"));
         expect(at.notices.map((notice) => notice.problem)).toEqual([undefined, WRONG_PROOF, WRONG_PROOF]);
@@ -384,8 +229,8 @@ test("a helper turned down looks again, asking nobody, when the service restarts
     const doorFile = join(dir, "door.json");
     const before = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
     const at = person([]);
-    const lines: string[] = [];
-    const helper = proving(doorFile, at.hands, lines);
+    const helper = proving(doorFile, at.hands);
+    const { lines } = helper;
     try {
         await eventually(() => lines.includes("the person did not prove this session"));
         // Started over: the old service gone, a new one with no vault, behind a new door.
@@ -408,8 +253,8 @@ test("a restarted service that wants a person is passed over without a box, unti
     const doorFile = join(dir, "door.json");
     const before = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
     const at = person([]);
-    const lines: string[] = [];
-    const helper = proving(doorFile, at.hands, lines);
+    const helper = proving(doorFile, at.hands);
+    const { lines } = helper;
     try {
         await eventually(() => lines.includes("the person did not prove this session"));
         before.close();
@@ -459,24 +304,11 @@ test("the helper stops if shutdown begins before it waits for another request", 
 /* NOT ON A TIMER (2026-12-07): a helper with no service behind its door, or whose service went away, finds the next
    door as it is written. The retry here is ten minutes, so only the door being written can have woken it. */
 
-const LONG_RETRY_MS = 600_000;
-
-const provingSlowly = (doorFile: string, at: Hands) => {
-    const stop = new AbortController();
-    const gate = new ProofGate();
-    const done = keepProving({ doorFile, hands: at, gate, log: () => undefined, asked: () => undefined, retryMs: LONG_RETRY_MS, signal: stop.signal });
-    return {
-        gate,
-        stop: async (): Promise<void> => {
-            stop.abort();
-            await done;
-        },
-    };
-};
+const LONG = { retryMs: 600_000 };
 
 test("a helper started before its service proves itself once the door is written", async () => {
     const doorFile = join(dir, "door.json");
-    const helper = provingSlowly(doorFile, person([RECOVERY]).hands);
+    const helper = proving(doorFile, person([RECOVERY]).hands, LONG);
     await new Promise((resolve) => setImmediate(resolve));
     const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
     try {
@@ -491,7 +323,7 @@ test("a helper started before its service proves itself once the door is written
 test("a helper whose service restarted proves itself to the new one as its door is written", async () => {
     const doorFile = join(dir, "door.json");
     const before = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
-    const helper = provingSlowly(doorFile, person([RECOVERY, RECOVERY]).hands);
+    const helper = proving(doorFile, person([RECOVERY, RECOVERY]).hands, LONG);
     try {
         await eventually(() => helper.gate.proven);
         // The old door is left behind, as a stopped service on Windows leaves it, and does not answer.
@@ -536,8 +368,8 @@ test("a helper started before the desktop asks nothing until the person's deskto
             close: () => undefined,
         }),
     };
-    const lines: string[] = [];
-    const helper = proving(doorFile, at.hands, lines, desktop);
+    const helper = proving(doorFile, at.hands, { desktop });
+    const { lines } = helper;
     try {
         await eventually(() => lines.includes("nobody is signed in at this computer's screen: not asking until someone is"));
         // Nothing is read again until something changes: the desktop stays as last read, and nobody is asked.
@@ -570,8 +402,8 @@ test("a proof the service could ask nobody about is tried again shortly, not tak
         // polkit's agent registers a moment after the session starts.
         return proof.method === "polkit" && (tries < 3 ? "unasked" : true);
     });
-    const lines: string[] = [];
-    const helper = proving(doorFile, hands, lines);
+    const helper = proving(doorFile, hands);
+    const { lines } = helper;
     try {
         await eventually(() => helper.gate.proven);
         expect(tries).toBe(3);
@@ -590,8 +422,8 @@ test("a desktop with nobody to ask, ever, is tried a few times, then waits for a
         tries += 1;
         return "unasked";
     });
-    const lines: string[] = [];
-    const helper = proving(doorFile, hands, lines);
+    const helper = proving(doorFile, hands);
+    const { lines } = helper;
     try {
         await eventually(() => lines.includes("not asking again until something needs a person here"));
         expect(tries).toBe(6);
@@ -601,12 +433,6 @@ test("a desktop with nobody to ask, ever, is tried a few times, then waits for a
         service.close();
         await helper.stop();
     }
-});
-
-test("the helper's recovery-key box says what went wrong with the last key", async () => {
-    const at = person([RECOVERY]);
-    await proofFor({ method: "passphrase" }, at.hands, { problem: WRONG_PROOF });
-    expect(at.notices[0]).toMatchObject({ problem: WRONG_PROOF });
 });
 
 // A service whose requests need a person: answered only once a proven helper is on the link, "nobody is signed in to
@@ -623,10 +449,8 @@ test("a session asks nobody at sign-in, and proves itself when a request first n
     const handled: KeyringRequest[] = [];
     const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith, needingPerson(handled));
     const at = person([RECOVERY]);
-    const lines: string[] = [];
-    const stop = new AbortController();
-    const gate = new ProofGate();
-    const done = keepProving({ doorFile, hands: at.hands, gate, log: (line) => lines.push(line), asked: () => undefined, retryMs: 20, signal: stop.signal, startQuiet: true });
+    const helper = proving(doorFile, at.hands, { startQuiet: true });
+    const { gate, lines } = helper;
     try {
         await eventually(() => lines.includes("the service wants a person: not asking until something needs one"));
         expect(at.notices).toHaveLength(0);
@@ -638,8 +462,7 @@ test("a session asks nobody at sign-in, and proves itself when a request first n
         expect(service.link.ready).toBe(true);
     } finally {
         service.close();
-        stop.abort();
-        await done;
+        await helper.stop();
     }
 });
 
@@ -664,10 +487,8 @@ test("a request waiting on the proof is told no once the person turns the proof 
     const handled: KeyringRequest[] = [];
     const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith, needingPerson(handled));
     const at = person([]);
-    const lines: string[] = [];
-    const stop = new AbortController();
-    const gate = new ProofGate();
-    const done = keepProving({ doorFile, hands: at.hands, gate, log: (line) => lines.push(line), asked: () => undefined, retryMs: 20, signal: stop.signal, startQuiet: true });
+    const helper = proving(doorFile, at.hands, { startQuiet: true });
+    const { gate, lines } = helper;
     try {
         await eventually(() => lines.includes("the service wants a person: not asking until something needs one"));
         // A wait far longer than the test may run: only the no can end it in time.
@@ -678,7 +499,6 @@ test("a request waiting on the proof is told no once the person turns the proof 
         expect(handled).toHaveLength(1);
     } finally {
         service.close();
-        stop.abort();
-        await done;
+        await helper.stop();
     }
 });

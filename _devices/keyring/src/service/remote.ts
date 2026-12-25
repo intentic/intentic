@@ -282,7 +282,7 @@ export const remoteChoicePrompt =
 
 // Copy, done by the helper in the person's session, the only place with their clipboard. The helper also keeps the
 // time and clears the value then if it is still there (clipboard.ts clearingClipboard), so the value crosses the door once.
-export const remoteClipboard = (link: HelperLink): Clipboard => ({
+const remoteClipboard = (link: HelperLink): Clipboard => ({
     copy: async (value, clearAfterSeconds): Promise<ClipboardWrite> => {
         const reply = await link.call({ call: "clipboard", value, clearAfterSeconds }, CopiedSchema, CLIPBOARD_DEADLINE_MS);
         return reply ?? { ok: false, reason: link.ready ? "Passwords' session helper did not answer: signing out and in again restarts it." : "Nobody is signed in to copy for." };

@@ -103,7 +103,7 @@ export interface RunnerTask {
     readonly Repetition?: string;
 }
 
-export type RunnerSupervision =
+type RunnerSupervision =
     /** Logon task started this listener and re-checks it: a reboot, crash or sign-out all heal. */
     | { readonly kind: `supervised`; readonly repetition: string }
     /** Task started it, but nothing re-checks it; a crash needs a sign-out and back in. */
@@ -122,35 +122,11 @@ export const runnerSupervision = (tasks: readonly RunnerTask[]): RunnerSupervisi
     return repetition === `` ? { kind: `no-watchdog` } : { kind: `supervised`, repetition };
 };
 
-// Only the H/M/S shapes Task Scheduler actually produces are parsed; anything else passes through verbatim rather than
-// risk a wrong, confidently-stated duration.
-export const humanDuration = (iso: string): string => {
-    const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso.trim());
-    if (match === null) {
-        return iso.trim();
-    }
-    const parts = [
-        [match[1], `hour`],
-        [match[2], `minute`],
-        [match[3], `second`],
-    ]
-        .filter(([value]) => value !== undefined)
-        .map(([value, unit]) => `${value as string} ${unit as string}${value === `1` ? `` : `s`}`);
-    return parts.length === 0 ? iso.trim() : parts.join(` `);
-};
-
-// Docker answering isn't enough: Windows-container mode exits 0 too, then fails the sandbox's Linux image pull with an
-// unrelated error. It's Windows CI's default Docker mode, so every runner hits it before any user does.
-export const dockerOsType = (stdout: string): string | undefined => {
-    const value = stdout.trim().toLowerCase();
-    return value === `` ? undefined : value;
-};
-
 /** Prefix every sandbox container name carries, whatever hostname produced its slug: the run contract's own. */
 export { SANDBOX_CONTAINER_PREFIX };
 
-/** Container name every later flow (recreate, cleanup, the launcher's docker calls) keys off. */
-export const sandboxContainerName = (hostname: string): string => `${SANDBOX_CONTAINER_PREFIX}${sandboxSlug(hostname)}`;
+/** Container name every later flow (recreate, cleanup, the launcher's docker calls) keys off, by the run contract's slug rule. */
+export const sandboxContainerName = (hostname: string): string => `${SANDBOX_CONTAINER_PREFIX}${slugOfHostname(hostname) ?? hostname}`;
 
 /** `docker ps --format {{.Names}}` (or any one-name-per-line docker output), as the list it prints. */
 export const containerNames = (stdout: string): string[] =>
@@ -200,13 +176,6 @@ export const pathHolds = (path: string, folder: string): boolean => {
     return path.split(`;`).some((entry) => entry.trim() !== `` && plain(entry) === wanted);
 };
 
-/** Launcher's own slug rule, the run contract's: the first label, lowercased as DNS reads it. */
-export const sandboxSlug = (hostname: string): string => slugOfHostname(hostname) ?? hostname;
-
-// Whether a window title is the one being waited for: substring match on the distinctive half, so a wording change
-// doesn't turn into a failed build.
-export const titled = (titles: readonly string[], fragment: string): boolean => titles.some((title) => title.includes(fragment));
-
 // The windows a program's processes own: never by title, which says only which screen is up, nor by process name, which
 // another copy of the app shares. A trial build open on the runner's own desktop was counted as the installed app
 // (run 51218714520), so it never closed and never had just one window.
@@ -216,15 +185,15 @@ export const ownedBy = (desktop: readonly WindowInfo[], processes: ReadonlySet<n
 // The two programs that draw the lock screen: LockApp the picture and clock, LogonUI the credential prompt.
 // Neither has a window `windows()` returns, and either one holding the foreground means no window on this
 // desktop can be given the keyboard — `focusWindow` loses to them by design, however many times it asks.
-const LOCK_SCREEN_APPS = [`LockApp`, `LogonUI`];
+const LOCK_SCREEN_APPS = [`lockapp`, `logonui`];
 
 /** Whether the keyboard is held by the lock screen, the one holder a tier cannot take it from. */
 export const lockScreenHolds = (session: SessionState): boolean => {
     const holder = session.foreground?.app.toLowerCase();
-    return holder !== undefined && LOCK_SCREEN_APPS.some((app) => app.toLowerCase() === holder);
+    return holder !== undefined && LOCK_SCREEN_APPS.includes(holder);
 };
 
-export interface DesktopReadiness {
+interface DesktopReadiness {
     /** Whether a tier can expect to take the keyboard; false is a machine to refuse, not a product to blame. */
     readonly drivable: boolean;
     /** The one line the transcript carries, whichever way it goes. */
@@ -287,13 +256,6 @@ export const controlTokenStore = (digest: string): string =>
 export const controlTokenSeedScript = (storePath: string, store: string): string =>
     `mkdir -p ${shellQuote(posix.dirname(storePath))} && cat > ${shellQuote(storePath)} <<'STORE'\n${store}\nSTORE`;
 
-// Probed separately from a window failing to open: Windows 11 ships the runtime, Server doesn't (the installer fetches
-// it), and those are different failures to report.
-export const webView2Version = (entries: readonly { readonly pv?: string }[]): string | undefined => {
-    const found = entries.find((entry) => (entry.pv ?? ``) !== ``);
-    return found?.pv;
-};
-
 // ic's protocol lines are compact JSON (serde_json's default), so a field is read off the text of its line.
 const PREPARE_SUMMARY_STATE = /^intentic-prepare-summary: \{.*?"state":"([^"]+)"/;
 const PREPARE_REQUIREMENT_ID = /^intentic-requirement: \{.*?"id":"([^"]+)"/;
@@ -316,7 +278,7 @@ export const prepareVerdict = (stdout: string): string | undefined => {
 };
 
 /** A file in the app's logs folder, as listed. */
-export interface LoggedFile {
+interface LoggedFile {
     readonly name: string;
     readonly modifiedMs: number;
 }

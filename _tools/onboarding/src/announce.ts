@@ -5,7 +5,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 // a UI text match (once a false pass in 7s). `announceRefusal` turns silent non-arrival into a message. Returns the row
 // because the CLI lane needs the daemon's hostname afterward.
 
-export interface AnnouncedSandbox {
+interface AnnouncedSandbox {
     readonly id: string;
     /** The address the daemon announced (`https://sandbox-<id>.<zone>`); the leading label is the slug. */
     readonly daemonUrl: string;

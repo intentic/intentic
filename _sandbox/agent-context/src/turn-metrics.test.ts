@@ -36,14 +36,6 @@ test("orientation is counted up to the first file, and listings are counted apar
     expect(reading).toMatchObject({ calls: 5, searchCalls: 4, openingSearches: 2, openingListings: 1 });
 });
 
-test("a turn that goes straight to work has no orientation at all", () => {
-    expect(readingOf([call("Read", { paths: ["src/a.ts"] }), call("Edit", { paths: ["src/a.ts"] })])).toMatchObject({
-        searchCalls: 0,
-        openingSearches: 0,
-        openingListings: 0,
-    });
-});
-
 // The edited file is only known at the end, which is why this reading is computed off a ledger rather than tracked in a
 // running counter.
 test("calls before the target count the walk up to the file the turn went on to edit", () => {

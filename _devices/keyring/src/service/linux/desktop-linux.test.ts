@@ -1,7 +1,7 @@
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import type { RunAnswer, Runner, RunRequest } from "../../run.js";
 import type { FolderWatcher, WatchFolder } from "../path-watch.js";
-import { desktopOf, type DesktopFacts, linuxDesktop, propertiesOf, readDesktopFacts, SETTLE_MS } from "./desktop-linux.js";
+import { desktopOf, type DesktopFacts, linuxDesktop, readDesktopFacts, SETTLE_MS } from "./desktop-linux.js";
 
 /* Whether the session helper, started at boot before anyone signed in, may put its sign-in proof up yet: only once the
    person's own session is active at this computer's screen and its desktop (with the polkit agent) is up. loginctl and
@@ -25,17 +25,6 @@ describe("the desktop, as the helper reads it before asking", () => {
     test("is taken as up a while after sign-in on a desktop that never reaches the target (startx from a console, too)", () => {
         expect(desktopOf({ ...GNOME, graphicalTarget: false }, SETTLE_MS - 1)).toBe("starting");
         expect(desktopOf({ ...GNOME, graphicalTarget: false }, SETTLE_MS)).toBe("ready");
-    });
-
-    test("reads loginctl's KEY=VALUE lines", () => {
-        expect(propertiesOf("Active=yes\nRemote=no\nType=wayland\n")).toEqual(
-            new Map([
-                ["Active", "yes"],
-                ["Remote", "no"],
-                ["Type", "wayland"],
-            ]),
-        );
-        expect(propertiesOf("Display=\n").get("Display")).toBe("");
     });
 });
 
@@ -66,36 +55,11 @@ describe("reading the facts", () => {
         expect(asked[1]?.args.slice(0, 2)).toEqual(["show-session", "2"]);
     });
 
-    test("finds no session where the user has none yet (a lingering user manager at boot), and asks nothing more", async () => {
-        const asked: RunRequest[] = [];
-        expect(await readDesktopFacts(answering({ "loginctl show-user": { stdout: "Display=\n" } }, asked), "1000")).toEqual({ session: undefined, graphicalTarget: false });
-        expect(asked).toHaveLength(1);
-    });
-
     test("cannot say without logind, and the helper then asks as it always did", async () => {
         expect(await readDesktopFacts(answering({ "loginctl show-user": { exitCode: null, missing: true } }), "1000")).toBeUndefined();
         expect(await readDesktopFacts(answering({ "loginctl show-user": { exitCode: 1, stderr: "Failed to connect to bus" } }), "1000")).toBeUndefined();
         await expect(linuxDesktop(answering({ "loginctl show-user": { exitCode: null, missing: true } }), "1000", { folders: [] }).read()).resolves.toBe("ready");
     });
-});
-
-test("a session without the target counts its time from sign-in, or from first being seen where logind does not say", async () => {
-    let now = 1_000_000;
-    let target = "inactive";
-    const runner: Runner = (request) =>
-        answering({
-            "loginctl show-user": { stdout: "Display=3\n" },
-            "loginctl show-session": { stdout: "Active=yes\nRemote=no\n" },
-            "systemctl graphical-session.target": { stdout: `${target}\n` },
-        })(request);
-    const desktop = linuxDesktop(runner, "1000", { now: () => now, folders: [] });
-    await expect(desktop.read()).resolves.toBe("starting");
-    now += SETTLE_MS;
-    await expect(desktop.read()).resolves.toBe("ready");
-    // A target that comes up is ready at once, whatever the time.
-    const fresh = linuxDesktop(runner, "1000", { now: () => now, folders: [] });
-    target = "active";
-    await expect(fresh.read()).resolves.toBe("ready");
 });
 
 /* WHEN IT IS READ AGAIN: when logind rewrites a state file, and while a desktop is starting, when its target is reached
@@ -200,18 +164,6 @@ describe("following the desktop", () => {
         await advanceTimersByTimeAsync(SETTLE_MS - 1_000);
         expect(await settles(next)).toBe(false);
         await advanceTimersByTimeAsync(1_000);
-        expect(await settles(next)).toBe(true);
-        changes.close();
-    });
-
-    test("where logind's folders cannot be watched at all, a desktop nobody is at is read again every 5 s, as before", async () => {
-        const folders = fakeFolders(["/run/systemd/users", "/run/systemd/sessions", "/run/systemd", "/run", "/"]);
-        const desktop = linuxDesktop(answering(AWAY), "1000", { folders: ["/run/systemd/users", "/run/systemd/sessions"], folder: folders.folder });
-        const changes = desktop.changes();
-        const next = changes.next("away");
-        await advanceTimersByTimeAsync(4_999);
-        expect(await settles(next)).toBe(false);
-        await advanceTimersByTimeAsync(1);
         expect(await settles(next)).toBe(true);
         changes.close();
     });

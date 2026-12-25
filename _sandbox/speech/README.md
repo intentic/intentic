@@ -17,6 +17,7 @@ The routes stay in the daemon (`@intentic/sandbox`), which hands this package th
 
 - [src/transcribe.ts](src/transcribe.ts): `createSpeech`, status, model fetching and a phrase's words.
 - [src/speech-engine.ts](src/speech-engine.ts): the speech process and its queue.
+- [src/model-process.ts](src/model-process.ts): what it shares with the voice process: starting, idling, dying.
 - [src/listen.ts](src/listen.ts): `createListener`, a long stream of sound to transcript segments.
 - [src/speech-models.ts](src/speech-models.ts): the pinned models.
 - [src/model-store.ts](src/model-store.ts): where each model is, fetching it and removing it.

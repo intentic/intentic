@@ -19,10 +19,10 @@ import { assertRunning, assertScope, needsConfirm, RefusedError } from "../../po
 import { type SandboxKey, sandboxName, store } from "../../store.js";
 import { saveBytes, saveMediaFromTab } from "../../tools/media.js";
 import { collectFile } from "../../tools/media-tools.js";
-import { announce } from "../../tools/page.js";
+import { announce, answerOf } from "../../tools/page.js";
 import { targetTab } from "../../tools/tab-access.js";
 import { untilTabLoaded } from "../../tools/tab-loaded.js";
-import { assertSiteAllowed, frontKitTab, injectTolerant, type KitPlace, kitStorage, leaveKitTab, openKitTab, releaseKitTab } from "../kit.js";
+import { assertSiteAllowed, frontKitTab, type KitPlace, kitStorage, leaveKitTab, openKitTab, releaseKitTab } from "../kit.js";
 
 // THE CHATGPT KIT'S CHROME HOST (2026-11-14): the person's own signed-in Chrome, driven from this worker, for the kit's
 // engine in @intentic/ext-chatgpt, which decides every step and every word the agent reads. What is the extension's own
@@ -60,7 +60,7 @@ const MEMORY = { chats: kitStorage("session", "chatgpt-chats"), project: kitStor
 // One function into the tab, with the arguments pageCall bound to it there.
 const inject = async <Result>(page: number, call: PageCall<Result>): Promise<Awaited<Result> | undefined> =>
     // SAFETY: a PageCall's func and args were checked against each other where they were bound (pageCall).
-    await injectTolerant(page, call.func as (...args: readonly unknown[]) => Result, [...call.args]);
+    await answerOf(page, call.func as (...args: readonly unknown[]) => Result, [...call.args]);
 
 // Asked only when the card says every action is asked first: sending a prompt is not sensitive the way a payment is.
 const confirmSend = async (from: SandboxKey, page: number, url: string): Promise<void> => {
@@ -86,7 +86,7 @@ const allowFiles = async (from: SandboxKey, page: number, url: string, files: re
 const filesInto = (page: number): PageForFiles => ({
     run: async <Args extends unknown[], Result>(func: (...args: Args) => Result | Promise<Result>, args: Args): Promise<Result> =>
         // SAFETY: what an injection answers with is what `func` answered, or nothing at all, which no answer read here is.
-        (await injectTolerant(page, func, args)) as Result,
+        (await answerOf(page, func, args)) as Result,
     elsewhere: () => Promise.reject(new RefusedError(`ChatGPT's page only takes files here.`)),
     slice: SLICE_BYTES,
 });
@@ -174,7 +174,7 @@ const chromeHost = (from: SandboxKey): ChatgptHost<Collected> => {
             for (const helper of helpers) {
                 await inject(page, helper);
             }
-            // SAFETY: a step answers its Result or null, and injectTolerant turns null into undefined.
+            // SAFETY: a step answers its Result or null, and answerOf turns null into undefined.
             return (await inject(page, step)) as Result | undefined;
         },
         announce: (page, message) => announce(page, message),

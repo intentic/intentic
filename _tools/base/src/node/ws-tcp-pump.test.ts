@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { BUFFER_HIGH, BUFFER_LOW, DRAIN_POLL_MS, binaryFrame, type PumpTcp, pumpTcpWebSocket } from "./ws-tcp-pump.js";
+import { binaryFrame, type PumpTcp, pumpTcpWebSocket } from "./ws-tcp-pump.js";
 
 // The pump between a fake TCP socket and a fake WebSocket: what each direction writes, and when each side is paused.
 
@@ -48,29 +48,13 @@ const fakeWs = (pausable: boolean) => {
 
 const text = (frames: readonly Uint8Array[]): string => Buffer.concat(frames).toString();
 
-/* Reading a frame off the wire is the one thing on this transport that can corrupt an SSH stream silently. */
-describe("binaryFrame", () => {
-    it("takes a Buffer as it is: what `ws` hands over for a binary frame", () => {
-        expect(binaryFrame(Buffer.from("SSH-2.0-OpenSSH_9.6"))?.toString()).toBe("SSH-2.0-OpenSSH_9.6");
-    });
-
-    it("takes a whole ArrayBuffer: what a browser-shaped client sends", () => {
-        const bytes = new TextEncoder().encode("hello");
-        expect(binaryFrame(bytes.buffer)?.toString()).toBe("hello");
-    });
-
-    /* The case that matters. */
-    it("takes exactly a view's own window, never its backing buffer", () => {
-        const backing = new TextEncoder().encode("XXXpayloadXXX");
-        const view = new Uint8Array(backing.buffer, 3, 7);
-
-        expect(binaryFrame(view)?.toString()).toBe("payload");
-    });
-
-    it("ignores a text frame rather than guessing at an encoding for it", () => {
-        expect(binaryFrame("not part of this protocol")).toBeUndefined();
-        expect(binaryFrame(undefined)).toBeUndefined();
-    });
+// Reading a frame off the wire is the one thing on this transport that can corrupt an SSH stream silently.
+test("binaryFrame is exactly a frame's own bytes, never a view's backing buffer, and nothing for text", () => {
+    const backing = new TextEncoder().encode("XXXpayloadXXX");
+    expect(binaryFrame(Buffer.from("payload"))?.toString()).toBe("payload");
+    expect(binaryFrame(backing.buffer)?.toString()).toBe("XXXpayloadXXX");
+    expect(binaryFrame(new Uint8Array(backing.buffer, 3, 7))?.toString()).toBe("payload");
+    expect(binaryFrame("not part of this protocol")).toBeUndefined();
 });
 
 test("queued bytes go first, then TCP's own, each copied out of the chunk it came in", () => {
@@ -93,20 +77,20 @@ test("a text frame never reaches TCP; a binary one does", () => {
     expect(text(tcp.written)).toBe("SSH-2.0-sandbox\r\n");
 });
 
-test("TCP pauses while the WebSocket holds more than BUFFER_HIGH, and resumes under BUFFER_LOW", () => {
+test("TCP pauses while the WebSocket holds more than 1 MiB, and resumes under 256 KiB", () => {
     jest.useFakeTimers();
     try {
         const tcp = new FakeTcp();
         const { state, ws } = fakeWs(true);
         pumpTcpWebSocket(tcp, ws, { onOverflow: () => {} });
-        state.buffered = BUFFER_HIGH + 1;
+        state.buffered = 1_048_577;
         tcp.emit("data", Buffer.from("x"));
         expect(tcp.paused).toBe(true);
-        state.buffered = BUFFER_LOW;
-        jest.advanceTimersByTime(DRAIN_POLL_MS);
+        state.buffered = 262_144;
+        jest.advanceTimersByTime(50);
         expect(tcp.paused).toBe(true);
-        state.buffered = BUFFER_LOW - 1;
-        jest.advanceTimersByTime(DRAIN_POLL_MS);
+        state.buffered = 262_143;
+        jest.advanceTimersByTime(50);
         expect(tcp.paused).toBe(false);
     } finally {
         jest.useRealTimers();
@@ -127,12 +111,12 @@ test("a write TCP cannot take pauses a pausable WebSocket once, until TCP drains
     expect(state.resumes).toBe(1);
 });
 
-test("a WebSocket that cannot pause has its stream dropped once more than the ceiling waits for TCP", () => {
+test("a WebSocket that cannot pause has its stream dropped once more than 64 MiB waits for TCP", () => {
     const tcp = new FakeTcp();
     let overflowed = 0;
-    const pump = pumpTcpWebSocket(tcp, fakeWs(false).ws, { ceiling: 8, onOverflow: () => void (overflowed += 1) });
+    const pump = pumpTcpWebSocket(tcp, fakeWs(false).ws, { onOverflow: () => void (overflowed += 1) });
     tcp.accepting = false;
-    pump.inbound(new Uint8Array(8));
+    pump.inbound(new Uint8Array(64 * 1_048_576));
     expect(overflowed).toBe(0);
     pump.inbound(new Uint8Array(1));
     expect(overflowed).toBe(1);

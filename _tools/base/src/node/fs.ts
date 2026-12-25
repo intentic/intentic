@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { keyedLock } from "../async.js";
 import { errnoCode, undefinedIfMissing } from "../errors.js";
 import { parseJsonWith, type SafeParser } from "../json.js";
+import { isInside } from "./contained.js";
 
 // Reachability, not shape: `access`, so a path this process cannot reach answers false, the same as a missing one.
 export const pathExists = async (path: string): Promise<boolean> =>
@@ -81,7 +82,6 @@ export const renameOver = async (from: string, to: string, attempts = RENAME_ATT
 // prefix-matching the target.
 export const stagingOf = (path: string): string => join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
 
-
 type FileHandle = Awaited<ReturnType<typeof open>>;
 
 // A write call may take only part of its buffer; nothing is published until every byte landed.
@@ -128,16 +128,13 @@ const directoriesToSync = (dirs: Iterable<string>, upTo: string | undefined): st
         for (let directory = resolve(dir); !seen.has(directory); directory = dirname(directory)) {
             seen.add(directory);
             const parent = dirname(directory);
-            if (top === undefined || directory === top || parent === directory || !isUnder(top, directory)) {
+            if (top === undefined || directory === top || parent === directory || !isInside(top, directory)) {
                 break;
             }
         }
     }
     return [...seen];
 };
-
-// Lexical and segment-wise; a private copy of the rule `contained.ts` exports, kept here so this module stays a leaf.
-const isUnder = (top: string, path: string): boolean => path === top || path.startsWith(top.endsWith("/") ? top : `${top}/`);
 
 // Flushes each directory's entries to the disk once, best effort: a directory gone since has nothing to flush, one this
 // process cannot open (EACCES on a parent) or a filesystem that refuses to flush a directory (EINVAL) has no better

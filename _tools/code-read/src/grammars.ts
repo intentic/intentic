@@ -1,7 +1,6 @@
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { langLoader } from "./langs.js";
-import { analyzeCode, type CodeAnalysis } from "./analysis.js";
 import type { Grammars } from "./tokens.js";
 
 // A tokenizer for a process with no screen: the daemon needs to know which lines of a changed file are comment, for the
@@ -38,6 +37,3 @@ const ensureLang = (lang: string): Promise<HighlighterCore | undefined> => {
 
 /** This process's grammars, for `walkTokens`. */
 export const grammars: Grammars = async (lang) => (await ensureLang(lang))?.getLanguage(lang);
-
-/** `analyzeCode` bound to them: the whole reading, in one call, for a caller that has no core of its own. */
-export const analyze = (text: string, lang: string | undefined): Promise<CodeAnalysis | undefined> => analyzeCode(text, lang, grammars);

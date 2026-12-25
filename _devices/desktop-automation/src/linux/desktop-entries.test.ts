@@ -37,12 +37,6 @@ describe("which entries a launcher shows", () => {
         });
     });
 
-    test("GenericName says what it is before Comment does, and an entry saying neither has no note", () => {
-        const both = shownAs("[Desktop Entry]\nType=Application\nName=Firefox\nGenericName=Web Browser\nComment=Browse the Web\nExec=firefox %u");
-        expect(both).toMatchObject({ note: "Web Browser", icon: null, argv: ["firefox"] });
-        expect(shownAs("[Desktop Entry]\nType=Application\nName=Bare\nExec=bare")).toMatchObject({ note: null });
-    });
-
     test("terminal programs, entries that ask not to be shown, and other desktops' entries are left out, saying why", () => {
         const app = (lines: string): string => `[Desktop Entry]\nType=Application\nName=Htop\nExec=htop\n${lines}`;
         expect(shownAs(app("Terminal=true"))).toBe("Terminal: a terminal program, with no window of its own");

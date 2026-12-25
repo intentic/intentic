@@ -133,10 +133,11 @@ export const finishedFrame = (call: string, finished: z.infer<typeof FinishedSch
 // JSON-RPC's "method not found": the one answer that says the agent has no such method. Any other answer to a probe
 // that names no child (Grok's "missing field" refusal) says the method is there.
 const METHOD_NOT_FOUND = -32_601;
+export const grokHasMethod: ChildStop["supported"] = (outcome) => outcome.error?.code !== METHOD_NOT_FOUND;
 
 export const GROK_SUBAGENT_STOP: ChildStop = {
     method: "_x.ai/subagent/cancel",
     probe: {},
-    supported: (outcome) => outcome.error?.code !== METHOD_NOT_FOUND,
+    supported: grokHasMethod,
     params: (sessionId, subagentId) => ({ sessionId, subagentId }),
 };

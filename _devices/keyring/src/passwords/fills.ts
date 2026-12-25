@@ -2,7 +2,7 @@ import { entriesFor, entryNameFor, titleForOrigin } from "@intentic/sandbox-cont
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { type Answer, NOT_SET_UP, refuse, type VaultAccess } from "./access.js";
 import type { Captures } from "./capture.js";
-import { candidateOf, entryInfoOf, liveEntries, settingsOf, titleOf, usedEntry, withDefaults, withEntry } from "./entries.js";
+import { candidateOf, entryInfoOf, liveEntries, settingsOf, titleOf, withDefaults } from "./entries.js";
 import { typingDecision, type TypeTarget } from "../policy.js";
 import type { EntryInfo } from "../protocol.js";
 import type { Place, Seen } from "../typing/typist.js";
@@ -69,7 +69,7 @@ export class Fills {
         if (!typed.ok) {
             return typed;
         }
-        await this.vault.commit({ doc: withEntry(opened.doc, usedEntry(entry, this.vault.deps.now())), key: opened.key });
+        await this.vault.markUsed(opened, entry);
         return { ok: true, name: entry.name, program: typed.program, saved: false };
     }
 

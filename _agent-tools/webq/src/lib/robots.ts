@@ -1,4 +1,5 @@
 /* robots.txt, parsed the way Google documents it: rules grouped by user-agent (several agent lines can share one group). */
+import { globSource } from "./links.js";
 
 export interface RobotsRules {
     readonly allows: string[];
@@ -57,7 +58,7 @@ export const parseRobots = (text: string): RobotsRules => {
         }
     }
     // Repeated matching groups are one logical group (RFC 9309 §2.2.1); wildcard rules apply only when none name webq.
-    const named = groups.filter((group) => group.agents.some((agent) => OUR_NAME.includes(agent) || agent.includes(OUR_NAME)));
+    const named = groups.filter((group) => group.agents.some((agent) => agent.includes(OUR_NAME)));
     const chosen = named.length > 0 ? named : groups.filter((group) => group.agents.includes("*"));
     return {
         allows: chosen.flatMap((group) => group.allows),
@@ -92,11 +93,6 @@ const longestMatch = (patterns: string[], path: string): number | undefined => {
 };
 
 const matches = (pattern: string, path: string): boolean => {
-    const escaped = pattern.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
-    const anchored = escaped.endsWith("$") ? `^${escaped.slice(0, -2)}$` : `^${escaped}`;
-    try {
-        return new RegExp(anchored).test(path);
-    } catch {
-        return false;
-    }
+    const anchored = pattern.endsWith("$");
+    return new RegExp(`^${globSource(anchored ? pattern.slice(0, -1) : pattern)}${anchored ? "$" : ""}`).test(path);
 };

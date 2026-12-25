@@ -1,3 +1,4 @@
+import { serialLock } from "@intentic/base/async";
 import { type PasswordsNudge, store } from "../store.js";
 import { refreshBadge } from "../tools/access.js";
 
@@ -56,12 +57,7 @@ const openPage = async (): Promise<boolean> => {
     }
 };
 
-let queue: Promise<unknown> = Promise.resolve();
-const serial = async <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next;
-    return await next;
-};
+const serial = serialLock();
 
 /** Brings the badge and the page in step with what is true now. */
 export const followNudge = async (facts: NudgeFacts, now = Date.now()): Promise<void> => {

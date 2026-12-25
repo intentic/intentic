@@ -1,35 +1,22 @@
 import { globToRegExp } from "./glob.js";
 
-test("globToRegExp matches like ripgrep -g", () => {
-    expect(globToRegExp("*.ts").test("src/a.ts")).toBe(true); // no-slash glob matches anywhere
-    expect(globToRegExp("*.ts").test("src/a.tsx")).toBe(false);
-    expect(globToRegExp("src/*.ts").test("src/a.ts")).toBe(true);
-    expect(globToRegExp("src/*.ts").test("src/deep/a.ts")).toBe(false);
-    expect(globToRegExp("**/*.test.ts").test("a/b/c.test.ts")).toBe(true);
-    expect(globToRegExp("src/**/util.ts").test("src/a/b/util.ts")).toBe(true);
-    expect(globToRegExp("docs/").test("docs/guide.md")).toBe(true);
-    expect(globToRegExp("a?c.md").test("abc.md")).toBe(true);
-    expect(globToRegExp("*.{ts,py}").test("x/app.py")).toBe(true);
-    expect(globToRegExp("*.{ts,py}").test("x/app.rb")).toBe(false);
-});
-
-// `**` crosses whole directories, never half a name: the difference between "an api anywhere" and "anything
-// ending in api", which is what the search box's file filter leans on for every name it is given.
-test("a globstar spans complete directories only", () => {
-    expect(globToRegExp("**/api").test("_apps/api")).toBe(true);
-    expect(globToRegExp("**/api").test("api")).toBe(true); // zero directories is a match too
-    expect(globToRegExp("**/api").test("_apps/napi")).toBe(false);
-    expect(globToRegExp("**/api/**").test("_apps/api/src/app.ts")).toBe(true);
-    expect(globToRegExp("**/api/**").test("_apps/napi/src/app.ts")).toBe(false);
-    expect(globToRegExp("**/package.json").test("_editor/web/package.json")).toBe(true);
-    expect(globToRegExp("src/**").test("src/a/b.ts")).toBe(true);
-    expect(globToRegExp("src/**").test("srcish/a.ts")).toBe(false);
-    expect(globToRegExp("src/**/util.ts").test("src/util.ts")).toBe(true); // ** may span nothing
-});
-
-// The matcher is the contract's, so a set reads as Bun.Glob reads it: `[!t]` is "anything but t", not the characters
-// `!` and `t`.
-test("a negated set excludes its members", () => {
-    expect(globToRegExp("a[!t].md").test("docs/ab.md")).toBe(true);
-    expect(globToRegExp("a[!t].md").test("docs/at.md")).toBe(false);
+// The matching is the contract's (search-globs.ts); here, how a search box's pattern is read before it, as rg's -g does.
+test.each([
+    // Without a slash, a name at any depth.
+    ["*.{ts,py}", "src/deep/app.py", true],
+    ["*.ts", "src/a.tsx", false],
+    // With one, from the root.
+    ["src/*.ts", "src/a.ts", true],
+    ["src/*.ts", "src/deep/a.ts", false],
+    ["./src/*.ts", "src/a.ts", true],
+    // A trailing slash is the directory and everything under it.
+    ["docs/", "docs/deep/guide.md", true],
+    ["docs/", "docset/guide.md", false],
+    // A globstar spans whole directories, or none, never half a name.
+    ["**/api/**", "_apps/api/src/app.ts", true],
+    ["**/api/**", "_apps/napi/src/app.ts", false],
+    ["**/api", "api", true],
+    ["a[!t].md", "docs/at.md", false],
+])("%s on %s: %p", (glob, path, matches) => {
+    expect(globToRegExp(glob).test(path)).toBe(matches);
 });

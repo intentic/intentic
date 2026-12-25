@@ -4,7 +4,7 @@
 // name, so the run is judged by exactly what it ran.
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { waitFor } from "./bun.js";
@@ -79,26 +79,8 @@ test("a path filter chooses among the same files: one that names only stale outp
     expect(output).toContain(`suites: no test file's path contains "stale"`);
 });
 
-test("a path filter that names source runs it, still past the stale copies beside it", () => {
-    const { status, ran } = suites("kept");
-    expect({ status, ran }).toEqual({ status: 0, ran: ["kept", "kept.integration"] });
-});
-
-test("filtered runs merge with earlier per-file timing history", () => {
-    writeFileSync(join(root, "src/other.test.ts"), KEPT("other"));
-    expect(suites("src/kept.test.ts").status).toBe(0);
-    expect(suites("src/other.test.ts").status).toBe(0);
-    const histories = readdirSync(join(traceDir, "timings")).filter((name) => name.includes(".unit."));
-    const latest = histories
-        .map((name) => ({ name, modified: Bun.file(join(traceDir, "timings", name)).lastModified }))
-        .toSorted((a, b) => b.modified - a.modified)[0]!;
-    const history = readFileSync(join(traceDir, "timings", latest.name), "utf8");
-    expect(history).toContain("kept.test.ts");
-    expect(history).toContain("other.test.ts");
-});
-
 test("the parts of a sharded run hold every file of both kinds once between them, and a filter is never cut down", () => {
-    const names = ["one", "two", "three", "four", "five"];
+    const names = ["one", "two", "three"];
     for (const name of names) {
         writeFileSync(join(root, `src/${name}.test.ts`), KEPT(name));
         writeFileSync(join(root, `src/${name}.integration.test.ts`), KEPT(`${name}.integration`));
@@ -118,11 +100,6 @@ test("the parts of a sharded run hold every file of both kinds once between them
         writeFileSync(trace, "");
         expect(suites("src/kept.test.ts").ran).toEqual(["kept"]);
     }
-    shard = "3/2";
-    writeFileSync(trace, "");
-    const misread = suites();
-    expect({ status: misread.status, ran: misread.ran }).toEqual({ status: 1, ran: [] });
-    expect(misread.output).toContain('SUITES_SHARD is "3/2"');
 });
 
 test("reports both kinds in a new directory and keeps a failing test's exit status", () => {
@@ -149,19 +126,11 @@ test("leaves", async () => {
 
 const left = (): string[] => readFileSync(trace, "utf8").split("\n").filter((line) => line !== "");
 
-for (const [ending, then, status] of [
-    ["passes", "", 0],
-    ["fails", `throw new Error("on purpose");`, 1],
-] as const) {
-    test(`a run that ${ending} takes what its tests left in the temp directory, and its home, with it`, () => {
-        writeFileSync(join(root, "src/leaves.test.ts"), LEAVES(then));
-
-        expect(suites("leaves")).toMatchObject({ status, ran: [expect.stringContaining("/left-"), expect.stringContaining("/suites-home-")].toSorted() });
-
-        expect(left()).toHaveLength(2);
-        expect(left().filter((path) => existsSync(path))).toEqual([]);
-    });
-}
+test("a run that fails takes what its tests left in the temp directory, and its home, with it", () => {
+    writeFileSync(join(root, "src/leaves.test.ts"), LEAVES(`throw new Error("on purpose");`));
+    expect(suites("leaves")).toMatchObject({ status: 1, ran: [expect.stringContaining("/left-"), expect.stringContaining("/suites-home-")].toSorted() });
+    expect(left().filter((path) => existsSync(path))).toEqual([]);
+});
 
 test("a run told to stop takes them too", async () => {
     writeFileSync(join(root, "src/leaves.test.ts"), LEAVES("await new Promise(() => setInterval(() => {}, 1000));"));

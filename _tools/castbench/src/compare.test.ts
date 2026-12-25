@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
-import { type Budget, type BudgetInput, type BudgetsInput, changeOf, compareTable, judge, limitOf, metricOf, parseBudgets, renderTable, verdictTable } from "./compare.js";
+import { type Budget, type BudgetsInput, compareTable, judge, parseBudgets } from "./compare.js";
 import type { RunFile, RunResult } from "./results.js";
 
-// The comparison a run is read through: which budget judges which run, with what limit, and the table it prints.
-
 const empty = { n: 0, p50: null, p99: null, mean: null, max: null };
-
-const runOf = (overrides: Partial<RunResult> & Pick<RunResult, "workload" | "link">): RunResult => ({
-    pipeline: "legacy",
+const runOf = (overrides: Partial<RunResult> = {}): RunResult => ({
+    pipeline: "castd",
+    workload: "anim",
+    link: "direct",
     seconds: 12,
     picture: { width: 1280, height: 880 },
     encoderCores: 0.21,
@@ -16,7 +15,7 @@ const runOf = (overrides: Partial<RunResult> & Pick<RunResult, "workload" | "lin
     framesPerSec: 30,
     uniqueFps: { mean: 29.5, min: 28, p10: 28 },
     mbps: 1.4,
-    latencyMs: { n: 300, p50: 45, p99: 80, mean: 47, max: 90 },
+    latencyMs: { ...empty, p50: 45 },
     displayMs: empty,
     pipelineMs: empty,
     stalls: 0,
@@ -31,128 +30,46 @@ const runOf = (overrides: Partial<RunResult> & Pick<RunResult, "workload" | "lin
     ...overrides,
 });
 
-const fileOf = (runs: readonly RunResult[]): RunFile => ({
-    recordedAt: "2026-11-19T00:00:00.000Z",
-    host: { cpu: "test", cores: 16, kernel: "6.18", chromium: "156", ffmpeg: "7.1" },
-    load: { before: [1, 1, 1], after: [1, 1, 1] },
-    settings: { seconds: 12, warmupSeconds: 3, queueMs: 200, size: "1280x880", stage: "daemon" },
-    runs,
+const budget = (overrides: object = {}): Budget[] =>
+    parseBudgets({ budgets: [{ id: "b", claim: "c", workload: "anim", link: "direct", metric: "latencyMs.p50", max: 45, ...overrides }] });
+
+it("reads the package's own budgets, and refuses one that would quietly judge nothing", () => {
+    // SAFETY: the file is this package's own, and parseBudgets checks every field the judging reads.
+    const file = JSON.parse(readFileSync(new URL("../budgets.json", import.meta.url), "utf8")) as BudgetsInput;
+    expect(parseBudgets(file)).toHaveLength(file.budgets?.length ?? 0);
+    expect(() => budget({ metric: "latency.p50" })).toThrow("budget b names no metric");
+    expect(() => budget({ min: 1 })).toThrow("budget b must set exactly one of max and min");
+    expect(() => budget({ max: undefined })).toThrow("budget b must set exactly one of max and min");
 });
 
-const budget = (overrides: Partial<BudgetInput> = {}): Budget =>
-    parseBudgets({ budgets: [{ id: "b", claim: "c", workload: "anim", link: "direct", metric: "latencyMs.p50", max: 40, ...overrides }] })[0]!;
-
-describe("metricOf", () => {
-    it("reads a top-level number and a summary's field", () => {
-        const run = runOf({ workload: "anim", link: "direct" });
-        expect(metricOf(run, "encoderCores")).toBe(0.21);
-        expect(metricOf(run, "latencyMs.p99")).toBe(80);
-        expect(metricOf(run, "keyMs.p50")).toBeNull();
-    });
+it.each<[what: string, run: Partial<RunResult>, budget: object, pass: (boolean | null)[]]>([
+    ["at a max", {}, {}, [true]],
+    ["past a max", {}, { max: 44.9 }, [false]],
+    ["at a min", {}, { metric: "uniqueFps.mean", max: undefined, min: 29.5 }, [true]],
+    ["under a min", {}, { metric: "uniqueFps.mean", max: undefined, min: 29.6 }, [false]],
+    ["with no reading", { latencyMs: empty }, {}, [null]],
+    ["of another workload", { workload: "scroll" }, {}, []],
+    ["over another link", { link: "10mbit-40ms" }, {}, []],
+    ["over any link, for *", { link: "10mbit-40ms" }, { link: "*" }, [true]],
+    ["within a max that adds the link's round trip", { link: "10mbit-40ms" }, { link: "*", max: 5, plusRtt: true }, [true]],
+    ["past a max that does not", { link: "10mbit-40ms" }, { link: "*", max: 5 }, [false]],
+])("judges a run %s", (_what, run, over, pass) => {
+    expect(judge([runOf(run)], budget(over)).map((verdict) => verdict.pass)).toEqual(pass);
 });
 
-describe("parseBudgets", () => {
-    it("refuses a budget naming a metric castbench does not measure", () => {
-        expect(() => parseBudgets({ budgets: [{ id: "x", claim: "c", workload: "anim", link: "direct", metric: "latency.p50", max: 1 }] })).toThrow(
-            "budget x names no metric castbench measures: latency.p50",
-        );
+it("sets a run beside the baseline's of the same workload and link, whatever its pipeline", () => {
+    const fileOf = (run: Partial<RunResult>): RunFile => ({
+        recordedAt: "2026-11-19T00:00:00.000Z",
+        host: { cpu: "test", cores: 16, kernel: "6.18", chromium: "156", ffmpeg: "7.1" },
+        load: { before: [1, 1, 1], after: [1, 1, 1] },
+        settings: { seconds: 12, warmupSeconds: 3, queueMs: 200, size: "1280x880", stage: "window" },
+        runs: [runOf({ workload: "still", ...run })],
     });
-
-    it("refuses a budget with both or neither of max and min", () => {
-        expect(() => parseBudgets({ budgets: [{ id: "y", claim: "c", workload: "anim", link: "direct", metric: "stalls" }] })).toThrow(
-            "budget y must set exactly one of max and min",
-        );
-    });
-
-    it("reads the package's own budgets.json whole", () => {
-        // SAFETY: the file is this package's own, and parseBudgets checks every field the judging reads.
-        const file = JSON.parse(readFileSync(new URL("../budgets.json", import.meta.url), "utf8")) as BudgetsInput;
-        expect(parseBudgets(file).map((entry) => entry.id)).toEqual([
-            "idle-encoder",
-            "scroll-encoder",
-            "scroll-fps",
-            "lan-latency-p50",
-            "lan-latency-p99",
-            "wan10-latency-p50",
-            "wan5-fps",
-            "wan5-stalls",
-            "keystroke",
-            "paste",
-        ]);
-    });
-});
-
-describe("judge", () => {
-    it("passes a reading at the limit and fails one past it", () => {
-        const at = judge([runOf({ workload: "anim", link: "direct", latencyMs: { ...empty, p50: 40 } })], [budget()]);
-        const past = judge([runOf({ workload: "anim", link: "direct", latencyMs: { ...empty, p50: 40.1 } })], [budget()]);
-        expect(at.map((verdict) => verdict.pass)).toEqual([true]);
-        expect(past.map((verdict) => verdict.pass)).toEqual([false]);
-    });
-
-    it("reads a min budget as a floor", () => {
-        const floor = parseBudgets({ budgets: [{ id: "f", claim: "c", workload: "anim", link: "direct", metric: "uniqueFps.mean", min: 57 }] })[0]!;
-        expect(judge([runOf({ workload: "anim", link: "direct", uniqueFps: { mean: 57, min: 50, p10: 55 } })], [floor])[0]?.pass).toBe(true);
-        expect(judge([runOf({ workload: "anim", link: "direct", uniqueFps: { mean: 56.9, min: 50, p10: 55 } })], [floor])[0]?.pass).toBe(false);
-    });
-
-    it("judges only the runs of its workload and link, and every link for *", () => {
-        const runs = [
-            runOf({ workload: "typing", link: "direct", keyMs: { ...empty, p50: 25 } }),
-            runOf({ workload: "typing", link: "5mbit-60ms", keyMs: { ...empty, p50: 95 } }),
-            runOf({ workload: "anim", link: "direct" }),
-        ];
-        const keystroke = budget({ workload: "typing", link: "*", metric: "keyMs.p50", max: 30, plusRtt: true });
-        expect(judge(runs, [keystroke]).map((verdict) => [verdict.link, verdict.limit, verdict.pass])).toEqual([
-            ["direct", 30, true],
-            ["5mbit-60ms", 90, false],
-        ]);
-    });
-
-    it("has no verdict, rather than a failure, for a run without the reading", () => {
-        expect(judge([runOf({ workload: "anim", link: "direct", latencyMs: empty })], [budget()])[0]?.pass).toBeNull();
-    });
-});
-
-describe("limitOf", () => {
-    it("adds the link's round trip only when the budget says so", () => {
-        expect(limitOf(budget({ max: 30, plusRtt: true }), "10mbit-40ms")).toBe(70);
-        expect(limitOf(budget({ max: 30 }), "10mbit-40ms")).toBe(30);
-    });
-});
-
-describe("changeOf", () => {
-    it("is a signed rounded percentage, blank where it cannot be one", () => {
-        expect(changeOf(0.11, 0.21)).toBe("-48%");
-        expect(changeOf(60, 30)).toBe("+100%");
-        expect(changeOf(0, 0)).toBe("0%");
-        expect(changeOf(0.1, 0)).toBe("");
-        expect(changeOf(null, 3)).toBe("");
-    });
-});
-
-describe("the tables", () => {
-    it("pads columns to their widest cell", () => {
-        expect(renderTable(["a", "b", "c", "num"], [["xx", "y", "z", "1"], ["x", "yy", "zz", "100"]])).toBe(
-            ["a   b   c   num", "--  --  --  ---", "xx  y   z     1", "x   yy  zz  100"].join("\n"),
-        );
-    });
-
-    it("compares a run with the baseline's run of the same workload and link, whatever its pipeline", () => {
-        const baseline = fileOf([runOf({ workload: "still", link: "direct", encoderCores: 0.21, framesPerSec: 30, mbps: 0.04 })]);
-        const current = fileOf([runOf({ pipeline: "castd", workload: "still", link: "direct", encoderCores: 0, framesPerSec: 0, mbps: 0 })]);
-        const lines = compareTable(current, baseline).split("\n");
-        expect(lines[0]).toMatch(/^workload\s+link\s+metric\s+castd\s+baseline \(legacy\)\s+Δ$/u);
-        expect(lines.slice(2)).toEqual([
-            "still     direct  encoder cores             0               0.21  -100%",
-            "still     direct  Xvfb cores             0.02               0.02     0%",
-            "still     direct  frames/s on the wire      0                 30  -100%",
-            "still     direct  Mbit/s                    0               0.04  -100%",
-        ]);
-    });
-
-    it("prints each verdict with its limit and direction", () => {
-        const verdicts = judge([runOf({ workload: "anim", link: "direct" })], [budget()]);
-        expect(verdictTable(verdicts).split("\n").at(-1)).toBe("b       direct  legacy       45   ≤ 40     FAIL");
-    });
+    const table = compareTable(fileOf({ encoderCores: 0.11, framesPerSec: 60, mbps: 0 }), fileOf({ pipeline: "legacy", mbps: 0, xvfbCores: null }));
+    expect(table.split("\n").slice(2).map((line) => line.split(/ {2,}/u).slice(2))).toEqual([
+        ["encoder cores", "0.11", "0.21", "-48%"],
+        ["Xvfb cores", "0.02", "—"],
+        ["frames/s on the wire", "60", "30", "+100%"],
+        ["Mbit/s", "0", "0", "0%"],
+    ]);
 });

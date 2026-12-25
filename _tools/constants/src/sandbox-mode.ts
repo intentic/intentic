@@ -15,6 +15,3 @@ export type SandboxMode = (typeof SANDBOX_MODES)[number];
 
 // What a sandbox that never said runs as: every sandbox from before the choice existed, which keeps behaving as it did.
 export const DEFAULT_SANDBOX_MODE: SandboxMode = "hands-on";
-
-// For a string that arrives naming a mode from outside a schema: a stored preselect, a link's query.
-export const isSandboxMode = (value: string | null | undefined): value is SandboxMode => SANDBOX_MODES.some((mode) => mode === value);

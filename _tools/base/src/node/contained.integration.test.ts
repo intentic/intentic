@@ -1,62 +1,41 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { insideRel, isInside, realInside, realPathThrough, windowsHolds } from "./contained.js";
+import { type InsideOptions, insideRel, isInside, realInside, realPathThrough, windowsHolds } from "./contained.js";
 
-describe("isInside", () => {
-    it("counts the root itself and anything under it, and nothing beside it", () => {
-        expect(isInside("/work/app", "/work/app")).toBe(true);
-        expect(isInside("/work/app", "/work/app/src/a.ts")).toBe(true);
-        expect(isInside("/work/app", "/work/app-other/a.ts")).toBe(false);
-        expect(isInside("/work/app", "/work")).toBe(false);
-    });
+const WINDOWS: InsideOptions = { platform: "win32" };
+const FOLDED: InsideOptions = { platform: "darwin", foldCase: true };
 
-    // `..notes` is a legal name; only a whole `..` segment climbs.
-    it("reads `..x` as a name and `..` as a climb", () => {
-        expect(isInside("/work/app", "/work/app/..notes")).toBe(true);
-        expect(isInside("/work/app", "/work/app/..")).toBe(false);
-        expect(isInside("/work/app", "/work/app/src/../../etc")).toBe(false);
-    });
-
-    it("reads Windows paths by Windows rules: another drive is outside, case is ignored", () => {
-        const windows = { platform: "win32" } as const;
-
-        expect(isInside("C:\\Users\\me", "D:\\Users\\me\\a", windows)).toBe(false);
-        expect(isInside("C:\\Users\\me", "c:\\users\\ME\\code", windows)).toBe(true);
-        expect(isInside("C:\\Users\\me", "C:\\Users\\me\\..x", windows)).toBe(true);
-    });
-
-    it("ignores case on a POSIX volume only when asked to", () => {
-        expect(isInside("/Users/me/Code", "/Users/me/code/app", { platform: "darwin" })).toBe(false);
-        expect(isInside("/Users/me/Code", "/Users/me/code/app", { platform: "darwin", foldCase: true })).toBe(true);
-    });
+// `insideRel` and `isInside` answer one question; undefined is outside.
+test.each<[why: string, root: string, path: string, rel: string | undefined, options: InsideOptions]>([
+    ["the root itself", "/work/app", "/work/app", "", {}],
+    ["below it", "/work/app", "/work/app/src/a.ts", "src/a.ts", {}],
+    ["below the filesystem's root", "/", "/a", "a", {}],
+    ["a sibling sharing its prefix", "/work/app", "/work/app-other/a.ts", undefined, {}],
+    ["above it", "/work/app", "/work", undefined, {}],
+    ["a legal name starting with two dots", "/work/app", "/work/app/..notes", "..notes", {}],
+    ["a climb out", "/work/app", "/work/app/src/../../etc", undefined, {}],
+    ["another Windows drive", "C:\\Users\\me", "D:\\Users\\me\\a", undefined, WINDOWS],
+    ["a Windows path in another case", "C:\\Users\\me", "c:\\users\\ME\\code\\a", "code/a", WINDOWS],
+    ["another case on a POSIX volume", "/Users/me/Code", "/Users/me/code/app", undefined, { platform: "darwin" }],
+    ["another case on one that ignores it, spelled as the path has it", "/Users/me/Code", "/Users/me/code/App", "App", FOLDED],
+])("%s", (_why, root, path, rel, options) => {
+    expect(insideRel(root, path, options)).toBe(rel);
+    expect(isInside(root, path, options)).toBe(rel !== undefined);
 });
 
-describe("insideRel", () => {
-    it("spells the path under the root with forward slashes, empty for the root", () => {
-        expect(insideRel("/work", "/work/a/b")).toBe("a/b");
-        expect(insideRel("/work", "/work")).toBe("");
-        expect(insideRel("/work", "/elsewhere")).toBeUndefined();
-        expect(insideRel("C:\\w", "C:\\w\\a\\b", { platform: "win32" })).toBe("a/b");
-    });
+test("realInside refuses a link that leads out, and resolves a path not made yet through its parent", async () => {
+    const at = realpathSync(mkdtempSync(join(tmpdir(), "contained-")));
+    mkdirSync(join(at, "root"));
+    mkdirSync(join(at, "outside"));
+    symlinkSync(join(at, "outside"), join(at, "root", "link"));
+
+    expect(await realInside(join(at, "root"), join(at, "root", "link", "file"))).toBeUndefined();
+    expect(await realInside(join(at, "root"), join(at, "root", "new", "file"))).toBe(join(at, "root", "new", "file"));
+    expect(await realPathThrough(join(at, "root", "link", "a"))).toBe(join(at, "outside", "a"));
 });
 
-describe("realInside", () => {
-    it("follows a link that leads out and refuses it, and resolves a path not made yet through its parent", async () => {
-        const at = realpathSync(mkdtempSync(join(tmpdir(), "contained-")));
-        mkdirSync(join(at, "root"));
-        mkdirSync(join(at, "outside"));
-        symlinkSync(join(at, "outside"), join(at, "root", "link"));
-
-        expect(await realInside(join(at, "root"), join(at, "root", "link", "file"))).toBeUndefined();
-        expect(await realInside(join(at, "root"), join(at, "root", "new", "file"))).toBe(join(at, "root", "new", "file"));
-        expect(await realPathThrough(join(at, "root", "link", "a"))).toBe(join(at, "outside", "a"));
-    });
-});
-
-describe("windowsHolds", () => {
-    it("refuses what NTFS cannot hold as a name", () => {
-        expect(["a.txt:ads", "nul", "COM1.txt", "trailing.", "trailing ", "a\u0001b", "lpt¹"].some(windowsHolds)).toBe(false);
-        expect(["notes.txt", "..x", "console.log", "nullable"].every(windowsHolds)).toBe(true);
-    });
+test("windowsHolds refuses what NTFS cannot hold as a name", () => {
+    expect(["a.txt:ads", "nul", "COM1.txt", "trailing.", "trailing ", "a\u0001b", "lpt¹"].filter(windowsHolds)).toEqual([]);
+    expect(["notes.txt", "..x", "console.log", "nullable"].every(windowsHolds)).toBe(true);
 });

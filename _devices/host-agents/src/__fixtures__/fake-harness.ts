@@ -20,7 +20,7 @@ import { z } from "zod";
 // prompt. Started with `--signed-out=<file>` it refuses every session until that file is there, which is its stored
 // sign-in as a real harness keeps one on disk: `authenticate` writes it, and so does the sign-in command it plays when
 // `auth login` follows its own arguments (a page's address printed, then an exit). `logout` removes it, as Claude Code's
-// and Codex's adapters clear theirs; played as Gemini CLI, which offers no sign-out over the protocol, it offers none.
+// and Codex's adapters clear theirs.
 
 const args = new Set(process.argv.slice(2));
 // `--expired=<file>` is the same stored sign-in gone stale: sessions still open and nothing says it is signed out, and
@@ -34,20 +34,10 @@ const signIn = (): void => {
     }
 };
 
-// `--gemini-sign-in` offers the sign-ins Gemini CLI 0.72.1 offers over the protocol, in its order and shape (read in its
-// bundle's `initialize`), and is signed in only by the first: the other three need a key or a gateway it was not given.
-const GEMINI_AUTH_METHODS = [
-    { id: `oauth-personal`, name: `Log in with Google`, description: `Log in with your Google account` },
-    { id: `gemini-api-key`, name: `Gemini API key`, description: `Use an API key with Gemini Developer API`, _meta: { "api-key": { provider: `google` } } },
-    { id: `vertex-ai`, name: `Vertex AI`, description: `Use an API key with Vertex AI GenAI API` },
-    { id: `gateway`, name: `AI API Gateway`, description: `Use a custom AI API Gateway`, _meta: { gateway: { protocol: `google`, restartRequired: `false` } } },
-];
-const authMethods = () => {
-    if (args.has(`--command-sign-in`)) {
-        return [{ id: `login`, name: `Log in`, type: `terminal` as const, args: [`auth`, `login`] }];
-    }
-    return args.has(`--gemini-sign-in`) ? GEMINI_AUTH_METHODS : [{ id: `browser`, name: `Log in in the browser` }];
-};
+const authMethods = () =>
+    args.has(`--command-sign-in`)
+        ? [{ id: `login`, name: `Log in`, type: `terminal` as const, args: [`auth`, `login`] }]
+        : [{ id: `browser`, name: `Log in in the browser` }];
 
 const MODES = [
     { id: `default`, name: `Manual` },
@@ -89,7 +79,7 @@ interface Sessions {
 // A call of a tool as a harness makes one, on the first server its session was told of: `browse <tool> <arguments>`.
 const callTool = async (server: McpServer | undefined, tool: string, given: string): Promise<string> => {
     if (server === undefined || !(`url` in server)) {
-        return `no server`;
+        throw new Error(`no server over HTTP`);
     }
     const answer = await fetch(server.url, {
         method: `POST`,
@@ -141,13 +131,6 @@ const answerPrompt = async (sessions: Sessions, params: PromptRequest, client: A
         const first = await command(`s1`, `npm test`, `Run the tests`);
         const second = await command(`s2`, `git status`, `See what changed`);
         await say(`steps:${first},${second}`);
-        return { stopReason: `end_turn` };
-    }
-    if (text.includes(`narrate`)) {
-        await say(`Reading`);
-        await say(` it first.`);
-        await push({ sessionUpdate: `tool_call`, toolCallId: `r1`, name: `Read`, title: `Read notes`, kind: `read`, status: `completed`, rawInput: {} });
-        await say(`Nothing is stuck.`);
         return { stopReason: `end_turn` };
     }
     if (text.includes(`together`)) {
@@ -242,9 +225,9 @@ const serve = (): void => {
             protocolVersion: 1,
             agentCapabilities: {
                 loadSession: true,
-                mcpCapabilities: { http: !args.has(`--no-servers`) },
+                mcpCapabilities: { http: true },
                 sessionCapabilities: { resume: {}, close: {} },
-                ...(args.has(`--gemini-sign-in`) ? {} : { auth: { logout: {} } }),
+                auth: { logout: {} },
             },
             authMethods: authMethods(),
             ...(args.has(`--steers`) ? { _meta: { steering: { supported: true } } } : {}),
@@ -255,10 +238,7 @@ const serve = (): void => {
             heard?.(params.prompt.map((block) => block.text ?? ``).join(``));
             return { outcome: heard === undefined ? `promptRequired` : `injected` };
         })
-        .onRequest(methods.agent.authenticate, ({ params }) => {
-            if (args.has(`--gemini-sign-in`) && params.methodId !== `oauth-personal`) {
-                throw new RequestError(-32_000, `${params.methodId} needs what it was not given`);
-            }
+        .onRequest(methods.agent.authenticate, () => {
             signIn();
             return {};
         })

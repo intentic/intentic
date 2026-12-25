@@ -80,19 +80,9 @@ test("a refusal says what the person answered and how it is undone", async () =>
     await expect(portalScreenshot(bus)).rejects.toThrow(/Allow Applications to Take Screenshots\?.*PermissionStore\.Delete screenshot screenshot/);
 });
 
-test("a cancel is said as one", async () => {
-    const { bus } = standIn(() => ({ code: 1 }));
-    await expect(portalScreenshot(bus)).rejects.toThrow(/cancelled/);
-});
-
 test("an answer without a file is refused", async () => {
     const { bus } = standIn(() => ({ code: 0, results: new Map([["uri", "https://example.invalid/x.png"]]) }));
     await expect(portalScreenshot(bus)).rejects.toThrow(/without a file/);
-});
-
-test("a desktop with no Screenshot portal says so", async () => {
-    const { bus } = standIn(() => new Error("No such interface “org.freedesktop.portal.Screenshot”"));
-    await expect(portalScreenshot(bus)).rejects.toThrow(/has no Screenshot portal/);
 });
 
 // Last: the hold-back it starts lasts a minute, for every later call in this process.

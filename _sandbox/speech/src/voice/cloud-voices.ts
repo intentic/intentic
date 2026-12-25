@@ -1,5 +1,6 @@
 import { chunksOf } from "@intentic/base/web-stream";
 import type { CloudVoiceProvider } from "@intentic/sandbox-contract/schemas/voice";
+import { pcm16Samples } from "../wav.js";
 
 // The speech providers an owner can connect with a key of their own, each asked over plain HTTPS for raw 16-bit PCM so
 // its audio streams to the listener as it arrives, the same shape a local voice produces. What they speak is their
@@ -41,39 +42,27 @@ const RATE = 24_000;
 export async function* pcmChunks(body: AsyncIterable<Uint8Array>, sampleRate: number): AsyncGenerator<VoiceChunk> {
     let carry: Uint8Array | undefined;
     for await (const piece of body) {
-        const bytes = carry === undefined ? piece : concat(carry, piece);
+        const bytes = carry === undefined ? piece : Buffer.concat([carry, piece]);
         const whole = bytes.byteLength - (bytes.byteLength % 2);
         carry = whole < bytes.byteLength ? bytes.slice(whole) : undefined;
-        if (whole === 0) {
-            continue;
+        if (whole > 0) {
+            yield { samples: pcm16Samples(bytes), sampleRate };
         }
-        const view = new DataView(bytes.buffer, bytes.byteOffset, whole);
-        const samples = new Float32Array(whole / 2);
-        for (let index = 0; index < samples.length; index += 1) {
-            samples[index] = view.getInt16(index * 2, true) / 32_768;
-        }
-        yield { samples, sampleRate };
     }
 }
-
-const concat = (first: Uint8Array, second: Uint8Array): Uint8Array => {
-    const joined = new Uint8Array(first.byteLength + second.byteLength);
-    joined.set(first, 0);
-    joined.set(second, first.byteLength);
-    return joined;
-};
 
 // A refusal in the owner's terms: a key that does not open, credits that ran out, or the provider's own words.
 export const providerRefusal = async (label: string, response: Response): Promise<CloudVoiceError> => {
     // allow(silent-catch): the provider's own words are a courtesy on top of its status, which is said either way
     const said = (await response.text().catch(() => "")).replaceAll(/\s+/gu, " ").trim().slice(0, 200);
-    if (response.status === 401 || response.status === 403) {
-        return new CloudVoiceError(`${label} refused the API key (${response.status})${said === "" ? "" : `: ${said}`}`);
-    }
-    if (response.status === 429 || response.status === 402) {
-        return new CloudVoiceError(`${label} is out of credits or rate-limited (${response.status})${said === "" ? "" : `: ${said}`}`);
-    }
-    return new CloudVoiceError(`${label} answered ${response.status}${said === "" ? "" : `: ${said}`}`);
+    const { status } = response;
+    const refused =
+        status === 401 || status === 403
+            ? `refused the API key (${status})`
+            : status === 429 || status === 402
+              ? `is out of credits or rate-limited (${status})`
+              : `answered ${status}`;
+    return new CloudVoiceError(`${label} ${refused}${said === "" ? "" : `: ${said}`}`);
 };
 
 const streamed = async function* (label: string, response: Response): AsyncGenerator<VoiceChunk> {

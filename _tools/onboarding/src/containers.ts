@@ -8,7 +8,7 @@ import { errorMessage } from "@intentic/base/errors";
 
 const run = promisify(execFile);
 
-export const RUN_LABEL = `dev.intentic.onboarding`;
+const RUN_LABEL = `dev.intentic.onboarding`;
 
 const docker = async (args: string[], what: string, timeoutMs = 120_000): Promise<string> => {
     try {
@@ -21,7 +21,7 @@ const docker = async (args: string[], what: string, timeoutMs = 120_000): Promis
 };
 
 // 10.89.0.0/24, chosen away from Docker's default pools and a typical LAN, to avoid collisions.
-export const SUBNET = `10.89.0.0/24`;
+const SUBNET = `10.89.0.0/24`;
 export const IPS = {
     postgres: `10.89.0.10`,
     api: `10.89.0.12`,
@@ -37,7 +37,7 @@ export const removeNetwork = async (name: string): Promise<void> => {
     await docker([`network`, `rm`, name], `removing the network ${name}`).catch(() => ``);
 };
 
-export interface ContainerSpec {
+interface ContainerSpec {
     readonly name: string;
     readonly image: string;
     readonly network: string;

@@ -207,19 +207,14 @@ export const writeSidecar = async (workspaceRoot: string, input: WriteSidecarInp
     return written;
 };
 
-// The shadow tree ignores itself: outside the sandbox (fileq from npm) it lands inside somebody's
-// repository, where a `git add -A` would sweep derived text of every document into a commit. `wx` leaves an existing
-// file alone, so an owner's own edit to it wins; any other failure costs only the ignore, never the shadow.
-export const ignoreShadowsInGit = async (workspaceRoot: string): Promise<void> => {
-    try {
-        await writeFile(join(workspaceRoot, DERIVED_DIR, ".gitignore"), "# fileq's derived shadows; regenerated on demand.\n*\n", { flag: "wx" });
-    } catch (error) {
-        if ((error as { code?: unknown }).code !== "EEXIST") {
-            // allow(silent-catch): an unwritable ignore file leaves the shadow exactly as useful; git noise is the only cost.
-            return;
-        }
-    }
+// A cache tree ignores itself: outside the sandbox (fileq from npm) it lands inside somebody's repository, where a
+// `git add -A` would sweep derived files of every document into a commit. `wx` leaves an existing file alone, so an
+// owner's own edit to it wins; an unwritable one costs only git noise, never the files beside it.
+export const ignoreInGit = async (dir: string, what: string): Promise<void> => {
+    await writeFile(join(dir, ".gitignore"), `# ${what}; regenerated on demand.\n*\n`, { flag: "wx" }).catch(() => undefined);
 };
+
+export const ignoreShadowsInGit = (workspaceRoot: string): Promise<void> => ignoreInGit(join(workspaceRoot, DERIVED_DIR), "fileq's derived shadows");
 
 /** A source that vanished takes its shadow with it; answers whether there was one to remove. */
 export const removeSidecar = async (workspaceRoot: string, relPath: string): Promise<boolean> => {

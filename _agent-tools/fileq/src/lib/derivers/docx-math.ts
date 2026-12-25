@@ -236,8 +236,8 @@ const FUNCTION_ARGUMENT = "{fe}";
 const macro = (table: ReadonlyMap<string, string>, char: string | undefined, fallback: string): string =>
     char === undefined ? fallback : (table.get(char) ?? fallback);
 
-/** LaTeX's syntax characters in an equation's text escaped, unless a backslash already escapes them; exported for tests. */
-export const escapeLatex = (raw: string): string => {
+/** LaTeX's syntax characters in an equation's text escaped, unless a backslash already escapes them. */
+const escapeLatex = (raw: string): string => {
     let out = "";
     let last = "";
     for (const char of raw.replaceAll("\\\\", "\\")) {

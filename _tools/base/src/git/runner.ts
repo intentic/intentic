@@ -327,9 +327,12 @@ const runGitSlotted = async (
     signal: AbortSignal | undefined,
 ): Promise<GitRun> => {
     // Untranslated: git's refusals are classified by their English words (LOCK_CONTENTION, @intentic/sandbox's git.ts).
-    const plain: ForkedOptions = { maxBuffer: MAX_GIT_OUTPUT, untranslated: true };
-    const withEnv: ForkedOptions = env === undefined ? plain : { ...plain, env };
-    const options: ForkedOptions = signal === undefined ? withEnv : { ...withEnv, signal };
+    const options: ForkedOptions = {
+        maxBuffer: MAX_GIT_OUTPUT,
+        untranslated: true,
+        ...(env === undefined ? {} : { env }),
+        ...(signal === undefined ? {} : { signal }),
+    };
     if (!bulk || unbounded) {
         return await runForked(command, args, options);
     }

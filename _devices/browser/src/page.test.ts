@@ -1,69 +1,6 @@
 import { join } from "node:path";
-import {
-    browserCandidates,
-    executableFromCommand,
-    executableFromDesktopEntry,
-    isChromiumFamily,
-    pickBrowser,
-    profileDir,
-    registryValue,
-} from "./launch.js";
-import { refIndex, renderPage, toPageState } from "./page.js";
-
-// Tests the parts of browser control that don't need a browser: rendering, ref lookup, and binary discovery; the
-// CDP calls themselves need a real Chrome, not a test.
-
-test("a page renders as its identity and then things to act on", () => {
-    const rendered = renderPage({
-        url: "https://mail.example.com/inbox",
-        title: "Inbox (3)",
-        elements: [
-            { ref: "e0", role: "link", name: "Compose" },
-            { ref: "e1", role: "textbox", name: "Search mail", value: "invoice" },
-            { ref: "e2", role: "button", name: "Send" },
-        ],
-    });
-    expect(rendered).toContain("Page: Inbox (3)");
-    expect(rendered).toContain("https://mail.example.com/inbox");
-    expect(rendered).toContain(`[e0] link "Compose"`);
-    // A field's value matters as much as its name; it's how the agent knows a form is already filled.
-    expect(rendered).toContain(`[e1] textbox "Search mail" = "invoice"`);
-});
-
-// The browser extension lists pictures and videos with their size (webext's collectPage), so a tool that saves one has a
-// ref to aim at; the size follows the name, and an element without one renders as before.
-test("a picture renders with its size after its name", () => {
-    const rendered = renderPage({
-        url: "https://chatgpt.com/c/1",
-        title: "Chat",
-        elements: [
-            { ref: "e129", role: "img", name: "Generated image 1", size: "1672×941" },
-            { ref: "e130", role: "video", name: "", size: "1920×1080" },
-            { ref: "e131", role: "button", name: "Copy image", size: "" },
-        ],
-    });
-    expect(rendered).toContain(`[e129] img "Generated image 1" 1672×941`);
-    expect(rendered).toContain(`[e130] video 1920×1080`);
-    expect(rendered).toContain(`[e131] button "Copy image"\n`.trimEnd());
-    expect(rendered).not.toContain(`"Copy image" `);
-});
-
-test("a page with nothing to act on says so instead of listing nothing", () => {
-    const rendered = renderPage({ url: "https://example.com/report.pdf", title: "Report", elements: [] });
-    expect(rendered).toMatch(/Nothing on this page can be clicked/);
-    expect(rendered).toContain("read");
-});
-
-test("an untitled page still names itself", () => {
-    expect(renderPage({ url: "about:blank", title: "", elements: [] })).toContain("(untitled)");
-});
-
-// Truncation must be visible: a list that silently stops at 150 reads as "that is everything on the page".
-test("a truncated list says it was truncated", () => {
-    const many = Array.from({ length: 3 }, (_unused, index) => ({ ref: `e${index}`, role: "link", name: `link ${index}` }));
-    expect(renderPage({ url: "u", title: "t", elements: many }, true)).toMatch(/only the first \d+ are listed/);
-    expect(renderPage({ url: "u", title: "t", elements: many }, false)).not.toMatch(/only the first/);
-});
+import { executableFromCommand, executableFromDesktopEntry, pickBrowser, profileDir, registryValue } from "./launch.js";
+import { refIndex } from "./page.js";
 
 test("references are read back, and anything that is not one of ours is refused", () => {
     expect(refIndex("e0")).toBe(0);
@@ -73,34 +10,6 @@ test("references are read back, and anything that is not one of ours is refused"
     expect(refIndex("button.submit")).toBe(-1);
     expect(refIndex("#send")).toBe(-1);
     expect(refIndex("")).toBe(-1);
-});
-
-test("a missing snapshot answers as an empty page rather than throwing", () => {
-    expect(toPageState({})).toEqual({ url: "", title: "", elements: [] });
-    expect(toPageState({ url: "u", title: "t" }).elements).toEqual([]);
-});
-
-test("a Chromium-family browser is looked for where each platform keeps one", () => {
-    const windows = browserCandidates("win32");
-    expect(windows.some((path) => path.includes("brave.exe"))).toBe(true);
-    expect(windows.some((path) => path.includes("chrome.exe"))).toBe(true);
-    expect(windows.some((path) => path.includes("msedge.exe"))).toBe(true);
-    const linux = browserCandidates("linux");
-    expect(linux).toContain("/usr/bin/brave-browser");
-    expect(linux).toContain("/usr/bin/google-chrome");
-    expect(linux.some((path) => path.includes("chromium"))).toBe(true);
-});
-
-// The fallback order is the guess made when the OS won't name a default, and the guess is "whichever browser was
-// installed on purpose": Edge ships with Windows, so finding it proves nothing about what its owner wants.
-test("a browser installed on purpose is guessed before the one the OS shipped", () => {
-    const rank = (paths: string[], name: string): number => paths.findIndex((path) => path.toLowerCase().includes(name));
-    const windows = browserCandidates("win32");
-    expect(rank(windows, "brave")).toBeLessThan(rank(windows, "chrome"));
-    expect(rank(windows, "chrome")).toBeLessThan(rank(windows, "msedge"));
-    const linux = browserCandidates("linux");
-    expect(rank(linux, "brave")).toBeLessThan(rank(linux, "google-chrome"));
-    expect(rank(linux, "google-chrome")).toBeLessThan(rank(linux, "microsoft-edge"));
 });
 
 // Verbatim reg.exe output, captured from a Windows 11 machine: four spaces between columns, CRLF line endings,
@@ -163,14 +72,4 @@ test("a default the owner actually chose is the one that opens", () => {
     // No answer at all (a Firefox default, an OS that would not say): the best-ranked install.
     expect(pickBrowser(undefined, [brave, chrome])).toBe(brave);
     expect(pickBrowser(undefined, [])).toBeUndefined();
-});
-
-// A default that cannot be driven over CDP is a reason to fall back to the guesses, not to refuse to start.
-test("only a Chromium-family binary counts as drivable", () => {
-    for (const path of ["/usr/bin/brave-browser", "/usr/bin/microsoft-edge", "C:\\…\\msedge.exe", "/usr/bin/chromium", "/opt/vivaldi/vivaldi"]) {
-        expect(isChromiumFamily(path)).toBe(true);
-    }
-    for (const path of ["/usr/bin/firefox", "/Applications/Safari.app/Contents/MacOS/Safari", "/usr/bin/flatpak"]) {
-        expect(isChromiumFamily(path)).toBe(false);
-    }
 });

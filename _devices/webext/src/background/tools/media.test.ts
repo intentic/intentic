@@ -1,15 +1,14 @@
 import { toBase64 } from "@intentic/browser/files";
 import { collectPage, dropStaged, findFileInput, mediaOfRef, putFile, readStaged, receiveFileSlice, stageMedia } from "@intentic/browser/in-page";
 import { askConfirm } from "../../page/overlay.js";
-import { handleMcpMessage } from "../mcp.js";
 import { store } from "../store.js";
+import { callTool as call, installAgentPage, SANDBOX } from "../tool-calls.testing.js";
 import { withCapturedDownloads } from "./media-downloads.js";
 
 // The extension's half of moving files between a page and the sandbox: what is fetched where, what reaches the sandbox's
 // doors and with what, what the person is asked, and what the agent reads. The page is stood in for by which injected
 // function ran with what; the page side itself is @intentic/browser's in-page/media.test.ts, what may be kept its files.test.ts, the sandbox's doors its own route tests.
 
-const SANDBOX = "https://sandbox-1.example.dev";
 const PAGE = "https://chatgpt.com/c/1";
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 // Where the sandbox says it put the file: opaque to the extension, which passes it on as it came.
@@ -17,7 +16,7 @@ const SAVED = `/shelf/chrome/Generated-image-1.png`;
 
 interface Injected {
     readonly name: string;
-    readonly args: unknown[];
+    readonly args: readonly unknown[];
 }
 interface Posted {
     readonly url: string;
@@ -49,21 +48,7 @@ let downloadCalls: string[] = [];
 
 const realFetch = globalThis.fetch;
 
-const area = (storage: Map<string, unknown>) => ({
-    get: async (keys: string[]) => Object.fromEntries(keys.filter((key) => storage.has(key)).map((key) => [key, storage.get(key)])),
-    set: async (items: Record<string, unknown>) => {
-        for (const [key, value] of Object.entries(items)) {
-            storage.set(key, value);
-        }
-    },
-    remove: async (keys: string[]) => {
-        for (const key of keys) {
-            storage.delete(key);
-        }
-    },
-});
-
-const ran = (name: string): Injected[] => injected.filter((call) => call.name === name);
+const ran = (name: string): Injected[] => injected.filter((each) => each.name === name);
 
 beforeEach(async () => {
     injected = [];
@@ -83,27 +68,17 @@ beforeEach(async () => {
         snapshot: { url: PAGE, title: "Chat", truncated: false, loading: false, elements: [] },
     }));
     web = new Map([[`${SANDBOX}/system/webext/media`, () => Response.json({ ok: true, path: SAVED, bytes: PNG.byteLength, mimeType: "image/png" })]]);
-    const storage = new Map<string, unknown>();
-    // Window 1 is the agent's own (agent-window.ts), its tab 7 on ChatGPT.
-    const session = new Map<string, unknown>([["agentWindows", { [SANDBOX]: 1 }]]);
-    const tab = { id: 7, windowId: 1, active: true, url: PAGE, title: "Chat" };
-    Object.assign(globalThis, {
-        chrome: {
-            storage: { local: area(storage), session: area(session) },
-            tabs: { query: async () => [tab], get: async (id: number) => ({ ...tab, id }) },
-            windows: {
-                get: async (id: number) => ({ id, focused: true, state: "normal", tabs: [tab] }),
-                update: async (id: number) => ({ id, focused: true }),
+    installAgentPage(
+        {
+            tabs: () => [{ id: 7, url: PAGE, title: "Chat" }],
+            held: () => (allowed ? ["https://chatgpt.com/*", "https://files.example.com/*"] : []),
+            run: (func, args) => {
+                const name = NAMES.get(func) ?? "banner";
+                injected.push({ name, args });
+                return page.get(name) ?? true;
             },
-            action: { setBadgeText: async () => undefined, setBadgeBackgroundColor: async () => undefined, setTitle: async () => undefined, openPopup: async () => undefined },
-            permissions: { contains: async () => allowed },
-            scripting: {
-                executeScript: async (injection: { func: unknown; args?: unknown[] }) => {
-                    const name = NAMES.get(injection.func) ?? "banner";
-                    injected.push({ name, args: injection.args ?? [] });
-                    return [{ frameId: 0, result: page.get(name) ?? true }];
-                },
-            },
+        },
+        {
             downloads: {
                 search: async ({ id }: { id: number }) => [{ id, state: "complete" }],
                 cancel: async () => undefined,
@@ -115,9 +90,8 @@ beforeEach(async () => {
                 onCreated: { addListener: (listener: (item: chrome.DownloadItem) => void) => (downloadListener = listener) },
                 onChanged: { addListener: () => undefined },
             },
-            runtime: { getManifest: () => ({ version: "0.1.0", name: "Intentic" }) },
         },
-    });
+    );
     globalThis.fetch = Object.assign(
         async (url: string | URL | Request, init?: RequestInit) => {
             const body = init?.body instanceof Blob ? new Uint8Array(await init.body.arrayBuffer()) : new TextEncoder().encode(String(init?.body ?? ""));
@@ -138,13 +112,6 @@ beforeEach(async () => {
 afterEach(() => {
     globalThis.fetch = realFetch;
 });
-
-const call = async (name: string, args: Record<string, unknown>) => {
-    const answer = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, SANDBOX);
-    // SAFETY: a tools/call is always answered with a result envelope (peer-mcp-server.ts), a failure as isError.
-    const result = (answer as { result: { content: { text: string }[]; isError: boolean } }).result;
-    return { text: result.content.map((block) => block.text).join("\n"), isError: result.isError };
-};
 
 test("save_media by ref fetches in the page, reads it out, and hands the raw bytes to the sandbox's own door", async () => {
     const saved = await call("save_media", { ref: "e129" });
@@ -267,28 +234,27 @@ test("a person's no to an upload attaches nothing, whatever their switches say",
     expect(ran("put")).toEqual([]);
 });
 
-test("a download the agent's call starts in its window is copied into the sandbox, taken out of Downloads, and told", async () => {
+test("downloads the agent's call starts in its window are copied into the sandbox, taken out of Downloads, and told", async () => {
     const message = { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "click", arguments: { ref: "e9" } } };
+    const idle = async () => await withCapturedDownloads(SANDBOX, message, async () => ({ jsonrpc: "2.0", id: 3, result: { content: [], isError: false } }));
     // The listener is attached by the first call that finds the permission on; this one starts nothing.
-    await withCapturedDownloads(SANDBOX, message, async () => ({ jsonrpc: "2.0", id: 3, result: { content: [], isError: false } }));
+    await idle();
     injected = [];
     // The person's own download, long after any call of the agent's, is never looked at.
-    const later = Date.now() + 60_000;
-    const realNow = Date.now;
-    Date.now = () => later;
-    try {
-        downloadListener?.({ id: 32, url: "https://chatgpt.com/file.png", filename: "", state: "in_progress" });
-        await new Promise((resolve) => setTimeout(resolve, 10));
-    } finally {
-        Date.now = realNow;
-    }
+    const later = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    downloadListener?.({ id: 32, url: "https://chatgpt.com/file.png", filename: "", state: "in_progress" });
+    later.mockRestore();
+    // A call's answer waits for every download still being looked at.
+    await idle();
     expect(injected).toEqual([]);
 
     const answer = await withCapturedDownloads(SANDBOX, message, async () => {
         downloadListener?.({ id: 31, url: "blob:https://chatgpt.com/0d9c", filename: "", state: "in_progress" });
+        downloadListener?.({ id: 33, url: "blob:https://chatgpt.com/0d9d", filename: "", state: "in_progress" });
         return { jsonrpc: "2.0", id: 4, result: { content: [{ type: "text", text: "Clicked." }], isError: false } };
     });
-    expect(JSON.stringify(answer)).toContain(`A download your action started was saved to ${SAVED}`);
+    // Two at once, and the agent hears of both.
+    expect(JSON.stringify(answer).split(`A download your action started was saved to ${SAVED}`)).toHaveLength(3);
     expect(ran("stage")[0]?.args[0]).toBe("blob:https://chatgpt.com/0d9c");
-    expect(downloadCalls).toEqual(["removeFile 31", "erase 31"]);
+    expect(downloadCalls.toSorted()).toEqual(["erase 31", "erase 33", "removeFile 31", "removeFile 33"]);
 });

@@ -41,7 +41,7 @@ export interface DesktopFacts {
 }
 
 /** `KEY=VALUE` lines, as `loginctl show-*` and `systemctl show` print them. Pure. */
-export const propertiesOf = (text: string): ReadonlyMap<string, string> => {
+const propertiesOf = (text: string): ReadonlyMap<string, string> => {
     const found = new Map<string, string>();
     for (const line of text.split("\n")) {
         const at = line.indexOf("=");

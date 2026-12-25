@@ -7,7 +7,7 @@ import { buildCommand, type CommandContext } from "@stricli/core";
 import { DEFAULT_MAX_AGE_S } from "../lib/cache.js";
 import { crawl, type CrawlReport } from "../lib/crawl.js";
 import { sharedFlagParameters, type SharedFlags, urlParser } from "../lib/flags.js";
-import { slugFor } from "../lib/output.js";
+import { countsLine, slugFor } from "../lib/output.js";
 
 // Failed pages named one per line before the rest are counted; the JSON report carries all of them.
 const FAILURES_SHOWN = 10;
@@ -65,8 +65,8 @@ export const crawlCommand = buildCommand({
             robots: !flags.ignoreRobots,
             sitemap: flags.sitemap,
             external: flags.external,
-            ...(flags.include === undefined ? {} : { include: flags.include }),
-            ...(flags.exclude === undefined ? {} : { exclude: flags.exclude }),
+            include: flags.include,
+            exclude: flags.exclude,
             delayMs: flags.delay,
             raw: flags.raw,
             query: flags.query,
@@ -84,10 +84,7 @@ export const crawlCommand = buildCommand({
             this.process.stdout.write(emptyCrawl(report, url));
         }
         const totalTokens = report.pages.reduce((sum, page) => sum + page.tokens, 0);
-        const skipLine = Object.entries(report.skipped)
-            .filter(([, count]) => count > 0)
-            .map(([reason, count]) => `${reason} ${count}`)
-            .join(", ");
+        const skipLine = countsLine(report.skipped);
         this.process.stdout.write(
             `webq crawl: ${url} · ${report.pages.length} pages · ${totalTokens} tokens${skipLine === "" ? "" : ` · skipped: ${skipLine}`}\n`,
         );

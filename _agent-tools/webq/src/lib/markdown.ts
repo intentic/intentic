@@ -202,22 +202,28 @@ const renderList = (el: Element, options: MarkdownOptions, depth: number): strin
         const nested: string[] = [];
         const inlineParts: string[] = [];
         for (const child of item.childNodes) {
-            if (isElement(child) && (child.tagName === "ul" || child.tagName === "ol")) {
-                nested.push(renderList(child, options, depth + 1));
-            } else if (isElement(child) && renderBlock(child, options) !== undefined) {
-                const block = renderBlock(child, options) ?? "";
-                if (block !== "") {
-                    nested.push(
-                        block
-                            .split("\n")
-                            .map((line) => `${indent}    ${line}`.trimEnd())
-                            .join("\n"),
-                    );
-                }
-            } else if (isText(child)) {
+            if (isText(child)) {
                 inlineParts.push(child.value);
-            } else if (isElement(child)) {
+                continue;
+            }
+            if (!isElement(child)) {
+                continue;
+            }
+            if (child.tagName === "ul" || child.tagName === "ol") {
+                nested.push(renderList(child, options, depth + 1));
+                continue;
+            }
+            // Rendered once: a second call here would double the work at every level of nesting.
+            const block = renderBlock(child, options);
+            if (block === undefined) {
                 inlineParts.push(renderInline(child, options));
+            } else if (block !== "") {
+                nested.push(
+                    block
+                        .split("\n")
+                        .map((line) => `${indent}    ${line}`.trimEnd())
+                        .join("\n"),
+                );
             }
         }
         lines.push(`${indent}${marker}${collapse(inlineParts.join(""))}`);

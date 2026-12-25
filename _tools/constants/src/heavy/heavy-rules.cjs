@@ -308,7 +308,7 @@ const overridesOf = (full) => {
 
 const compileRule = (rule, report) => {
     try {
-        return { rule, regex: new RegExp(rule.pattern, "i") };
+        return new RegExp(rule.pattern, "i");
     } catch (error) {
         report?.(`${rule.id}: ${error instanceof Error ? error.message : "bad pattern"}`);
         return undefined;
@@ -374,13 +374,13 @@ const TARGETED_TEST_LIMIT = 4;
 const matchInvocation = (invocation, config, report, where = {}) => {
     const text = invocation.slice(0, MATCH_LIMIT);
     const held = where.heldPools ?? [];
-    const nesting = held.length === 0 ? new Set() : nestingPools(config);
+    const nesting = nestingPools(config);
     for (const rule of config.rules) {
         if (!judgedUnder(rule, held, nesting)) {
             continue;
         }
-        const compiled = rule.pattern === undefined ? undefined : compileRule(rule, report);
-        const hit = compiled?.regex.test(text) === true || scriptHit(rule, where.paths);
+        const pattern = rule.pattern === undefined ? undefined : compileRule(rule, report);
+        const hit = pattern?.test(text) === true || scriptHit(rule, where.paths);
         if (!hit || !inDirectory(rule, where.cwd, report)) {
             continue;
         }
@@ -542,7 +542,6 @@ const ruleById = (config, id) => config.rules.find((rule) => rule.id === id);
 
 module.exports = {
     QUEUE_SKIPPED_EXIT_CODE,
-    MATCH_LIMIT,
     SHIPPED_HEAVY_COMMANDS,
     EARLIER_SHIPPED_RULES,
     mergeHeavyRules,

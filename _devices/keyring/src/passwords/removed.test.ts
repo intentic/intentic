@@ -1,21 +1,10 @@
-import type { SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
 import { sealForKeyring } from "../seal.js";
-import { type Harness, keyringHarness, passwordRules } from "../testing.js";
+import { type Harness, passwordRules, setUpHarness, inboxKey } from "../testing.js";
 import { TRASH_KEEP_MS } from "../vault.js";
-
-// The inbox key as a sender on this computer reads it from `state`: with its post-quantum half, so a box to it is hybrid.
-const inboxKey = async (h: Harness): Promise<SealRecipient> => {
-    const state = await h.keyring.handle({ op: "state" });
-    if (!state.ok || !("state" in state) || state.state.keys === undefined) {
-        throw new Error("no inbox key");
-    }
-    return { key: state.state.keys.inbox, pq: state.state.keys.inboxPq };
-};
 
 // A keyring set up and unlocked, holding GITHUB with a value, and nobody asked yet.
 const withEntry = async (): Promise<Harness> => {
-    const h = keyringHarness([]);
-    await h.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false });
+    const h = await setUpHarness();
     await h.keyring.handle({ op: "add", name: "GITHUB", sealed: sealForKeyring(await inboxKey(h), "GITHUB", "gh-value-123"), rules: passwordRules(), replace: false });
     h.person.asked.length = 0;
     return h;

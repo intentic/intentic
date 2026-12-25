@@ -21,7 +21,7 @@ const CARD_NAME = /\b(card|cvc|cvv|ccv|pan|iban)\b/i;
 export const isIncognitoContext = (): boolean =>
     typeof chrome !== "undefined" && "extension" in chrome && (chrome as { extension?: { inIncognitoContext?: boolean } }).extension?.inIncognitoContext === true;
 
-export const isPasswordInput = (el: HTMLInputElement): boolean => {
+const isPasswordInput = (el: HTMLInputElement): boolean => {
     const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
     if (ac === "one-time-code") {
         return false;
@@ -32,7 +32,7 @@ export const isPasswordInput = (el: HTMLInputElement): boolean => {
     return el.type === "password";
 };
 
-export const shouldSkipField = (el: HTMLInputElement): boolean => {
+const shouldSkipField = (el: HTMLInputElement): boolean => {
     const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
     if (ac === "one-time-code") {
         return true;
@@ -44,13 +44,7 @@ export const shouldSkipField = (el: HTMLInputElement): boolean => {
     if (CARD_NAME.test(name)) {
         return true;
     }
-    if (!isPasswordInput(el)) {
-        return false;
-    }
-    if (looksLikeOtp(el)) {
-        return true;
-    }
-    return false;
+    return isPasswordInput(el) && looksLikeOtp(el);
 };
 
 const labelText = (el: HTMLInputElement): string => {
@@ -107,19 +101,8 @@ const laidOut = (el: HTMLInputElement): boolean => {
     return true;
 };
 
-const visiblePasswordFields = (root: Document | Element): HTMLInputElement[] => {
-    const out: HTMLInputElement[] = [];
-    for (const el of root.querySelectorAll("input")) {
-        if (!(el instanceof HTMLInputElement)) {
-            continue;
-        }
-        if (!isPasswordInput(el) || shouldSkipField(el) || !laidOut(el)) {
-            continue;
-        }
-        out.push(el);
-    }
-    return out;
-};
+const visiblePasswordFields = (root: Document | Element): HTMLInputElement[] =>
+    [...root.querySelectorAll("input")].filter((el) => isPasswordInput(el) && !shouldSkipField(el) && laidOut(el));
 
 /**
  * The first step of a sign-in in two (Google, Microsoft): a user name or e-mail filled in, and no password field on the
@@ -130,7 +113,7 @@ export const detectUsernameStep = (doc: Document = document): HTMLInputElement |
         return undefined;
     }
     const filled = [...doc.querySelectorAll("input")].filter(
-        (el): el is HTMLInputElement => el instanceof HTMLInputElement && isUsernameField(el) && !shouldSkipField(el) && laidOut(el) && el.value.trim() !== "",
+        (el) => isUsernameField(el) && !shouldSkipField(el) && laidOut(el) && el.value.trim() !== "",
     );
     const focused = filled.find((el) => el === doc.activeElement);
     return focused ?? filled[0];
@@ -149,7 +132,7 @@ export const isContinueLike = (el: Element): boolean => {
     return (el instanceof HTMLButtonElement || el.getAttribute("role") === "button") && CONTINUE_WORDS.test(el.textContent ?? "");
 };
 
-export const classifyPasswordFields = (passwords: HTMLInputElement[]): PasswordFormKind => {
+const classifyPasswordFields = (passwords: HTMLInputElement[]): PasswordFormKind => {
     const ac = (p: HTMLInputElement) => (p.getAttribute("autocomplete") ?? "").toLowerCase();
     const newFields = passwords.filter((p) => ac(p) === "new-password");
     const currentFields = passwords.filter((p) => ac(p) === "current-password");
@@ -181,45 +164,13 @@ const pickCapturePassword = (passwords: HTMLInputElement[], kind: PasswordFormKi
     return passwords[0] as HTMLInputElement;
 };
 
-export const findUsernameNear = (password: HTMLInputElement, root: Document | Element): HTMLInputElement | undefined => {
-    const candidates: HTMLInputElement[] = [];
-    for (const el of root.querySelectorAll("input")) {
-        if (el instanceof HTMLInputElement && isUsernameField(el)) {
-            candidates.push(el);
-        }
-    }
-    if (candidates.length === 0) {
-        return undefined;
-    }
+const findUsernameNear = (password: HTMLInputElement, root: Document | Element): HTMLInputElement | undefined => {
+    const candidates = [...root.querySelectorAll("input")].filter(isUsernameField);
     const form = password.form;
     const inForm = form === null ? candidates : candidates.filter((c) => c.form === form);
     const pool = inForm.length > 0 ? inForm : candidates;
-    let best: HTMLInputElement | undefined;
-    let bestDist = Infinity;
-    for (const c of pool) {
-        const pos = c.compareDocumentPosition(password);
-        if (pos & Node.DOCUMENT_POSITION_FOLLOWING) {
-            const dist = documentPositionDistance(c, password);
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = c;
-            }
-        }
-    }
-    return best ?? pool[0];
-};
-
-const documentPositionDistance = (before: Element, after: Element): number => {
-    let n = 0;
-    let cur: Element | null = before;
-    while (cur !== null && cur !== after) {
-        cur = cur.nextElementSibling;
-        n += 1;
-        if (n > 500) {
-            break;
-        }
-    }
-    return n;
+    // The candidates come in the page's order, so the last one before the password is the nearest.
+    return pool.findLast((candidate) => (candidate.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ?? pool[0];
 };
 
 export const detectPasswordForm = (doc: Document = document): PasswordFieldSet | undefined => {
@@ -244,15 +195,10 @@ export const pageTitleForCapture = (doc: Document = document): string | undefine
     return title === "" ? undefined : title.slice(0, 200);
 };
 
-export const hostFromLocation = (loc: Location): string => {
-    return loc.hostname;
-};
-
 /** Fill like driver.fillRef: native setter plus input/change events, never submit. */
 export const fillInputValue = (el: HTMLInputElement, text: string): void => {
     el.focus();
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     if (setter === undefined) {
         el.value = text;
     } else {

@@ -1,6 +1,6 @@
 import { seal } from "@intentic/sandbox-contract/keyring-seal";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
-import { type FakeSandbox, fakeSandbox, type Harness, keyringHarness, TEST_PASSPHRASE } from "../testing.js";
+import { type FakeSandbox, fakeSandbox, type Harness, setUpHarness, inboxKey } from "../testing.js";
 
 // An agent's need, asked by where the password is used: matched by place, chosen and confirmed by the person, shared on
 // the terms they chose; nothing about an entry that does not match or one they refuse reaches the sandbox; a need nobody
@@ -9,22 +9,13 @@ import { type FakeSandbox, fakeSandbox, type Harness, keyringHarness, TEST_PASSP
 const GITHUB: KeyringOrigin = { kind: "site", host: "github.com" };
 const NEED = { origin: GITHUB, detail: "push the release branch", purpose: "agent", typeOnce: false } as const;
 
-const inboxOf = async (h: Harness): Promise<string> => {
-    const state = await h.keyring.handle({ op: "state" });
-    if (!state.ok || !("state" in state) || state.state.keys === undefined) {
-        throw new Error("no inbox key");
-    }
-    return state.state.keys.inbox;
-};
-
 // Set up with github.com saved for radarsu (a browser capture), unlocked, nobody asked yet.
 const withGithub = async (): Promise<{ h: Harness; sandbox: FakeSandbox }> => {
     const sandbox = fakeSandbox();
-    const h = keyringHarness([sandbox]);
-    await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
+    const h = await setUpHarness([sandbox]);
     await h.keyring.handle({ op: "set-settings", patch: { remember: { browser: true } } });
     const at = h.clock.now;
-    const sealed = seal({ key: await inboxOf(h) }, "github-password-1", { kind: "capture", via: "Brave", at });
+    const sealed = seal(await inboxKey(h), "github-password-1", { kind: "capture", via: "Brave", at });
     await h.keyring.handle({ op: "capture", item: { origin: GITHUB, username: "radarsu", sealed, source: "browser", via: "Brave", kind: "password", at } });
     h.person.asked.length = 0;
     return { h, sandbox };

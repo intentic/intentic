@@ -1,4 +1,5 @@
 import { type AgentEvent, type AttachFrame, isTurnFact } from "@intentic/sandbox-contract/events/agent-events";
+import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { TranscriptFold, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import type { DaemonClient } from "../daemon-client.js";
@@ -9,22 +10,22 @@ export interface FakeDaemon {
     readonly client: DaemonClient;
     // Every /agent/reply the bridge posted, in order; filter by `kind` to assert on one card type.
     readonly replies: AgentReply[];
-    readonly prompts: string[];
+    readonly turns: AgentTurn[];
 }
 
 export const fakeDaemon = (scenario: (prompt: string) => AgentEvent[]): FakeDaemon => {
     const replies: FakeDaemon["replies"] = [];
-    const prompts: string[] = [];
+    const turns: AgentTurn[] = [];
     return {
         replies,
-        prompts,
+        turns,
         client: {
             async *streamTurn(turn, signal) {
-                prompts.push(turn.prompt);
+                turns.push(turn);
                 const startedAt = Date.now();
                 const fold = new TranscriptFold([userRow(turn.prompt, startedAt, [])]);
                 let seq = 0;
-                yield { kind: "attached", run: `run-${prompts.length}`, startedAt, seq, rows: structuredClone(fold.rows) };
+                yield { kind: "attached", run: `run-${turns.length}`, startedAt, seq, rows: structuredClone(fold.rows) };
                 for (const event of scenario(turn.prompt)) {
                     if (signal.aborted) {
                         throw new Error("aborted");

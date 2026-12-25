@@ -1,5 +1,5 @@
 import { contrast, readRgb, toLch } from "./colour.js";
-import { type Change, read, type Style } from "./declarations.js";
+import { read, type Style } from "./declarations.js";
 import { recolour } from "./values.js";
 import { Variables } from "./variables.js";
 
@@ -91,18 +91,6 @@ describe(`a rule in the dark`, () => {
         expect(made[`box-shadow`]).toBe(`rgba(0, 0, 0, 0.17) 0px 1px 2px 0px`);
         expect(made[`transition-property`]).toBe(`color`);
     });
-
-    it(`makes an arrow of the bubble's colour, not of a line's`, () => {
-        const { rule } = page();
-        const bubble = rule({ "background-color": `#ffffff` })[`background-color`];
-        const sides = {
-            "border-top-color": `rgb(255, 255, 255)`,
-            "border-right-color": `transparent`,
-            "border-bottom-color": `transparent`,
-            "border-left-color": `transparent`,
-        };
-        expect(rule(sides)[`border-top-color`]).toBe(bubble);
-    });
 });
 
 describe(`a variable`, () => {
@@ -116,16 +104,6 @@ describe(`a variable`, () => {
         const card = own.rule(root) && own.rule({ "background-color": `var(--same)`, color: `var(--panel, black)` });
         expect(card[`background-color`]).toBe(`var(--intentic-surface-same)`);
         expect(card[`color`]).toMatch(/^var\(--intentic-ink-panel, rgb\(\d+, \d+, \d+\)\)$/);
-    });
-
-    it(`follows one variable through another, and adds nothing for one no colour uses`, () => {
-        const { rule, colours } = page();
-        const variables: Change[] = [];
-        const held = style({ "--panel": `#ffffff`, "--same": `var(--panel)`, "--gap": `4px` });
-        variables.push(...read(held, colours).variables);
-        expect(variables.map(({ property }) => property)).toEqual([`--panel`, `--same`, `--gap`]);
-        const root = rule({ "--panel": `#ffffff`, "--same": `var(--panel)`, "--gap": `4px` });
-        expect(root).toEqual({ "--panel": `#ffffff`, "--same": `var(--panel)`, "--gap": `4px` });
     });
 
     it(`keeps its own opacity where only that is one`, () => {

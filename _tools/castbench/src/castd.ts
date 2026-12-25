@@ -35,7 +35,7 @@ export const mintMediaToken = (key: Uint8Array, session: string, expiresAt: numb
 };
 
 // The command's placeholders, filled from the stage.
-export const fillCommand = (
+const fillCommand = (
     template: string,
     facts: {
         readonly display: string;
@@ -55,9 +55,8 @@ export const fillCommand = (
         .replaceAll("{height}", String(facts.height));
 
 // The address the viewer opens, through a relay on `port`.
-export const mediaUrl = (port: number, session: string, token: string | undefined): string =>
+const mediaUrl = (port: number, session: string, token: string | undefined): string =>
     `ws://127.0.0.1:${port}${BROWSER_MEDIA_PATH}/${encodeURIComponent(session)}${token === undefined || token === "" ? "" : `?token=${encodeURIComponent(token)}`}`;
-
 
 // A token lasts the matrix: an hour is past any run, and castd checks it only at each upgrade.
 const TOKEN_LIFETIME_MS = 3_600_000;

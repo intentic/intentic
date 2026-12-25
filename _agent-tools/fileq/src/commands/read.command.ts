@@ -88,16 +88,6 @@ const readInWorkspace = async (root: string, absPath: string): Promise<ReadResul
 const fromOutcome = async (outcome: Outcome, absPath: string): Promise<ReadResult | undefined> => {
     switch (outcome.kind) {
         case "derived":
-            return {
-                format: outcome.format,
-                deriver: deriverStamp(DERIVERS[outcome.format]),
-                body: outcome.body,
-                tokens: outcome.tokens,
-                savedPath: outcome.sidecarPath,
-                source: "derived",
-                title: outcome.doc.title,
-                notes: outcome.doc.notes,
-            };
         case "fresh":
             return {
                 format: outcome.format,
@@ -105,8 +95,9 @@ const fromOutcome = async (outcome: Outcome, absPath: string): Promise<ReadResul
                 body: outcome.body,
                 tokens: outcome.tokens,
                 savedPath: outcome.sidecarPath,
-                source: "fresh",
-                notes: [],
+                source: outcome.kind,
+                title: outcome.kind === "derived" ? outcome.doc.title : undefined,
+                notes: outcome.kind === "derived" ? outcome.doc.notes : [],
             };
         case "removed":
         case "skipped": {

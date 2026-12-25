@@ -9,9 +9,7 @@ import { resolve } from "node:path";
 const MAIN_LINES = ["main", "origin/main", "origin/HEAD", "master", "origin/master"];
 
 export interface Changed {
-    readonly root: string;
     // What the change is measured against: a merge base, or HEAD where no main line exists (then only what is not committed).
-    readonly base: string;
     readonly baseName: string;
     readonly files: readonly string[];
 }
@@ -21,7 +19,8 @@ const git = (cwd: string, args: readonly string[]): string | undefined => {
     return run.status === 0 ? run.stdout : undefined;
 };
 
-const linesOf = (text: string | undefined): string[] => (text ?? "").split("\n").filter((line) => line !== "");
+// Read with `-z`: git writes a path with a non-ASCII letter quoted and escaped otherwise, and that file would go unchecked.
+const pathsOf = (text: string | undefined): string[] => (text ?? "").split("\0").filter((path) => path !== "");
 
 /** The changed and untracked files of the repository `cwd` is in, or why they cannot be read. */
 export const changedFiles = (cwd: string): Changed | { readonly failure: string } => {
@@ -38,11 +37,11 @@ export const changedFiles = (cwd: string): Changed | { readonly failure: string 
         }
     }
     base ??= { sha: "HEAD", name: "HEAD (no main line to measure from)" };
-    const diff = git(root, ["diff", "--name-only", "--no-renames", "--diff-filter=d", base.sha]);
+    const diff = git(root, ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", base.sha]);
     if (diff === undefined) {
         return { failure: `git diff against ${base.sha} failed` };
     }
-    const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]);
-    const files = [...new Set([...linesOf(diff), ...linesOf(untracked)])].map((path) => resolve(root, path)).filter((path) => existsSync(path));
-    return { root, base: base.sha, baseName: base.name, files: files.toSorted() };
+    const untracked = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]);
+    const files = [...new Set([...pathsOf(diff), ...pathsOf(untracked)])].map((path) => resolve(root, path)).filter((path) => existsSync(path));
+    return { baseName: base.name, files: files.toSorted() };
 };

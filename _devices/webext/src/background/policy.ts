@@ -43,6 +43,8 @@ export const siteOf = (urlOrPattern: string): string => urlOrPattern.replace(/^h
 export const declinedMessage = (site: string): string =>
     `The person declined access to ${site}. Do not ask again: carry on without it, or say in the conversation what you needed it for so they can allow it themselves.`;
 
+export type Verdict = { readonly allowed: true } | { readonly allowed: false; readonly message: string };
+
 // What this browser lets the agent do on one page. `granted` is Chrome's answer, `mode` is ours; kept separate
 // since each is revoked in a different place (browser settings vs. this extension's popup).
 export const decide = (options: {
@@ -60,7 +62,7 @@ export const decide = (options: {
     // The person declined this site's request recently (store.ts DECLINE_HOLD_MS), which changes what "not allowed"
     // should tell the agent to do next.
     readonly declined?: boolean;
-}): { readonly allowed: true } | { readonly allowed: false; readonly message: string } => {
+}): Verdict => {
     if (options.paused) {
         return { allowed: false, message: `This browser is paused: its owner stopped the agent in the extension. Ask them to resume it.` };
     }

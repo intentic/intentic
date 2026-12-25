@@ -71,6 +71,27 @@ afterEach(async () => {
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
 });
 
+// Upgrades `path`, sends `input`, closes its own half, and answers everything the other side then said.
+const attached = (path: string, input: string): Promise<string> =>
+    new Promise((resolve, reject) => {
+        const url = new URL(base);
+        const client = connect({ host: url.hostname, port: Number(url.port), allowHalfOpen: true });
+        let output = "";
+        let upgraded = false;
+        client.on("connect", () => client.write(`POST ${path} HTTP/1.1\r\nHost: docker.local\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n`));
+        client.on("data", (chunk: Buffer) => {
+            output += chunk.toString();
+            const end = output.indexOf("\r\n\r\n");
+            if (upgraded || end === -1) { return; }
+            if (!output.startsWith("HTTP/1.1 101")) { client.destroy(new Error(output)); return; }
+            upgraded = true;
+            output = output.slice(end + 4);
+            client.end(input);
+        });
+        client.on("end", () => { client.destroy(); resolve(output); });
+        client.on("error", reject);
+    });
+
 test("the real source inventory contains only the move fixture, including when the host holds an unstamped legacy sandbox", async () => {
     const response = await fetch(`${base}/v1.45/containers/json`);
     expect(response.status).toBe(200);
@@ -101,29 +122,7 @@ test("a fixture's parked name and anonymous volume helper remain usable, while u
 
 test("docker exec forwards the upgraded byte stream only for an exec created on the fixture", async () => {
     expect((await fetch(`${base}/v1.45/containers/${fixture}/exec`, { method: "POST", body: "{}" })).status).toBe(201);
-    const body = "the attached exec stream";
-    const echoed = await new Promise<string>((resolve, reject) => {
-        const url = new URL(base);
-        const client = connect({ host: url.hostname, port: Number(url.port) });
-        client.setTimeout(5_000, () => client.destroy(new Error("Docker upgrade did not finish")));
-        let output = "";
-        let upgraded = false;
-        client.on("connect", () => client.write(`POST /v1.45/exec/${execId}/start HTTP/1.1\r\nHost: docker.local\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n`));
-        client.on("data", (chunk: Buffer) => {
-            output += chunk.toString();
-            if (!upgraded) {
-                const end = output.indexOf("\r\n\r\n");
-                if (end === -1) { return; }
-                if (!output.startsWith("HTTP/1.1 101")) { client.destroy(new Error(output)); return; }
-                upgraded = true;
-                output = output.slice(end + 4);
-                client.write(body);
-            }
-            if (output.length >= body.length) { client.destroy(); resolve(output); }
-        });
-        client.on("error", reject);
-    });
-    expect(echoed).toBe(body);
+    expect(await attached(`/v1.45/exec/${execId}/start`, "the attached exec stream")).toBe("the attached exec stream");
     expect(reached).toEqual([`/v1.45/containers/${fixture}/exec`, `/v1.45/exec/${execId}/start`]);
 });
 
@@ -148,42 +147,12 @@ test("container creation preserves the JSON request body", async () => {
 
 test("closing attached input still delivers the container's final output", async () => {
     replyAfterInput = true;
-    const echoed = await new Promise<string>((resolve, reject) => {
-        const url = new URL(base);
-        const client = connect({ host: url.hostname, port: Number(url.port), allowHalfOpen: true });
-        client.setTimeout(5_000, () => client.destroy(new Error("Docker did not return its final output")));
-        let output = "";
-        let upgraded = false;
-        client.on("connect", () => client.write(`POST /v1.45/containers/${fixture}/attach?stdin=1 HTTP/1.1\r\nHost: docker.local\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n`));
-        client.on("data", (chunk: Buffer) => {
-            output += chunk.toString();
-            if (!upgraded) {
-                const end = output.indexOf("\r\n\r\n");
-                if (end === -1) { return; }
-                upgraded = true;
-                output = output.slice(end + 4);
-                client.end("input-");
-            }
-        });
-        client.on("end", () => { client.destroy(); resolve(output); });
-        client.on("error", reject);
-    });
-    expect(echoed).toBe("input-complete");
+    expect(await attached(`/v1.45/containers/${fixture}/attach?stdin=1`, "input-")).toBe("input-complete");
 });
 
 test("disconnecting a Docker client closes its upstream streaming request", async () => {
     const response = await fetch(`${base}/v1.45/containers/${fixture}/wait?condition=removed`, { method: "POST" });
     expect(response.status).toBe(200);
     await response.body?.cancel();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        await Promise.race([
-            waitClosed,
-            new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error("the proxy retained Docker's wait connection")), 10_000);
-            }),
-        ]);
-    } finally {
-        clearTimeout(timer);
-    }
+    await waitClosed;
 });

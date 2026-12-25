@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { openSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { uptime } from "node:os";
 import { basename, dirname } from "node:path";
@@ -193,6 +193,8 @@ const spawnHere = (logPath: string, launcher: CliLauncher, args: readonly string
     const logFd = openSync(logPath, "a");
     const [command, ...leading] = launcher;
     const child = spawn(command, [...leading, ...args], { detached: true, stdio: ["ignore", logFd, logFd] });
+    // The child has its own copies.
+    closeSync(logFd);
     // Heard before the unref, which a listener does not undo: the child still keeps nothing alive.
     const exited = new Promise<void>((done) => child.once("exit", () => done()));
     child.unref();

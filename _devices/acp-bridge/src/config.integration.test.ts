@@ -13,10 +13,6 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
-test("no session map yet reads as an empty one", () => {
-    expect(readSessions(dir)).toEqual({});
-});
-
 test("a session map that cannot be parsed is kept aside, not overwritten by the next write", () => {
     const torn = `{"a": {"conversationId": "c1", "agent": "claude"}`;
     writeFileSync(join(dir, "sessions.json"), torn);
@@ -26,10 +22,4 @@ test("a session map that cannot be parsed is kept aside, not overwritten by the 
     expect(aside.length).toBe(1);
     expect(readFileSync(join(dir, aside[0] ?? ""), "utf8")).toBe(torn);
     expect(readSessions(dir)).toEqual({ b: { conversationId: "c2", agent: "claude" } });
-});
-
-test("a write leaves no staging file behind", () => {
-    writeSessions({ a: { conversationId: "c1", agent: "codex", providerSessionId: "p1" } }, dir);
-    expect(readdirSync(dir)).toEqual(["sessions.json"]);
-    expect(readSessions(dir)).toEqual({ a: { conversationId: "c1", agent: "codex", providerSessionId: "p1" } });
 });

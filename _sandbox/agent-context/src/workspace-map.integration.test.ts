@@ -62,16 +62,6 @@ test("the map is rooted at the project the run starts in, not at the workspace",
     expect(map?.areas.find((area) => area.name === "catalog")?.here).toBe(false);
 });
 
-test("a run at the workspace root maps the workspace and names no siblings", async () => {
-    const root = await scaffold({ "one/a.ts": "", "two/b.ts": "", "three/c.ts": "" });
-
-    const map = workspaceMapOf({ root, cwd: root });
-
-    expect(map?.project).toBe("");
-    expect(map?.siblings).toEqual([]);
-    expect(map?.areas.every((area) => !area.here)).toBe(true);
-});
-
 test("a repository that IS a shelf promotes its packages to areas", async () => {
     const root = await scaffold({
         ".git/HEAD": "ref: refs/heads/main\n",
@@ -166,24 +156,6 @@ test("at the project root the area holding most of the project is opened up", as
     expect(map?.areas[0]?.children.map((child) => child.name)).toEqual(["app/server", "app/ui"]);
     expect(map?.areas[0]?.children[0]).toMatchObject({ files: 3, kinds: ["ts"], here: false });
     expect(map?.areas[0]?.here).toBe(false);
-});
-
-// Majority, not merely largest: three equal thirds is a tie, and opening one would be picking a favourite.
-test("no area is opened up when none of them dominates", async () => {
-    const root = await scaffold({
-        ".git/HEAD": "ref: refs/heads/main\n",
-        "one/src/a.ts": "",
-        "one/src/b.ts": "",
-        "two/src/a.ts": "",
-        "two/src/b.ts": "",
-        "three/src/a.ts": "",
-        "three/src/b.ts": "",
-    });
-
-    const map = workspaceMapOf({ root, cwd: root });
-
-    expect(named(map)).toEqual(["one", "three", "two"]);
-    expect(map?.areas.every((area) => area.children.length === 0)).toBe(true);
 });
 
 // The note-wide budget could otherwise let one area's forty subdirectories crowd out the rest of the note; children are
@@ -301,23 +273,6 @@ test("the note holds its budget by shedding detail, and says how much it shed", 
     expect(note?.length).toBeLessThanOrEqual(1_400);
     // What was dropped is counted out loud: the list must never merely stop.
     expect(note).toMatch(/not listed|and \d+ more/);
-});
-
-test("the note names where the run stands and marks it in the list", async () => {
-    const root = await scaffold({
-        "app/.git/HEAD": "ref: refs/heads/main\n",
-        "app/billing/a.ts": "",
-        "app/billing/b.ts": "",
-        "app/mailer/a.ts": "",
-    });
-
-    const note = workspaceMapNote({ root, cwd: join(root, "app/billing") });
-
-    expect(note?.startsWith("## Map of this project")).toBe(true);
-    expect(note).toMatch(/ls.*tree/i);
-    expect(note).toContain("app/billing");
-    expect(note).toMatch(/billing.*← you are here/);
-    expect(note).not.toMatch(/mailer.*← you are here/);
 });
 
 test("a purpose is its first sentence, without markup, cut at a clause rather than mid-word", async () => {

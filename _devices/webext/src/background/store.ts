@@ -1,3 +1,4 @@
+import { serialLock } from "@intentic/base/async";
 import { type WebExtGrant, type WebExtScopes, WebExtScopesSchema } from "@intentic/sandbox-contract/webext";
 // Named imports, as in mcp.ts: the `z` namespace would keep zod's locales in the bundle.
 import { boolean, enum as zEnum, number, object, string } from "zod";
@@ -224,12 +225,7 @@ const read = async <T>(key: string, fallback: T, parse: (raw: unknown) => T | un
 // Read-modify-writes, one at a time. Several sandboxes call at once (two agents appending to the log, two links pushing
 // at startup), and chrome.storage has no transactions: two interleaved writes of the same key keep only the later. The
 // worker is one thread, so a queue here is enough. Nothing run under it may call something else that takes it.
-let queue: Promise<unknown> = Promise.resolve();
-const locked = async <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next;
-    return await next;
-};
+export const locked = serialLock();
 
 const readSandboxes = async (): Promise<PairedSandbox[]> =>
     await read<PairedSandbox[]>(KEY_SANDBOXES, [], (raw) =>
@@ -503,7 +499,6 @@ export const store = {
     // One kept yes (policy.ts KeptApproval), in storage since the worker that kept it may not be the one the retry
     // reaches. One at a time: it is for the retry of the action that just failed, not a stock of answers.
     keepApproval: async (approval: KeptApproval): Promise<void> => await chrome.storage.local.set({ [KEY_APPROVAL]: approval }),
-    // Spends the kept yes if it answers `wanted`; one that doesn't is left for its own retry until it expires.
     passwordsEnabled: async (): Promise<boolean> =>
         await read(KEY_PASSWORDS, false, (raw) => (typeof raw === "boolean" ? raw : undefined)),
     setPasswordsEnabled: async (on: boolean): Promise<void> =>
@@ -534,6 +529,7 @@ export const store = {
         await read<string[]>(KEY_NEVER_SAVE, [], (raw) => (Array.isArray(raw) ? raw.filter((h) => typeof h === "string") : undefined)),
     setNeverSaveHosts: async (hosts: string[]): Promise<void> => await chrome.storage.local.set({ [KEY_NEVER_SAVE]: hosts }),
 
+    // Spends the kept yes if it answers `wanted`; one that doesn't is left for its own retry until it expires.
     takeApproval: async (wanted: Omit<KeptApproval, "at">, now: number): Promise<boolean> => {
         const kept = await read<KeptApproval | undefined>(KEY_APPROVAL, undefined, (raw) => {
             const parsed = KeptApprovalSchema.safeParse(raw);

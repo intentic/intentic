@@ -15,7 +15,7 @@ import { KeyPairSchema, SandboxPinSchema, type SandboxPin } from "./vault.js";
 // its post-quantum seed too (minted the first time a keys file without one is read), and `inboxPq`/`syncPq` are the
 // public post-quantum halves of the inbox and sync keys, copied from the vault like `inbox` and `sync`.
 
-export const KeysFileSchema = z
+const KeysFileSchema = z
     .object({
         v: z.literal(1),
         seal: KeyPairSchema,
@@ -28,7 +28,7 @@ export const KeysFileSchema = z
     .strict();
 export type KeysFile = z.infer<typeof KeysFileSchema>;
 
-export class KeysError extends Error {
+class KeysError extends Error {
     constructor(message: string, options?: ErrorOptions) {
         super(message, options);
         this.name = "KeysError";

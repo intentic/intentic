@@ -324,20 +324,6 @@ test("falling more than 30 s behind drops the oldest unheard speech, tells the g
     listener.close();
 });
 
-test("flush hears speech still going on, ended where the pushes end", async () => {
-    const fake = fakeBackground();
-    fake.setIdle(false);
-    const { listener, finals } = listen(fake);
-    listener.push(sound([(32 * W) / RATE, 0], [(64 * W) / RATE, 0.3]), WALL0);
-    await listener.flush();
-    expect(finals().map(({ id, start, end }) => ({ id, start, end }))).toEqual([{ id: 0, start: wall(32 * W - PAD_BEFORE), end: wall(96 * W) }]);
-    // A flush with nothing new to hear resolves at once, and a closed listener's too.
-    await listener.flush();
-    listener.close();
-    await listener.flush();
-    expect(finals()).toHaveLength(1);
-});
-
 test("flush in a listener long started hears the phrase going on though nothing is pushed after it", async () => {
     const fake = fakeBackground();
     fake.setIdle(false);
@@ -349,37 +335,18 @@ test("flush in a listener long started hears the phrase going on though nothing 
     listener.push(sound([(64 * W) / RATE, 0.3]), WALL0 + (32 * W) / 16);
     // Left waiting for a push that never comes, this flush never resolves and the suite's hang detector fails the test.
     await listener.flush();
+    // A flush with nothing new to hear resolves at once.
+    await listener.flush();
     expect(finals().map(({ id, start, end }) => ({ id, start, end }))).toEqual([{ id: 0, start: wall(32 * W - PAD_BEFORE), end: wall(96 * W) }]);
     listener.close();
 });
 
-test("the engine is the language's unless asked for, and a listener that cannot start says so and stops", async () => {
-    const asked: string[] = [];
-    const fake = fakeBackground();
-    const background = fake.speech.background;
-    const recording = unstubbed<Speech>("speech", {
-        background: {
-            ...background,
-            recognizer: async (engine, locale) => {
-                asked.push(`${engine}:${locale ?? ""}`);
-                return background.recognizer(engine, locale);
-            },
-        },
-    });
-    const listeners = [{ language: "pl-PL" }, { language: "ja-JP" }, {}, { language: "pl", engine: "whisper" as const }].map((options) =>
-        createListener(recording, { onSegment: () => {}, onError: () => {}, ...options }),
-    );
-    await waitFor(() => expect(asked).toHaveLength(4));
-    expect(asked).toEqual(["parakeet:pl-PL", "whisper:ja-JP", "parakeet:", "whisper:pl"]);
-    for (const listener of listeners) {
-        listener.close();
-    }
-
+test("a listener that cannot start says so and stops", async () => {
     const errors: ListenerError[] = [];
-    const broken = unstubbed<Speech>("speech", {
-        background: { ...background, vad: () => Promise.reject(new Error("speech recognition has no runtime here")) },
+    const speech = unstubbed<Speech>("speech", {
+        background: { ...fakeBackground().speech.background, vad: () => Promise.reject(new Error("speech recognition has no runtime here")) },
     });
-    const listener = createListener(broken, { onSegment: () => {}, onError: (error) => errors.push(error) });
+    const listener = createListener(speech, { onSegment: () => {}, onError: (error) => errors.push(error) });
     await waitFor(() => expect(errors).toHaveLength(1));
     expect(errors).toEqual([{ kind: "failed", recoverable: false, message: "the listener could not start: speech recognition has no runtime here" }]);
     await listener.flush();

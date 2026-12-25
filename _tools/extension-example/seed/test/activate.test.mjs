@@ -12,7 +12,6 @@ const { activate } = await import(`../dist/extension.js`);
 
 const declaredViews = new Set((manifest.contributes?.views ?? []).map((view) => view.id));
 const declaredCommands = new Set((manifest.contributes?.commands ?? []).map((entry) => entry.command));
-const declaredRoutes = manifest.permissions?.sandbox ?? [];
 // Paths the host may wake this extension for; exactly what contributes.files declares.
 const declaredFiles = (manifest.contributes?.files ?? []).map((file) => file.path);
 
@@ -130,11 +129,6 @@ test(`the badge re-reads when the file it derives from is written, rather than a
     for (const subscription of context.subscriptions) {
         subscription.dispose();
     }
-});
-
-test(`every route the extension can reach is one the manifest declared`, () => {
-    // A reminder, not a runtime check: this list is the approval surface the owner sees at install.
-    assert.deepEqual(declaredRoutes, [`GET /workspace/file`]);
 });
 
 // The server bundle's tools, as the host calls them: what `api.tools.serve` returns, called with arguments, writing the

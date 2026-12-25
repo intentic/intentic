@@ -1,4 +1,5 @@
 import { Resolver } from "node:dns/promises";
+import { errnoCode } from "../errors.js";
 
 // Authoritative TXT lookup for a DNS-01 challenge: a recursive resolver would cache the pre-publish NXDOMAIN for the
 // zone's SOA minimum. A failure never throws, since the caller is a poll with a deadline; it reads as no values, and
@@ -44,22 +45,28 @@ export const zoneOf = async (name: string): Promise<{ readonly zone: string; rea
     return undefined;
 };
 
-// One nameserver's TXT values, or undefined when it never answered (its address unknown, a timeout, a refusal).
-const askNameserver = async (nameserver: string, recordName: string): Promise<string[] | undefined> => {
+// What a nameserver answered, empty for a definitive no; undefined when it never answered (a timeout, a refusal).
+const ask = async <T>(question: Promise<T[]>): Promise<T[] | undefined> => {
+    try {
+        return await question;
+    } catch (error) {
+        return ANSWERED_EMPTY.has(errnoCode(error) ?? "") ? [] : undefined;
+    }
+};
+
+// A resolver that asks one nameserver; undefined for one whose own address this host cannot find.
+const resolverAt = async (nameserver: string): Promise<Resolver | undefined> => {
+    // allow(silent-catch): an unresolvable nameserver is one this host cannot reach; the caller asks the next or again.
     const addresses = await resolverFor()
         .resolve4(nameserver)
-        // allow(silent-catch): an unresolvable nameserver is one this host cannot reach; the caller polls again.
         .catch(() => []);
-    if (addresses.length === 0) {
-        return undefined;
-    }
-    try {
-        const records = await resolverFor(addresses).resolveTxt(recordName);
-        // A TXT record arrives as 255-byte strings; the value is their concatenation.
-        return records.map((chunks) => chunks.join(""));
-    } catch (error) {
-        return error instanceof Error && "code" in error && ANSWERED_EMPTY.has(String(error.code)) ? [] : undefined;
-    }
+    return addresses.length === 0 ? undefined : resolverFor(addresses);
+};
+
+const askNameserver = async (nameserver: string, recordName: string): Promise<string[] | undefined> => {
+    const resolver = await resolverAt(nameserver);
+    // A TXT record arrives as 255-byte strings; the value is their concatenation.
+    return resolver === undefined ? undefined : (await ask(resolver.resolveTxt(recordName)))?.map((chunks) => chunks.join(""));
 };
 
 // Intersects each nameserver's TXT values rather than taking the union: a value on one but not another means the zone
@@ -81,14 +88,6 @@ export interface NameLookup {
     readonly addresses: readonly string[];
 }
 
-const ask = async <T>(question: Promise<T[]>): Promise<T[] | undefined> => {
-    try {
-        return await question;
-    } catch (error) {
-        return error instanceof Error && "code" in error && ANSWERED_EMPTY.has(String(error.code)) ? [] : undefined;
-    }
-};
-
 const lookWith = async (resolver: Resolver, name: string): Promise<NameLookup | undefined> => {
     const aliases = await ask(resolver.resolveCname(name));
     if (aliases === undefined) {
@@ -106,11 +105,8 @@ const lookWith = async (resolver: Resolver, name: string): Promise<NameLookup | 
 // missing. A host that reaches none of them asks its own resolver instead. Undefined when nothing answered at all.
 export const lookUpName = async (name: string, nameservers: readonly string[]): Promise<NameLookup | undefined> => {
     for (const nameserver of nameservers) {
-        const addresses = await resolverFor()
-            .resolve4(nameserver)
-            // allow(silent-catch): an unresolvable nameserver is one this host cannot reach; the next one is asked
-            .catch(() => []);
-        const found = addresses.length === 0 ? undefined : await lookWith(resolverFor(addresses), name);
+        const resolver = await resolverAt(nameserver);
+        const found = resolver === undefined ? undefined : await lookWith(resolver, name);
         if (found !== undefined) {
             return found;
         }

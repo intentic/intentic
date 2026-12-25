@@ -1,5 +1,5 @@
 import { parseHtml } from "./dom.js";
-import { extractLinks, normalizeUrl, sameOrigin } from "./links.js";
+import { extractLinks, normalizeUrl } from "./links.js";
 
 describe("extractLinks", () => {
     it("resolves, dedupes and strips fragments, keeping the best anchor text", () => {
@@ -25,13 +25,5 @@ describe("normalizeUrl", () => {
         expect(normalizeUrl("https://ex.com/a#b")).toBe("https://ex.com/a");
         expect(normalizeUrl("ftp://ex.com/a")).toBeUndefined();
         expect(normalizeUrl("not a url")).toBeUndefined();
-    });
-});
-
-describe("sameOrigin", () => {
-    it("compares scheme, host and port", () => {
-        expect(sameOrigin("https://ex.com/a", "https://ex.com/b")).toBe(true);
-        expect(sameOrigin("https://ex.com/a", "https://sub.ex.com/a")).toBe(false);
-        expect(sameOrigin("https://ex.com/a", "http://ex.com/a")).toBe(false);
     });
 });

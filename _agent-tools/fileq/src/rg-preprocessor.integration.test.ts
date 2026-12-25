@@ -55,53 +55,34 @@ const pre = (file: string, cwd = root) => {
 
 const shadowOf = (relPath: string): string => join(root, DERIVED_DIR, `${relPath}.md`);
 
-describe("fast path: a shadow whose recorded stat is the file's", () => {
-    test("prints the body with page marks, without running fileq", async () => {
-        expect((await captureCli(app, ["derive", "docs/terms.pdf"])).exitCode).toBe(0);
-        const shadow = readFileSync(shadowOf("docs/terms.pdf"), "utf8");
-        expect(shadow).toMatch(/^source_size: \d+$/m);
-        expect(shadow).toMatch(/^source_mtime: \d+\.\d{9}$/m);
-        const { out, slow } = pre("./docs/terms.pdf");
-        expect(slow).toBe(false);
-        // The shell's marks are exactly the TypeScript ones (@intentic/base/shadow-text).
-        expect(out).toBe(markPages(sidecarBody(shadow)));
-        expect(out).toContain("[p. 2] Each wniosek must be filed in writing today");
-        expect(out.split("\n")[0]).toBe("[p. 1] ## Page 1");
-    });
-
-    test("an absolute path and a path from a subdirectory find the same shadow", () => {
-        expect(pre(join(root, "docs/terms.pdf")).slow).toBe(false);
-        expect(pre("terms.pdf", join(root, "docs")).slow).toBe(false);
-        expect(pre("../docs/terms.pdf", join(root, "docs")).slow).toBe(false);
-    });
+test("a shadow whose recorded stat is the file's is printed with page marks, without running fileq, however the path is written", async () => {
+    expect((await captureCli(app, ["derive", "docs/terms.pdf"])).exitCode).toBe(0);
+    const { out, slow } = pre("./docs/terms.pdf");
+    expect(slow).toBe(false);
+    // The shell's marks are exactly the TypeScript ones (@intentic/base/shadow-text).
+    expect(out).toBe(markPages(sidecarBody(readFileSync(shadowOf("docs/terms.pdf"), "utf8"))));
+    expect(out).toContain("[p. 2] Each wniosek must be filed in writing today");
+    expect(pre(join(root, "docs/terms.pdf")).slow).toBe(false);
+    expect(pre("terms.pdf", join(root, "docs")).slow).toBe(false);
+    expect(pre("../docs/terms.pdf", join(root, "docs")).slow).toBe(false);
 });
 
-describe("slow path: fileq read --plain, marked the same way", () => {
-    test("a file touched since its shadow was written", () => {
-        const later = new Date(Date.now() + 60_000);
-        utimesSync(join(root, "docs/terms.pdf"), later, later);
-        const { out, slow } = pre("docs/terms.pdf");
-        expect(slow).toBe(true);
-        expect(readFileSync(calls, "utf8")).toContain(`read --plain ${join(root, "docs/terms.pdf")}`);
-        expect(out).toBe("[p. 1] ## Page 1\n[p. 1] \n[p. 1] slow first\n[p. 1] \n[p. 2] ## Page 2\n[p. 2] \n[p. 2] slow second\n");
-    });
-
-    test("fileq rewrites the stat of an unchanged file, and the next run is fast again", async () => {
-        expect((await captureCli(app, ["derive", "docs/terms.pdf"])).out).toContain("fresh docs/terms.pdf");
-        expect(pre("docs/terms.pdf").slow).toBe(false);
-    });
-
-    test("a sidecar written before stats were recorded still reads, through the slow path", () => {
-        const path = shadowOf("docs/terms.pdf");
-        const old = readFileSync(path, "utf8").replaceAll(/^source_(size|mtime): .*\n/gm, "");
-        writeFileSync(path, old);
-        expect(pre("docs/terms.pdf").slow).toBe(true);
-    });
-
-    test("a document with no shadow at all", () => {
-        writeFileSync(join(root, "docs/fresh.pdf"), pdfPagesBytes([page("No shadow yet for this one")]));
-        expect(pre("docs/fresh.pdf").slow).toBe(true);
-    });
+// `fileq read --plain`, its output marked the same way, whenever the shadow cannot vouch for the file.
+test("a touched file, a shadow from before stats were recorded and a file with no shadow all go through fileq", async () => {
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(root, "docs/terms.pdf"), later, later);
+    const { out, slow } = pre("docs/terms.pdf");
+    expect(slow).toBe(true);
+    expect(readFileSync(calls, "utf8")).toContain(`read --plain ${join(root, "docs/terms.pdf")}`);
+    expect(out).toBe("[p. 1] ## Page 1\n[p. 1] \n[p. 1] slow first\n[p. 1] \n[p. 2] ## Page 2\n[p. 2] \n[p. 2] slow second\n");
+    // fileq rewrites the stat of an unchanged file, and the next run is fast again.
+    expect((await captureCli(app, ["derive", "docs/terms.pdf"])).out).toContain("fresh docs/terms.pdf");
+    expect(pre("docs/terms.pdf").slow).toBe(false);
+    const shadow = shadowOf("docs/terms.pdf");
+    writeFileSync(shadow, readFileSync(shadow, "utf8").replaceAll(/^source_(size|mtime): .*\n/gm, ""));
+    expect(pre("docs/terms.pdf").slow).toBe(true);
+    writeFileSync(join(root, "docs/fresh.pdf"), pdfPagesBytes([page("No shadow yet for this one")]));
+    expect(pre("docs/fresh.pdf").slow).toBe(true);
 });
 
 test("a file that is not a document passes through untouched", () => {
@@ -111,7 +92,7 @@ test("a file that is not a document passes through untouched", () => {
     expect(slow).toBe(false);
 });
 
-describe.skipIf(!hasRg)("plain rg under the generated config", () => {
+test.skipIf(!hasRg)("plain rg under the generated config cites a document by path, line and page, and reads code as without it", async () => {
     const rg = (args: string[], config: boolean): string => {
         const configPath = join(bin, "ripgreprc");
         // rg execs `--pre` directly, and git records bin/ scripts without the executable bit (the image's Dockerfile
@@ -125,14 +106,9 @@ describe.skipIf(!hasRg)("plain rg under the generated config", () => {
         return spawnSync("rg", args, { cwd: root, encoding: "utf8", env }).stdout;
     };
 
-    test("a document hit is cited by path, line and page", async () => {
-        await captureCli(app, ["derive", "docs/terms.pdf"]);
-        expect(rg(["-n", "wniosek", "docs"], true)).toMatch(/^docs\/terms\.pdf:\d+:\[p\. 2\] Each wniosek must be filed/m);
-    });
-
-    test("code reads exactly as it does without the config", () => {
-        expect(rg(["-n", "wniosek", "notes.ts"], true)).toBe(rg(["-n", "wniosek", "notes.ts"], false));
-        // Without it, rg sees the file's raw bytes: this fixture's stream happens to be uncompressed, and still no page.
-        expect(rg(["-n", "Each wniosek must", "docs"], false)).not.toContain("[p. ");
-    });
+    await captureCli(app, ["derive", "docs/terms.pdf"]);
+    expect(rg(["-n", "wniosek", "docs"], true)).toMatch(/^docs\/terms\.pdf:\d+:\[p\. 2\] Each wniosek must be filed/m);
+    expect(rg(["-n", "wniosek", "notes.ts"], true)).toBe(rg(["-n", "wniosek", "notes.ts"], false));
+    // Without it, rg sees the file's raw bytes: this fixture's stream happens to be uncompressed, and still no page.
+    expect(rg(["-n", "Each wniosek must", "docs"], false)).not.toContain("[p. ");
 });

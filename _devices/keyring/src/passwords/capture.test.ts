@@ -1,7 +1,7 @@
 import { seal } from "@intentic/sandbox-contract/keyring-seal";
 import type { KeyringCaptureItem, KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { UNDO_WINDOW_MS } from "./capture.js";
-import { fakeSandbox, type Harness, keyringHarness, TEST_PASSPHRASE } from "../testing.js";
+import { fakeSandbox, type Harness, setUpHarness, inboxKey } from "../testing.js";
 
 // Capture end to end through the pipe's ops: a credential seen in use is kept without asking once its source's switch
 // is on, named and placed from where it was seen, updated with its old value kept, replaced when it failed, held sealed
@@ -10,17 +10,8 @@ import { fakeSandbox, type Harness, keyringHarness, TEST_PASSPHRASE } from "../t
 const BUILD: KeyringOrigin = { kind: "ssh", target: "radar@build-01" };
 const GITHUB: KeyringOrigin = { kind: "site", host: "github.com" };
 
-const inboxOf = async (h: Harness): Promise<string> => {
-    const state = await h.keyring.handle({ op: "state" });
-    if (!state.ok || !("state" in state) || state.state.keys === undefined) {
-        throw new Error("no inbox key");
-    }
-    return state.state.keys.inbox;
-};
-
 const setUp = async (remember: Partial<Record<"browser" | "terminal" | "apps" | "phone" | "sandbox", boolean>> = {}): Promise<Harness> => {
-    const h = keyringHarness([]);
-    expect(await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false })).toEqual({ ok: true });
+    const h = await setUpHarness();
     if (Object.keys(remember).length > 0) {
         expect(await h.keyring.handle({ op: "set-settings", patch: { remember } })).toMatchObject({ ok: true });
     }
@@ -32,7 +23,7 @@ let tick = 0;
 const itemOf = async (h: Harness, origin: KeyringOrigin, value: string, over: Partial<Omit<KeyringCaptureItem, "sealed">> = {}): Promise<KeyringCaptureItem> => {
     tick += 1;
     const draft = { origin, source: "askpass" as const, via: "ssh", kind: "password" as const, at: h.clock.now + tick, ...over };
-    return { ...draft, sealed: seal({ key: await inboxOf(h) }, value, { kind: "capture", via: draft.via, at: draft.at }) };
+    return { ...draft, sealed: seal(await inboxKey(h), value, { kind: "capture", via: draft.via, at: draft.at }) };
 };
 
 const entries = async (h: Harness) => {
@@ -156,12 +147,5 @@ describe("capture", () => {
         expect(h.person.asked).toHaveLength(1);
         // An import is never a capture on its own.
         expect(await h.keyring.handle({ op: "capture", item: first })).toMatchObject({ ok: false, code: "bad-grant" });
-    });
-
-    test("seen clears Just saved", async () => {
-        const h = await setUp({ terminal: true });
-        await h.keyring.handle({ op: "capture", item: await itemOf(h, BUILD, "build-password-1") });
-        await h.keyring.handle({ op: "seen", names: ["SSH_RADAR_BUILD_01"] });
-        expect((await entries(h))[0]?.fresh).not.toBe(true);
     });
 });

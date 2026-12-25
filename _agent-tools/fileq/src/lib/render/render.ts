@@ -9,7 +9,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { getDocumentProxy } from "unpdf";
 import { relPathIn } from "../derive.js";
 import { claimedFormat, type Format } from "../formats.js";
-import { sha256OfFile } from "../sidecar.js";
+import { ignoreInGit, sha256OfFile } from "../sidecar.js";
 import { ConvertFailed, listDir, office, rasterizer, toPdf, toPngs } from "./convert.js";
 import { BadPages, pagesWithin, type PageRange } from "./pages.js";
 
@@ -90,18 +90,6 @@ const clearImages = async (dir: string): Promise<void> => {
     await Promise.all(names.filter((name) => /^(?:slide|page)-\d+\.png$/.test(name)).map((name) => rm(join(dir, name), { force: true })));
 };
 
-// Outside the sandbox the rendered tree sits inside somebody's repository; like the sidecars, it ignores itself.
-const ignoreInGit = async (workspaceRoot: string | undefined, outDir: string): Promise<void> => {
-    if (workspaceRoot === undefined || !outDir.startsWith(join(workspaceRoot, RENDERED_DIR))) {
-        return;
-    }
-    try {
-        await writeFile(join(workspaceRoot, RENDERED_DIR, ".gitignore"), "# fileq's rendered pages; regenerated on demand.\n*\n", { flag: "wx" });
-    } catch {
-        // allow(silent-catch): already there (an owner's own edit wins), or unwritable, which costs git noise and nothing else.
-    }
-};
-
 const pageCount = async (pdfPath: string): Promise<number> => {
     try {
         const pdf = await getDocumentProxy(new Uint8Array(await readFile(pdfPath)));
@@ -172,7 +160,9 @@ export const renderDocument = async (request: RenderRequest, workspaceRoot: stri
         await mkdir(raster, { recursive: true });
         const drawn = await toPngs(tool, pdf, pages, request.size, raster);
         await mkdir(outDir, { recursive: true });
-        await ignoreInGit(workspaceRoot, outDir);
+        if (workspaceRoot !== undefined && outDir.startsWith(join(workspaceRoot, RENDERED_DIR))) {
+            await ignoreInGit(join(workspaceRoot, RENDERED_DIR), "fileq's rendered pages");
+        }
         if (request.outDir === undefined && !current) {
             await clearImages(outDir);
         }

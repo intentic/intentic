@@ -1,19 +1,17 @@
-import { recordOptions, type SessionModels, sessionThoughtsOf, thoughtFor } from "./model.js";
+import { recordOptions, type SessionModels, thoughtFor } from "./model.js";
 
 const levels = (...values: string[]): SessionModels => ({ configId: "thought", current: values[0] ?? "", choices: values.map((value) => ({ value, name: value })) });
 
-test("an effort spelled as one of the agent's levels picks it", () => {
-    expect(thoughtFor(levels("low", "medium", "high"), "medium")).toBe("medium");
-});
-
-test("an effort the agent has no level for takes the nearest below, else the nearest above", () => {
-    expect(thoughtFor(levels("low", "medium", "high"), "max")).toBe("high");
-    expect(thoughtFor(levels("medium", "high"), "minimal")).toBe("medium");
-});
-
-test("levels that name no tier, or an effort that is none, pick nothing", () => {
-    expect(thoughtFor(levels("fast", "deep"), "high")).toBeUndefined();
-    expect(thoughtFor(levels("low", "high"), "turbo")).toBeUndefined();
+test.each([
+    { effort: "medium", offered: ["low", "medium", "high"], picked: "medium" },
+    // No level of that name: the nearest below, else the nearest above.
+    { effort: "max", offered: ["low", "medium", "high"], picked: "high" },
+    { effort: "minimal", offered: ["medium", "high"], picked: "medium" },
+    // Levels that name no tier, and an effort that is none.
+    { effort: "high", offered: ["fast", "deep"], picked: undefined },
+    { effort: "turbo", offered: ["low", "high"], picked: undefined },
+])("$effort among $offered picks $picked", ({ effort, offered, picked }) => {
+    expect(thoughtFor(levels(...offered), effort)).toBe(picked);
 });
 
 test("a level named by its label rather than its value still counts", () => {
@@ -30,5 +28,4 @@ test("one answer records both options, and an answer naming neither forgets them
     expect([state.models.get("s")?.current, state.thoughts.get("s")?.configId]).toEqual(["swe", "effort"]);
     recordOptions(state, "s", []);
     expect([state.models.has("s"), state.thoughts.has("s")]).toEqual([false, false]);
-    expect(sessionThoughtsOf(undefined)).toBeUndefined();
 });

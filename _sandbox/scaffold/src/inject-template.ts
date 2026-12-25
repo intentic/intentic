@@ -28,40 +28,37 @@ const copyItems = async (sourceDir: string, repoDir: string, items: readonly str
     }
 };
 
-// Copies an app dir to a renamed target, rewrites its package.json name to `@scope/<instanceName>`, and stamps
-// `intentic.template`. Called only when the instance name differs from the template key.
-const copyAndRenameApp = async (
-    sourceDir: string,
-    repoDir: string,
-    item: string,
-    instanceName: string,
-    templateKey: string,
-    scope: string,
-): Promise<void> => {
+type AppPackage = { name?: string; intentic?: { template?: string }; [key: string]: unknown };
+
+// Rewrites an app's package.json where the edit changes it; an app without one is left as it is.
+const editPackage = async (appDir: string, edit: (pkg: AppPackage) => void): Promise<void> => {
+    const path = join(appDir, "package.json");
+    const raw = await readFile(path, "utf8").catch(undefinedIfMissing);
+    if (raw !== undefined) {
+        const pkg = JSON.parse(raw) as AppPackage;
+        const before = JSON.stringify(pkg);
+        edit(pkg);
+        if (JSON.stringify(pkg) !== before) {
+            await writeFile(path, `${JSON.stringify(pkg, undefined, 4)}\n`);
+        }
+    }
+};
+
+// Copies an app dir (`_apps/api`) under the instance's own name, its package renamed with it, and stamps which template
+// it came from. A name another injection already landed is left alone.
+const copyAndRenameApp = async (sourceDir: string, repoDir: string, item: string, app: AppInstanceInput, scope: string): Promise<void> => {
     const from = join(sourceDir, item);
-    if (!existsSync(from)) {
+    const to = join(repoDir, dirname(item), app.name);
+    if (!existsSync(from) || existsSync(to)) {
         return;
     }
-    // e.g. _apps/api → _apps/<instanceName>
-    const renamedItem = join(dirname(item), instanceName);
-    const to = join(repoDir, renamedItem);
-    if (existsSync(to)) {
-        return; // another injection already landed this instance
-    }
     await copyTree(from, to);
-
-    // Rewrites the package name and stamps the template marker in the destination's package.json.
-    const pkgPath = join(to, "package.json");
-    const raw = await readFile(pkgPath, "utf8").catch(undefinedIfMissing);
-    if (raw !== undefined) {
-        const pkg = JSON.parse(raw) as { name?: string; intentic?: { template?: string }; [k: string]: unknown };
-        const templatePkg = basename(item); // e.g. "api"
-        if (pkg.name === `${scope}${templatePkg}`) {
-            pkg.name = `${scope}${instanceName}`;
+    await editPackage(to, (pkg) => {
+        if (pkg.name === `${scope}${basename(item)}`) {
+            pkg.name = `${scope}${app.name}`;
         }
-        pkg.intentic = { template: templateKey };
-        await writeFile(pkgPath, `${JSON.stringify(pkg, undefined, 4)}\n`);
-    }
+        pkg.intentic = { template: app.template };
+    });
 };
 
 // Lays down an empty monorepo (shell + shared packages, no apps) from a materialized source tree, then `git init`s it.
@@ -69,21 +66,6 @@ export const injectMonorepoShell = async (opts: { repoDir: string; sourceDir: st
     await mkdir(opts.repoDir, { recursive: true });
     await copyItems(opts.sourceDir, opts.repoDir, [...opts.manifest.shell, ...opts.manifest.shared]);
     await exec("git", ["init", "-q", opts.repoDir]);
-};
-
-// Stamps the template key into an already-copied app's package.json; a no-op if the marker is already there.
-const stampTemplateMarker = async (repoDir: string, item: string, templateKey: string): Promise<void> => {
-    const pkgPath = join(repoDir, item, "package.json");
-    const raw = await readFile(pkgPath, "utf8").catch(undefinedIfMissing);
-    if (raw === undefined) {
-        return;
-    }
-    const pkg = JSON.parse(raw) as { intentic?: { template?: string }; [k: string]: unknown };
-    if (pkg.intentic?.template === templateKey) {
-        return; // already stamped
-    }
-    pkg.intentic = { template: templateKey };
-    await writeFile(pkgPath, `${JSON.stringify(pkg, undefined, 4)}\n`);
 };
 
 // Injects named app instances into an existing monorepo: app dirs (`_apps/*`) are renamed to the instance name, shared
@@ -102,15 +84,14 @@ export const injectApps = async (opts: {
 
         for (const item of def.instance) {
             if (isAppDir(item) && app.name !== app.template) {
-                // App dir with a custom instance name.
-                await copyAndRenameApp(opts.sourceDir, opts.repoDir, item, app.name, app.template, opts.manifest.scope);
-            } else if (isAppDir(item)) {
-                // App dir whose instance name matches the template key.
-                await copyItems(opts.sourceDir, opts.repoDir, [item]);
-                await stampTemplateMarker(opts.repoDir, item, app.template);
-            } else {
-                // Shared dir.
-                await copyItems(opts.sourceDir, opts.repoDir, [item]);
+                await copyAndRenameApp(opts.sourceDir, opts.repoDir, item, app, opts.manifest.scope);
+                continue;
+            }
+            await copyItems(opts.sourceDir, opts.repoDir, [item]);
+            if (isAppDir(item)) {
+                await editPackage(join(opts.repoDir, item), (pkg) => {
+                    pkg.intentic = { template: app.template };
+                });
             }
         }
     }

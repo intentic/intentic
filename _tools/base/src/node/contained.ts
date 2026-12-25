@@ -16,13 +16,17 @@ export interface InsideOptions {
 
 const rulesOf = (platform: NodeJS.Platform): typeof posix => (platform === "win32" ? win32 : posix);
 
+const relativeIn = (rules: typeof posix, root: string, path: string, options: InsideOptions): string => {
+    const fold = (value: string): string => (options.foldCase === true ? rules.resolve(value).toLowerCase() : value);
+    return rules.relative(fold(root), fold(path));
+};
+
 // Lexical: `path` is `root` itself or under it, both resolved against the working directory first. Only a whole `..`
 // segment leaves, and a result relative() can only spell as an absolute path (another drive) is outside. Symbolic
 // links are not followed: for a path on a disk where a link can lead anywhere, use realInside.
 export const isInside = (root: string, path: string, options: InsideOptions = {}): boolean => {
     const rules = rulesOf(options.platform ?? process.platform);
-    const fold = (value: string): string => (options.foldCase === true ? rules.resolve(value).toLowerCase() : value);
-    const rel = rules.relative(fold(root), fold(path));
+    const rel = relativeIn(rules, root, path, options);
     return rel === "" || (rel !== ".." && !rel.startsWith(`..${rules.sep}`) && !rules.isAbsolute(rel));
 };
 
@@ -32,7 +36,9 @@ export const insideRel = (root: string, path: string, options: InsideOptions = {
         return undefined;
     }
     const rules = rulesOf(options.platform ?? process.platform);
-    return rules.relative(root, path).split(rules.sep).join("/");
+    const rel = relativeIn(rules, root, path, options);
+    // Counted on the folded paths, spelled as `path` spells it: folding must decide what is inside, never the answer's case.
+    return rel === "" ? "" : rules.resolve(path).split(rules.sep).slice(-rel.split(rules.sep).length).join("/");
 };
 
 // The real path of `path`, every link on it followed; a path that does not exist yet resolves through its deepest

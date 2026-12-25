@@ -102,9 +102,10 @@ const UNANSWERED_SETTLE_MS = 500;
 const STORE_PAGES = [/^https:\/\/chromewebstore\.google\.com\//, /^https:\/\/chrome\.google\.com\/webstore/, /^https:\/\/microsoftedge\.microsoft\.com\/addons/];
 
 // An injected function's answer, or undefined when the page gave none. Unlike inject, nothing is thrown: for an
-// action, no answer is a fact to explain, not a failure. Chrome answers null when the function threw or its frame
-// went away before it settled, and throws when the frame was removed mid-call or the tab closed.
-const answerOf = async <Args extends unknown[], Result>(tabId: number, func: (...args: Args) => Result, args: Args): Promise<Awaited<Result> | undefined> => {
+// action, or a site kit's step (kits/kit.ts), no answer is a question to ask the page again, not a failure. Chrome answers
+// null when the function threw or its frame went away before it settled, and throws when the frame was removed mid-call
+// or the tab closed.
+export const answerOf = async <Args extends unknown[], Result>(tabId: number, func: (...args: Args) => Result, args: Args): Promise<Awaited<Result> | undefined> => {
     try {
         const [frame] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
         return frame?.result ?? undefined;
@@ -299,17 +300,22 @@ const failed = async (tab: TargetTab, what: string, consent: Consent, result: Ac
     );
 };
 
-export const click = async (from: SandboxKey, ref: string, tabId?: number): Promise<string> => {
-    const tab = await targetTab(from, "act", tabId);
-    // The click lands on the element described here, not on whatever the ref names after the person decides.
+// The element a ref names, with a pin on it: the action lands on the one described here, not on whatever the ref names
+// after the person decides.
+const elementAt = async (tab: TargetTab, ref: string): Promise<{ readonly pin: string; readonly named: string; readonly sensitive: boolean }> => {
     const pin = crypto.randomUUID();
     const element = await inject(tab.id, describeRef, [ref, pin]);
     if (!element.ok) {
         throw new RefusedError(`No element ${ref} on this page: take a fresh snapshot, the page has changed.`);
     }
-    const named = element.name === "" ? ref : element.name;
+    return { pin, named: element.name === "" ? ref : element.name, sensitive: element.sensitive };
+};
+
+export const click = async (from: SandboxKey, ref: string, tabId?: number): Promise<string> => {
+    const tab = await targetTab(from, "act", tabId);
+    const { pin, named, sensitive } = await elementAt(tab, ref);
     const what = `click "${named}"`;
-    const consent = await confirmed(from, tab, what, element.sensitive);
+    const consent = await confirmed(from, tab, what, sensitive);
     const before = await beforeConsented(tab, what, consent);
     const result = await answerOf(tab.id, clickRef, [ref, pin]);
     if (result !== undefined && !result.ok) {
@@ -336,16 +342,11 @@ const typeInto = async (tabId: number, ref: string, text: string, rich: boolean,
 
 export const fill = async (from: SandboxKey, ref: string, text: string, submit: boolean, tabId?: number): Promise<string> => {
     const tab = await targetTab(from, "act", tabId);
-    const pin = crypto.randomUUID();
-    const element = await inject(tab.id, describeRef, [ref, pin]);
-    if (!element.ok) {
-        throw new RefusedError(`No element ${ref} on this page: take a fresh snapshot, the page has changed.`);
-    }
-    const named = element.name === "" ? ref : element.name;
+    const { pin, named, sensitive } = await elementAt(tab, ref);
     // Submitting, not typing, is what needs confirmation.
     // No yes is kept here when the field is gone: the question names no field ("this form"), so a kept one could
     // not tell this form from the next.
-    await confirmed(from, tab, submit ? `fill in and submit this form` : `type into "${named}"`, element.sensitive && submit);
+    await confirmed(from, tab, submit ? `fill in and submit this form` : `type into "${named}"`, sensitive && submit);
     const before = await beforeAction(tab);
     const focused = await inject(tab.id, focusField, [ref, pin]);
     if (!focused.ok) {

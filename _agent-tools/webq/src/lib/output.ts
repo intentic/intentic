@@ -62,16 +62,20 @@ export interface CrawlIndex {
     readonly jsonPath: string;
 }
 
+/** Counts by reason as `robots 1, offsite 2`, the zeros left out. */
+export const countsLine = (counts: Record<string, number>): string =>
+    Object.entries(counts)
+        .filter(([, count]) => count > 0)
+        .map(([reason, count]) => `${reason} ${count}`)
+        .join(", ");
+
 /** The crawl's table of contents, as markdown for a reader and JSON for a program. */
 export const saveIndex = async (outDir: string, startUrl: string, entries: IndexEntry[], skipped: Record<string, number>): Promise<CrawlIndex> => {
     await mkdir(outDir, { recursive: true });
     const sorted = entries.toSorted((a, b) => a.url.localeCompare(b.url));
     const markdownPath = join(outDir, "index.md");
     const jsonPath = join(outDir, "index.json");
-    const skippedLine = Object.entries(skipped)
-        .filter(([, count]) => count > 0)
-        .map(([reason, count]) => `${reason} ${count}`)
-        .join(", ");
+    const skippedLine = countsLine(skipped);
     const lines = [
         `# Crawl of ${startUrl}`,
         "",

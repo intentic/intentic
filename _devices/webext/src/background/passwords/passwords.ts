@@ -1,3 +1,4 @@
+import { serialLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { KEYRING_NATIVE_BROWSER_STATUS, type KeyringNativeResponse } from "@intentic/sandbox-contract/webext";
 import { type BrowserSaving, browserSaving, quietBrowserSaving, restoreBrowserSaving } from "./browser-saving.js";
@@ -116,12 +117,7 @@ const factsAfter = async (hello: KeyringNativeResponse | undefined): Promise<Nud
 
 // Every change to saving, one at a time: a grant arriving, the page's Turn on and the browser's start can land together,
 // and a look taken halfway through one would bring back the page the other just answered.
-let queue: Promise<unknown> = Promise.resolve();
-const serial = async <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next;
-    return await next;
-};
+const serial = serialLock();
 
 const check = async (): Promise<void> => {
     await followNudge(await factsAfter(await helloIfReachable()));
@@ -291,7 +287,7 @@ export const passwordsUiStatus = async (): Promise<PasswordsUiStatus> => {
     return { ...kindOfHello(hello), ...common };
 };
 
-const hostFromSender = (sender: chrome.runtime.MessageSender): string | undefined => {
+export const hostFromSender = (sender: chrome.runtime.MessageSender): string | undefined => {
     const url = sender.tab?.url ?? sender.url;
     if (url === undefined) {
         return undefined;

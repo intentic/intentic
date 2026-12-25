@@ -12,9 +12,6 @@ if (port === null) {
 type Ask = { readonly id: number; readonly say: string };
 
 serveCalls<Ask>(port, async (ask) => {
-    if (ask.say === "refuse") {
-        throw new Error("refused");
-    }
     // A real errno failure, wrapped: what the caller must still be able to read by its code.
     if (ask.say === "missing") {
         try {
@@ -25,6 +22,12 @@ serveCalls<Ask>(port, async (ask) => {
     }
     if (ask.say === "die") {
         process.exit(3);
+    }
+    if (ask.say === "crash") {
+        setImmediate(() => {
+            throw new Error("crashed");
+        });
+        await new Promise(() => {});
     }
     // Held a moment, so calls issued together are in flight together, then names the thread that answered.
     if (ask.say === "thread") {

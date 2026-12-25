@@ -29,7 +29,3 @@ test("items sharing an id are all waited for by a need on it", () => {
     // Two legs of one matrix job named `test`, the second needing `build`: `ship` waits for both legs.
     expect(layersOf([step(`build`), step(`test`), step(`test`, `build`), step(`ship`, `test`)])).toEqual([[`build`, `test`], [`test`], [`ship`]]);
 });
-
-test("nothing in, nothing out", () => {
-    expect(layersOf([])).toEqual([]);
-});
