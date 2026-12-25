@@ -1,4 +1,4 @@
-import { agentWordsBody, agentWordsOf, agentWordsRow, childReportPrompt, peerMessagePrompt, unspokenPromptRow } from "./agent-words.js";
+import { agentWordsBody, agentWordsOf, childReportPrompt, peerMessagePrompt, unspokenPromptRow } from "./agent-words.js";
 import { watchWakePrompt } from "./watch-wake.js";
 
 const peerTitled = (title: string | undefined): string => peerMessagePrompt({ from: "sharp-shale-htw8", title, message: "the sweep is done" });
@@ -46,26 +46,6 @@ describe("another agent's words", () => {
         expect(agentWordsOf(peerTitled("two\nlines"))).toMatchObject({ title: "two lines" });
     });
 
-    it("says what checked a child's work, and says nothing when nothing was seen", () => {
-        expect(report({ verification: { state: "verified", check: "pnpm test parser" } })).toContain(
-            "Verification: verified — a check passed after its last edit (`pnpm test parser`).",
-        );
-        expect(report({ verification: { state: "unproven" } })).toContain("Verification: unproven");
-        expect(report()).not.toContain("Verification:");
-    });
-
-    it("never hands the parent an empty report as if it were one", () => {
-        expect(report({ report: "  " })).toContain("(It ended without a closing report.)");
-    });
-
-    it("draws a notice naming whose words they are", () => {
-        expect(agentWordsRow(peer())).toMatchObject({
-            role: "notice",
-            text: 'Message from another conversation: "Bun migration" (sharp-shale-htw8).',
-        });
-        expect(agentWordsRow(report({ failed: true }))?.text).toBe('Subagent "Port the parser" (sub-x7) failed.');
-    });
-
     // A stored transcript keeps the opening its reports were written with; it still reads as a subagent's report.
     it("still reads a report stored under the opening it had before", () => {
         const stored = report().replace("Report from a subagent you started: ", "Report from a child agent you started: ");
@@ -89,11 +69,6 @@ describe("another agent's words", () => {
     it("says a report a child ended without as nothing, and answers no other prompt", () => {
         expect(agentWordsBody(report({ report: "  " }))).toEqual({ said: "" });
         expect(agentWordsBody("fix the bug\n\nplease\n\nnow")).toBeUndefined();
-    });
-
-    it("ignores every other prompt, so any reader can ask without checking first", () => {
-        expect(agentWordsOf("fix the bug")).toBeUndefined();
-        expect(agentWordsOf("Message from another conversation in this workspace: nobody")).toBeUndefined();
     });
 
     it("answers for wakes and other agents' words alike, and for nothing else", () => {

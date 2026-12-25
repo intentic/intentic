@@ -54,9 +54,14 @@ export interface FlyMachineConfig {
     readonly metadata?: Record<string, string>;
 }
 
+const guestOf = ({ cpuKind, cpus, memoryMb }: FlyMachineRun["guest"]): FlyMachineConfig["guest"] => ({ cpu_kind: cpuKind, cpus, memory_mb: memoryMb });
+
+// The pairs with a value: an empty one must not shadow the workspace `.env`.
+const withValue = (env: FlyMachineRun["env"] = []) => env.filter(([, value]) => value !== "");
+
 export const flyMachineConfig = (run: FlyMachineRun): FlyMachineConfig => ({
     image: run.image,
-    guest: { cpu_kind: run.guest.cpuKind, cpus: run.guest.cpus, memory_mb: run.guest.memoryMb },
+    guest: guestOf(run.guest),
     env: Object.fromEntries([
         ["SANDBOX_NAME", run.name],
         ["SANDBOX_IMAGE", run.image],
@@ -65,7 +70,7 @@ export const flyMachineConfig = (run: FlyMachineRun): FlyMachineConfig => ({
         // The whole machine, privileged, nested dockerd; the daemon skips a tunnel and loopback cert too.
         ["SANDBOX_VM", "1"],
         ["SANDBOX_GPU", "unsupported"],
-        ...(run.env ?? []).filter(([, value]) => value !== ""),
+        ...withValue(run.env),
     ]),
     mounts: [{ volume: run.volumeId, path: FLY_VOLUME_PATH }],
     restart: { policy: "on-failure", max_retries: 3 },
@@ -89,8 +94,8 @@ export interface FlyBuildRun {
 
 export const flyBuildMachineConfig = (run: FlyBuildRun): FlyMachineConfig => ({
     image: run.image,
-    guest: { cpu_kind: run.guest.cpuKind, cpus: run.guest.cpus, memory_mb: run.guest.memoryMb },
-    env: Object.fromEntries((run.env ?? []).filter(([, value]) => value !== "")),
+    guest: guestOf(run.guest),
+    env: Object.fromEntries(withValue(run.env)),
     mounts: [],
     restart: { policy: "no" },
     auto_destroy: false,

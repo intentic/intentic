@@ -68,13 +68,13 @@ describe("an envelope", () => {
 
     it("parses only a well-formed one: version 4, a record on the public lane, and neither an operation nor a key to mean anything", async () => {
         const envelope = await sign(post, 1, 1);
-        expect(EnvelopeSchema.safeParse(envelope).success).toBe(true);
-        expect(EnvelopeSchema.safeParse({ ...envelope, record: undefined }).success).toBe(false);
-        expect(EnvelopeSchema.safeParse({ ...envelope, head: { ...envelope.head, lane: "sealed" } }).success).toBe(false);
-        expect(EnvelopeSchema.safeParse({ ...envelope, head: { ...envelope.head, v: 3 } }).success).toBe(false);
-        expect(EnvelopeSchema.safeParse({ ...envelope, head: { ...envelope.head, n: 0 } }).success).toBe(false);
-        expect(EnvelopeSchema.safeParse({ ...envelope, head: { ...envelope.head, at: "2026-12-05T10:00:00Z" } }).success).toBe(false);
-        expect(EnvelopeSchema.safeParse({ ...envelope, head: { ...envelope.head, body: undefined } }).success).toBe(false);
+        const { head } = envelope;
+        const parses = (value: unknown): boolean => EnvelopeSchema.safeParse(value).success;
+        expect(parses(envelope)).toBe(true);
+        expect(parses({ ...envelope, record: undefined })).toBe(false);
+        for (const bad of [{ lane: "sealed" }, { v: 3 }, { n: 0 }, { at: "2026-12-05T10:00:00Z" }, { body: undefined }]) {
+            expect(parses({ ...envelope, head: { ...head, ...bad } })).toBe(false);
+        }
     });
 
     it("stands while its count is within the bound its key left with, and is void past it", async () => {

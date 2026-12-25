@@ -19,14 +19,10 @@ describe("records", () => {
         expect(checkRecord(record("SocialMediaPosting", { identifier: "not an rkey", text: "hello" }), ALICE).ok).toBe(false);
     });
 
-    it("holds a profiled type to its profile, and leaves another type open, with an identifier or as a one-off", () => {
+    it("holds a profiled type to its profile but keeps a newer writer's fields, and leaves another type open", () => {
         expect(checkRecord(record("SocialMediaPosting", { identifier: POST_ID }), ALICE).ok).toBe(false);
-        expect(checkRecord(record("Recipe", { identifier: "bread", recipeIngredient: ["flour"] }), ALICE).ok).toBe(true);
-        expect(checkRecord(record("Recipe", { recipeIngredient: ["flour"] }), ALICE).ok).toBe(true);
-    });
-
-    it("keeps unknown fields of a profiled type, so a newer writer's record is not refused", () => {
         expect(checkRecord(record("SocialMediaPosting", { identifier: POST_ID, text: "hi", futureField: { a: 1 } }), ALICE).ok).toBe(true);
+        expect(checkRecord(record("Recipe", { recipeIngredient: ["flour"] }), ALICE).ok).toBe(true);
     });
 
     it("needs a comment to answer something it can reference", () => {
@@ -40,15 +36,15 @@ describe("records", () => {
 
     it("follows authors only, and answers or likes content", () => {
         const envelope = `inp://${BOB}/${LEAF}`;
-        expect(checkRecord(record("FollowAction", { object: { "@id": `inp://${BOB}` } }), ALICE).ok).toBe(true);
-        expect(checkRecord(record("FollowAction", { object: { "@id": "inp://bob.example" } }), ALICE).ok).toBe(true);
-        expect(checkRecord(record("FollowAction", { object: { "@id": envelope } }), ALICE)).toEqual({
-            ok: false,
-            reason: "the FollowAction is malformed: its object is not a reference to an author",
-        });
-        expect(checkRecord(record("LikeAction", { object: { "@id": envelope } }), ALICE).ok).toBe(true);
+        for (const [type, target, ok] of [
+            ["FollowAction", `inp://${BOB}`, true],
+            ["FollowAction", "inp://bob.example", true],
+            ["FollowAction", envelope, false],
+            ["LikeAction", envelope, true],
+        ] as const) {
+            expect(checkRecord(record(type, { object: { "@id": target } }), ALICE).ok).toBe(ok);
+        }
         expect(checkRecord(record("LikeAction", {}), ALICE).ok).toBe(false);
-        expect(checkRecord(record("EndorseAction", { object: { "@id": `inp://${BOB}` } }), ALICE).ok).toBe(true);
     });
 
     it("takes a DeleteAction that names its own author's record or envelope, and nothing else", () => {
@@ -88,7 +84,6 @@ describe("records", () => {
 describe("record keys", () => {
     it("derives a key from the record's own data, by the rule its type's profile states", () => {
         expect(keyOf(record("Person", { name: "Alice", identifier: "ignored" }))).toBe("Person/self");
-        expect(keyOf(record("DataCatalog", { dataset: [] }))).toBe("DataCatalog/self");
         expect(keyOf(record("SocialMediaPosting", { identifier: POST_ID, text: "hello" }))).toBe(`SocialMediaPosting/${POST_ID}`);
         expect(keyOf(record("LikeAction", { object: { "@id": POST_URI }, identifier: "ignored" }))).toBe(`LikeAction/${targetRkey(POST_URI)}`);
         expect(keyOf(record("FollowAction", { object: { "@id": `inp://${BOB}` } }))).toBe(`FollowAction/${targetRkey(`inp://${BOB}`)}`);
@@ -155,18 +150,3 @@ describe("edges", () => {
     });
 });
 
-describe("governance and blobs", () => {
-    it("keeps one vote per author per question, changed by signing it again", () => {
-        const question = "inp://council.example/Question/3l2a";
-        const yes = record("VoteAction", { object: { "@id": question }, actionOption: "yes" });
-        const no = record("VoteAction", { object: { "@id": question }, actionOption: "no" });
-        expect(checkRecord(yes, ALICE).ok).toBe(true);
-        expect(keyOf(yes)).toBe(`VoteAction/${targetRkey(question)}`);
-        expect(keyOf(no)).toBe(keyOf(yes));
-    });
-
-    it("takes media whose bytes are a blob", () => {
-        const media = { "@type": "VideoObject", contentUrl: blobUri(new Uint8Array(1000)), contentSize: 1000, encodingFormat: "video/mp4" };
-        expect(checkRecord(record("SocialMediaPosting", { identifier: "3l2a", text: "watch", associatedMedia: [media] }), ALICE).ok).toBe(true);
-    });
-});

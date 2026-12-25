@@ -1,6 +1,8 @@
-import { createBackoff, sleep } from "@intentic/base/async";
+import { anySignal, createBackoff, sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { parseJsonWith } from "@intentic/base/json";
+import { jsonLinesOf } from "@intentic/base/json-lines";
+import { chunksOf } from "@intentic/base/web-stream";
 import type { ExtensionDeclaredReach } from "@intentic/extension-manifest/permissions";
 import {
     EXTENSION_EVENT_KINDS,
@@ -21,7 +23,7 @@ import {
 } from "@intentic/sandbox-contract/extension-protocol";
 import { SandboxIdentitySchema } from "@intentic/sandbox-contract/schemas/s2s";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
-import type { z } from "zod";
+import { accepted, answerOf, type DaemonRequest, postJson, wordsOf } from "./daemon-door.js";
 import type { Disposable } from "./disposable.js";
 import type { ExtensionServerApi } from "./server.js";
 import type { ConnectedDevices, ExecOptions, ExecResult, RunSettled, SandboxActivity } from "./server-reach.js";
@@ -31,8 +33,6 @@ import type { ConnectedDevices, ExecOptions, ExecResult, RunSettled, SandboxActi
 // class, (2026-11-26) rows it writes in the sandbox's activity feed, and (2026-11-28) the sandbox's identity: its document
 // and records signed as it. One implementation for the backend host and every declared process (runtime.ts); each declared reach
 // is refused here before anything is sent, naming the manifest field, and the daemon refuses it again when asked.
-
-type DaemonRequest = ExtensionServerApi["daemon"]["request"];
 
 // What a listener of each kind is handed: the names that moved for the workspace's and settings' kinds, the frame itself
 // for the kinds an extension declares.
@@ -55,13 +55,6 @@ type Deliver = <K extends HeardKind>(kind: K, heard: Heard[K]) => void;
 
 // How long a connection may go without a frame before it is taken for dead: three missed heartbeats.
 const SILENCE_MS = EXTENSION_EVENTS_HEARTBEAT_MS * 3;
-
-// Every complete line in `buffer`, and what is left after the last one.
-const splitLines = (buffer: string) => {
-    const parts = buffer.split("\n");
-    const rest = parts.pop() ?? "";
-    return { lines: parts.map((line) => line.trim()).filter((line) => line !== ""), rest };
-};
 
 // Hands a frame to its kind's listeners; a line this version cannot read (not JSON, or a kind a newer daemon sends) is
 // skipped rather than fatal.
@@ -101,30 +94,27 @@ const deliverLine = (line: string, deliver: Deliver): void => {
 // Reads one ndjson answer to its end, handing each complete line on; ends when the daemon ends it, `outer` aborts, or it
 // falls silent past three heartbeats.
 const readStream = async (open: (signal: AbortSignal) => Promise<Response>, outer: AbortSignal, line: (text: string) => void): Promise<void> => {
-    const connection = new AbortController();
-    const abort = (): void => connection.abort();
-    outer.addEventListener("abort", abort, { once: true });
+    const silent = new AbortController();
+    const abort = (): void => silent.abort();
     let silence = setTimeout(abort, SILENCE_MS);
-    try {
-        const response = await open(connection.signal);
-        if (!response.ok || response.body === null) {
-            throw new Error(`the daemon answered ${response.status}${response.ok ? "" : `: ${(await response.text()).slice(0, 300)}`}`);
-        }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    // Any bytes at all are a sign of life, a whole line or not.
+    const heard = async function* (body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+        for await (const chunk of chunksOf(body)) {
             clearTimeout(silence);
             silence = setTimeout(abort, SILENCE_MS);
-            const split = splitLines(buffer + decoder.decode(chunk.value, { stream: true }));
-            buffer = split.rest;
-            for (const each of split.lines) {
-                line(each);
-            }
+            yield chunk;
+        }
+    };
+    try {
+        const response = await open(anySignal(outer, silent.signal));
+        if (!response.ok || response.body === null) {
+            throw new Error(`the daemon answered ${response.status}${response.ok ? "" : `: ${await wordsOf(response)}`}`);
+        }
+        for await (const each of jsonLinesOf(heard(response.body))) {
+            line(each);
         }
     } finally {
         clearTimeout(silence);
-        outer.removeEventListener("abort", abort);
     }
 };
 
@@ -232,7 +222,7 @@ const holdWork = (request: DaemonRequest, hold: ExtensionWorkHold, log: (message
     let told = false;
     void keepStreaming(
         {
-            open: (signal) => request(extensionWorkHoldUrl(), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(hold), signal }),
+            open: (signal) => postJson(request, extensionWorkHoldUrl(), hold, signal),
             line: () => undefined,
             gap: () => undefined,
             dropped: (why) => {
@@ -285,7 +275,7 @@ const EXEC_OUTPUT_BYTES = 1024 * 1024;
 
 // One command through the exec door, its answer read by the contract's schema. JSON leaves an absent option out.
 const execThrough = async (request: DaemonRequest, argv: readonly string[], options: ExecOptions): Promise<ExecResult> => {
-    const body = JSON.stringify({
+    const body = {
         argv,
         class: options.class ?? "command",
         timeoutMs: options.timeoutMs ?? EXEC_TIMEOUT_MS,
@@ -295,20 +285,8 @@ const execThrough = async (request: DaemonRequest, argv: readonly string[], opti
         stdin: options.stdin,
         keep: options.keep,
         label: options.label,
-    });
-    const answered = await request(extensionExecUrl(), { method: "POST", headers: { "content-type": "application/json" }, body, signal: options.signal ?? null });
-    if (!answered.ok) {
-        throw new Error(`daemon answered ${answered.status} for POST ${extensionExecUrl()}: ${(await answered.text()).slice(0, 300)}`);
-    }
-    return ExtensionExecResultSchema.parse(await answered.json());
-};
-
-// A door's JSON answer read by its schema, or the daemon's refusal as an error naming the route.
-const answerWith = async <S extends z.ZodType>(schema: S, answered: Response, method: string, url: string): Promise<z.output<S>> => {
-    if (!answered.ok) {
-        throw new Error(`daemon answered ${answered.status} for ${method} ${url}: ${(await answered.text()).slice(0, 300)}`);
-    }
-    return schema.parse(await answered.json());
+    };
+    return answerOf(ExtensionExecResultSchema, await postJson(request, extensionExecUrl(), body, options.signal), `POST ${extensionExecUrl()}`);
 };
 
 // A refusal before anything is sent, naming the manifest field that would allow it.
@@ -333,6 +311,15 @@ export interface BackendReach {
 export const createBackendReach = (id: string, request: DaemonRequest, declared: ExtensionDeclaredReach, log: (message: string) => void): BackendReach => {
     const kinds = declared.events.length === 0 ? "" : `?${EXTENSION_EVENTS_KINDS_PARAM}=${declared.events.join(",")}`;
     const hub = createEventHub((signal) => request(`${extensionEventsUrl()}${kinds}`, { signal }), log);
+    // A kind only a declared extension may listen for; `what` it is, in the refusal's words.
+    const declaredKind =
+        <K extends Exclude<HeardKind, (typeof EXTENSION_EVENT_KINDS)[number]>>(kind: K, what: string) =>
+        (listener: Listener<K>): Disposable => {
+            if (!declared.events.includes(kind)) {
+                throw undeclared(id, `listened for ${what} (\`${kind}\`) without declaring it`, "permissions.events");
+            }
+            return hub.subscribe(kind, listener);
+        };
     return {
         onSettings: (listener) => hub.subscribe("settings", listener),
         workspace: {
@@ -341,30 +328,10 @@ export const createBackendReach = (id: string, request: DaemonRequest, declared:
             onDidChangeRepos: (listener) => hub.subscribe("repos", listener),
         },
         events: {
-            onRunSettled: (listener) => {
-                if (!declared.events.includes("run")) {
-                    throw undeclared(id, "listened for its conversations' runs (`run`) without declaring it", "permissions.events");
-                }
-                return hub.subscribe("run", listener);
-            },
-            onActivity: (listener) => {
-                if (!declared.events.includes("activity")) {
-                    throw undeclared(id, "listened for the sandbox's activity (`activity`) without declaring it", "permissions.events");
-                }
-                return hub.subscribe("activity", listener);
-            },
-            onCi: (listener) => {
-                if (!declared.events.includes("ci")) {
-                    throw undeclared(id, "listened for the CI feed (`ci`) without declaring it", "permissions.events");
-                }
-                return hub.subscribe("ci", listener);
-            },
-            onDevices: (listener) => {
-                if (!declared.events.includes("devices")) {
-                    throw undeclared(id, "listened for the owner's connected computers (`devices`) without declaring it", "permissions.events");
-                }
-                return hub.subscribe("devices", listener);
-            },
+            onRunSettled: declaredKind("run", "its conversations' runs"),
+            onActivity: declaredKind("activity", "the sandbox's activity"),
+            onCi: declaredKind("ci", "the CI feed"),
+            onDevices: declaredKind("devices", "the owner's connected computers"),
         },
         work: {
             hold: (label) => {
@@ -389,28 +356,17 @@ export const createBackendReach = (id: string, request: DaemonRequest, declared:
         },
         activity: {
             append: async (row) => {
-                const answered = await request(extensionActivityUrl(), {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify(row satisfies ExtensionActivity),
-                });
-                if (!answered.ok) {
-                    throw new Error(`daemon answered ${answered.status} for POST ${extensionActivityUrl()}: ${(await answered.text()).slice(0, 300)}`);
-                }
+                await accepted(await postJson(request, extensionActivityUrl(), row satisfies ExtensionActivity), `POST ${extensionActivityUrl()}`);
             },
         },
         identity: {
-            document: async () => answerWith(SandboxIdentitySchema, await request(extensionIdentityUrl()), "GET", extensionIdentityUrl()),
+            document: async () => answerOf(SandboxIdentitySchema, await request(extensionIdentityUrl()), `GET ${extensionIdentityUrl()}`),
             sign: async (purpose, payload) => {
                 if (!declared.identity.includes("sign")) {
                     throw undeclared(id, `signed a record ("${purpose}") as the sandbox without declaring it`, `permissions.identity ["sign"]`);
                 }
-                const answered = await request(extensionIdentitySignUrl(), {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ purpose, payload } satisfies ExtensionIdentitySign),
-                });
-                return answerWith(ExtensionIdentitySignedSchema, answered, "POST", extensionIdentitySignUrl());
+                const answered = await postJson(request, extensionIdentitySignUrl(), { purpose, payload } satisfies ExtensionIdentitySign);
+                return answerOf(ExtensionIdentitySignedSchema, answered, `POST ${extensionIdentitySignUrl()}`);
             },
         },
         close: hub.close,

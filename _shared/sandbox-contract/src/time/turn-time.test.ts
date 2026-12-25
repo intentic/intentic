@@ -1,4 +1,4 @@
-import { callPartOf, spokenDuration, turnTimeOf, turnTimeSentence } from "./turn-time.js";
+import { callPartOf, turnTimeOf } from "./turn-time.js";
 
 const S = 1000;
 
@@ -49,12 +49,4 @@ test("calls are told apart by the names every runtime gives them", () => {
     expect(callPartOf({ name: "subagents.wait" })).toBe("delegated");
     expect(callPartOf({ name: "mcp__subagents__spawn" })).toBe("tools");
     expect(callPartOf({ name: "Bash", category: "execute" })).toBe("commands");
-});
-
-test("the sentence names the parts that mattered, largest first", () => {
-    expect(turnTimeSentence({ wallMs: 24 * 60 * S, parts: { model: 1040 * S, delegated: 245 * S, commands: 115 * S, tools: 40 * S } })).toBe(
-        "Took 24m: model 72%, waiting on subagents 17%, commands 8%",
-    );
-    expect(spokenDuration(65 * 60 * S)).toBe("1h 5m");
-    expect(spokenDuration(42 * S)).toBe("42s");
 });

@@ -72,8 +72,11 @@ export interface CapabilityEffectInput {
 }
 
 const filled = (value: string | number | boolean | undefined): boolean => typeof value === "string" && value.length > 0;
-// A token either typed into the form (`token`) or echoed as present on an installed instance (`hasToken`).
-const hasToken = (config: CapabilityEffectInput["config"]): boolean => filled(config["token"]) || config["hasToken"] === true;
+// The row for a credential kept on disk: typed into the form (`field`), or echoed as present on an installed instance.
+const storedSecret = (config: CapabilityEffectInput["config"], field: string, echo: string): readonly CapabilityEffect[] =>
+    filled(config[field]) || config[echo] === true ? [{ kind: "secret", exposure: "disk" }] : [];
+const storedToken = (config: CapabilityEffectInput["config"]): readonly CapabilityEffect[] => storedSecret(config, "token", "hasToken");
+const text = (value: string | number | boolean | undefined, fallback = ""): string => (filled(value) ? String(value) : fallback);
 const cloneUrl = (config: CapabilityEffectInput["config"]): string | undefined => (filled(config["url"]) ? String(config["url"]) : undefined);
 // Undefined until the address is a whole http(s) URL, so the row falls back rather than flickers while typing.
 const host = (value: string | number | boolean | undefined): string | undefined => {
@@ -91,13 +94,7 @@ const host = (value: string | number | boolean | undefined): string | undefined 
 const ENGINE_OPTIONS = ["registryMirror", "insecureRegistries", "addressPool"] as const;
 
 const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => readonly CapabilityEffect[]> = {
-    mcp: (input) => {
-        const effects: CapabilityEffect[] = [{ kind: "mcp" }];
-        if (hasToken(input.config)) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
-        return effects;
-    },
+    mcp: (input) => [{ kind: "mcp" }, ...storedToken(input.config)],
     cli: (input) => {
         // Without a contribution, secret falls back to hasSecret; the image row still waits on the contribution.
         const effects: CapabilityEffect[] = [{ kind: "skill", name: input.id }];
@@ -126,18 +123,9 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
         }
         return effects;
     },
-    plugin: (input) => {
-        const effects: CapabilityEffect[] = [{ kind: "clone", url: cloneUrl(input.config) }];
-        if (hasToken(input.config)) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
-        return effects;
-    },
+    plugin: (input) => [{ kind: "clone", url: cloneUrl(input.config) }, ...storedToken(input.config)],
     extension: (input) => {
-        const effects: CapabilityEffect[] = [{ kind: "trusted-code" }, { kind: "clone", url: cloneUrl(input.config) }];
-        if (hasToken(input.config)) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
+        const effects: CapabilityEffect[] = [{ kind: "trusted-code" }, { kind: "clone", url: cloneUrl(input.config) }, ...storedToken(input.config)];
         // What its contributions add, read off their meaning in the manifest schema: an image for an environment fragment,
         // its processes, an MCP server for its tools.
         const meant = new Set<EffectMeaning>();
@@ -184,17 +172,14 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
     // The image row is cifs-utils; no runtime row, since every sandbox already carries the mount capability. The
     // credential is optional (a guest share stores none).
     netdisk: (input) => {
-        const server = filled(input.config["server"]) ? String(input.config["server"]) : "";
-        const share = filled(input.config["share"]) ? String(input.config["share"]) : "";
-        const effects: CapabilityEffect[] = [
+        const server = text(input.config["server"]);
+        const share = text(input.config["share"]);
+        return [
             { kind: "mount", target: server === "" || share === "" ? "" : `//${server}/${share}`, writable: input.config["access"] === "readwrite" },
             { kind: "skill", name: "netdisk" },
             { kind: "image" },
+            ...storedSecret(input.config, "password", "hasPassword"),
         ];
-        if (filled(input.config["password"]) || input.config["hasPassword"] === true) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
-        return effects;
     },
     // The `image` effect here is the overlay rebuild for --privileged, not new tooling; the gpu option adds real
     // tooling (container toolkit) and claims the host's GPUs, the one part the user chose.
@@ -207,31 +192,29 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
         { kind: "process", names: ["dockerd"] },
     ],
     browser: (input) => {
-        const effects: CapabilityEffect[] = [{ kind: "skill", name: input.id }, { kind: "image" }];
         // Which site the stored session belongs to: a site tile's `platform` slug IS the site, but a generic session's
         // tile is "website", so the typed address's host stands in instead, updating live while typed.
         const site = host(input.config["homeUrl"]) ?? host(input.config["loginUrl"]) ?? input.config["platform"];
-        if (typeof site === "string" && site !== "") {
-            effects.push({ kind: "profile", platform: site });
-        }
-        // Account password, typed by the daemon, never shown to the agent; raw while adding, `hasPassword` once stored.
-        if (filled(input.config["password"]) || input.config["hasPassword"] === true) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
-        return effects;
+        return [
+            { kind: "skill", name: input.id },
+            { kind: "image" },
+            ...(typeof site === "string" && site !== "" ? [{ kind: "profile", platform: site } as const] : []),
+            // Account password, typed by the daemon, never shown to the agent.
+            ...storedSecret(input.config, "password", "hasPassword"),
+        ];
     },
     identity: (input) => {
-        const effects: CapabilityEffect[] = [{ kind: "skill", name: input.id }, { kind: "image" }];
         // The standing consequence is the identity's shared browser profile, signed into the email's own provider;
         // named by the address's domain, keeping the local part (the user's name) off the row.
-        const email = filled(input.config["email"]) ? String(input.config["email"]) : "";
+        const email = text(input.config["email"]);
         const domain = email.includes("@") ? email.slice(email.indexOf("@") + 1) : "";
-        effects.push({ kind: "profile", platform: domain === "" ? "email" : domain });
-        // The identity's email password, typed by the daemon on the agent's behalf, never shown to it.
-        if (filled(input.config["password"]) || input.config["hasPassword"] === true) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
-        return effects;
+        return [
+            { kind: "skill", name: input.id },
+            { kind: "image" },
+            { kind: "profile", platform: domain === "" ? "email" : domain },
+            // The identity's email password, typed by the daemon on the agent's behalf, never shown to it.
+            ...storedSecret(input.config, "password", "hasPassword"),
+        ];
     },
     device: (input) => {
         // Reads are the floor, the rest are toggles; unset falls to the schema defaults the untouched form posts.
@@ -272,22 +255,13 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
         ];
         return [{ kind: "own-phone", platform: String(input.config["platform"] ?? ""), grants }, { kind: "skill", name: input.id }, { kind: "mcp" }];
     },
-    endpoint: (input) => {
-        // No `image`/`process` row: it rides the translator already in the image and already running.
-        const effects: CapabilityEffect[] = [{ kind: "endpoint", url: filled(input.config["baseUrl"]) ? String(input.config["baseUrl"]) : "" }];
-        if (filled(input.config["apiKey"]) || input.config["hasSecret"] === true) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
-        return effects;
-    },
-    agent: (input) => {
-        // The spawned ACP subprocess is the standing consequence; a pasted env block is a stored credential.
-        const effects: CapabilityEffect[] = [{ kind: "process", names: input.id === undefined || input.id.length === 0 ? [] : [input.id] }];
-        if (filled(input.config["env"]) || input.config["hasSecret"] === true) {
-            effects.push({ kind: "secret", exposure: "disk" });
-        }
-        return effects;
-    },
+    // No `image`/`process` row: it rides the translator already in the image and already running.
+    endpoint: (input) => [{ kind: "endpoint", url: text(input.config["baseUrl"]) }, ...storedSecret(input.config, "apiKey", "hasSecret")],
+    // The spawned ACP subprocess is the standing consequence; a pasted env block is a stored credential.
+    agent: (input) => [
+        { kind: "process", names: input.id === undefined || input.id.length === 0 ? [] : [input.id] },
+        ...storedSecret(input.config, "env", "hasSecret"),
+    ],
     // The standing consequence is the server the daemon runs; the model download is disclosed on the model field
     // itself. No `endpoint` row, since turns never leave, and no image or gpu row: the engine is baked, and it runs on
     // the CPU.
@@ -297,8 +271,8 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
     wallet: (input) => [
         {
             kind: "spend",
-            perPaymentUsd: filled(input.config["perPaymentMaxUsd"]) ? String(input.config["perPaymentMaxUsd"]) : "1.00",
-            dailyUsd: filled(input.config["dailyCapUsd"]) ? String(input.config["dailyCapUsd"]) : "5.00",
+            perPaymentUsd: text(input.config["perPaymentMaxUsd"], "1.00"),
+            dailyUsd: text(input.config["dailyCapUsd"], "5.00"),
         },
         { kind: "skill", name: "wallet" },
     ],

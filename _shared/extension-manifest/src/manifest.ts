@@ -219,78 +219,80 @@ const ManifestShape = z.object({
     contributes: contributesSchema.optional(),
 });
 
+type Parsed = z.infer<typeof ManifestShape>;
+
+const refuse = (ctx: z.RefinementCtx, path: (string | number)[], message: string): void => ctx.addIssue({ code: "custom", path: ["contributes", ...path], message });
+
+// The first id two entries of one list share.
+const doubledId = (entries: readonly { readonly id: string }[] | undefined): string | undefined =>
+    entries?.find((entry, index) => entries.findIndex((other) => other.id === entry.id) !== index)?.id;
+
 // (2026-11-26) A watch kind's check is answered by the backend, and the cards whose gateway addresses it is handed are
 // this extension's own: one extension never reaches another's connections through a check.
-const servedChecks = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+const servedChecks = (manifest: Parsed, ctx: z.RefinementCtx): void => {
     const kinds = manifest.contributes?.watchKinds ?? [];
     if (kinds.length > 0 && manifest.server === undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "watchKinds"], message: "watch kinds need a `server` bundle to answer their checks" });
+        refuse(ctx, ["watchKinds"], "watch kinds need a `server` bundle to answer their checks");
     }
     const cards = new Set((manifest.contributes?.capabilities ?? []).map((card) => card.id));
     for (const [index, kind] of kinds.entries()) {
         const foreign = (kind.capabilities ?? []).find((card) => !cards.has(card));
         if (foreign !== undefined) {
-            ctx.addIssue({ code: "custom", path: ["contributes", "watchKinds", index, "capabilities"], message: `"${foreign}" is not one of this extension's own capability cards` });
+            refuse(ctx, ["watchKinds", index, "capabilities"], `"${foreign}" is not one of this extension's own capability cards`);
         }
     }
-    const ids = kinds.map((kind) => kind.id);
-    const doubled = ids.find((id, index) => ids.indexOf(id) !== index);
+    const doubled = doubledId(kinds);
     if (doubled !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "watchKinds"], message: `the watch kind "${doubled}" is declared twice` });
+        refuse(ctx, ["watchKinds"], `the watch kind "${doubled}" is declared twice`);
     }
 };
 
 // (2026-12-21) An app source is answered by the backend: nothing else could serve the Apps view's read.
-const servedApps = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+const servedApps = (manifest: Parsed, ctx: z.RefinementCtx): void => {
     if (manifest.contributes?.appSources !== undefined && manifest.server === undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "appSources"], message: "an app source needs a `server` bundle to answer the Apps view" });
+        refuse(ctx, ["appSources"], "an app source needs a `server` bundle to answer the Apps view");
     }
 };
 
 // One job per id within a manifest: a second declaration of an id would name the same stored choice twice.
-const declaredRoles = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
-    const ids = (manifest.contributes?.modelRoles ?? []).map((role) => role.id);
-    const doubled = ids.find((id, index) => ids.indexOf(id) !== index);
+const declaredRoles = (manifest: Parsed, ctx: z.RefinementCtx): void => {
+    const doubled = doubledId(manifest.contributes?.modelRoles);
     if (doubled !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "modelRoles"], message: `the model role "${doubled}" is declared twice` });
+        refuse(ctx, ["modelRoles"], `the model role "${doubled}" is declared twice`);
     }
 };
 
 // (2026-11-26) A public route is answered by the backend, and one scoped to an automation reads that automation from this
 // extension's own listener provider: a door never opens onto another extension's automations.
-const servedPublicRoutes = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+const servedPublicRoutes = (manifest: Parsed, ctx: z.RefinementCtx): void => {
     const routes = manifest.contributes?.publicRoutes ?? [];
     if (routes.length > 0 && manifest.server === undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "publicRoutes"], message: "public routes need a `server` bundle to answer them" });
+        refuse(ctx, ["publicRoutes"], "public routes need a `server` bundle to answer them");
     }
     for (const [index, route] of routes.entries()) {
         if (route.automation === true && manifest.contributes?.listener === undefined) {
-            ctx.addIssue({
-                code: "custom",
-                path: ["contributes", "publicRoutes", index, "automation"],
-                message: "a route scoped to an automation reads it from this extension's own `contributes.listener`, which it does not declare",
-            });
+            refuse(ctx, ["publicRoutes", index, "automation"], "a route scoped to an automation reads it from this extension's own `contributes.listener`, which it does not declare");
         }
     }
 };
 
 // (2026-12-23) The setting that points the notes elsewhere is one of the extension's own, and holds a path: the host reads
 // it to find the folder, and a key nothing declares would read as "never pointed anywhere" for good.
-const notesFolderSetting = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+const notesFolderSetting = (manifest: Parsed, ctx: z.RefinementCtx): void => {
     const key = manifest.contributes?.notes?.setting;
     if (key !== undefined && manifest.contributes?.settings?.find((setting) => setting.key === key)?.type !== "string") {
-        ctx.addIssue({ code: "custom", path: ["contributes", "notes", "setting"], message: `"${key}" is not one of this extension's own string settings` });
+        refuse(ctx, ["notes", "setting"], `"${key}" is not one of this extension's own string settings`);
     }
 };
 
 // What each field means taken together, which no one field's schema can say: tools need something to serve them.
-const servedTools = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+const servedTools = (manifest: Parsed, ctx: z.RefinementCtx): void => {
     const contributes = manifest.contributes;
     const tools = contributes?.tools;
     const cards = contributes?.capabilities ?? [];
     for (const card of cards) {
         if (card.kind === "cli" && card.mcp !== undefined && manifest.server === undefined) {
-            ctx.addIssue({ code: "custom", path: ["contributes", "capabilities"], message: `card "${card.id}" declares \`mcp\`, which only a \`server\` bundle can answer` });
+            refuse(ctx, ["capabilities"], `card "${card.id}" declares \`mcp\`, which only a \`server\` bundle can answer`);
         }
     }
     servedChecks(manifest, ctx);
@@ -304,48 +306,44 @@ const servedTools = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementC
     if (tools.process !== undefined) {
         const process = contributes?.processes?.find((entry) => entry.name === tools.process);
         if (process?.port !== "auto") {
-            ctx.addIssue({
-                code: "custom",
-                path: ["contributes", "tools", "process"],
-                message: `tools.process must name a process in contributes.processes declared with port: "auto"`,
-            });
+            refuse(ctx, ["tools", "process"], `tools.process must name a process in contributes.processes declared with port: "auto"`);
         }
         if (tools.path === undefined) {
-            ctx.addIssue({ code: "custom", path: ["contributes", "tools", "path"], message: "tools served by a process need the path its MCP endpoint answers at" });
+            refuse(ctx, ["tools", "path"], "tools served by a process need the path its MCP endpoint answers at");
         }
     } else if (manifest.server === undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "tools"], message: "tools need a `server` bundle to serve them, or a `process` that does" });
+        refuse(ctx, ["tools"], "tools need a `server` bundle to serve them, or a `process` that does");
     }
     if (tools.perCard !== undefined && !cards.some((card) => card.kind === "cli" && card.id === tools.perCard)) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "tools", "perCard"], message: `tools.perCard must name one of this extension's cli cards` });
+        refuse(ctx, ["tools", "perCard"], `tools.perCard must name one of this extension's cli cards`);
     }
     neededHoldings(manifest, ctx);
 };
 
 // (2026-12-01) What a server needs a turn to hold is something its tools can use: a browser its `permissions.turn` lets
 // them drive, or a card of the extension's own kinds; and a per-card server needs nothing more than its card.
-const neededHoldings = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+const neededHoldings = (manifest: Parsed, ctx: z.RefinementCtx): void => {
     const tools = manifest.contributes?.tools;
     const needs = tools?.needs ?? [];
     if (needs.length > 0 && tools?.perCard !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "tools", "needs"], message: "tools.needs is for a server with no card: a perCard server mounts only with its card already" });
+        refuse(ctx, ["tools", "needs"], "tools.needs is for a server with no card: a perCard server mounts only with its card already");
     }
     // (2.81.0) The one inbox server joins extensions' findings; a card's own server has no findings of the extension's.
     if (tools?.inbox !== undefined && tools.perCard !== undefined) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "tools", "inbox"], message: "tools.inbox is for a server with no card: the inbox joins an extension's findings, not a card's" });
+        refuse(ctx, ["tools", "inbox"], "tools.inbox is for a server with no card: the inbox joins an extension's findings, not a card's");
     }
     const cards = new Set((manifest.contributes?.capabilities ?? []).filter((card) => card.kind === "cli").map((card) => card.id));
     const turn = new Set<string>(manifest.permissions?.turn ?? []);
     for (const [index, need] of needs.entries()) {
         const browser = need === "browser" || need === "owner-browser";
         if (browser ? !turn.has(need) : !cards.has(need)) {
-            ctx.addIssue({
-                code: "custom",
-                path: ["contributes", "tools", "needs", index],
-                message: browser
+            refuse(
+                ctx,
+                ["tools", "needs", index],
+                browser
                     ? `tools.needs names "${need}", which permissions.turn must declare for the tools to use it`
                     : `tools.needs entry "${need}" is neither browser, owner-browser nor one of this extension's cli cards`,
-            });
+            );
         }
     }
 };

@@ -21,18 +21,10 @@ const stored = (change: Partial<Draft> = {}): Draft => ({
     ...change,
 });
 
-test(`a field the reader left as it was follows the store, and one they changed keeps their value`, () => {
-    const base = stored();
-    const draft = { ...stored(), brief: `Tickets and replies` };
-
-    const moved = rebasedDraft(stored({ folders: [`web/support`, `docs`] }), base, draft);
-
-    expect(moved).toEqual(stored({ folders: [`web/support`, `docs`], brief: `Tickets and replies` }));
-});
-
-test(`a field both sides changed stays the reader's`, () => {
-    const moved = rebasedDraft(stored({ label: `Help desk` }), stored(), { ...stored(), label: `Customer care` });
-    expect(moved.label).toBe(`Customer care`);
+test(`a field the reader left as it was follows the store, and one they changed keeps their value, whoever else changed it`, () => {
+    const draft = { ...stored(), brief: `Tickets and replies`, label: `Customer care` };
+    const moved = rebasedDraft(stored({ folders: [`web/support`, `docs`], label: `Help desk` }), stored(), draft);
+    expect(moved).toEqual(stored({ folders: [`web/support`, `docs`], brief: `Tickets and replies`, label: `Customer care` }));
 });
 
 // A change the reader made and then took back is no change: the field follows the store again.
@@ -75,12 +67,6 @@ test(`takes the store's values as copies of its own`, () => {
     expect(sameDraft(moved, now)).toBe(false);
 });
 
-test(`leaves the draft it was handed as it was`, () => {
-    const draft = { ...stored(), brief: `Mine` };
-    rebasedDraft(stored({ label: `Help desk` }), stored(), draft);
-    expect(draft).toEqual({ ...stored(), brief: `Mine` });
-});
-
 // The one change worth saying: a field the reader changed that was changed elsewhere too, to something else. One only
 // they changed, one only the store moved, and one both moved to the same value say nothing.
 test(`names only the fields both sides changed to different values`, () => {
@@ -90,9 +76,7 @@ test(`names only the fields both sides changed to different values`, () => {
     expect(clashedFields(now, stored(), draft)).toEqual([`label`]);
     expect(clashedFields(stored(), stored(), draft)).toEqual([]);
     expect(clashedFields(now, stored(), stored())).toEqual([]);
-});
-
-test(`reads a field one side dropped as changed`, () => {
+    // One side dropping the field is a change of it.
     expect(clashedFields(stored(), stored({ pinned: `x` }), stored({ pinned: `y` }))).toEqual([`pinned`]);
     expect(clashedFields(stored({ pinned: `z` }), stored({ pinned: `x` }), stored())).toEqual([`pinned`]);
 });

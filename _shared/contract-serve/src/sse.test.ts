@@ -49,4 +49,20 @@ describe(`eventStream`, () => {
         expect(jest.getTimerCount()).toBe(0);
         expect(await next()).toBeUndefined();
     });
+
+    // A teardown never run is a subscription nobody lets go of, for as long as the app lives.
+    it.each([
+        [`the producer closes before it returns its teardown`, (sink: StreamSink<unknown>, _request: AbortController) => sink.close()],
+        [`the asker had gone before the stream began`, (_sink: StreamSink<unknown>, request: AbortController) => request.abort()],
+    ])(`tears down exactly once when %s`, async (_when, happens) => {
+        const request = new AbortController();
+        const teardown = jest.fn();
+        const answer = eventStream(new Request(`http://localhost/events`, { signal: request.signal }), (sink) => {
+            happens(sink, request);
+            return teardown;
+        });
+        await answer.text();
+        request.abort();
+        expect(teardown).toHaveBeenCalledTimes(1);
+    });
 });

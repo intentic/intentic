@@ -1,7 +1,6 @@
 import { EndpointConfigSchema } from "./capabilities.js";
 import {
     decideEffort,
-    directOnlySettings,
     EndpointReasoningSchema,
     jsonDepth,
     parseEndpointReasoning,
@@ -25,18 +24,6 @@ describe("the stored field", () => {
         const config = EndpointConfigSchema.parse({ baseUrl: "http://host.docker.internal:11434/v1", protocol: "openai" });
         expect(config.reasoning).toBeUndefined();
         expect(parseEndpointReasoning(config.reasoning)).toBeUndefined();
-    });
-
-    test("keeps the text as typed and reads the profile out of it", () => {
-        const text = `{"allowedEfforts": ["low", "medium", "high"], "models": {"qwen3:32b": {"mode": "omit"}}}`;
-        const config = EndpointConfigSchema.parse({ baseUrl: "http://localhost:8000/v1", reasoning: text });
-        expect(config.reasoning).toBe(text);
-        expect(parseEndpointReasoning(config.reasoning)).toEqual({ allowedEfforts: ["low", "medium", "high"], models: { "qwen3:32b": { mode: "omit" } } });
-    });
-
-    test("blank text is no profile", () => {
-        expect(reasoningTextIssues("  \n")).toEqual([]);
-        expect(parseEndpointReasoning("  ")).toBeUndefined();
     });
 
     test("text that is not JSON says what the field takes", () => {
@@ -63,10 +50,6 @@ describe("the stored field", () => {
 });
 
 describe("template arguments", () => {
-    test("take nested JSON within the limits", () => {
-        expect(EndpointReasoningSchema.safeParse({ templateArgs: { enable_thinking: false, opts: { a: [1, { b: "x" }] } } }).success).toBe(true);
-    });
-
     test("refuse a key the request or the server already sets", () => {
         const parsed = EndpointReasoningSchema.safeParse({ templateArgs: { messages: [], reasoning_effort: "high" } });
         expect(parsed.error?.issues[0]?.message).toBe("Template arguments cannot set messages, reasoning_effort: the request or the server already sets them.");
@@ -118,10 +101,6 @@ describe("resolving one model's profile", () => {
     test("a model with its own entry takes it over the endpoint's defaults, template arguments merged", () => {
         expect(reasoningFor(reasoning, "qwen3:32b")).toEqual({ mode: "omit", templateArgs: { a: 1, b: 2 } });
         expect(reasoningFor(reasoning, "gpt-oss:20b")).toEqual({ mode: "inherit", allowedEfforts: ["low", "medium", "high"], defaultEffort: "medium", templateArgs: { a: 1 } });
-    });
-
-    test("any other model runs on the endpoint's defaults", () => {
-        expect(reasoningFor(reasoning, "llama3")).toEqual({ mode: "inherit", allowedEfforts: ["low", "medium", "high"], templateArgs: { a: 1 } });
     });
 
     test("a profile written for one model leaves the endpoint's other models unprofiled", () => {
@@ -180,11 +159,6 @@ describe("the effort a turn sends", () => {
         expect(decideEffort("27b", listed, "opencode")).toEqual({ kind: "invalid", effort: "27b", allowed: ["low", "medium", "high"] });
     });
 
-    test("no pinned effort sends the profile's default", () => {
-        expect(decideEffort(undefined, profile({ allowedEfforts: ["low", "high"], defaultEffort: "high" }), "claude-code")).toEqual({ kind: "send", effort: "high" });
-        expect(decideEffort(undefined, profile({ allowedEfforts: ["low", "high"] }), "claude-code")).toEqual({ kind: "send", effort: undefined });
-    });
-
     test("tiers Claude Code cannot send are not offered on it", () => {
         const wide = profile({ allowedEfforts: ["minimal", "low", "high", "ultra"], defaultEffort: "minimal" });
         expect(profileEfforts(wide, "claude-code")).toEqual(["low", "high"]);
@@ -198,10 +172,4 @@ describe("the effort a turn sends", () => {
         expect(decideEffort("high", profile({ mode: "omit" }), "claude-code")).toEqual({ kind: "send", effort: undefined, dropped: "high" });
         expect(decideEffort(undefined, profile({ mode: "omit" }), "opencode")).toEqual({ kind: "send", effort: undefined });
     });
-});
-
-test("names what only a loop speaking straight to the endpoint carries", () => {
-    expect(directOnlySettings(profile({ allowedEfforts: ["low"] }))).toEqual([]);
-    expect(directOnlySettings(profile({ thinking: false, templateArgs: { a: 1 }, budgetTokens: 2048 }))).toEqual(["thinking", "budgetTokens", "templateArgs"]);
-    expect(directOnlySettings(undefined)).toEqual([]);
 });

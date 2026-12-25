@@ -40,7 +40,7 @@ export interface JoinedThreads {
     readonly add: (id: string) => void;
 }
 
-export const JOINED_THREADS_MAX = 2_000;
+const JOINED_THREADS_MAX = 2_000;
 
 export const joinedThreads = (max: number = JOINED_THREADS_MAX): JoinedThreads => {
     const ids = new Set<string>();

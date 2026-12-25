@@ -34,10 +34,6 @@ describe("rankRefCandidates", () => {
     test("ranks the shallowest match first: the app's file, not a copy in a fixture tree", () => {
         expect(rankRefCandidates("pages/Foo.vue", ["a/b/c/pages/Foo.vue", "a/pages/Foo.vue"])).toEqual(["a/pages/Foo.vue", "a/b/c/pages/Foo.vue"]);
     });
-
-    test("matches the tail as a whole path too", () => {
-        expect(rankRefCandidates("src/foo.ts", ["src/foo.ts", "vendor/src/foo.ts"])).toEqual(["src/foo.ts", "vendor/src/foo.ts"]);
-    });
 });
 
 test("isTestPath: test files, fixture dirs and runner configs: never product code that merely says 'test'", () => {

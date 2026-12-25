@@ -639,7 +639,7 @@ export const contributionEntry = (contribution: CapabilityContribution): Capabil
             ...(discriminator === undefined ? [] : [{ key: discriminator, label: "", value: contribution.id }]),
             ...contribution.fields,
             // A tile declaring a core key keeps its own version; a duplicate key would render the input twice.
-            ...(CORE_FIELDS[contribution.kind] ?? []).filter((core) => !contribution.fields.some((field) => field.key === core.key)),
+            ...coreFields(contribution.kind).filter((core) => !contribution.fields.some((field) => field.key === core.key)),
         ],
         hint: contribution.catalog.hint,
         guide: contribution.catalog.guide,

@@ -108,23 +108,26 @@ const offsetMinutes = (at: number, zone: Zone): number => {
     return (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
 };
 
+// The offset is taken again at the first answer, since across a summer-time changeover the offset at the naive guess is not
+// the one in force at the time itself. `naive` is the wall time spelled as if it were UTC.
+const instantOf = (naive: number, zone: Zone): number => {
+    const guess = naive - offsetMinutes(naive, zone) * 60_000;
+    return naive - offsetMinutes(guess, zone) * 60_000;
+};
+
 /** The instant the calendar day after the one `at` falls on begins, in a named zone: where `civilDayIn` next changes. */
 export const nextDayStartIn = (at: number, zone: Zone): number => {
     const [year = 0, month = 1, day = 1] = civilDayIn(at, zone).split("-").map(Number);
-    const midnightUtc = Date.UTC(year, month - 1, day + 1);
-    return midnightUtc - offsetMinutes(midnightUtc, zone) * 60_000;
+    return instantOf(Date.UTC(year, month - 1, day + 1), zone);
 };
 
 /**
  * The instant a named clock reads `hours:minutes` on a calendar day: what a sentence like "try again at 5:46 PM" means,
- * written by a program on that clock. The offset is taken again at the first answer, since across a summer-time
- * changeover the offset at the naive guess is not the one in force at the time itself.
+ * written by a program on that clock.
  */
 export const wallClockInstant = (day: CivilDay, hours: number, minutes: number, zone: Zone): number => {
     const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-    const naive = Date.UTC(year, month - 1, date, hours, minutes);
-    const guess = naive - offsetMinutes(naive, zone) * 60_000;
-    return naive - offsetMinutes(guess, zone) * 60_000;
+    return instantOf(Date.UTC(year, month - 1, date, hours, minutes), zone);
 };
 
 /** Whether two zones are showing the same wall clock right now — which is when naming one on screen would be noise. */

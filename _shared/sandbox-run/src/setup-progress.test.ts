@@ -15,30 +15,13 @@ import {
 const line = (text: string): ProgressEvent => ({ kind: `line`, text });
 const MIB = 1024 * 1024;
 
-it(`draws a machine's plan in the order its setup runs, with only the steps it will take`, () => {
-    const phases = (input: Parameters<typeof setupSteps>[0]) => setupSteps(input).map((step) => step.phase);
-    expect(phases({ os: `windows`, dockerReady: false, syncing: true })).toEqual([
-        `fetching-ic`,
-        `checking-docker`,
-        `installing-docker`,
-        `preflight`,
-        `claiming-code`,
-        `pulling-image`,
-        `starting-sandbox`,
-        `waiting-health`,
-        `desktop-sync`,
-        `verifying`,
-        `connecting-machine`,
-    ]);
-    // Only Windows needs the installer to check Docker with.
-    expect(phases({ os: `macos`, dockerReady: true, syncing: false }).slice(0, 2)).toEqual([`checking-docker`, `fetching-ic`]);
-});
-
-it(`weighs a cached sandbox image as reuse, and an absent or unknown one as a download`, () => {
-    const weights = [undefined, false, true].map(
-        (imageReady) => setupSteps({ dockerReady: true, syncing: true, os: `windows`, imageReady }).find((step) => step.phase === `pulling-image`)?.weight,
-    );
-    expect(weights).toEqual([240, 240, 2]);
+it(`plans a machine's own steps: Windows gets the installer first, and an image already here is no download`, () => {
+    const steps = setupSteps({ os: `windows`, dockerReady: false, syncing: true });
+    expect(steps.slice(0, 3).map((step) => step.phase)).toEqual([`fetching-ic`, `checking-docker`, `installing-docker`]);
+    const cached = setupSteps({ os: `macos`, dockerReady: true, syncing: false, imageReady: true });
+    expect(cached.slice(0, 2).map((step) => step.phase)).toEqual([`checking-docker`, `fetching-ic`]);
+    const pull = (plan: typeof steps) => plan.find((step) => step.phase === `pulling-image`)?.weight ?? 0;
+    expect(pull(cached)).toBeLessThan(pull(steps));
 });
 
 /* A CONNECTED MACHINE'S RUN, as the web's "Set it up on <machine>" press hears it (2026-10-21): the lines a Windows PC

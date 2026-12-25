@@ -21,6 +21,7 @@ import {
 } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { AgentRunPick } from "@intentic/sandbox-contract/schemas/agent";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
+import { postJson, wordsOf } from "./daemon-door.js";
 import type { Disposable } from "./disposable.js";
 import type { ExtensionCaller, ExtensionServerApi } from "./server.js";
 
@@ -102,7 +103,7 @@ const wakeOn = async (daemon: Daemon, log: (message: string) => void, message: L
             signal,
         });
         if (!answered.ok || answered.body === null) {
-            log(`the sandbox refused the wake on ${what} (${answered.status}): ${(await answered.text()).slice(0, 300)}`);
+            log(`the sandbox refused the wake on ${what} (${answered.status}): ${await wordsOf(answered)}`);
             return undefined;
         }
         for await (const line of parsedJsonLines(chunksOf(answered.body))) {
@@ -124,12 +125,9 @@ const wakeOn = async (daemon: Daemon, log: (message: string) => void, message: L
     return undefined;
 };
 
-const post = (daemon: Pick<Daemon, "request">, url: string, body: object): Promise<Response> =>
-    daemon.request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-
 const answeredOr = async (answered: Response): Promise<Response> => {
     if (!answered.ok) {
-        throw new Error(`the sandbox refused (${answered.status}): ${(await answered.text()).slice(0, 300)}`);
+        throw new Error(`the sandbox refused (${answered.status}): ${await wordsOf(answered)}`);
     }
     return answered;
 };
@@ -137,9 +135,9 @@ const answeredOr = async (answered: Response): Promise<Response> => {
 const owedRow = ({ id, since, title, url, parameters }: OwedProblem): NonNullable<ExtensionOwedAnswer["owed"]>[number] => ({
     id,
     since,
-    ...(title === undefined ? {} : { title }),
-    ...(url === undefined ? {} : { url }),
-    ...(parameters === undefined ? {} : { parameters: [...parameters] }),
+    title,
+    url,
+    parameters: parameters === undefined ? undefined : [...parameters],
 });
 
 // A source that stands, and what it last said was owed, by id, for the one the daemon then opens.
@@ -163,11 +161,11 @@ export const createProblems = (id: string, daemon: Daemon, permissions: readonly
                         throw new Error(`extension "${id}" put an agent on a problem without declaring it: declare "POST /agent" in permissions.daemon in its manifest`);
                     }
                     const ask: ExtensionAttemptAsk = { job: source.job, problem, ...press };
-                    const answered = await answeredOr(await post(as === undefined ? daemon : daemon.asCaller(as), extensionAttemptsUrl(), ask));
+                    const answered = await answeredOr(await postJson((as === undefined ? daemon : daemon.asCaller(as)).request, extensionAttemptsUrl(), ask));
                     return ExtensionAttemptSchema.parse(await answered.json());
                 },
                 owedChanged: () => {
-                    post(daemon, extensionOwedUrl(), { job: source.job })
+                    postJson(daemon.request, extensionOwedUrl(), { job: source.job })
                         .then(answeredOr)
                         .catch((error: Error) => log(`the sandbox was not told which problems are owed an agent: ${errorMessage(error)}`));
                 },

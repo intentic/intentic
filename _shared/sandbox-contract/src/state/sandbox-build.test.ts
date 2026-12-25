@@ -1,5 +1,5 @@
 import { DEV_SANDBOX_IMAGE } from "../policy/overlay-lint.js";
-import { buildParity, builtFromCheckout, rebuildPending, type RunningSandbox, type SandboxBuild, sameBuild, swapVerdict } from "./sandbox-build.js";
+import { buildParity, rebuildPending, type RunningSandbox, type SandboxBuild, sameBuild, swapVerdict } from "./sandbox-build.js";
 
 // Every "which build" question is one of these, asked of two SandboxBuild records; a surface that compares fields of its
 // own choosing is how "pending rebuild" outlived a rebuild and a runner read outdated for good (2026-10).
@@ -46,14 +46,8 @@ test("nothing to compare, or a build from a checkout on either side, reads as un
     expect(buildParity({ base: "" }, parent)).toBe("unknown");
     expect(buildParity({ base: DEV_SANDBOX_IMAGE, overlay: "abc" }, { base: DEV_SANDBOX_IMAGE, overlay: "abc" })).toBe("unknown");
     expect(buildParity(parent, { base: DEV_SANDBOX_IMAGE, overlay: "abc" })).toBe("unknown");
-});
-
-// A rollback pin is a local tag too, and a rolled-back sandbox rejoins its channel by updating, not by a checkout.
-test("only the dogfood base is a build from a checkout", () => {
-    expect(builtFromCheckout({ base: DEV_SANDBOX_IMAGE })).toBe(true);
-    expect(builtFromCheckout({ base: stable })).toBe(false);
-    expect(builtFromCheckout({ base: "intentic-sandbox-rollback-demo:f6e917ce9b90" })).toBe(false);
-    expect(builtFromCheckout({ base: "" })).toBe(false);
+    // A rollback pin is a local tag too, and it rejoins its channel by updating, not by a checkout.
+    expect(buildParity(parent, { base: "intentic-sandbox-rollback-demo:f6e917ce9b90", overlay: "abc" })).toBe("outdated");
 });
 
 // A swap is told landed by what answers, never by the version: a checkout build is 0.0.0 before and after, and an update

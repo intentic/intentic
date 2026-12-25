@@ -38,8 +38,8 @@ export class BookmarkTree {
     private readonly nodes = new Map<string, BookmarkNode>();
     private readonly children = new Map<string, string[]>();
 
-    // From the saved depth-first list; the roots are made if the list lacks them, and a node whose folder is gone goes to
-    // the other bookmarks rather than nowhere.
+    // From the saved depth-first list; the roots are made if the list lacks them, and a node whose folder is gone, or is
+    // inside the node itself, goes to the other bookmarks rather than nowhere. Of two nodes with one id the first stands.
     constructor(saved: readonly BookmarkNode[] = [], now: number = Date.now()) {
         for (const root of BOOKMARK_ROOTS) {
             const kept = saved.find((node) => node.id === root);
@@ -50,16 +50,17 @@ export class BookmarkTree {
             if (isRoot(node.id) || this.nodes.has(node.id)) {
                 continue;
             }
-            this.nodes.set(node.id, node);
+            // Without its folder until every folder is known, so no loop of folders is ever walked.
+            this.nodes.set(node.id, { ...node, parent: undefined });
             if (node.kind === "folder") {
                 this.children.set(node.id, []);
             }
         }
         for (const node of saved) {
-            if (isRoot(node.id)) {
+            if (isRoot(node.id) || this.nodes.get(node.id)?.parent !== undefined) {
                 continue;
             }
-            const parent = node.parent !== undefined && this.children.has(node.parent) && node.parent !== node.id ? node.parent : "other";
+            const parent = node.parent !== undefined && this.children.has(node.parent) && !this.within(node.parent, node.id) ? node.parent : "other";
             this.nodes.set(node.id, { ...node, parent });
             this.children.get(parent)?.push(node.id);
         }

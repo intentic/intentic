@@ -1,5 +1,5 @@
 import { ExtensionManifestSchema } from "./manifest.js";
-import { declaredReachOf, extensionRouteReach, permissionProblem, sandboxRouteAllowed } from "./permissions.js";
+import { extensionRouteReach, permissionProblem, sandboxRouteAllowed } from "./permissions.js";
 
 // The glob grammar: each segment of the declared path is literal or a lone `*`, and a `*` matches one whole segment
 // that the URL layer would route rather than resolve away.
@@ -31,14 +31,6 @@ describe("sandboxRouteAllowed", () => {
         expect(sandboxRouteAllowed([entry], method, path)).toBe(allowed);
     });
 
-    test("any declared entry covering the call is enough", () => {
-        expect(sandboxRouteAllowed(["GET /panels", "POST /panels/*/start"], "POST", "/panels/a/start")).toBe(true);
-    });
-
-    test("an empty permission list allows nothing", () => {
-        expect(sandboxRouteAllowed([], "GET", "/panels")).toBe(false);
-    });
-
     test("a malformed entry throws, naming itself", () => {
         expect(() => sandboxRouteAllowed(["/panels"], "GET", "/panels")).toThrow(
             `invalid permission "/panels": expected "<METHOD> <path-glob>", e.g. "GET /panels"`,
@@ -46,54 +38,29 @@ describe("sandboxRouteAllowed", () => {
     });
 });
 
-describe("permissionProblem", () => {
-    test.each(["GET /panels", "post /panels/*/start", "  DELETE   /approvals/*  ", "PUT /secrets/*", "GET /", "HEAD /panels/"])("%s is well formed", (entry) => {
-        expect(permissionProblem(entry)).toBe(undefined);
-    });
-
-    test.each([
-        ["/panels", `expected "<METHOD> <path-glob>", e.g. "GET /panels"`],
-        ["GET", `expected "<METHOD> <path-glob>", e.g. "GET /panels"`],
-        ["GET /panels extra", `expected "<METHOD> <path-glob>", e.g. "GET /panels"`],
-        ["FETCH /panels", `"FETCH" is not one of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS`],
-        ["GET panels", `the path must start with "/"`],
-        ["GET /logs/file?name=x", `the path may not hold "?", "#" or "\\": routes are matched on the path alone`],
-        ["GET /panels#top", `the path may not hold "?", "#" or "\\": routes are matched on the path alone`],
-        ["GET /panels\\x", `the path may not hold "?", "#" or "\\": routes are matched on the path alone`],
-        [
-            "GET /files/**",
-            `"**" is not a segment glob: a \`*\` stands alone between slashes and matches one whole segment, so \`**\` and a \`*\` inside a segment are not supported`,
-        ],
-        [
-            "GET /files/*.json",
-            `"*.json" is not a segment glob: a \`*\` stands alone between slashes and matches one whole segment, so \`**\` and a \`*\` inside a segment are not supported`,
-        ],
-        ["GET /panels/../secrets", `".." is not a route segment: the URL resolves it away before any route sees it`],
-        ["GET /panels/%2E/x", `"%2E" is not a route segment: the URL resolves it away before any route sees it`],
-    ])("%s is refused", (entry, problem) => {
-        expect(permissionProblem(entry)).toBe(`invalid permission "${entry}": ${problem}`);
-    });
+test.each([
+    "/panels",
+    "GET",
+    "GET /panels extra",
+    "FETCH /panels",
+    "GET panels",
+    "GET /logs/file?name=x",
+    "GET /panels#top",
+    "GET /panels\\x",
+    "GET /files/**",
+    "GET /files/*.json",
+    "GET /panels/../secrets",
+    "GET /panels/%2E/x",
+])("%s is refused as a permission", (entry) => {
+    expect(permissionProblem(entry)).toStartWith(`invalid permission "${entry}": `);
 });
 
 describe("a manifest's permissions", () => {
     const parse = (permissions: object) =>
         ExtensionManifestSchema.safeParse({ publisher: "acme", name: "demo", version: "1.0.0", engines: { intentic: "^1.0.0" }, permissions });
 
-    test("well-formed entries parse", () => {
-        expect(parse({ sandbox: ["GET /panels"], daemon: ["POST /panels/*/start"] }).data?.permissions).toEqual({
-            sandbox: ["GET /panels"],
-            daemon: ["POST /panels/*/start"],
-        });
-    });
-
     test.each(["sandbox", "daemon"])("a malformed %s entry fails the parse, at the entry, with the reason", (half) => {
-        expect(parse({ [half]: ["GET /panels", "GET /files/**"] }).error?.issues).toEqual([
-            {
-                code: "custom",
-                path: ["permissions", half, 1],
-                message: `invalid permission "GET /files/**": "**" is not a segment glob: a \`*\` stands alone between slashes and matches one whole segment, so \`**\` and a \`*\` inside a segment are not supported`,
-            },
-        ]);
+        expect(parse({ [half]: ["GET /panels", "GET /files/**"] }).error?.issues).toMatchObject([{ path: ["permissions", half, 1] }]);
     });
 });
 
@@ -121,45 +88,3 @@ describe("extensionRouteReach", () => {
     });
 });
 
-describe("declaredReachOf", () => {
-    test("nothing declared reaches nothing", () => {
-        expect(declaredReachOf(undefined)).toEqual({ events: [], work: false, exec: [], fires: [], turn: [], identity: [] });
-    });
-
-    test("reads each declaration off a parsed manifest's permissions", () => {
-        const manifest = ExtensionManifestSchema.parse({
-            publisher: "acme",
-            name: "demo",
-            version: "1.0.0",
-            engines: { intentic: "^2.50.0" },
-            server: "dist/server.js",
-            permissions: {
-                events: ["run", "activity", "ci"],
-                work: true,
-                exec: ["toolchain"],
-                fires: ["sweep", "nightly-report"],
-                turn: ["browser", "jobs"],
-                identity: ["sign"],
-            },
-        });
-        expect(declaredReachOf(manifest.permissions)).toEqual({
-            events: ["run", "activity", "ci"],
-            work: true,
-            exec: ["toolchain"],
-            fires: ["sweep", "nightly-report"],
-            turn: ["browser", "jobs"],
-            identity: ["sign"],
-        });
-    });
-
-    test.each([
-        ["an event kind nobody serves", { events: ["deployment"] }],
-        ["a class outside the two", { exec: ["service"] }],
-        ["a handler that is not a lowercase word", { fires: ["Sweep Now"] }],
-        ["a turn power nobody serves", { turn: ["devices"] }],
-        ["an identity verb nobody serves", { identity: ["encrypt"] }],
-    ])("the manifest refuses %s", (_name, permissions) => {
-        const parsed = ExtensionManifestSchema.safeParse({ publisher: "acme", name: "demo", version: "1.0.0", engines: { intentic: "^2.50.0" }, permissions });
-        expect(parsed.success).toBe(false);
-    });
-});

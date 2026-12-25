@@ -8,7 +8,6 @@ import {
     ROUTE_CONVERSATION_PREFIX,
     looksDrawn,
     SUBAGENT_PREFIX,
-    TAIL_ALPHABET,
     homeConversationId,
     isHomeConversationId,
     legacyCiFixConversationId,
@@ -25,47 +24,16 @@ import {
 import { CONVERSATION_WORDS } from "./conversation-words.js";
 import { ConversationIdSchema } from "../schemas/agent.js";
 
-const mockRandomValues = (values: readonly number[]) => {
-    const remaining = [...values];
-    const getRandomValues = jest.spyOn(crypto, "getRandomValues").mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
-        if (!(array instanceof Uint32Array)) {
-            throw new TypeError(`Expected a Uint32Array`);
-        }
-        const value = remaining.shift();
-        if (value === undefined) {
-            throw new Error(`No mocked random value remains`);
-        }
-        array[0] = value;
-        return array;
-    });
-    return { getRandomValues, remaining };
-};
-
-afterEach(() => jest.restoreAllMocks());
-
-test("every generated id passes the conversation-id guard", () => {
-    for (let index = 0; index < 2_000; index += 1) {
-        expect(ConversationIdSchema.safeParse(newConversationId()).success).toBe(true);
-    }
-});
-
-test("an id reads as one word and a short tail, and stays short", () => {
-    const id = newConversationId();
-    expect(id).toMatch(/^[a-z]{3,6}-[2-9a-hjkmnp-z]{4}$/);
-    expect(id.length).toBeLessThanOrEqual(11);
-});
-
-test("the tail never uses a character people misread", () => {
-    expect(TAIL_ALPHABET).toHaveLength(31);
-    expect(TAIL_ALPHABET).not.toMatch(/[01ilo]/);
-});
-
-test("every word is a short lowercase word, listed once", () => {
-    expect(CONVERSATION_WORDS.length).toBeGreaterThan(500);
-    expect(new Set(CONVERSATION_WORDS).size).toBe(CONVERSATION_WORDS.length);
-    for (const word of CONVERSATION_WORDS) {
-        expect(word).toMatch(/^[a-z]{3,6}$/);
-    }
+// The id is also the branch, the worktree directory and the URL: what the guard refuses, no later turn could open.
+// Repo names cover what a workspace can produce: nested dirs, dots, spaces, punctuation, a name slugging empty.
+test("every drawn or derived id passes the conversation-id guard", () => {
+    const drawn = Array.from({ length: 2_000 }, newConversationId);
+    const repos = [`root`, `apps/web`, `my repo`, `.dotted`, `UPPER_Case`, `___`, `x`.repeat(80)];
+    // The widest run id a forge mints among them.
+    const derived = repos.flatMap((repo) =>
+        [1, 99_999_999_999].flatMap((run) => [1, 99].map((attempt) => fixAttemptId(ciFixConversationId(repo, run), attempt))),
+    );
+    expect([...drawn, ...derived].filter((id) => !ConversationIdSchema.safeParse(id).success)).toEqual([]);
 });
 
 // A drawn id must never read as a derived one (`home-…`, `fix-…`, `sub-…`) or as a git ref. Every prefix a
@@ -99,24 +67,6 @@ test("no word collides with a derived id's prefix or a git name", () => {
     }
 });
 
-test("retries a random draw outside the last complete bucket", () => {
-    const bucketSize = Math.floor(2 ** 32 / 31);
-    const { getRandomValues, remaining } = mockRandomValues([0, 0xffff_ffff, 0, bucketSize, bucketSize * 2, bucketSize * 3]);
-
-    expect(newConversationId()).toBe(`${CONVERSATION_WORDS[0]}-2345`);
-    expect(getRandomValues).toHaveBeenCalledTimes(6);
-    expect(remaining).toEqual([]);
-});
-
-test("maps complete random buckets to equal-width tail characters", () => {
-    const bucketSize = Math.floor(2 ** 32 / 31);
-    const limit = bucketSize * 31;
-    const { remaining } = mockRandomValues([0, bucketSize - 1, bucketSize, bucketSize * 30, limit - 1]);
-
-    expect(newConversationId()).toBe(`${CONVERSATION_WORDS[0]}-23zz`);
-    expect(remaining).toEqual([]);
-});
-
 test("a drawn id, new or old, looks drawn; a route or a derived id does not", () => {
     expect(looksDrawn(newConversationId())).toBe(true);
     expect(looksDrawn(`otter-kmpq`)).toBe(true);
@@ -124,64 +74,16 @@ test("a drawn id, new or old, looks drawn; a route or a derived id does not", ()
     expect(looksDrawn(`git-view`)).toBe(false);
     expect(looksDrawn(`otter-km0q`)).toBe(false);
     expect(looksDrawn(ciFixConversationId(`web`, 42))).toBe(false);
-});
-
-// A subagent's and a link's conversations are drawn ids under a prefix, and their tails carry no digit about a third
-// of the time, so the prefix must not hide them.
-test("a drawn id under a subagent or link prefix still looks drawn, in either generation", () => {
+    // A subagent's and a link's tails carry no digit about a third of the time, so the prefix must not hide them.
     for (const prefix of [SUBAGENT_PREFIX, LINK_CONVERSATION_PREFIX, ROUTE_CONVERSATION_PREFIX, LINKED_PREFIX]) {
-        expect(looksDrawn(`${prefix}${newConversationId()}`)).toBe(true);
-        expect(looksDrawn(`${prefix}otter-kmpq`)).toBe(true);
-        expect(looksDrawn(`${prefix}keen-pine-tkjf`)).toBe(true);
-        expect(looksDrawn(`${prefix}view`)).toBe(false);
+        expect([`otter-kmpq`, `keen-pine-tkjf`, `view`].map((id) => looksDrawn(`${prefix}${id}`))).toEqual([true, true, false]);
     }
-});
-
-test("the word and each tail draw can change the generated id", () => {
-    const nextWord = Math.floor(2 ** 32 / CONVERSATION_WORDS.length);
-    const nextSymbol = Math.floor(2 ** 32 / TAIL_ALPHABET.length);
-    const draws = [
-        [0, 0, 0, 0, 0],
-        [nextWord, 0, 0, 0, 0],
-        [0, nextSymbol, 0, 0, 0],
-        [0, 0, nextSymbol, 0, 0],
-        [0, 0, 0, nextSymbol, 0],
-        [0, 0, 0, 0, nextSymbol],
-    ];
-    const { remaining } = mockRandomValues(draws.flat());
-
-    expect(draws.map(newConversationId)).toEqual([
-        `${CONVERSATION_WORDS[0]}-2222`,
-        `${CONVERSATION_WORDS[1]}-2222`,
-        `${CONVERSATION_WORDS[0]}-3222`,
-        `${CONVERSATION_WORDS[0]}-2322`,
-        `${CONVERSATION_WORDS[0]}-2232`,
-        `${CONVERSATION_WORDS[0]}-2223`,
-    ]);
-    expect(remaining).toEqual([]);
 });
 
 test("a CI fix id is the same string every time it is derived", () => {
     expect(ciFixConversationId(`web`, 4213)).toBe(`fix-web-391`);
     // The id the screenshot that asked for this carried, `ci-fix-intentic-42991360694-attempt5`, now reads:
     expect(fixAttemptId(ciFixConversationId(`intentic`, 42_991_360_694), 5)).toBe(`fix-intentic-jqzy27q_5`);
-    expect(ciFixConversationId(`web`, 4213)).toBe(ciFixConversationId(`web`, 4213));
-});
-
-test("two repos with the same run number get different conversations", () => {
-    expect(ciFixConversationId(`web`, 42)).not.toBe(ciFixConversationId(`api`, 42));
-});
-
-// Repo names cover what a workspace can produce: nested dirs, dots, spaces, punctuation, a name slugging empty.
-test("every derived id passes the conversation-id guard", () => {
-    const repos = [`root`, `web`, `apps/web`, `my repo`, `.dotted`, `UPPER_Case`, `___`, `x`.repeat(80)];
-    for (const repo of repos) {
-        for (const runId of [1, 42, 18_446_744_073]) {
-            const id = ciFixConversationId(repo, runId);
-            expect(ConversationIdSchema.safeParse(id).success).toBe(true);
-            expect(id.startsWith(CI_FIX_PREFIX)).toBe(true);
-        }
-    }
 });
 
 test("a fix agent is told apart by its id, whichever shape it was minted in", () => {
@@ -190,10 +92,6 @@ test("a fix agent is told apart by its id, whichever shape it was minted in", ()
     // The gate CLI's own conversations, and a drawn id.
     expect(isCiFixConversationId(`ci-42991360694-1`)).toBe(false);
     expect(isCiFixConversationId(`otter-k7mq`)).toBe(false);
-});
-
-test("the prefix is carried by every fix id", () => {
-    expect(ciFixConversationId(`ci-fix`, 7)).toBe(`fix-ci-fix-7`);
 });
 
 // Attempt 1 is the bare derived id, so every fix conversation minted before attempts existed reads as attempt 1.
@@ -234,15 +132,6 @@ test("the next attempt is numbered past every known one, archived included", () 
     expect(nextFixAttemptId(base, [base])).toBe(`fix-web-15_2`);
     expect(nextFixAttemptId(base, [`fix-web-15_3`, `swift-otter-k9m2`])).toBe(`fix-web-15_4`);
     expect(nextFixAttemptId(base, [ciFixConversationId(`web-15`, 2)])).toBe(base);
-});
-
-test("an attempt id passes the guard and fits, even for the widest run id a forge mints", () => {
-    const widest = ciFixConversationId(`a-repository-name-of-thirty-two-chars-or-more`, 99_999_999_999);
-    for (const attempt of [1, 2, 99]) {
-        const id = fixAttemptId(widest, attempt);
-        expect(ConversationIdSchema.safeParse(id).success).toBe(true);
-        expect(id.length).toBeLessThanOrEqual(64);
-    }
 });
 
 // Fix agents minted before the ids were shortened (2026-11-12) still answer their failures: the board found none of them

@@ -27,10 +27,4 @@ describe("a share of some turns", () => {
         expect(pickTurns(record, undefined)).toHaveLength(record.length);
         expect(pickTurns(record, ["gone"])).toEqual([]);
     });
-
-    it("cuts one line of a long prompt to a recognisable head", () => {
-        const [turn] = turnOutline([{ role: "user", text: "x".repeat(400) }]);
-        expect(turn?.text).toHaveLength(160);
-        expect(turn?.text.endsWith("…")).toBe(true);
-    });
 });

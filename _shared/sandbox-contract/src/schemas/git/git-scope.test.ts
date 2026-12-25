@@ -1,5 +1,5 @@
 import { type GitChange, UNATTRIBUTED_ORIGIN } from "./git.js";
-import { changeIsFrom, DISCARDABLE_SIDES, discardOutcome, isWholeRepo, scopedPaths, STAGEABLE_SIDES, UNSTAGEABLE_SIDES } from "./git-scope.js";
+import { changeIsFrom, DISCARDABLE_SIDES, discardOutcome, scopedPaths, STAGEABLE_SIDES, UNSTAGEABLE_SIDES } from "./git-scope.js";
 
 const change = (path: string, extra: Partial<GitChange> = {}): GitChange => ({ path, status: "modified", ...extra });
 
@@ -22,10 +22,6 @@ test("a scope narrows the verb's sides and can never widen them", () => {
     expect(scopedPaths(sides, STAGEABLE_SIDES, { side: "conflicted" })).toEqual(["merge.ts"]);
     // Staging the one side it can't move answers empty, not everything: the honest answer to an impossible request.
     expect(scopedPaths(sides, STAGEABLE_SIDES, { side: "staged" })).toEqual([]);
-});
-
-test("both legs of a rename resolve together, so no verb acts on half a move", () => {
-    expect(scopedPaths(sides, UNSTAGEABLE_SIDES, { side: "staged" })).toContain("old.ts");
 });
 
 test("an origin scope keeps only what that conversation landed, either leg of a rename counting", () => {
@@ -53,12 +49,6 @@ test("the unattributed origin keeps exactly what no conversation landed, a renam
 test("a path listed on two sides at once resolves to one entry", () => {
     const both = { conflicted: [], staged: [change("a.ts")], unstaged: [change("a.ts")] };
     expect(scopedPaths(both, DISCARDABLE_SIDES, {})).toEqual(["a.ts"]);
-});
-
-test("a scope that narrows nothing is the whole repository", () => {
-    expect(isWholeRepo({})).toBe(true);
-    expect(isWholeRepo({ side: "unstaged" })).toBe(false);
-    expect(isWholeRepo({ origin: "agent-a" })).toBe(false);
 });
 
 // The panel's count, its discard question and the daemon's scope all read this one predicate, so a rename out of an

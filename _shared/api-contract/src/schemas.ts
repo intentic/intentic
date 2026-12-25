@@ -219,7 +219,6 @@ export const HostedRebuildInputSchema = z.object({
     hash: z.string().regex(/^[0-9a-f]{64}$/),
     content: z.string().min(1).max(HOSTED_OVERLAY_MAX_BYTES),
 });
-export type HostedRebuildInput = z.infer<typeof HostedRebuildInputSchema>;
 
 
 // The hosted machine as the browser sees it; its presence means "call wake", never "it's gone".
@@ -450,7 +449,6 @@ export const DaemonUrlSchema = z
 //   expired the link lapsed unaccepted (whoever manages the roster can resend)
 // `expiresAt` is absent once accepted, or when there is none.
 export const InviteStatusSchema = z.enum(["pending", "accepted", "expired"]);
-export type InviteStatus = z.infer<typeof InviteStatusSchema>;
 export const InviteRecordSchema = z.object({
     email: z.string(),
     // The trust tier granted (never owner); the daemon's list is the enforced copy, this is what re-grades from.
@@ -497,7 +495,6 @@ export type InvitePreview = z.infer<typeof InvitePreviewSchema>;
 // Request-scoped: used for one Cloudflare listing call (the browser can't, no CORS) and then discarded.
 export const CfTokenSchema = z.object({ token: z.string().min(1) });
 export const CfZonesSchema = z.object({ zones: z.array(z.string()) });
-export type CfZones = z.infer<typeof CfZonesSchema>;
 
 // One short-lived value the install command carries, so no raw token lands in shell history.
 // Redeemed at /setup/claim for a connect token and reachability grant; the address is derived, not chosen.
@@ -539,7 +536,6 @@ export const PushDeviceGrantSchema = z.object({
     secret: z.string(),
     url: z.url(),
 });
-export type PushDeviceGrant = z.infer<typeof PushDeviceGrantSchema>;
 
 // A daemon's send; the notification is the daemon's own wire shape, forwarded unchanged.
 export const PushSendSchema = z.object({

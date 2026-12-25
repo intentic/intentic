@@ -31,65 +31,50 @@ export interface TurnProgress {
     readonly ended: boolean;
 }
 
-export interface TurnProgressTracker {
-    // Folds one frame in; answers whether anything a status shows changed.
-    readonly apply: (frame: ListenerDispatchFrame) => boolean;
-    readonly state: () => TurnProgress;
-}
-
-export const trackTurnProgress = (now: () => number = Date.now): TurnProgressTracker => {
+// Folds a turn's frames, one `apply` each, into what a status shows of it.
+export const trackTurnProgress = (now: () => number = Date.now) => {
     let state: TurnProgress = { startedAt: now(), steps: [], stepCount: 0, writing: false, ended: false };
-    const step = (next: ListenerStep): boolean => {
+    const step = (next: ListenerStep): void => {
         const at = state.steps.findIndex((known) => known.id === next.id);
         if (at === -1) {
             const steps = [...state.steps, next].slice(-STEPS_KEPT);
             state = { ...state, steps, stepCount: state.stepCount + 1, writing: false };
-            return true;
+            return;
         }
         const known = state.steps[at];
         // A settled step's later frame (a subagent's description arriving after its call) keeps the settled status.
         const status = known !== undefined && known.status !== "running" && next.status === "running" ? known.status : next.status;
         const merged: ListenerStep = { ...known, ...next, status };
         state = { ...state, steps: state.steps.map((each, index) => (index === at ? merged : each)) };
-        return true;
     };
     return {
-        apply: (frame) => {
-            let changed = false;
+        apply: (frame: ListenerDispatchFrame): void => {
             if (frame.opened !== undefined) {
                 state = { ...state, opened: frame.opened, openedAt: now() };
-                changed = true;
             }
             if (frame.step !== undefined) {
-                changed = step(frame.step) || changed;
+                step(frame.step);
             }
             if (frame.plan !== undefined) {
                 state = { ...state, plan: frame.plan };
-                changed = true;
             }
-            if (frame.delta !== undefined && frame.delta !== "" && !state.writing) {
+            if (frame.delta !== undefined && frame.delta !== "") {
                 state = { ...state, writing: true };
-                changed = true;
             }
             if (frame.held !== undefined) {
                 state = { ...state, held: frame.held };
-                changed = true;
             }
             if (frame.queued !== undefined) {
                 state = { ...state, queued: frame.queued };
-                changed = true;
             }
             if (frame.failed !== undefined) {
                 state = { ...state, failed: frame.failed };
-                changed = true;
             }
             if (frame.end === true) {
                 state = { ...state, ended: true, writing: false };
-                changed = true;
             }
-            return changed;
         },
-        state: () => state,
+        state: (): TurnProgress => state,
     };
 };
 
@@ -114,7 +99,7 @@ const VERBS = {
 } as const satisfies Record<ListenerStep["kind"], readonly [running: string, settled: string]>;
 
 // How long a step's object may run before it is shortened; a status line is a glance, not a log.
-export const OBJECT_MAX = 72;
+const OBJECT_MAX = 72;
 
 const ellipsize = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
@@ -154,7 +139,7 @@ const shortUrl = (url: string, max: number): string => {
 };
 
 // An MCP tool's wire name (`mcp__github__create_pull_request`) as words a person reads ("github: create pull request").
-export const toolWords = (tool: string): string => {
+const toolWords = (tool: string): string => {
     const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(tool);
     if (mcp !== null) {
         return `${mcp[1] ?? ""}: ${(mcp[2] ?? "").replaceAll("_", " ")}`;

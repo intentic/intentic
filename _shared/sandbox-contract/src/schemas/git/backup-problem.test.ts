@@ -1,5 +1,4 @@
-import type { BackupProblemKind } from "./backup.js";
-import { hostOfFailure, hostOfRemoteUrl, needsPullRequest, pushProblemKind, retriesByItself } from "./backup-problem.js";
+import { hostOfFailure, hostOfRemoteUrl, needsPullRequest, pushProblemKind } from "./backup-problem.js";
 
 // What git, a hook and the hosts actually print when a push does not go, read into the person's terms.
 
@@ -61,13 +60,6 @@ test("nothing answering is unreachable, and anything else is other", () => {
         "unreachable",
     );
     expect(pushProblemKind({ refusedBy: "transport", reason: "fatal: 'origin' does not appear to be a git repository" })).toBe("other");
-});
-
-test("only the remote moving, the network and the unknown are retried by themselves", () => {
-    const retried: readonly BackupProblemKind[] = ["remote-ahead", "unreachable", "other"];
-    const waiting: readonly BackupProblemKind[] = ["hook", "auth", "protected", "too-large", "secret", "remote-clash"];
-    expect(retried.every((kind) => retriesByItself(kind))).toBe(true);
-    expect(waiting.some((kind) => retriesByItself(kind))).toBe(false);
 });
 
 test("the host an auth problem names comes from the remote's URL, else from what git printed", () => {

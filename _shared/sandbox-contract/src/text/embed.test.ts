@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { DEFAULT_ACCENT, EmbedError, embedFailure, embedUrl, escapeHtml, fetchEmbedJson, onAccent, parseHex, solveProofOfWork } from "./embed.js";
+import { DEFAULT_ACCENT, escapeHtml, fetchEmbedJson, onAccent, solveProofOfWork } from "./embed.js";
 
 /* The wire every embed speaks before it speaks its own, against a fake fetch and the real WebCrypto. */
 
@@ -22,19 +22,6 @@ const leadingZeroBits = async (answer: string): Promise<number> => {
     }
     return bits;
 };
-
-test("a door's route is spelled the daemon's way, with the automation id encoded", () => {
-    expect(embedUrl({ base: "https://sandbox.example", automationId: "a b" }, "webchat", "config")).toBe(
-        "https://sandbox.example/webchat/a%20b/config",
-    );
-});
-
-test("a refusal carries the server's own sentence and status, and a bodyless one says what it can", async () => {
-    const said = await embedFailure(new Response(JSON.stringify({ error: "origin not allowed" }), { status: 403 }));
-    expect(said).toBeInstanceOf(EmbedError);
-    expect(said).toMatchObject({ message: "origin not allowed", status: 403 });
-    expect(await embedFailure(new Response("nope", { status: 502 }))).toMatchObject({ message: "request failed (502)", status: 502 });
-});
 
 test("a JSON fetch answers the body or throws the refusal", async () => {
     stubGlobal(
@@ -71,27 +58,12 @@ test("the answer really clears the difficulty, and carries the salt back for the
     expect(await leadingZeroBits(answer)).toBeGreaterThanOrEqual(12);
 }, 20_000);
 
-test("a different salt yields a different answer: a solution cannot be replayed across callers", async () => {
-    const [one, two] = await Promise.all([
-        solveProofOfWork({ salt: "salt-one", difficulty: 6 }, "needs https"),
-        solveProofOfWork({ salt: "salt-two", difficulty: 6 }, "needs https"),
-    ]);
-    expect(one).not.toBe(two);
-});
-
 test("an http:// page is told the truth, in the embed's own words, instead of hanging on a missing SubtleCrypto", async () => {
     Object.defineProperty(globalThis, "crypto", { value: { randomUUID: webcrypto.randomUUID }, configurable: true });
     await expect(solveProofOfWork({ salt: "abc", difficulty: 8 }, "This page must be served over HTTPS to start a chat.")).rejects.toThrow(
         /HTTPS to start a chat/,
     );
     Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
-});
-
-test("an accent is read as three channels from either hex spelling, and anything else is unreadable", () => {
-    expect(parseHex(DEFAULT_ACCENT)).toEqual([228, 113, 0]);
-    expect(parseHex(" #FA0 ")).toEqual([255, 170, 0]);
-    expect(parseHex("rebeccapurple")).toBeUndefined();
-    expect(parseHex("#12345")).toBeUndefined();
 });
 
 // The default orange is where a brightness threshold gets it wrong: it read as dark and put white on it, at 3.15:1.

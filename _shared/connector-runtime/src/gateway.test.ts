@@ -5,13 +5,7 @@ test("delivery responses expose only deliberate refusals", () => {
     expect(deliveryErrorResponse("slack", new GatewayRefusal(refusal))).toBe(refusal);
 
     const internal = new Error("request failed\n    at postMessage (/srv/connector/provider.ts:42:7)");
-    internal.stack = `${internal.message}\n    at deliver (/srv/connector/gateway.ts:291:19)`;
-    const provider = "slack";
-    const response = deliveryErrorResponse(provider, internal);
-    expect(response).toContain(provider);
-    expect(response).not.toContain("/srv/");
-    expect(response).not.toBe(internal.message);
-    expect(deliveryErrorResponse("discord", internal)).not.toBe(deliveryErrorResponse(provider, internal));
+    expect(deliveryErrorResponse("slack", internal)).toBe("the slack connector could not deliver that message");
 });
 
 // Moves the clock, then lets what the timers started finish (bun's fake timers have no async advance).
@@ -25,13 +19,14 @@ const advance = async (ms: number): Promise<void> => {
 // A gateway's moves, counted: each reconcile and each status post.
 const counted = (unsettled: () => boolean = () => false) => {
     const seen = { reconciles: 0, posts: 0 };
+    const order: string[] = [];
     const cadence = gatewayCadence({
-        reconcile: async () => void (seen.reconciles += 1),
-        post: async () => void (seen.posts += 1),
+        reconcile: async () => void ((seen.reconciles += 1), order.push("reconcile")),
+        post: async () => void ((seen.posts += 1), order.push("post")),
         unsettled,
         leaseMs: 30_000,
     });
-    return { cadence, seen };
+    return { cadence, seen, order };
 };
 
 describe(`a gateway's cadence`, () => {
@@ -40,18 +35,6 @@ describe(`a gateway's cadence`, () => {
     });
     afterEach(() => {
         jest.useRealTimers();
-    });
-
-    test(`settling reconciles and then posts what the connections are now`, async () => {
-        const order: string[] = [];
-        const cadence = gatewayCadence({
-            reconcile: async () => void order.push(`reconcile`),
-            post: async () => void order.push(`post`),
-            unsettled: () => false,
-            leaseMs: 30_000,
-        });
-        await cadence.settle();
-        expect(order).toEqual([`reconcile`, `post`]);
     });
 
     test(`a settled gateway's lease posts status and asks the daemon nothing`, async () => {
@@ -66,10 +49,10 @@ describe(`a gateway's cadence`, () => {
 
     test(`an unsettled gateway's lease tick reconciles before it posts`, async () => {
         let dead = true;
-        const { cadence, seen } = counted(() => dead);
+        const { cadence, seen, order } = counted(() => dead);
         const stop = cadence.start();
         await advance(30_000);
-        expect(seen).toEqual({ reconciles: 1, posts: 1 });
+        expect(order).toEqual(["reconcile", "post"]);
         dead = false;
         await advance(30_000);
         expect(seen).toEqual({ reconciles: 1, posts: 2 });

@@ -23,8 +23,6 @@ export const PoolSignalBodySchema = PoolSignalSchema;
 export const POOL_SIGNALS_MAX_FINGERPRINTS = 32;
 export const PoolSignalsBodySchema = z.object({ fingerprints: z.array(PoolFingerprintSchema).max(POOL_SIGNALS_MAX_FINGERPRINTS) });
 export const PoolSignalsSchema = z.object({ signals: z.array(PoolSignalSchema) });
-export type PoolSignals = z.infer<typeof PoolSignalsSchema>;
 // `POST /pool-signals/key` (2026-11-24): the key the calling sandbox's owner's fingerprints are made under, 32 bytes in
 // hex, the same for every sandbox of one owner and unrelated between owners.
 export const PoolSignalKeySchema = z.object({ key: z.string().regex(/^[0-9a-f]{64}$/) });
-export type PoolSignalKey = z.infer<typeof PoolSignalKeySchema>;

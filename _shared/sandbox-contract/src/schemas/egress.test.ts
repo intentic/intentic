@@ -4,8 +4,6 @@ import {
     canonicalEgressPolicy,
     canonicalEgressPolicyJson,
     EgressAllowSchema,
-    EgressChangeDocumentSchema,
-    egressChangeDocumentText,
     egressDestinationKind,
     egressOnlyTightens,
     EgressPolicySchema,
@@ -67,6 +65,8 @@ test("turning the fence on, or dropping an exception, only tightens", () => {
 test("turning the fence off, adding an exception or widening one loosens", () => {
     expect(egressOnlyTightens(fenced([]), OPEN_EGRESS)).toBe(false);
     expect(egressOnlyTightens(fenced([]), fenced([{ to: "192.168.1.20" }]))).toBe(false);
+    // One new address among the ones already allowed still loosens.
+    expect(egressOnlyTightens(fenced([{ to: "host" }]), fenced([{ to: "host" }, { to: "192.168.1.20" }]))).toBe(false);
     expect(egressOnlyTightens(fenced([{ to: "nas.lan", ports: [445] }]), fenced([{ to: "nas.lan" }]))).toBe(false);
     expect(egressOnlyTightens(fenced([{ to: "nas.lan", protocol: "tcp" }]), fenced([{ to: "nas.lan" }]))).toBe(false);
     // Written differently is asked about, not reasoned about: a narrower prefix still needs the owner.
@@ -85,22 +85,6 @@ test("the owner keys hash the same whatever order the daemon lists them in", () 
     expect(canonicalEgressOwnerKeysJson({ rpId: "intentic.dev", origins: ["https://app.intentic.dev", "android:apk-key-hash:abc"], keys: [one, two] })).toBe(
         canonicalEgressOwnerKeysJson({ rpId: "intentic.dev", origins: ["android:apk-key-hash:abc", "https://app.intentic.dev"], keys: [two, { ...one, jwk: { y: "y1", x: "x1", crv: "P-256", kty: "EC" } }] }),
     );
-});
-
-test("a signed change parses back from the text it was signed as", () => {
-    const document = {
-        v: 1 as const,
-        purpose: "intentic-egress-change" as const,
-        machineId: "m-0123456789",
-        environment: "wsl:archlinux",
-        slug: "work",
-        basedOn: "none",
-        policy: fenced([{ to: "nas.lan", ports: [445] }]),
-        keys: "0".repeat(64),
-        expiresAt: 1_800_000_000_000,
-        nonce: "abcdefghijklmnop",
-    };
-    expect(EgressChangeDocumentSchema.parse(JSON.parse(egressChangeDocumentText(document)))).toEqual(document);
 });
 
 test("a set-egress order carries the policy, and refuses a field the agent does not know", () => {

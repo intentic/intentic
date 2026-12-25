@@ -27,6 +27,7 @@ import { fenceAllows, foldPath } from "@intentic/sandbox-contract/policy/fence-p
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/headers";
 import type * as OrpcClient from "@orpc/client";
 import type * as OpenApiFetch from "@orpc/openapi-client/fetch";
+import type { z } from "zod";
 import { createBackendReach } from "./backend-reach.js";
 import { createProblems } from "./problems.js";
 import { createSleepReach } from "./sleep-reach.js";
@@ -381,61 +382,47 @@ export interface ServerApiSlots {
     close(): void;
 }
 
-// The handlers automations fire, by name: only a name the manifest declares (`permissions.fires`), and a handler
-// disposed lets go of its name only while it is still the one registered.
-const createFireHandlers = (id: string, declared: readonly string[]) => {
-    const handlers = new Map<string, AutomationFireHandler>();
+// Handlers registered by name, each name checked by `judge` first; a handler disposed lets go of its name only while it is
+// still the one registered.
+const createNamedHandlers = <H>(judge: (name: string) => void) => {
+    const handlers = new Map<string, H>();
     return {
-        onFire: (name: string, listener: AutomationFireHandler): Disposable => {
-            if (!EXTENSION_FIRE_HANDLER.test(name) || !declared.includes(name)) {
-                throw new Error(`extension "${id}" registered the fire handler "${name}" without declaring it: declare it in permissions.fires in its manifest`);
-            }
-            handlers.set(name, listener);
+        register: (name: string, handler: H): Disposable => {
+            judge(name);
+            handlers.set(name, handler);
             return {
                 dispose: () => {
-                    if (handlers.get(name) === listener) {
+                    if (handlers.get(name) === handler) {
                         handlers.delete(name);
                     }
                 },
             };
         },
-        handler: (name: string): AutomationFireHandler | undefined => handlers.get(name),
-    };
-};
-
-// The checks a backend serves, by kind: only a kind the manifest declares (`contributes.watchKinds`), and a handler
-// disposed lets go of its kind only while it is still the one registered.
-const createCheckHandlers = (id: string, declared: readonly string[]) => {
-    const handlers = new Map<string, WatchCheckHandler>();
-    return {
-        serve: (kind: string, handler: WatchCheckHandler): Disposable => {
-            if (!declared.includes(kind)) {
-                throw new Error(`extension "${id}" served the watch kind "${kind}" without declaring it: declare it in contributes.watchKinds in its manifest`);
-            }
-            handlers.set(kind, handler);
-            return {
-                dispose: () => {
-                    if (handlers.get(kind) === handler) {
-                        handlers.delete(kind);
-                    }
-                },
-            };
-        },
-        handler: (kind: string): WatchCheckHandler | undefined => handlers.get(kind),
+        handler: (name: string): H | undefined => handlers.get(name),
     };
 };
 
 export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlots => {
     const runtime = createExtensionRuntime(options);
+    const { turn: turnPowers, fires: fireNames } = options.declared ?? NO_DECLARED_REACH;
     // (2026-11-26) What its tools do with the calling turn's grants (turn-reach.ts).
-    const turn = createTurnReach(options.id, runtime.api.daemon.request, (options.declared ?? NO_DECLARED_REACH).turn, runtime.api.log);
+    const turn = createTurnReach(options.id, runtime.api.daemon.request, turnPowers, runtime.api.log);
     let mounted: BackendRouteHandler | undefined;
     let publicHandler: PublicRouteHandler | undefined;
     let tools: ToolSource | undefined;
     let performer: ApprovedActionHandler | undefined;
     let publisher: ApprovedPostHandler | undefined;
-    const fires = createFireHandlers(options.id, (options.declared ?? NO_DECLARED_REACH).fires);
-    const checks = createCheckHandlers(options.id, options.watchKinds ?? []);
+    // Only a name the manifest declares, in either registry.
+    const fires = createNamedHandlers<AutomationFireHandler>((name) => {
+        if (!EXTENSION_FIRE_HANDLER.test(name) || !fireNames.includes(name)) {
+            throw new Error(`extension "${options.id}" registered the fire handler "${name}" without declaring it: declare it in permissions.fires in its manifest`);
+        }
+    });
+    const checks = createNamedHandlers<WatchCheckHandler>((kind) => {
+        if (options.watchKinds?.includes(kind) !== true) {
+            throw new Error(`extension "${options.id}" served the watch kind "${kind}" without declaring it: declare it in contributes.watchKinds in its manifest`);
+        }
+    });
     const apps = createAppsHandlers(options.id, options.appSource === true);
     const problems = createProblems(options.id, runtime.api.daemon, options.permissions, runtime.api.log);
     return {
@@ -465,8 +452,8 @@ export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlot
                     publisher = handler;
                 },
             },
-            automations: { onFire: fires.onFire },
-            checks: { serve: checks.serve },
+            automations: { onFire: fires.register },
+            checks: { serve: checks.register },
             apps: { serve: apps.serve },
             problems: { source: problems.source },
             browser: turn.browser,
@@ -512,10 +499,7 @@ export const deactivateWithin = async (activation: ServerActivation, log: (messa
         return;
     }
     try {
-        const outcome = await within(async () => {
-            await deactivate();
-            return "done" as const;
-        }, DEACTIVATE_DEADLINE_MS, "late" as const, { unref: true });
+        const outcome = await within(deactivate, DEACTIVATE_DEADLINE_MS, "late" as const, { unref: true });
         if (outcome === "late") {
             log(`deactivate did not finish within ${DEACTIVATE_DEADLINE_MS} ms; its code is replaced anyway`);
         }
@@ -554,25 +538,15 @@ const required = (env: NodeJS.ProcessEnv, name: string): string => {
     return value;
 };
 
-// The declared reach a process was started with; nothing declared when the variable is absent (a daemon from before it).
-const declaredOf = (raw: string | undefined): ExtensionDeclaredReach => {
+// A variable's JSON read by its schema, `absent` when it is not set; `what` is what it should have held.
+const givenOr = <T>(env: NodeJS.ProcessEnv, name: string, schema: z.ZodType<T>, absent: T, what: string): T => {
+    const raw = env[name];
     if (raw === undefined || raw === "") {
-        return NO_DECLARED_REACH;
+        return absent;
     }
-    const parsed = ExtensionDeclaredReachSchema.safeParse(JSON.parse(raw));
+    const parsed = schema.safeParse(JSON.parse(raw));
     if (!parsed.success) {
-        throw new Error(`${EXTENSION_PROCESS_ENV.declared} is not the JSON of a declared reach`);
-    }
-    return parsed.data;
-};
-
-const permissionsOf = (raw: string | undefined): readonly string[] => {
-    if (raw === undefined || raw === "") {
-        return [];
-    }
-    const parsed = ExtensionPermissionsSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) {
-        throw new Error(`${EXTENSION_PROCESS_ENV.permissions} is not a JSON array of permissions`);
+        throw new Error(`${name} is not ${what}`);
     }
     return parsed.data;
 };
@@ -584,11 +558,12 @@ export const connectExtensionProcess = (env: NodeJS.ProcessEnv = process.env, op
         id: required(env, EXTENSION_PROCESS_ENV.id),
         daemonUrl: required(env, EXTENSION_PROCESS_ENV.daemon),
         token: required(env, EXTENSION_PROCESS_ENV.token),
-        permissions: permissionsOf(env[EXTENSION_PROCESS_ENV.permissions]),
+        permissions: givenOr(env, EXTENSION_PROCESS_ENV.permissions, ExtensionPermissionsSchema, [], "a JSON array of permissions"),
         workspaceRoot: required(env, EXTENSION_PROCESS_ENV.workspace),
         extensionDir: env[EXTENSION_PROCESS_ENV.dir] ?? process.cwd(),
         stateDir: required(env, EXTENSION_PROCESS_ENV.state),
         cacheDir: required(env, EXTENSION_PROCESS_ENV.cache),
         log: options.log,
-        declared: declaredOf(env[EXTENSION_PROCESS_ENV.declared]),
+        // Nothing declared when the variable is absent (a daemon from before it).
+        declared: givenOr(env, EXTENSION_PROCESS_ENV.declared, ExtensionDeclaredReachSchema, NO_DECLARED_REACH, "the JSON of a declared reach"),
     });

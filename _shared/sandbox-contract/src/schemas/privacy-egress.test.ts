@@ -1,5 +1,5 @@
 import { DEFAULT_PRIVACY_SHIELD, type PrivacyShieldMode, type PrivacyShieldPolicy, withConversationTrust } from "./privacy.js";
-import { isPrivacyRefusal, ownerTrusted, type PrivacyEgress, type PrivacyRoute, shieldVerdict, turnRoute } from "./privacy-egress.js";
+import { ownerTrusted, type PrivacyEgress, type PrivacyRoute, shieldVerdict, turnRoute } from "./privacy-egress.js";
 
 // One verdict for every place bytes leave for a model, and for the editor's word before a send. Each scenario the shield
 // once got wrong at one of those places is a row here, so a place that reads the verdict cannot get it wrong again.
@@ -70,14 +70,5 @@ describe(`shieldVerdict`, () => {
         expect(ownerTrusted({ kind: `pass`, because: `off` })).toBe(false);
         expect(ownerTrusted({ kind: `pass`, because: `unwatched` })).toBe(false);
         expect(ownerTrusted({ kind: `mask` })).toBe(false);
-    });
-});
-
-describe(`isPrivacyRefusal`, () => {
-    it(`knows the shield's own refusals and nothing else`, () => {
-        expect(isPrivacyRefusal(`privacy-unshielded`)).toBe(true);
-        expect(isPrivacyRefusal(`privacy-instructions`)).toBe(true);
-        expect(isPrivacyRefusal(`model-unavailable`)).toBe(false);
-        expect(isPrivacyRefusal(undefined)).toBe(false);
     });
 });

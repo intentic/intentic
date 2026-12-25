@@ -5,8 +5,6 @@ import {
     intoHead,
     mcpAppDataScript,
     PAGE_FALLBACK_THEMES,
-    PAGE_THEME_GUIDE,
-    PAGE_THEME_VARIABLES,
     pageByItself,
     pageMediaScript,
     pageMediaSigned,
@@ -66,24 +64,6 @@ describe("sealedPage", () => {
         const hostile = { ...PAGE_FALLBACK_THEMES.light, variables: { ...PAGE_FALLBACK_THEMES.light.variables, "--foreground": `red;}</style><script>x()` } };
         expect(pageThemeCss(hostile)).not.toContain(`</style>`);
         expect(pageThemeCss(hostile)).toContain(`--foreground:red/stylescriptx();`);
-    });
-
-    it("names every theme variable", () => {
-        const css = pageThemeCss(PAGE_FALLBACK_THEMES.dark);
-        for (const name of PAGE_THEME_VARIABLES) {
-            expect(css).toContain(`${name}:`);
-        }
-    });
-
-    // The guide a tool description closes with says each variable once, a colour beside its foreground and the chart
-    // series as a range, so a variable added to the list reaches the agent without spending its full name twice.
-    it("tells the agent every theme variable, a pair and the chart series folded", () => {
-        const said = PAGE_THEME_GUIDE.slice(PAGE_THEME_GUIDE.indexOf(`--`), PAGE_THEME_GUIDE.indexOf(`. A canvas`));
-        expect(said).toBe(
-            `--background, --foreground, --card(-foreground), --muted(-foreground), --border, --input, --ring, ` +
-                `--primary(-foreground), --accent(-foreground), --success, --warning, --danger, --info, --chart-1…5, ` +
-                `--code-background, --radius, --font-sans, --font-mono`,
-        );
     });
 });
 
@@ -195,7 +175,7 @@ describe("sizedFirst", () => {
 
     it("writes back exactly the page it was given", () => {
         const literal = /var page=(".*?"),done=/.exec(shell)?.[1];
-        expect(literal).toBeDefined();
+        expect(literal).not.toBeUndefined();
         expect(JSON.parse(literal!)).toBe(page);
     });
 });

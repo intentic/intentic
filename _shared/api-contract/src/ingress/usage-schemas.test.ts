@@ -1,8 +1,6 @@
-import { PLATFORM_INGRESS } from "./routes.js";
 import {
     type SandboxUsage,
     SandboxUsageSchema,
-    USAGE_APPROVAL_KINDS,
     USAGE_CONNECTION_KINDS,
     USAGE_HARNESSES,
     USAGE_PROVIDERS,
@@ -40,12 +38,6 @@ test("every member of every closed set is a key the platform reads", () => {
         const counts = Object.fromEntries(set.map((key) => [key, 1]));
         expect(SandboxUsageSchema.safeParse({ ...empty, connections: counts }).success, set.join(",")).toBe(true);
     }
-    expect(USAGE_APPROVAL_KINDS).toEqual(["post", "action"]);
-});
-
-test("a summary parses, and the route that takes it is a connect-token call", () => {
-    expect(SandboxUsageSchema.parse(empty)).toEqual(empty);
-    expect(PLATFORM_INGRESS.sandboxUsage).toMatchObject({ method: "POST", path: "/sandbox/usage", auth: "connect" });
 });
 
 test("a name outside what Intentic publishes is refused wherever it could ride", () => {

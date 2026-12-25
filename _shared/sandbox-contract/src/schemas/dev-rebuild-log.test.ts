@@ -7,8 +7,6 @@ import {
     DEV_REBUILD_SWAP_MARK,
     DEV_REBUILD_TASKS_MARK,
     DEV_REBUILD_WAITING_MARK,
-    devRebuildHoldPath,
-    devRebuildLogPath,
     readDevRebuildLog,
 } from "./dev-rebuild-log.js";
 
@@ -33,11 +31,6 @@ test("takes the exit mark as the end, and its status as the outcome", () => {
     expect(readDevRebuildLog(answer("2", `${DEV_REBUILD_EXIT_MARK} ?`)).exitCode).toBe(1);
 });
 
-test("keeps the marks out of the lines it hands back", () => {
-    const log = readDevRebuildLog(answer("0", "step one", "step two", `${DEV_REBUILD_EXIT_MARK} 0`));
-    expect(log.lines).toEqual(["step one", "step two"]);
-});
-
 // `-` is the shell's own word for a log that is not there: nothing has ever rebuilt this sandbox from a checkout here.
 test("tells no log at all apart from a log with nothing in it", () => {
     expect(readDevRebuildLog(answer("-"))).toMatchObject({ missing: true, quietFor: undefined, lines: [] });
@@ -59,10 +52,6 @@ test("drops the blank tail the exit mark's own leading newline leaves behind", (
 test("treats an answer with no marks as log text, not as an error", () => {
     expect(readDevRebuildLog("just some output\n")).toMatchObject({ missing: false, quietFor: undefined, exitCode: undefined });
     expect(readDevRebuildLog("").lines).toEqual([]);
-});
-
-test("names one log per sandbox, beside the logs ic writes for its own recreates", () => {
-    expect(devRebuildLogPath("work-abc")).toBe("~/.intentic/logs/dev-rebuild-work-abc.log");
 });
 
 test("reads the hold file's state and turbo's count, which the read prints before the tail", () => {
@@ -101,8 +90,4 @@ test("reads a cancelled build as ended by somebody asking, not as a failure of i
     const log = readDevRebuildLog(answer("0", "#12 [builder 4/9] RUN pnpm install", "", DEV_REBUILD_CANCEL_MARK, `${DEV_REBUILD_EXIT_MARK} 130`));
     expect(log).toMatchObject({ cancelled: true, exitCode: 130, waiting: false });
     expect(log.lines).toEqual(["#12 [builder 4/9] RUN pnpm install"]);
-});
-
-test("keeps the gate's hold file beside the log it belongs to", () => {
-    expect(devRebuildHoldPath("work-abc")).toBe("~/.intentic/logs/dev-rebuild-work-abc.hold");
 });

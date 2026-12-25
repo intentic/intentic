@@ -27,13 +27,22 @@ const WORD_END = /[\s;|&<>()]/;
 // A variable-assignment prefix (`FOO=bar cmd`), skipped when looking for the verb.
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
-// `<<EOF`, `<<-EOF`, quoted or not; the delimiter's quoting only affects expansion, not classification here.
-const HEREDOC_OPEN = /<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g;
+// Is this offset inside an already-found span? Heredoc bodies are skipped wholesale by the word scan.
+const within = (spans: readonly CommandSpan[], offset: number): CommandSpan | undefined =>
+    spans.find((span) => offset >= span.start && offset < span.end);
+
+// `<<EOF`, `<<-EOF`, quoted or not; the delimiter's quoting only affects expansion, not classification here. Never the tail
+// of a here-string (`<<<word`), which has no body: read as one, everything after it would pass for text.
+const HEREDOC_OPEN = /(?<!<)<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g;
 
 // Heredoc bodies in order, each from the line after its opener to its terminator's line; as in bash, only `<<-` indents that.
 export const heredocBodies = (command: string): CommandSpan[] => {
     const bodies: CommandSpan[] = [];
     for (const open of command.matchAll(HEREDOC_OPEN)) {
+        if (within(bodies, open.index) !== undefined) {
+            // An opener written inside another's body is that body's text, and ends nothing.
+            continue;
+        }
         const indented = command.slice(open.index, open.index + 3).startsWith("<<-");
         const newline = command.indexOf("\n", open.index + open[0].length);
         if (newline === -1) {
@@ -49,10 +58,6 @@ export const heredocBodies = (command: string): CommandSpan[] => {
     }
     return bodies;
 };
-
-// Is this offset inside an already-found span? Heredoc bodies are skipped wholesale by the word scan.
-const within = (spans: readonly CommandSpan[], offset: number): CommandSpan | undefined =>
-    spans.find((span) => offset >= span.start && offset < span.end);
 
 // A substitution inside double quotes, the one thing that turns a quoted argument back into a program.
 const EXPANDS = /\$\(|`/;

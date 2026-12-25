@@ -36,7 +36,6 @@ export const CompatReportPayloadSchema = z.strictObject({
     version: z.string().min(1).max(64),
     records: z.array(CompatReportRecordSchema).max(COMPAT_REPORT_MAX_RECORDS),
 });
-export type CompatReportPayload = z.infer<typeof CompatReportPayloadSchema>;
 
 // What `api.identity.sign` answers, carried whole: anyone checks the three together with verifyExtensionPayload
 // after verifyIdentity.
@@ -46,11 +45,9 @@ export const CompatSignedSchema = z.strictObject({
     fingerprint: S2sFingerprintSchema,
     document: SandboxIdentitySchema,
 });
-export type CompatSigned = z.infer<typeof CompatSignedSchema>;
 
 // POST /compat/reports: `{ payload, signed }`.
 export const CompatReportBodySchema = z.strictObject({ payload: CompatReportPayloadSchema, signed: CompatSignedSchema });
-export type CompatReportBody = z.infer<typeof CompatReportBodySchema>;
 
 // GET /compat/summary: per catalog id, how many distinct sandboxes reported it in the window, and how many of those
 // the latest run and rating say work.

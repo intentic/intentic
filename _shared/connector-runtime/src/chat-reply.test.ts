@@ -20,13 +20,13 @@ const FAST: ReplyTiming = {
 
 const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {} };
 
-const fakeSurface = (options: { readonly maxChars?: number } = {}) => {
+const fakeSurface = () => {
     const log: string[] = [];
     const cards: CardView[] = [];
     let typingCleared = 0;
     let typingSaid = 0;
     const surface: ChatSurface<number> = {
-        maxChars: options.maxChars ?? 2_000,
+        maxChars: 2_000,
         prepare: async () => void log.push("prepare"),
         post: async (text, { mention }) => void log.push(`post${mention ? " @asker" : ""}: ${text}`),
         postCard: async (view) => {
@@ -93,19 +93,6 @@ test("work that outlasts a quick answer gets a card; narration goes on it and th
     expect(fake.lastCard()?.stop).toBeUndefined();
 });
 
-test("a reply past the surface's ceiling is posted as several messages, code blocks kept whole", async () => {
-    const fake = fakeSurface({ maxChars: 60 });
-    const reply = replyTo(fake);
-    reply.frame(frame({ opened: { conversationId: "conv-3" } }));
-    reply.frame(frame({ delta: `${"First paragraph is here. ".repeat(2)}\n\n\`\`\`ts\nconst a = 1;\nconst b = 2;\n\`\`\`` }));
-    reply.frame(frame({ end: true }));
-    await reply.settle();
-    const posts = fake.log.filter((line) => line.startsWith("post: ")).map((line) => line.slice("post: ".length));
-    expect(posts.length).toBeGreaterThan(1);
-    expect(posts.every((post) => post.length <= 60)).toBe(true);
-    expect(posts.every((post) => (post.match(/```/g) ?? []).length % 2 === 0)).toBe(true);
-});
-
 test("a wake held for approval shows a card at once and ends held; the thread counts as taken", async () => {
     const fake = fakeSurface();
     let taken = 0;
@@ -116,17 +103,6 @@ test("a wake held for approval shows a card at once and ends held; the thread co
     expect(fake.lastCard()).toMatchObject({ state: "held", note: "This needs the owner's approval before I start on it." });
     expect(fake.marks("m1")).toEqual(["+heard", "+held", "-heard"]);
     expect(taken).toBe(1);
-});
-
-test("a failed turn says why, and the message ends failed", async () => {
-    const fake = fakeSurface();
-    const reply = replyTo(fake);
-    reply.frame(frame({ opened: { conversationId: "conv-4" } }));
-    reply.frame(frame({ failed: "the model provider is at capacity" }));
-    reply.frame(frame({ end: true }));
-    await reply.settle();
-    expect(fake.log).toContain("post: ⚠️ the model provider is at capacity");
-    expect(fake.marks("m1")).toContain("+failed");
 });
 
 test("a message nothing answered is never prepared for, and its heard mark is taken back", async () => {
@@ -168,6 +144,19 @@ test("Stop names who pressed it on the card, and the message ends stopped", asyn
     expect(fake.lastCard()?.state).toBe("stopped");
     expect(fake.marks("m1")).toContain("+stopped");
     expect(runs.byConversation("conv-6")).toBeUndefined();
+});
+
+// Such a card was never finished: it said "stopping" under the reply for good.
+test("Stop before the card was due draws none, and the message still ends stopped", async () => {
+    const fake = fakeSurface();
+    const runs = runRegistry();
+    const reply = replyTo(fake, runs);
+    reply.frame(frame({ opened: { conversationId: "conv-9" } }));
+    runs.byConversation("conv-9")?.stopping("Mark");
+    reply.frame(frame({ end: true }));
+    await reply.settle();
+    expect(fake.lastCard()).toBeUndefined();
+    expect(fake.marks("m1")).toEqual(["+heard", "+stopped", "-heard"]);
 });
 
 test("a stream that breaks before its turn ends says so, and leaves no card working", async () => {

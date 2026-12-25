@@ -138,7 +138,6 @@ export type ShareLimits = z.infer<typeof ShareLimitsSchema>;
 
 // POST /sandbox/shares/list: this sandbox's shares, or the ones named.
 export const ShareListBodySchema = z.object({ ids: z.array(ShareIdSchema).max(500).optional() });
-export type ShareListBody = z.infer<typeof ShareListBodySchema>;
 export const ShareListAnswerSchema = z.object({ origin: z.url(), limits: ShareLimitsSchema, shares: z.array(ShareStatusSchema) });
 export type ShareListAnswer = z.infer<typeof ShareListAnswerSchema>;
 

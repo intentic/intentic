@@ -1,4 +1,3 @@
-import { unspokenPromptRow } from "./agent-words.js";
 import {
     allowedWords,
     answerLostWords,
@@ -101,11 +100,6 @@ describe("news about a subagent", () => {
     it("is not news when a prompt only mentions a subagent", () => {
         expect(childNewsOf("Your subagent `sub-x7` looks stuck, can you check?")).toBeUndefined();
         expect(childNewsOf("Report from a subagent you started: `sub-x7` finished.\n\nDone.")).toBeUndefined();
-    });
-
-    it("is a notice wherever a prompt becomes a row, never the owner's words", () => {
-        const prompt = restartedWords(who);
-        expect(unspokenPromptRow(prompt)).toMatchObject({ role: "notice", childNews: { kind: "restarted", from: who.child } });
     });
 
     it("reads a row recorded as the user's as the news it was, keeping its place and moment", () => {

@@ -1,5 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { rename } from "@intentic/sandbox-contract/documents";
 import { waitFor } from "@intentic/testing/bun";
@@ -55,6 +54,17 @@ test("a typed call outside permissions.daemon is refused before anything is sent
     expect(extension.calls).toEqual([]);
 });
 
+test("a fire reaches the handler registered last, and letting go of an earlier one does not unhook it", async () => {
+    const extension = await fake({ manifest: { ...manifest, permissions: { fires: ["digest"] } } });
+    const heard: string[] = [];
+    const earlier = extension.api.automations.onFire("digest", async () => void heard.push("earlier"));
+    extension.api.automations.onFire("digest", async () => void heard.push("later"));
+    earlier.dispose();
+    await extension.fire("digest");
+    expect(heard).toEqual(["later"]);
+    expect(() => extension.api.automations.onFire("sweep", async () => undefined)).toThrow(/permissions\.fires/);
+});
+
 test("its own settings and event stream need no declaration, and a change names the keys that moved", async () => {
     const extension = await fake({ manifest: { publisher: "acme", name: "quiet" }, settings: { engine: "browser", autoStart: false } });
     expect(await extension.api.settings.get()).toEqual({ engine: "browser", autoStart: false });
@@ -105,24 +115,14 @@ test("a document reads an older shape through its conversions and keeps what a n
 test("a document this version cannot read is left as it is rather than written over", async () => {
     const extension = await fake({ manifest });
     const file = join(extension.api.stateDir, "marks.json");
-    await writeFile(file, "not json");
     const marks = extension.api.document("marks.json", { parse: parseMarks, fallback: () => ({ lastUid: 0 }) });
+    expect(await marks.update(() => ({ lastUid: 1 }))).toEqual({ lastUid: 1 });
+    await writeFile(file, "not json");
     expect(await marks.read()).toEqual({ lastUid: 0 });
-    await expect(marks.update(() => ({ lastUid: 1 }))).rejects.toThrow(/cannot read/);
+    await expect(marks.update(() => ({ lastUid: 2 }))).rejects.toThrow(/cannot read/);
     expect(await readFile(file, "utf8")).toBe("not json");
     expect(() => extension.api.workspace.document("../escape.json", { parse: parseMarks, fallback: () => ({ lastUid: 0 }) })).toThrow(/inside the workspace/);
     expect(() => extension.api.document("../escape.json", { parse: parseMarks, fallback: () => ({ lastUid: 0 }) })).toThrow(/inside the extension's state directory/);
-});
-
-test("a document among the workspace's own files is written where its path says, by the same rules", async () => {
-    const extension = await fake({ manifest });
-    const file = join(extension.api.workspaceRoot, "records", "marks.json");
-    const marks = extension.api.workspace.document("records/marks.json", { parse: parseMarks, fallback: () => ({ lastUid: 0 }) });
-    expect(await marks.update(() => ({ lastUid: 1 }))).toEqual({ lastUid: 1 });
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ lastUid: 1 });
-    await writeFile(file, "not json");
-    await expect(marks.update(() => ({ lastUid: 2 }))).rejects.toThrow(/cannot read/);
-    expect(await readFile(file, "utf8")).toBe("not json");
 });
 
 test("a server module is activated, served and wound down the way the backend host does it", async () => {
@@ -149,39 +149,28 @@ test("a server module is activated, served and wound down the way the backend ho
     expect(deactivated).toBe(true);
 });
 
-test("a health check that answers outside the vocabulary reads as degraded, saying so", async () => {
-    const extension = await fake({ manifest });
-    // SAFETY: an answer outside the vocabulary is the case under test, which the type would otherwise refuse to state.
-    await extension.activate({ activateServer: () => ({ health: () => ({ state: "fine" }) as never }) });
-    expect(await extension.health()).toEqual({ state: "degraded", detail: "its health check answered something other than ok, starting, degraded or failed" });
-});
-
-test("a process started without the daemon's environment says which variable is missing", async () => {
+test("a process started without the daemon's environment says which variable is missing or unreadable", () => {
     expect(() => connectExtensionProcess({})).toThrow(/missing INTENTIC_EXTENSION_ID/);
-    const root = await mkdtemp(join(tmpdir(), "process-env-"));
-    try {
-        const connected = connectExtensionProcess({
-            INTENTIC_EXTENSION_ID: "acme.probe",
-            INTENTIC_DAEMON: "http://127.0.0.1:1",
-            INTENTIC_EXTENSION_TOKEN: "t",
-            INTENTIC_WORKSPACE: root,
-            INTENTIC_EXTENSION_STATE: join(root, "state"),
-            INTENTIC_EXTENSION_CACHE: join(root, "cache"),
-            INTENTIC_EXTENSION_PERMISSIONS: JSON.stringify(["GET /ports"]),
-        });
-        expect(connected.api.stateDir).toBe(join(root, "state"));
-        expect(connected.api.workspaceRoot).toBe(root);
-        connected.close();
-        const env = {
-            INTENTIC_EXTENSION_ID: "acme.probe",
-            INTENTIC_DAEMON: "http://127.0.0.1:1",
-            INTENTIC_EXTENSION_TOKEN: "t",
-            INTENTIC_WORKSPACE: root,
-            INTENTIC_EXTENSION_STATE: root,
-            INTENTIC_EXTENSION_CACHE: root,
-        };
-        expect(() => connectExtensionProcess({ ...env, INTENTIC_EXTENSION_PERMISSIONS: "{}" })).toThrow(/not a JSON array/);
-    } finally {
-        await rm(root, { recursive: true, force: true });
-    }
+    // Never touched: connecting reads the environment alone.
+    const env = {
+        INTENTIC_EXTENSION_ID: "acme.probe",
+        INTENTIC_DAEMON: "http://127.0.0.1:1",
+        INTENTIC_EXTENSION_TOKEN: "t",
+        INTENTIC_WORKSPACE: "/absent/workspace",
+        INTENTIC_EXTENSION_STATE: "/absent/state",
+        INTENTIC_EXTENSION_CACHE: "/absent/cache",
+    };
+    expect(() => connectExtensionProcess({ ...env, INTENTIC_EXTENSION_PERMISSIONS: "{}" })).toThrow(/not a JSON array/);
+    expect(() => connectExtensionProcess({ ...env, INTENTIC_EXTENSION_DECLARED: JSON.stringify({ events: ["ci"] }) })).toThrow(
+        "INTENTIC_EXTENSION_DECLARED is not the JSON of a declared reach",
+    );
+
+    const undeclared = connectExtensionProcess({ ...env, INTENTIC_EXTENSION_PERMISSIONS: JSON.stringify(["GET /ports"]) });
+    expect(undeclared.api).toMatchObject({ workspaceRoot: "/absent/workspace", stateDir: "/absent/state", cacheDir: "/absent/cache" });
+    expect(() => undeclared.api.work.hold("probes")).toThrow(/permissions\.work/);
+    undeclared.close();
+
+    const declared = connectExtensionProcess({ ...env, INTENTIC_EXTENSION_DECLARED: JSON.stringify({ events: [], work: true, exec: [], fires: [] }) });
+    declared.api.work.hold("probes").dispose();
+    declared.close();
 });

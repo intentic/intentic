@@ -285,26 +285,7 @@ const OWNER: ExtensionCallerIdentity = { kind: "person", email: "owner@example.c
 
 // A caller's assertion as the daemon's proxy mints it, signed with the fake's own word in place of the daemon's key: the
 // fake daemon believes only those it minted.
-const fakeAssertion = (claim: ExtensionCallerClaim): string => `${Buffer.from(JSON.stringify(claim), "utf8").toString("base64url")}.fake-daemon-signature`;
-
-// A caller as the assertion's claim spells it: a person's lists copied, every other kind as it is.
-const claimOf = (caller: NonNullable<FakeRouteOptions["caller"]>): ExtensionCallerIdentity => {
-    if (caller.kind !== "person") {
-        return { ...caller };
-    }
-    const { areas, folders, manages, ...person } = caller;
-    const claim: ExtensionCallerIdentity = { ...person };
-    if (areas !== undefined) {
-        claim.areas = [...areas];
-    }
-    if (folders !== undefined) {
-        claim.folders = [...folders];
-    }
-    if (manages !== undefined) {
-        claim.manages = [...manages];
-    }
-    return claim;
-};
+const fakeAssertion = (claim: Omit<ExtensionCallerClaim, "caller"> & { readonly caller: NonNullable<FakeRouteOptions["caller"]> }): string => `${Buffer.from(JSON.stringify(claim), "utf8").toString("base64url")}.fake-daemon-signature`;
 
 // Who an assertion the fake daemon believed says is calling, without the folders only the backend reads.
 const callerWho = (claim: ExtensionCallerClaim | undefined): ExtensionCallerWho | undefined => {
@@ -615,7 +596,10 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
     // A hold stands while its answer is open, as the daemon's does: a heartbeat at once, then nothing until let go.
     const holdStream = (hold: ExtensionWorkHold, signal: AbortSignal | null): Response => {
         const key = Symbol(hold.label);
-        holds.set(key, hold);
+        // A holder that let go while its request was on the way holds nothing.
+        if (signal?.aborted !== true) {
+            holds.set(key, hold);
+        }
         const release = (): void => void holds.delete(key);
         signal?.addEventListener("abort", release);
         const body = new ReadableStream<Uint8Array>({
@@ -770,7 +754,7 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
             issuedAt,
             expiresAt: issuedAt + EXTENSION_CALLER_TTL_MS,
             nonce: `${minted.size}`,
-            caller: claimOf(caller),
+            caller,
         });
         minted.add(assertion);
         return assertion;

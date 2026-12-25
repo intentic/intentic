@@ -147,7 +147,8 @@ const clamped = (text: string): string => {
     if (text.length <= MAX_LENGTH) {
         return text;
     }
-    const cut = text.slice(0, MAX_LENGTH - 1);
+    // Never half of a surrogate pair: a cut through an emoji leaves a character nothing can draw or store.
+    const cut = text.slice(0, MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "");
     const boundary = cut.lastIndexOf(" ");
     const kept = boundary >= MIN_WORD_CUT ? cut.slice(0, boundary) : cut;
     return `${kept.replace(/[\s,;:—–-]+$/, "")}…`;

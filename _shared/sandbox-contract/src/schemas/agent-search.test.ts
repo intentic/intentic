@@ -47,6 +47,8 @@ test("the marks are what was found: the words together, else each of them once",
     const marked = (text: string, term: string): string[] => termHits(text, term, false).map(({ start, end }) => text.slice(start, end));
     expect(marked("the ui, and quiet UI", " ui ")).toEqual(["ui", "UI"]);
     expect(marked("sidebar and side by width", "side sidebar width")).toEqual(["sidebar", "side", "width"]);
+    // A word's own parts, each found again inside it, are not marked a second time.
+    expect(marked("a-b-c then x", "x a-b-c b c")).toEqual(["a-b-c", "x"]);
     expect(marked("anything", " ")).toEqual([]);
 });
 

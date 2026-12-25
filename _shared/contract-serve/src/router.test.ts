@@ -1,5 +1,5 @@
 import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
-import { Frames, refuse, serve, servedProcedures } from "./router.js";
+import { Frames, refuse, serve } from "./router.js";
 
 // A stand-in daemon of two procedures and one raw route, answered the way the demo and the local files sidecar are.
 const lines: string[] = [];
@@ -59,13 +59,6 @@ describe(`serve`, () => {
     });
 });
 
-describe(`servedProcedures`, () => {
-    it(`names every procedure a table serves the way the contract does`, () => {
-        expect(servedProcedures(procedures)).toEqual([`workspace.file`, `system.events`]);
-    });
-});
-
-
 test(`GET checkout selectors reach the handler as objects and invalid combinations refuse`, async () => {
     const selected: unknown[] = [];
     const fixture = serve({ git: { viewChanges: ({ view }) => { selected.push(view); return { repos: [] }; } } }, {}, {}, { speaker: `Fixture`, tag: `[test]`, log: () => {} });
@@ -88,11 +81,12 @@ test(`a detailed input reads the query beside the body`, async () => {
         {},
         { speaker: `Fixture`, tag: `[test]`, log: () => {} },
     );
-    const call = async (path: string) => {
+    const call = async (path: string, body?: string) => {
         const url = new URL(`http://daemon.test${path}`);
-        return fixture(new Request(url, { method: `POST` }), url);
+        return fixture(new Request(url, { method: `POST`, body: body ?? null }), url);
     };
     expect(await (await call(`/bundles?secrets=1`)).json()).toEqual({ name: `box.tar.gz` });
     expect((await call(`/bundles`)).status).toBe(200);
+    expect((await call(`/bundles`, `{"cut`)).status).toBe(400);
     expect(started).toEqual([{ secrets: `1` }, {}]);
 });

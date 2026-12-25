@@ -28,12 +28,4 @@ describe(`a key's identity`, () => {
             expect(bytesToHex(sha256(utf8ToBytes(faceOfHash(hash))))).toBe(face);
         }
     });
-
-    it(`draws an inline picture that fetches nothing, the same each time, and another for another key`, () => {
-        const [first, second] = ATLAS;
-        expect(faceOfHash(first.hash)).toMatch(/^data:image\/svg\+xml;utf8,/u);
-        expect(faceOfHash(first.hash)).toBe(faceOfHash(first.hash));
-        expect(faceOfHash(first.hash)).not.toBe(faceOfHash(second.hash));
-        expect(nameOfHash(first.hash)).not.toBe(nameOfHash(second.hash));
-    });
 });

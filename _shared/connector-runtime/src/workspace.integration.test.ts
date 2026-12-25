@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { STATE_DIR } from "@intentic/constants";
-import { repoRoot } from "@intentic/constants/node";
 import { extensionGatewayUrlFile } from "@intentic/sandbox-contract/workspace-state";
 import { declaredMessageLimit, findWorkspaceRoot, readGatewayUrl } from "./workspace.js";
 
@@ -22,11 +21,8 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-test("the declared workspace wins over anything the walk would find", () => {
+test("the declared workspace wins; else the walk stops at the nearest directory holding the probe, or falls back to WORKSPACE_ROOT past the top", () => {
     expect(findWorkspaceRoot({ INTENTIC_WORKSPACE: "/declared" }, repoDir)).toBe("/declared");
-});
-
-test("the walk stops at the nearest directory holding the probe, and falls back to WORKSPACE_ROOT past the top", () => {
     expect(findWorkspaceRoot({}, repoDir)).toBe(join(root, "repo"));
     expect(findWorkspaceRoot({ WORKSPACE_ROOT: "/fallback" }, repoDir, "no-such-file")).toBe("/fallback");
 });
@@ -40,20 +36,10 @@ test("no published address reads as a gateway not running yet", async () => {
     expect(await readGatewayUrl("discord", { WORKSPACE_ROOT: root }, repoDir)).toBeUndefined();
 });
 
-// A gateway's ceiling is its own card's declaration, read from the manifest beside it; one that declares none cannot run.
-describe("declaredMessageLimit", () => {
-    const manifestOf = (extension: string): URL => pathToFileURL(join(repoRoot(import.meta.url), "_extensions", extension, "intentic-extension.json"));
-
-    test("reads the limit each chat card declares", () => {
-        expect(declaredMessageLimit(manifestOf("discord"), "discord")).toBe(2_000);
-        expect(declaredMessageLimit(manifestOf("slack"), "slack")).toBe(4_000);
-        expect(declaredMessageLimit(manifestOf("telegram"), "telegram")).toBe(4_096);
-        expect(declaredMessageLimit(manifestOf("whatsapp"), "whatsapp")).toBe(65_536);
-        expect(declaredMessageLimit(manifestOf("whatsapp-agent"), "whatsapp-agent")).toBe(4_096);
-    });
-
-    test("refuses a card that declares none, or one the manifest does not have, naming it", () => {
-        expect(() => declaredMessageLimit(manifestOf("imap"), "imap")).toThrow(`the "imap" card in`);
-        expect(() => declaredMessageLimit(manifestOf("discord"), "slack")).toThrow("declares no channel.messageLimit");
-    });
+// A gateway that splits replies cannot run without its own card's declaration, read from the manifest beside it.
+test("a card's message limit is read from its manifest, and one that declares none is refused by name", async () => {
+    const manifest = join(root, "intentic-extension.json");
+    await writeFile(manifest, JSON.stringify({ contributes: { capabilities: [{ id: "chat", channel: { messageLimit: 4_096 } }, { id: "mail" }] } }));
+    expect(declaredMessageLimit(pathToFileURL(manifest), "chat")).toBe(4_096);
+    expect(() => declaredMessageLimit(pathToFileURL(manifest), "mail")).toThrow(`the "mail" card in`);
 });

@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import { MEMORY_FILE, PUBLIC_DIR, REFERENCE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
-import { STARTER_REPO } from "../state/starter.js";
-import { isProjectDirName, projectDirCandidates, projectDirNameFor, projectDirNameOf, projectRemoteDir, RESERVED_PROJECT_DIR_NAMES } from "./project-dir.js";
+import { WORKSPACE_ROOT } from "@intentic/constants";
+import { isProjectDirName, projectDirCandidates, projectDirNameFor, projectDirNameOf, projectRemoteDir } from "./project-dir.js";
 
 // The cases `ic` is held to as well (_hosts/ic/src/sandbox/project_dir.blood), read from the one file both run.
 interface ProjectDirCases {
@@ -25,25 +24,6 @@ test("every folder name the slug produces is one the validation accepts, and slu
         expect(isProjectDirName(name)).toBe(true);
         expect(projectDirNameFor(name)).toBe(name);
     }
-});
-
-test("the reserved names are the ones the daemon keeps at the workspace root", () => {
-    expect([...RESERVED_PROJECT_DIR_NAMES].toSorted()).toEqual(
-        [
-            PUBLIC_DIR,
-            REFERENCE_DIR,
-            STARTER_REPO,
-            MEMORY_FILE,
-            "root",
-            "intent",
-            "desired-state",
-            "app",
-            "node_modules",
-            "dist",
-            "venv",
-            "claude.json",
-        ].toSorted(),
-    );
 });
 
 test("a project dir is exactly one valid name under the workspace root", () => {

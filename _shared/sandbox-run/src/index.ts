@@ -157,16 +157,22 @@ const SANDBOX_SWAP_MAX_GIB = 4;
 export const defaultSandboxSwapGib = (capGib: number): number =>
     Math.min(SANDBOX_SWAP_MAX_GIB, Math.max(1, Math.ceil(Math.max(1, Math.floor(capGib)) * SANDBOX_SWAP_SHARE)));
 
+// The whole GiB of a `<n>g`, the one spelling every cap and ask takes; undefined for anything else.
+const gibOf = (text: string): number | undefined => {
+    const asked = /^(\d+)g$/u.exec(text.trim());
+    return asked === null ? undefined : Number(asked[1]);
+};
+
 // The owner's swap ask in whole GiB, or undefined for the default; a malformed one throws, never falls back to unbounded.
 const swapAskGib = (swap: string | undefined): number | undefined => {
     if (swap === undefined || swap.trim() === "") {
         return undefined;
     }
-    const asked = /^(\d+)g$/u.exec(swap.trim());
-    if (asked === null || Number(asked[1]) < 1) {
+    const asked = gibOf(swap);
+    if (asked === undefined || asked < 1) {
         throw new Error(`${SANDBOX_SWAP_ENV} must be whole GiB of swap spelled '<n>g', at least '1g' (e.g. '4g'), got '${swap}'`);
     }
-    return Number(asked[1]);
+    return asked;
 };
 
 // Formats a byte cap as docker's `<n>g`; shared so a derived and an explicit ask round identically.
@@ -174,11 +180,11 @@ const capString = (capBytes: number): string => `${Math.max(1, Math.floor(capByt
 
 // An owner's explicit cap in bytes: the number typed, raised only to the floor; a malformed value throws, never falls back.
 const overrideCapBytes = (override: string): number => {
-    const asked = /^(\d+)g$/u.exec(override.trim());
-    if (asked === null) {
+    const asked = gibOf(override);
+    if (asked === undefined) {
         throw new Error(`SANDBOX_MEMORY must be whole GiB spelled '<n>g' (e.g. '10g'), got '${override}'`);
     }
-    return Math.max(Number(asked[1]) * GIB, SANDBOX_MEMORY_FLOOR);
+    return Math.max(asked * GIB, SANDBOX_MEMORY_FLOOR);
 };
 
 // The cap as docker's `<n>g`, from engine bytes the caller measured: `override` (SANDBOX_MEMORY, replayed) replaces the derived cap.
@@ -197,11 +203,10 @@ export const localSandboxMemory = (totalBytes: number, override?: string): strin
 // default above. Docker's flag is memory PLUS swap, where SANDBOX_SWAP is the swap alone. Every cap this package emits is
 // `<n>g`; anything else throws, since falling back to unbounded is the failure above.
 export const localSandboxMemorySwap = (memory: string, swap?: string): string => {
-    const cap = /^(\d+)g$/u.exec(memory.trim());
-    if (cap === null) {
+    const capGib = gibOf(memory);
+    if (capGib === undefined) {
         throw new Error(`a sandbox memory cap must be whole GiB spelled '<n>g' (e.g. '10g'), got '${memory}'`);
     }
-    const capGib = Number(cap[1]);
     return `${capGib + (swapAskGib(swap) ?? defaultSandboxSwapGib(capGib))}g`;
 };
 
@@ -211,12 +216,12 @@ export const localSandboxCpus = (engineCpus: number, override?: string): string 
     if (override === undefined || override.trim() === "") {
         return undefined;
     }
-    const asked = /^(\d+)$/u.exec(override.trim());
-    if (asked === null || Number(asked[1]) < 1) {
+    const asked = /^\d+$/u.test(override.trim()) ? Number(override) : 0;
+    if (asked < 1) {
         throw new Error(`SANDBOX_CPUS must be a whole number of CPUs, at least 1 (e.g. '4'), got '${override}'`);
     }
     const measured = Number.isFinite(engineCpus) && engineCpus >= 1;
-    return String(measured ? Math.min(Number(asked[1]), Math.floor(engineCpus)) : Number(asked[1]));
+    return String(measured ? Math.min(asked, Math.floor(engineCpus)) : asked);
 };
 
 // Privileges ride only via allowlisted runtime lines; `--gpus=all`, not `--gpus all` (splits on whitespace).
@@ -269,17 +274,12 @@ export const optionalDirective = (token: string): OptionalDirective | undefined 
 // Validates tokens against the allowlist, or throws naming the first that isn't; `source` names where it came from.
 // Deduped, first appearance wins, since two askers may want the same grant and not every flag can repeat.
 const allowlistedTokens = (tokens: readonly string[], source: string): string[] => {
-    const seen = new Set<string>();
-    for (const token of tokens) {
-        if (token === "") {
-            continue;
-        }
-        if (!(RUNTIME_DIRECTIVES as readonly string[]).includes(token)) {
-            throw new Error(`unsupported runtime directive '${token}' in ${source}`);
-        }
-        seen.add(token);
+    const asked = [...new Set(tokens)].filter((token) => token !== "");
+    const refused = asked.find((token) => !(RUNTIME_DIRECTIVES as readonly string[]).includes(token));
+    if (refused !== undefined) {
+        throw new Error(`unsupported runtime directive '${refused}' in ${source}`);
     }
-    return [...seen];
+    return asked;
 };
 
 // The allowlisted runtime tokens of an overlay: what the CAPABILITIES the owner approved need.

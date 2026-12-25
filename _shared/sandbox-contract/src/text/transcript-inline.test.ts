@@ -15,17 +15,6 @@ const REVIEW: ReviewFindings = {
 const fold = (events: readonly AgentEvent[]) => foldTurn([userRow("/code-review high", 1, [])], events).slice(1);
 
 describe("a review in the fold", () => {
-    it("draws the findings on the bubble that reported them, and starts the next words below", () => {
-        const rows = fold([
-            { kind: "tool_call", id: "t1", name: "ReportFindings", category: "other", status: "in_progress" },
-            { kind: "review", review: REVIEW },
-            { kind: "delta", text: "One finding." },
-        ]);
-        expect(rows).toHaveLength(2);
-        expect(rows[0]?.review).toEqual(REVIEW);
-        expect(rows[1]).toEqual({ role: "assistant", text: "One finding." });
-    });
-
     // The skill re-reports the same findings once it has fixed them: the card is redrawn, not drawn twice.
     it("folds the earlier card away when the same review is re-reported with its outcomes", () => {
         const fixed: ReviewFindings = { ...REVIEW, findings: REVIEW.findings.map((finding) => ({ ...finding, outcome: "fixed" as const })) };

@@ -441,7 +441,6 @@
         "@intentic/tsconfig": "workspace:*",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
-        "@typescript/typescript6": "catalog:",
         "typescript": "catalog:"
     }
 }

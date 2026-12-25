@@ -101,3 +101,13 @@ test("what is saved loads back the same, and a node whose folder is gone lands i
     const orphaned = new BookmarkTree([{ id: "lost", kind: "url", title: "Lost", url: "https://lost.example/", parent: "deleted", added: NOW }], NOW);
     expect(orphaned.get("lost")?.parent).toBe("other");
 });
+
+// A list written by hand or by a sync that broke: both used to be lost from the next save, and a move into the loop never ended.
+test("two folders saved inside each other both load, and an id saved twice loads once", () => {
+    const folder = (id: string, parent: string) => ({ id, kind: "folder" as const, title: id, parent, added: NOW });
+    const looped = new BookmarkTree([folder("a", "b"), folder("b", "a"), folder("a", "bar")], NOW);
+    expect(folders(looped)).toBe("bar:  | other: b[a[]]");
+    looped.add({ kind: "folder", title: "c" }, NOW, () => "c");
+    looped.move("c", "a", 0);
+    expect(folders(looped)).toBe("bar:  | other: b[a[c[]]]");
+});

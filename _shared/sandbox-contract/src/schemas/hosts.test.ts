@@ -17,12 +17,6 @@ test("a heartbeat from an agent older than the VM's figures still reads, with Wi
     });
 });
 
-test("the VM's footprint and the guest's stranded memory ride the heartbeat whole", () => {
-    expect(DevicePingSchema.parse({ ok: true, memory })).toEqual({ ok: true, memory });
-    const lowered = { ...memory, guestFree: { ...memory.guestFree, reportingOrder: 2, loweredFrom: 5 } };
-    expect(DevicePingSchema.parse({ ok: true, memory: lowered }).memory?.guestFree).toEqual(lowered.guestFree);
-});
-
 test("a malformed VM figure reads as missing and never costs Windows' own", () => {
     const parsed = DevicePingSchema.parse({
         ok: true,

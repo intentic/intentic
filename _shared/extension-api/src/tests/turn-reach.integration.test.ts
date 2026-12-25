@@ -151,9 +151,9 @@ test("a job stopped by the agent aborts its work, and one whose work throws ends
         ),
     );
     await extension.callTool("act", {}, undefined, { conversationId: "c-1" });
-    await waitFor(() => running.length === 1);
+    await waitFor(() => expect(running).toHaveLength(1));
     extension.stopJob("job-1");
-    await waitFor(() => running[0]?.signal.aborted === true);
+    await waitFor(() => expect(running[0]?.signal.aborted).toBe(true));
     await extension.callTool("act", { fail: true }, undefined, { conversationId: "c-1" });
     expect(await extension.jobEnd("job-2")).toEqual({ ok: false, output: 'The job failed in extension "acme.kit": the page changed' });
 });

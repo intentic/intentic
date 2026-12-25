@@ -1,4 +1,4 @@
-import { type DaemonHealth, DaemonHealthReadingSchema, DaemonHealthSchema } from "./system.js";
+import { type DaemonHealth, DaemonHealthReadingSchema } from "./system.js";
 
 const answer: DaemonHealth = {
     ok: true,
@@ -12,10 +12,6 @@ const answer: DaemonHealth = {
     build: { version: "1.2.3" },
     atRestEncryption: { active: false, stores: [] },
 };
-
-test("the daemon's answer parses whole as the contract's health", () => {
-    expect(DaemonHealthSchema.parse(answer)).toEqual(answer);
-});
 
 test("a reader takes any daemon's answer, a field of the wrong shape reading as missing", () => {
     expect(DaemonHealthReadingSchema.parse({ ok: true, ready: false, boot: "starting", state: { journal: 7 }, reachedBy: "tunnel" })).toEqual({

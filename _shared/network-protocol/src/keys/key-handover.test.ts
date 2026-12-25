@@ -51,6 +51,16 @@ describe("an s2s key rotation, as a handover", () => {
         expect(inForce(logOf(author, [inception, addLaptop, handover, remove]))).toEqual([V2]);
     });
 
+    it("lets no replaced key remove what its successor added", async () => {
+        const { inception, author } = await authorFor(v1, { sandbox: SANDBOX });
+        const handover = await handoverOf(author, SANDBOX, v2, v1, 60, { retires: EVERYTHING });
+        const addLaptop = await addAt(author, v2, 1, laptop);
+        const remove = await removeAt(author, v1, 1, { key: LAPTOP });
+        const set = logOf(author, [inception, handover, addLaptop, remove]);
+        expect(inForce(set)).toEqual([LAPTOP, V2].toSorted());
+        expect(why(set, remove)).toBe("void: its signer may remove only itself and the keys below it");
+    });
+
     it("says what the replaced key keeps, and reads no vouch from a document without one", async () => {
         const { author } = await authorFor(v1, { sandbox: SANDBOX });
         const handover = await handoverOf(author, SANDBOX, v2, v1, 60, { retires: EVERYTHING });

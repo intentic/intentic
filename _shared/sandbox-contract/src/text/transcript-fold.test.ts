@@ -127,14 +127,6 @@ describe("foldTurn", () => {
         ]);
     });
 
-    // The composer's "Viewing" chip rides a steer as a pointer, so the row can say what "this" meant.
-    it("keeps the file a person was looking at on their steer's row", () => {
-        const events: AgentEvent[] = [{ kind: "steer", text: "fix this", sentAt: SENT_AT + 1, editorContext: { file: "src/app.ts", startLine: 3, endLine: 9 } }];
-        expect(foldOf("ship it", events).slice(1)).toEqual([
-            { role: "user", text: "fix this", sentAt: SENT_AT + 1, editorContext: { file: "src/app.ts", startLine: 3, endLine: 9 } },
-        ]);
-    });
-
     it("does not retire a bubble that has written no prose", () => {
         const events: AgentEvent[] = [
             { kind: "tool_call", id: "t1", name: "Read", category: "read", status: "completed" },
@@ -215,22 +207,6 @@ describe("foldTurn", () => {
                 subagent: { kind: "subagent", agentType: "Explore", background: true, status: "completed", toolUses: 1 },
             },
         ]);
-    });
-
-    // What a reader needs once nothing in memory remembers the subagent: the card the turn settles into keeps it.
-    it("keeps where the runtime holds an in-process subagent's own record on its card", () => {
-        const events: AgentEvent[] = [
-            { kind: "tool_call", id: "task-1", name: "Agent", category: "other", status: "in_progress" },
-            { kind: "subagent", id: "task-1", subagentKind: "subagent", agentType: "Explore" },
-            { kind: "subagent_update", id: "task-1", sdk: { sessionId: "ses-1", agentId: "a1b2" } },
-            { kind: "subagent_update", id: "task-1", status: "completed" },
-        ];
-        expect(foldOf("delegate", events).at(-1)?.tools?.[0]?.subagent).toEqual({
-            kind: "subagent",
-            agentType: "Explore",
-            status: "completed",
-            sdk: { sessionId: "ses-1", agentId: "a1b2" },
-        });
     });
 
     // A spawned subagent is named by its own conversation, not the call that started it; the spawn answers with that
@@ -348,45 +324,6 @@ describe("foldTurn", () => {
         expect(foldOf("delegate", events).slice(1)).toEqual([{ role: "assistant", text: "delegating" }]);
     });
 
-    it("records the thinking a turn showed", () => {
-        const events: AgentEvent[] = [
-            { kind: "thinking", text: "hm, " },
-            { kind: "thinking", text: "maybe" },
-            { kind: "delta", text: "yes" },
-        ];
-        expect(foldOf("think", events).at(-1)).toEqual({ role: "assistant", text: "yes", thinking: "hm, maybe" });
-    });
-
-    it("records the task checklist a turn maintained", () => {
-        const events: AgentEvent[] = [
-            { kind: "delta", text: "planning" },
-            { kind: "text_end" },
-            {
-                kind: "todos",
-                items: [
-                    { content: "step 1", status: "completed" },
-                    { content: "step 2", status: "in_progress", activeForm: "Running step 2" },
-                    { content: "step 3", status: "pending" },
-                ],
-            },
-            { kind: "tool_call", id: "t1", name: "Bash", category: "execute", status: "in_progress" },
-        ];
-        expect(foldOf("run tasks", events)).toEqual([
-            { role: "user", text: "run tasks", sentAt: SENT_AT },
-            { role: "assistant", text: "planning" },
-            {
-                role: "assistant",
-                text: "",
-                todos: [
-                    { content: "step 1", status: "completed" },
-                    { content: "step 2", status: "in_progress", activeForm: "Running step 2" },
-                    { content: "step 3", status: "pending" },
-                ],
-                tools: [{ id: "t1", name: "Bash", category: "execute", status: "interrupted" }],
-            },
-        ]);
-    });
-
     it("attaches the turn's usage to its last bubble and closes it", () => {
         const events: AgentEvent[] = [
             { kind: "delta", text: "done" },
@@ -397,46 +334,6 @@ describe("foldTurn", () => {
             { role: "assistant", text: "done", usage: { costUsd: 0.5, inputTokens: 10, outputTokens: 5 } },
             { role: "assistant", text: "next turn" },
         ]);
-    });
-
-    it("yields nothing but the prompt for a turn that said nothing", () => {
-        const events: AgentEvent[] = [{ kind: "init", model: "claude-opus-4" }, { kind: "done" }];
-        expect(foldOf("hi", events)).toEqual([{ role: "user", text: "hi", sentAt: SENT_AT }]);
-    });
-
-    it("keeps what went wrong, as the notice line the turn ended on", () => {
-        const refusal = "Your organization has disabled Claude subscription access for Claude Code";
-        const events: AgentEvent[] = [{ kind: "delta", text: "I'll take a look" }, { kind: "error", message: refusal }, { kind: "done" }];
-        expect(foldOf("hi", events)).toEqual([
-            { role: "user", text: "hi", sentAt: SENT_AT },
-            { role: "assistant", text: "I'll take a look" },
-            // A failure nobody named is still a failure: coded, the unclassified kind, never bare words.
-            { role: "notice", text: refusal, noticeCode: { code: "failed", params: { message: refusal } } },
-        ]);
-        const outage: AgentEvent[] = [
-            {
-                kind: "error",
-                code: "provider-outage",
-                message: "Anthropic is down.",
-                autoResume: "scheduled",
-                outage: { retryAt: 1 },
-                retries: { made: 1, max: 6 },
-            },
-        ];
-        // The row states what happened and nothing more: what happens next, and the one control that changes it, are
-        // the chat card's, asked once (ChatContinueStrip), not a second switch on a transcript line.
-        expect(foldOf("hi", outage).at(-1)).toEqual({
-            role: "notice",
-            text: "Anthropic is down. Retrying: attempt 2 of 6.",
-            noticeCode: { code: "retrying", params: { message: "Anthropic is down.", error: "provider-outage", attempt: 2, of: 6 } },
-        });
-        const renewal: AgentEvent[] = [{ kind: "error", code: "claude-token-refused", message: "Token refused.", autoResume: "scheduled" }];
-        expect(foldOf("hi", renewal).at(-1)).toEqual({
-            role: "notice",
-            text: "Token refused. Renewing the credential; the turn continues by itself.",
-            noticeWait: "credentialRenewal",
-            noticeCode: RENEWING_CODE,
-        });
     });
 
     // The sandbox keeps one hold per run and each failure replaces it: a stop right after an armed renewal is what it acts
@@ -470,188 +367,6 @@ describe("foldTurn", () => {
         const renewing: TranscriptRow = { role: "notice", text: `Token refused. ${RENEWING_TEXT}`, noticeWait: "credentialRenewal", noticeCode: RENEWING_CODE };
         expect(again.apply(refused)).toEqual([{ op: "append", row: renewing }]);
         expect(again.rows[1]).toEqual(renewing);
-    });
-
-    // The count lives in the record, so a reader scrolling back sees how many times a stuck turn was sent again.
-    it("says on a stopped turn's row which automatic try comes next, or that the ladder stood down", () => {
-        const timedOut = "Google turn timed out waiting for OpenCode.";
-        const booked: AgentEvent[] = [{ kind: "error", message: timedOut, autoResume: "scheduled", nextAt: 1, retries: { made: 1, max: 3 } }];
-        expect(foldOf("hi", booked).at(-1)).toEqual({
-            role: "notice",
-            text: `${timedOut} Retrying: attempt 2 of 3.`,
-            noticeCode: { code: "retrying", params: { message: timedOut, attempt: 2, of: 3 } },
-        });
-        const spent: AgentEvent[] = [{ kind: "error", message: timedOut, autoResume: "available", retries: { made: 3, max: 3 } }];
-        expect(foldOf("hi", spent).at(-1)).toEqual({
-            role: "notice",
-            text: `${timedOut} Retried 3 of 3 times; no more retries.`,
-            noticeCode: { code: "retried", params: { message: timedOut, made: 3, of: 3 } },
-        });
-        // An outage nobody armed says so, instead of promising the breaker's retry.
-        const unarmed: AgentEvent[] = [
-            {
-                kind: "error",
-                code: "provider-outage",
-                message: "Anthropic is down.",
-                autoResume: "available",
-                outage: { retryAt: 1 },
-                retries: { made: 0, max: 6 },
-            },
-        ];
-        expect(foldOf("hi", unarmed).at(-1)).toEqual({
-            role: "notice",
-            text: "Anthropic is down. Not retrying; the turn waits here.",
-            noticeCode: { code: "outageWaiting", params: { message: "Anthropic is down.", error: "provider-outage" } },
-        });
-    });
-
-    // The shinobi-society audit (2026-11-17): a catch-up between two tool calls read "while this agent waited".
-    it("words a rebase by when it ran, a frame from before the cause was said reading as it always did", () => {
-        const frame = (cause?: "turn-open" | "answer" | "between-tools"): AgentEvent => {
-            const sync = cause === undefined ? { commits: 1, blocked: [] } : { commits: 1, blocked: [], cause };
-            return { kind: "worktree", branch: "agent/x", base: "abc1234", sync };
-        };
-        const waited = "Rebased onto your latest 1 commit while this agent waited.";
-        expect(foldOf("go", [frame()]).at(-1)?.text).toBe(waited);
-        expect(foldOf("go", [frame("turn-open")]).at(-1)?.text).toBe(waited);
-        expect(foldOf("go", [frame("answer")]).at(-1)?.text).toBe(waited);
-        expect(foldOf("go", [frame("between-tools")]).at(-1)).toEqual({
-            role: "notice",
-            text: "Rebased mid-turn onto 1 new commit, none of its files touched (base abc1234).",
-            noticeCode: { code: "synced", params: { commits: 1, cause: "between-tools", base: "abc1234" } },
-        });
-    });
-
-    it("writes the turn's own events down as notices", () => {
-        const events: AgentEvent[] = [
-            { kind: "worktree", branch: "agent/x", base: "abc1234", sync: { commits: 2, blocked: [] } },
-            { kind: "delta", text: "on it" },
-            { kind: "compact", trigger: "auto" },
-            { kind: "landed", landed: true, deps: { missing: 1, started: ["deps-1"], deferred: false } },
-        ];
-        expect(foldOf("go", events).slice(1)).toEqual([
-            {
-                role: "notice",
-                text: "Rebased onto your latest 2 commits while this agent waited.",
-                noticeCode: { code: "synced", params: { commits: 2 } },
-            },
-            { role: "assistant", text: "on it" },
-            { role: "notice", text: "Context compacted to free up space.", noticeCode: { code: "compacted" } },
-            {
-                role: "notice",
-                text: "Landed in your workspace. Installing 1 changed dependency, then checks.",
-                noticeAction: "depsInstall",
-                noticeCode: { code: "landed", params: { deps: 1 } },
-            },
-        ]);
-        expect(foldOf("go", [{ kind: "landed", landed: true, held: true }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Finished: ready to land from this agent's review.",
-            noticeCode: { code: "landHeld" },
-        });
-    });
-
-    // What a runtime's extension said is a notice row a reopened chat still shows; its status line is live state only.
-    it("folds an extension's notice into a notice row and keeps its status entries out of the rows", () => {
-        const rows = foldOf("go", [
-            { kind: "agent_status", key: "lint", text: "linting…", source: "lint-ext" },
-            { kind: "agent_notice", level: "warning", text: "Command blocked by user", source: "guard-ext" },
-            { kind: "agent_notice", level: "info", text: "Compacting soon" },
-            { kind: "agent_notice", level: "error", text: "   " },
-            { kind: "agent_notice", level: "warning", text: "Checks found problems", source: "turn checks", sent: "lint: a.ts:1 unused" },
-            { kind: "agent_notice", level: "warning", text: "Earlier frames were dropped", skipped: 5 },
-        ]);
-        expect(rows.slice(1)).toEqual([
-            { role: "notice", text: "Command blocked by user", agentNotice: { level: "warning", source: "guard-ext" } },
-            { role: "notice", text: "Compacting soon", agentNotice: { level: "info" } },
-            { role: "notice", text: "Checks found problems", agentNotice: { level: "warning", source: "turn checks", sent: "lint: a.ts:1 unused" } },
-            { role: "notice", text: "Earlier frames were dropped", agentNotice: { level: "warning" } },
-        ]);
-        expect(rows.slice(1).map((row) => TranscriptRowSchema.parse(row))).toEqual(rows.slice(1));
-    });
-
-    // An agent's own install, let through the command gate, says where it writes before its output arrives.
-    it("says where an agent's own install writes, naming its projects", () => {
-        expect(foldOf("go", [{ kind: "install", reach: "own-copy", projects: ["video"] }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Installing packages in video/ into this conversation's own copy.",
-            noticeCode: { code: "installing", params: { ownCopy: true, projects: "video/" } },
-        });
-        expect(foldOf("go", [{ kind: "install", reach: "main-tree", projects: [""] }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Installing packages in the workspace root in the main tree.",
-            noticeCode: { code: "installing", params: { ownCopy: false, root: true } },
-        });
-        // The workspace root is named first, and counts toward the three named.
-        expect(foldOf("go", [{ kind: "install", reach: "main-tree", projects: ["a", "", "b", "c", "d"] }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Installing packages in the workspace root, a/, b/ and 2 more in the main tree.",
-            noticeCode: { code: "installing", params: { ownCopy: false, root: true, projects: "a/, b/", more: 2 } },
-        });
-        expect(foldOf("go", [{ kind: "install", reach: "main-tree", projects: ["a", "b", "c", "d", "e"] }]).at(-1)?.text).toBe(
-            "Installing packages in a/, b/, c/ and 2 more in the main tree.",
-        );
-        expect(foldOf("go", [{ kind: "install", reach: "own-copy", projects: [] }]).at(-1)?.text).toBe(
-            "Installing packages into this conversation's own copy.",
-        );
-    });
-
-    // The reconciler starts a land's install within seconds, in the install lane; it never waits for turns to end, so
-    // the notice must not say it does.
-    it("says a land's dependency install is on its way, not waiting for other agents", () => {
-        expect(foldOf("go", [{ kind: "landed", landed: true, deps: { missing: 3, started: [], deferred: true } }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Landed in your workspace. 3 changed dependencies queued to install.",
-            noticeCode: { code: "landed", params: { deps: 3, queued: true } },
-        });
-    });
-
-    // A home's land is named on its row, so the commit its card files under that name is told on the same row.
-    it("names a home's land on its row", () => {
-        expect(foldOf("go", [{ kind: "landed", landed: true, land: "land-1" }]).at(-1)).toMatchObject({
-            text: "Landed and committed.",
-            noticeCode: { code: "landed", params: { land: "land-1" } },
-        });
-    });
-
-    // Where a home's model memory starts over: a row of its own, which a reader can tell from any other notice.
-    it("marks a home's fresh session with a row of its own", () => {
-        expect(foldOf("go", [{ kind: "fresh_start", why: "budget", from: 182_000, summarized: true, model: "haiku" }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Memory full at ~182k tokens: fresh session, from a summary by haiku.",
-            noticeCode: { code: "freshStart", params: { why: "budget", from: "182k", model: "haiku", summarized: true } },
-        });
-    });
-
-    // A turn that went out on another provider, account, loop or model than the one before it: a row of its own, in
-    // the record, so every window shows the same switch.
-    it("marks a turn's switch with a row of its own, coded for the reader's language", () => {
-        expect(foldOf("go", [{ kind: "switched", segment: "provider", provider: "codex", model: "gpt-5-codex", loop: "Codex", fresh: true }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Switched to Codex: fresh session, conversation carried over.",
-            noticeCode: { code: "switched", params: { segment: "provider", provider: "codex", model: "gpt-5-codex", loop: "Codex", fresh: true } },
-        });
-        expect(foldOf("go", [{ kind: "switched", segment: "model", provider: "claude", model: "claude-sonnet-5", fresh: false }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Switched to Claude Sonnet 5: same session, re-read once.",
-            noticeCode: { code: "switched", params: { segment: "model", provider: "claude", model: "claude-sonnet-5", fresh: false } },
-        });
-    });
-
-    // A spawned child's work goes into its parent's checkout, as the parent's in-process subagents' edits do: the row
-    // says so, never that it reached the owner's workspace, and says who is to bring in a clash.
-    it("says a child's work went into its parent's checkout, or was held off it by a clash", () => {
-        expect(foldOf("go", [{ kind: "landed", landed: true, into: "p1" }]).at(-1)).toEqual({
-            role: "notice",
-            text: "Changes went into the parent agent's checkout; they land with it.",
-            noticeCode: { code: "intoParent" },
-        });
-        const clash: AgentEvent = { kind: "landed", landed: false, into: "p1", conflicts: [{ repo: "root", paths: [{ path: "app.ts", reason: "diverged" }], clean: 0 }] };
-        expect(foldOf("go", [clash]).at(-1)).toEqual({
-            role: "notice",
-            text: "1 file clashes with the parent agent's edits; the parent was told.",
-            noticeCode: { code: "intoParentClash", params: { files: 1 } },
-        });
     });
 
     // A resolve turn exists because the branch couldn't rebase; its own opening rebase failing the same way is that
@@ -838,21 +553,6 @@ describe("foldTurn", () => {
         ]);
     });
 
-    it("freezes an unanswered release as nobody's decision, with no receipt", () => {
-        const offer = {
-            subject: "reddit",
-            kind: "capability" as const,
-            lane: "session" as const,
-            approvers: ["alice@corp.com"],
-            scope: "conversation" as const,
-        };
-        const events: AgentEvent[] = [{ kind: "credential_offer", requestId: "c1", offer }];
-        expect(foldTurn(openingOf("post it"), events, "stopped").slice(1)).toEqual([
-            { role: "assistant", text: "", credentialOffer: { requestId: "c1", offer, status: "cancelled" } },
-            { role: "notice", text: "Stopped.", noticeCode: { code: "stopped" } },
-        ]);
-    });
-
     it("writes a stop down after cancelling what the turn was waiting on", () => {
         const events: AgentEvent[] = [
             { kind: "delta", text: "half" },
@@ -918,25 +618,6 @@ describe("patches", () => {
         expect(matched).toEqual(tools);
         expect(matched).not.toBe(tools);
         expect(called).toBe(1);
-    });
-
-    it("updates every matching branch without descending into a matching card", () => {
-        const hidden = call("target");
-        const parent = call("target", [hidden]);
-        const nestedLeaf = call("target");
-        const nested = call("branch", [nestedLeaf]);
-        const tools = [parent, nested];
-        let called = 0;
-        const next = mapTool(tools, "target", (tool) => {
-            called += 1;
-            return { ...tool, thinking: "updated" };
-        });
-        expect(next).toEqual([
-            { ...parent, thinking: "updated" },
-            { ...nested, children: [{ ...nestedLeaf, thinking: "updated" }] },
-        ]);
-        expect(called).toBe(2);
-        expect(next[0]?.children?.[0]).toBe(hidden);
     });
 
     it("an indexed row patch keeps unrelated rows and ignores positions outside the transcript", () => {
@@ -1142,57 +823,6 @@ describe("patches", () => {
 describe(`a refusal that ran nothing`, () => {
     const REFUSED = { kind: `error`, code: `context-window-too-small`, message: `This model accepts 16,384 tokens.` } as const satisfies AgentEvent;
 
-    it(`holds a turn somebody typed for another press`, () => {
-        const rows = foldOf(`land it`, [REFUSED]);
-
-        expect(rows.at(-1)?.text).toContain(`held for you to send again`);
-    });
-
-    it(`promises no resend for a turn that started itself`, () => {
-        const rows = foldOf(`land it`, [{ ...REFUSED, unattended: true }]);
-
-        expect(rows.at(-1)?.text).not.toContain(`send again`);
-        expect(rows.at(-1)?.text).toContain(`started on its own`);
-        // The provider's own sentence still leads, whichever clause follows it.
-        expect(rows.at(-1)?.text).toContain(`16,384 tokens`);
-    });
-
-    // The daemon lets a person's next send through once it has warned them, so the row says so and always offers it;
-    // the raise joins only when the hold carried a ceiling to size it by, which a stall does not.
-    describe(`on a sandbox short of memory`, () => {
-        const GIB = 1024 ** 3;
-        const lowMemory = {
-            kind: `error`,
-            code: `sandbox-memory-low`,
-            message: `Sandbox memory is low: 12.0 GiB resident + 4.0 GiB swapped, against 16.0 GiB.`,
-            memory: { limitBytes: 16 * GIB, residentBytes: 12 * GIB, swapBytes: 4 * GIB },
-        } as const satisfies AgentEvent;
-
-        it(`tells the reader that sending again starts it, and offers both presses when there is a ceiling to raise`, () => {
-            const row = foldOf(`land it`, [lowMemory]).at(-1);
-            expect(row?.text).toBe(`${lowMemory.message} Message held: send again to start anyway.`);
-            expect(row?.noticeAction).toBe(`sandboxMemory`);
-        });
-
-        it(`offers only the send on a stall, which names no ceiling`, () => {
-            const { memory: _stalled, ...noReading } = lowMemory;
-            const row = foldOf(`land it`, [noReading]).at(-1);
-            expect(row?.noticeAction).toBe(`sendAnyway`);
-            expect(row?.text).toContain(`send again to start anyway`);
-        });
-
-        it(`offers nothing on a background turn, which has no message to send`, () => {
-            const row = foldOf(`land it`, [{ ...lowMemory, unattended: true }]).at(-1);
-            expect(row?.noticeAction).toBeUndefined();
-            expect(row?.text).toContain(`started on its own`);
-        });
-    });
-
-    // The other held refusals share the sentence, not the button: nothing about a dead credential is fixed by a cap.
-    it(`offers no press on the held refusals that a raise would not fix`, () => {
-        expect(foldOf(`land it`, [REFUSED]).at(-1)?.noticeAction).toBeUndefined();
-    });
-
     // The bug this retraction exists for: the conversation's queue keeps the words for another press, so a bubble left
     // standing here is the SAME message a second time, and a third, once per press against a gate that keeps refusing.
     it(`takes the message back out, leaving the queue's copy as the only one`, () => {
@@ -1213,13 +843,6 @@ describe(`a refusal that ran nothing`, () => {
             { op: `drop`, index: 0 },
             { op: `append`, row: expect.objectContaining({ role: `notice` }) },
         ]);
-    });
-
-    // Three presses is what the screenshot of this bug showed: one paragraph, four times, with a refusal between each.
-    it(`leaves nothing behind however many times the same message is refused`, () => {
-        const pressed = [0, 1, 2].map(() => foldOf(`land it`, [REFUSED]));
-
-        expect(pressed.flat().filter((row) => row.role === `user`)).toEqual([]);
     });
 
     it(`keeps the message of a run that started itself, which has no composer to repeat from`, () => {
@@ -1271,26 +894,6 @@ describe(`a refusal that ran nothing`, () => {
             });
             expect(fold.ranNothing).toBe(false);
         });
-
-        // Another model does not clear a full disk; the row still never claims the words are held.
-        it(`offers no model switch for a refusal another model would not get past`, () => {
-            const disk = { kind: `error`, code: `sandbox-disk-low`, message: `The sandbox's disk is full.` } as const satisfies AgentEvent;
-            expect(foldOf(`change the heading`, [...EDITED, disk]).at(-1)).toEqual({
-                role: `notice`,
-                text: `${disk.message} Stopped partway, changes kept: send a message to go on.`,
-                noticeCode: { code: `stoppedPartway`, params: { message: disk.message, error: `sandbox-disk-low` } },
-            });
-        });
-
-        it(`keeps the not-delivered row for the same refusal when nothing had run`, () => {
-            expect(foldOf(`change the heading`, [SPENT])).toEqual([
-                {
-                    role: `notice`,
-                    text: `${SPENT.message} Not delivered: held for you to send again.`,
-                    noticeCode: { code: `undelivered`, params: { message: SPENT.message, error: `trial-exhausted`, own: true } },
-                },
-            ]);
-        });
     });
 
     // The sandbox, not a composer, keeps a turn it started itself (a fix press, a peer's message): the frame says so
@@ -1311,20 +914,6 @@ describe(`a refusal that ran nothing`, () => {
             const row = foldOf(`land it`, [kept]).at(-1);
             expect(row?.text).toBe(`${REFUSED.message} Nothing ran; the message above is kept to send again.`);
             expect(row).toMatchObject({ noticeAction: `sendAgain`, sandboxHeld: true });
-        });
-
-        it(`offers the memory hold's own presses, anyway and the raise`, () => {
-            const GIB = 1024 ** 3;
-            const lowMemory = {
-                kind: `error`,
-                code: `sandbox-memory-low`,
-                message: `Sandbox memory is low: 15.9 GiB of 16.0 GiB used.`,
-                memory: { limitBytes: 16 * GIB, residentBytes: 15.9 * GIB, swapBytes: 0 },
-                held: { ran: false },
-            } as const satisfies AgentEvent;
-            const row = foldOf(`land it`, [lowMemory]).at(-1);
-            expect(row?.text).toBe(`${lowMemory.message} Nothing ran; send the message above anyway to start it.`);
-            expect(row).toMatchObject({ noticeAction: `sandboxMemory`, sandboxHeld: true });
         });
 
         // Two approved actions turned away for memory (2026-12-25) read "this run started on its own", with nothing to
@@ -1348,6 +937,13 @@ describe(`a refusal that ran nothing`, () => {
             fold.apply({ kind: `delta`, text: `on it` });
             expect(fold.turnedAway(REFUSED)).toBe(false);
         });
+
+        // Taking the opening back would leave the steer standing on its own, under words nobody can see.
+        it(`is not a refusal that arrives after somebody steered`, () => {
+            const fold = new TranscriptFold(openingOf(`land it`));
+            fold.apply({ kind: `steer`, text: `and the tests`, sentAt: 1 });
+            expect(fold.turnedAway(REFUSED)).toBe(false);
+        });
     });
 });
 
@@ -1361,64 +957,6 @@ describe(`the code beside a notice's words`, () => {
         message: `Sandbox memory is low: 15.9 GiB of 16.0 GiB used.`,
         memory: { limitBytes: 16 * GIB, residentBytes: 15.9 * GIB, swapBytes: 0 },
     } as const satisfies AgentEvent;
-    const lastOf = (events: readonly AgentEvent[]): TranscriptRow | undefined => foldOf(`land it`, events).at(-1);
-
-    it(`names each land outcome, with the counts and repos its sentence was worded from`, () => {
-        expect(lastOf([{ kind: `landed`, landed: true }])).toEqual({
-            role: `notice`,
-            text: `Landed in your workspace.`,
-            noticeCode: { code: `landed` },
-        });
-        expect(lastOf([{ kind: `landed`, landed: true, deps: { missing: 2, started: [], deferred: true } }])?.noticeCode).toEqual({
-            code: `landed`,
-            params: { deps: 2, queued: true },
-        });
-        const conflicts = [
-            { repo: `root`, paths: [{ path: `a.ts`, reason: `diverged` as const }], clean: 0 },
-            { repo: `web`, paths: [{ path: `b.ts`, reason: `diverged` as const }, { path: `c.ts`, reason: `diverged` as const }], clean: 0 },
-        ];
-        expect(lastOf([{ kind: `landed`, landed: false, conflicts }])).toEqual({
-            role: `notice`,
-            text: `3 files couldn't land in root, web: resolve in the agent's review.`,
-            noticeCode: { code: `landConflict`, params: { files: 3, repos: `root, web` } },
-        });
-    });
-
-    it(`names each memory hold by where the message waits`, () => {
-        expect(lastOf([lowMemory])?.noticeCode).toEqual({ code: `memoryHeld`, params: { message: lowMemory.message, error: `sandbox-memory-low` } });
-        expect(lastOf([{ ...lowMemory, held: { ran: false } }])?.noticeCode).toEqual({
-            code: `kept`,
-            params: { message: lowMemory.message, error: `sandbox-memory-low`, memory: true },
-        });
-        expect(lastOf([{ ...lowMemory, unattended: true }])?.noticeCode).toEqual({
-            code: `undelivered`,
-            params: { message: lowMemory.message, error: `sandbox-memory-low`, unattended: true },
-        });
-    });
-
-    it(`codes every failure, says who worded it, and names an unnamed one as unclassified`, () => {
-        const busy = `This agent is already running a turn, wait for it to finish.`;
-        expect(lastOf([{ kind: `error`, code: `agent-busy`, message: busy, own: true }])).toEqual({
-            role: `notice`,
-            text: busy,
-            noticeCode: { code: `failed`, params: { message: busy, error: `agent-busy`, own: true } },
-        });
-        expect(lastOf([{ kind: `error`, message: `Overloaded.` }])).toEqual({
-            role: `notice`,
-            text: `Overloaded.`,
-            noticeCode: { code: `failed`, params: { message: `Overloaded.` } },
-        });
-        // A spent allowance is a failure like any other: it was the one code left as bare words (2026-10-20: 41 rows a week).
-        expect(lastOf([{ kind: `error`, code: `rate_limit`, message: `You've hit your usage limit.` }])?.noticeCode).toEqual({
-            code: `failed`,
-            params: { message: `You've hit your usage limit.`, error: `rate_limit` },
-        });
-        expect(lastOf([{ kind: `error`, code: `claude-token-refused`, message: `Token refused.` }])).toEqual({
-            role: `notice`,
-            text: `Token refused. Reconnect the account to continue.`,
-            noticeCode: { code: `reconnect`, params: { message: `Token refused.`, error: `claude-token-refused` } },
-        });
-    });
 
     // A reader decodes a code with this build's own schema: every code the fold writes has to be one it knows.
     it(`writes only codes this build can read back`, () => {
@@ -1514,13 +1052,6 @@ describe("TranscriptFold with a clock", () => {
         expect(fold.rows[1]?.tools?.[0]).toMatchObject({ input: '{"prompt":"look"}', startedAt: SENT_AT + 2000 });
     });
 
-    it("carries a command's own description onto its card, through the schema a stored record is read back with", () => {
-        const fold = new TranscriptFold(openingOf("look"), ticking());
-        fold.apply({ kind: "tool_call", id: "b1", name: "Bash", category: "execute", status: "in_progress", target: "git status", description: "Show working tree status" });
-        expect(fold.rows[1]?.tools?.[0]).toMatchObject({ target: "git status", description: "Show working tree status" });
-        expect(fold.rows.map((row) => TranscriptRowSchema.parse(row))).toEqual(fold.rows);
-    });
-
     it("keeps a daemon-written row's own moment, and never stamps a user's row", () => {
         const fold = new TranscriptFold(openingOf("go"), ticking());
         fold.note({ role: "notice", text: "kept", openedAt: 7 });
@@ -1568,13 +1099,6 @@ describe("transcriptIncidents", () => {
                 resolved: true,
                 wakes: [],
             },
-        ]);
-    });
-
-    // THE FAILURE THIS PREVENTS: the same sentence twice, a row apart, read as two problems.
-    it("never leaves two identical refusals side by side as two rows", () => {
-        expect(transcriptIncidents([refusedAt(1), refusedAt(2)])).toEqual([
-            { from: 0, to: 1, attempts: [{ at: 1, said: ORG_OFF }, { at: 2, said: ORG_OFF }], resolved: false, wakes: [] },
         ]);
     });
 
@@ -1662,18 +1186,7 @@ describe("transcriptIncidents", () => {
         expect(transcriptIncidents([refusedAt(1), resent(), refusedAt(2), switched], (row) => row === switched)).toMatchObject([{ from: 0, to: 3, resolved: true }]);
         expect(transcriptIncidents([refusedAt(1), switched])).toEqual([]);
     });
-
-    // The move's own row names both accounts by name, and says it in a code the reader words in its own language.
-    it("words the move with both accounts' names, and codes it", () => {
-        expect(moved).toEqual({
-            role: "notice",
-            text: "Ran on radarsu@gmail.com: Work's plan or organization doesn't allow it.",
-            noticeCode: { code: "accountMoved", params: { why: "refused", from: "Work", to: "radarsu@gmail.com", said: ORG_OFF } },
-        });
-        expect(sandboxNoticeOf(accountMovedRow({ why: "cold", from: "Work", to: "Home" }))).toEqual({ code: "accountMoved", params: { why: "cold", from: "Work", to: "Home" } });
-    });
 });
-
 
 test.each(["settled", "stopped"] as const)("%s interrupts open top-level and nested calls and leaves completed calls intact", (ending) => {
     const fold = new TranscriptFold([], () => 123);

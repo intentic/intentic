@@ -77,7 +77,14 @@ export const fromHex = (text: string): Uint8Array | undefined => {
 };
 
 // Standard base64 with padding, the encoding a tlog checkpoint writes its root in.
-export const toBase64 = (bytes: Uint8Array): string => btoa(String.fromCodePoint(...bytes));
+// One byte at a time: spread into one call, a long body is more arguments than some engines take.
+export const toBase64 = (bytes: Uint8Array): string => {
+    let binary = "";
+    for (const byte of bytes) {
+        binary += String.fromCodePoint(byte);
+    }
+    return btoa(binary);
+};
 // Only the one canonical spelling of the bytes, or undefined.
 export const fromBase64 = (text: string): Uint8Array | undefined => {
     if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(text) || text.length % 4 !== 0) {

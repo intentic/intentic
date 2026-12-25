@@ -1,6 +1,6 @@
 import { canonicalJson, fromBase64, fromBase64Url, toBase64, toBase64Url } from "./bytes.js";
 import { formatRef, parseRef, readRef } from "./log-refs.js";
-import { blobUri, formatReference, parseReference, referenceField, referenceOf } from "./refs.js";
+import { blobUri, formatReference, parseReference, referenceField } from "./refs.js";
 
 const AUTHOR = `ia${"a".repeat(52)}`;
 const ID = "ab".repeat(32);
@@ -48,10 +48,6 @@ describe("references", () => {
         expect(parseReference("ni:///sha-256;short")).toBeUndefined();
     });
 
-    it("takes a reference out of a record field", () => {
-        expect(referenceOf({ "@id": `inp://${AUTHOR}` })).toEqual({ kind: "author", author: AUTHOR });
-        expect(referenceOf(undefined)).toBeUndefined();
-    });
 });
 
 describe("the strict log's references", () => {
@@ -79,6 +75,8 @@ describe("bytes", () => {
     it("reads only the canonical base64 and base64url of a value", () => {
         const bytes = Uint8Array.from({ length: 32 }, (_, at) => at * 7);
         expect(fromBase64(toBase64(bytes))).toEqual(bytes);
+        const long = new Uint8Array(200_000).fill(255);
+        expect(fromBase64(toBase64(long))).toEqual(long);
         expect(fromBase64("AB==")).toBeUndefined();
         expect(fromBase64("not base64")).toBeUndefined();
         expect(fromBase64Url(toBase64Url(bytes))).toEqual(bytes);

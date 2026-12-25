@@ -110,26 +110,16 @@ const dirOf = (path: string): string => {
     return slash === -1 ? "" : path.slice(0, slash);
 };
 
+const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
 const isAncestor = (ancestor: string, dir: string): boolean => ancestor === "" || dir.startsWith(`${ancestor}/`);
 
 // Every project in a flat list of paths; the shallowest manifest per branch wins, so a monorepo installs once from its
 // root. `packageManagerFields` maps a dir to its parsed value; unknown dirs fall back to lockfiles.
 export const detectProjects = (paths: readonly string[], packageManagerFields?: ReadonlyMap<string, string>): readonly ProjectSetup[] => {
-    const byDir = new Map<string, string[]>();
-    for (const path of paths) {
-        const dir = dirOf(path);
-        const name = path.slice(dir === "" ? 0 : dir.length + 1);
-        const names = byDir.get(dir);
-        if (names === undefined) {
-            byDir.set(dir, [name]);
-        } else {
-            names.push(name);
-        }
-    }
     // Shallowest first, then lexical, so the result is stable despite the drop's non-deterministic walk order.
-    const candidates = Array.from(byDir.entries())
-        .filter(([, names]) => names.some(isManifest))
-        .map(([dir, names]) => ({ dir, names, depth: dir === "" ? 0 : dir.split("/").length }))
+    const candidates = Array.from(Map.groupBy(paths, dirOf), ([dir, within]) => ({ dir, names: within.map(nameOf), depth: dir === "" ? 0 : dir.split("/").length }))
+        .filter(({ names }) => names.some(isManifest))
         .toSorted((left, right) => left.depth - right.depth || left.dir.localeCompare(right.dir));
     const projects: ProjectSetup[] = [];
     for (const { dir, names } of candidates) {

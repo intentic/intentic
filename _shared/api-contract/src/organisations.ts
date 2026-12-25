@@ -20,7 +20,6 @@ export const OrgSummarySchema = z.object({
     role: OrgRoleSchema,
     sandboxCount: z.number().int(),
 });
-export type OrgSummary = z.infer<typeof OrgSummarySchema>;
 
 export const OrgMemberSchema = z.object({
     email: z.string(),

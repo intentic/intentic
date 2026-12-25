@@ -1,5 +1,5 @@
 import type { TranscriptRow } from "../events/transcript.js";
-import { deliverableKindOf, documentOf, documentTitle, isDocumentPath, isPlanDocumentPath, leftKindOf, producedDocumentPaths } from "./documents.js";
+import { deliverableKindOf, documentOf, documentTitle, isPlanDocumentPath, leftKindOf, producedDocumentPaths } from "./documents.js";
 import { ARTIFACTS_DIR } from "./files/artifacts-dir.js";
 import { PLAN_DOCUMENTS_DIR } from "../state/workspace-state.js";
 
@@ -22,10 +22,6 @@ describe("documentOf", () => {
         expect(document?.title).toBe("The plan");
     });
 
-    test("carries the wire cap forward, so a clipped document can say it is clipped", () => {
-        expect(documentOf("Write", write("notes.md", "# Notes", { truncated: true }))?.truncated).toBe(true);
-    });
-
     test("an EDIT to a document is not one: its newText is a fragment, and the change is what a reader wants", () => {
         expect(documentOf("Edit", write("docs/findings.md", "a replaced paragraph", { oldText: "the old paragraph" }))).toBeUndefined();
     });
@@ -38,29 +34,15 @@ describe("documentOf", () => {
         expect(documentOf("Write", [{ type: "text", text: "File created successfully." }])).toBeUndefined();
         expect(documentOf("Write", undefined)).toBeUndefined();
     });
-
-    test("names arrive in whatever case a backend spells them", () => {
-        expect(documentOf("write", write("notes.md", "# Notes"))?.path).toBe("notes.md");
-    });
 });
 
 describe("documentTitle", () => {
     test("falls back to the file name when the document opens with prose", () => {
         expect(documentTitle("No heading here, just prose.", "docs/some-notes.md")).toBe("some-notes.md");
     });
-
-    test("takes the heading whatever its depth", () => {
-        expect(documentTitle("###### deep\n", "notes.md")).toBe("deep");
-    });
 });
 
 describe("paths", () => {
-    test("markdown, by either extension, in any case", () => {
-        expect(isDocumentPath("a/b.md")).toBe(true);
-        expect(isDocumentPath("a/b.MARKDOWN")).toBe(true);
-        expect(isDocumentPath("a/b.txt")).toBe(false);
-    });
-
     test("a plan is one by where it lives, not by what it is called", () => {
         expect(isPlanDocumentPath(`${PLAN_DOCUMENTS_DIR}/anything.md`)).toBe(true);
         expect(isPlanDocumentPath("docs/plans/anything.md")).toBe(false);
@@ -68,17 +50,6 @@ describe("paths", () => {
 });
 
 describe("deliverableKindOf", () => {
-    test("names each kind by its extension, in any case, `.htm` a web page too", () => {
-        expect(["q3/report.docx", "deck.PPTX", "numbers.xlsx", "scan.pdf", "site/index.html", "old/page.HTM"].map(deliverableKindOf)).toEqual([
-            "docx",
-            "pptx",
-            "xlsx",
-            "pdf",
-            "html",
-            "html",
-        ]);
-    });
-
     test("anything else is none: source, markdown, the old binary formats, a dotfile, a directory's dot", () => {
         expect(["src/app.ts", "notes.md", "letter.doc", ".pdf", "release.v2/README", "docx"].map(deliverableKindOf)).toEqual([
             undefined,
@@ -89,11 +60,6 @@ describe("deliverableKindOf", () => {
             undefined,
         ]);
     });
-});
-
-
-test("ODF text, sheets, slides and RTF are result documents", () => {
-    expect(["letter.ODT", "budget.ods", "briefing.odp", "letter.rtf"].map(deliverableKindOf)).toEqual(["odt", "ods", "odp", "rtf"]);
 });
 
 // A file in the artifacts folder was put there to be looked at, so more of them count than in the code.

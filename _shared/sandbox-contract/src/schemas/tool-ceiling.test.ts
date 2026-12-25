@@ -1,5 +1,5 @@
 import { RolePowersSchema } from "./roles.js";
-import { capPowers, ceilingLimits, ceilingWithholds, ceilingWords, intersectCeilings } from "./tool-ceiling.js";
+import { capPowers, ceilingLimits, ceilingWithholds, intersectCeilings } from "./tool-ceiling.js";
 
 // A ceiling is an upper bound per shelf: an answer left out limits nothing, and two held together keep the lower of each.
 
@@ -64,13 +64,5 @@ describe(`ceilingLimits and ceilingWithholds`, () => {
         expect(ceilingWithholds({ shell: false }, `shell`)).toBe(true);
         expect(ceilingWithholds({ shell: false }, `web`)).toBe(false);
         expect(ceilingWithholds(undefined, `shell`)).toBe(false);
-    });
-});
-
-describe(`ceilingWords`, () => {
-    it(`names each limit in the order the shelves are listed`, () => {
-        expect(ceilingWords({ files: `read`, shell: false, sandbox: false })).toEqual([`read-only files`, `no commands`, `no sandbox settings`]);
-        expect(ceilingWords({ files: `none` })).toEqual([`no files`]);
-        expect(ceilingWords(undefined)).toEqual([]);
     });
 });

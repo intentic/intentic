@@ -1,9 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { verifyExtensionPayload, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import { waitFor } from "@intentic/testing/bun";
-import { connectExtensionProcess } from "../runtime.js";
 import type { AutomationFire } from "../server.js";
 import type { ConnectedDevices, RunSettled, SandboxActivity } from "../server-reach.js";
 import { FAKE_SANDBOX_IDENTITY, type FakeExtension, type FakeManifest, fakeExtensionApi } from "../testing.js";
@@ -27,39 +23,29 @@ const bare = declaring({});
 
 describe("api.events", () => {
     test("its own conversations' runs and the sandbox's activity arrive as the daemon frames them", async () => {
-        const extension = await fake({ manifest: declaring({ events: ["run", "activity"] }) });
+        const extension = await fake({ manifest: declaring({ events: ["run", "activity", "devices"] }) });
         const runs: RunSettled[] = [];
         const activity: SandboxActivity[] = [];
+        const devices: ConnectedDevices[] = [];
         extension.api.events.onRunSettled((run) => runs.push(run));
         extension.api.events.onActivity((now) => activity.push(now));
+        extension.api.events.onDevices((now) => devices.push(now));
         extension.emit({ kind: "activity", live: true });
         extension.emit({ kind: "run", conversationId: "fix-main-1", run: "r1", outcome: "failed", error: "spent", closing: "I could not finish." });
+        extension.emit({ kind: "devices", connected: ["jurek", "rog"] });
         extension.emit({ kind: "activity", live: false });
         await waitFor(() => expect(activity).toHaveLength(2));
+        expect(devices).toEqual([{ connected: ["jurek", "rog"] }]);
         expect(activity).toEqual([{ live: true }, { live: false }]);
         expect(runs).toEqual([{ conversationId: "fix-main-1", run: "r1", outcome: "failed", error: "spent", closing: "I could not finish." }]);
         // The stream asked for the kinds the manifest declares, and the daemon admitted it.
         expect(extension.calls).toEqual([{ line: "GET /extension/events", admitted: true }]);
     });
 
-    // (2026-12-09) The owner's computers connected, the whole set each frame.
-    test("the computers connected arrive as the daemon frames them, and only once declared", async () => {
-        const extension = await fake({ manifest: declaring({ events: ["devices"] }) });
-        const heard: ConnectedDevices[] = [];
-        extension.api.events.onDevices((devices) => heard.push(devices));
-        extension.emit({ kind: "devices", connected: ["rog"] });
-        extension.emit({ kind: "devices", connected: ["jurek", "rog"] });
-        await waitFor(() => expect(heard).toEqual([{ connected: ["rog"] }, { connected: ["jurek", "rog"] }]));
-        const undeclared = await fake({ manifest: declaring({ events: ["run"] }) });
-        expect(() => undeclared.api.events.onDevices(() => undefined)).toThrow(
-            `extension "acme.maintenance" listened for the owner's connected computers (\`devices\`) without declaring it: declare it in permissions.events in its manifest`,
-        );
-    });
-
     test("a listener of a kind the manifest does not declare is refused before anything is sent", async () => {
         const extension = await fake({ manifest: declaring({ events: ["run"] }) });
-        expect(() => extension.api.events.onActivity(() => undefined)).toThrow(
-            `extension "acme.maintenance" listened for the sandbox's activity (\`activity\`) without declaring it: declare it in permissions.events in its manifest`,
+        expect(() => extension.api.events.onDevices(() => undefined)).toThrow(
+            `extension "acme.maintenance" listened for the owner's connected computers (\`devices\`) without declaring it: declare it in permissions.events in its manifest`,
         );
         expect(extension.calls).toEqual([]);
     });
@@ -82,9 +68,10 @@ describe("api.work.hold", () => {
         await waitFor(() => expect(extension.holds).toEqual([]));
     });
 
-    test("holding without declaring `work` throws, naming the field", async () => {
+    test("holding or promising without declaring `work` throws, naming the field", async () => {
         const extension = await fake({ manifest: bare });
         expect(() => extension.api.work.hold("anything")).toThrow(/declare it in permissions\.work in its manifest/);
+        expect(() => extension.api.work.at(1, "anything", () => undefined)).toThrow(/declare it in permissions\.work in its manifest/);
         expect(extension.holds).toEqual([]);
     });
 });
@@ -99,12 +86,11 @@ describe("api.work.at", () => {
             ran += 1;
             await running.promise;
         });
-        await waitFor(() => expect(extension.promises).toEqual([{ label: "a re-run", at }]));
-        expect(extension.holds).toEqual([]);
-        expect(ran).toBe(0);
         await waitFor(() => expect(ran).toBe(1));
-        expect(Date.now()).toBeGreaterThanOrEqual(at);
-        expect(extension.promises).toHaveLength(1);
+        // setTimeout may fire a millisecond early by the wall clock.
+        expect(Date.now()).toBeGreaterThanOrEqual(at - 1);
+        expect(extension.promises).toEqual([{ label: "a re-run", at }]);
+        expect(extension.holds).toEqual([]);
         running.resolve();
         await waitFor(() => expect(extension.promises).toEqual([]));
         expect(ran).toBe(1);
@@ -119,21 +105,15 @@ describe("api.work.at", () => {
 
     test("dropped before its moment it never runs, however far off that is", async () => {
         const extension = await fake({ manifest: declaring({ work: true }) });
-        let ran = 0;
-        const soon = extension.api.work.at(Date.now() + 300, "soon", () => void (ran += 1));
+        const ran: string[] = [];
+        const at = Date.now() + 40;
+        extension.api.work.at(at, "dropped", () => void ran.push("dropped")).dispose();
         // Past setTimeout's longest wait, where a delay handed over as it is would fire at once.
-        const farOff = extension.api.work.at(Date.now() + 40 * 24 * 60 * 60_000, "in forty days", () => void (ran += 1));
-        await waitFor(() => expect(extension.promises.map(({ label }) => label)).toEqual(["soon", "in forty days"]));
-        soon.dispose();
-        await Bun.sleep(350);
-        expect(ran).toBe(0);
+        const farOff = extension.api.work.at(at + 40 * 24 * 60 * 60_000, "in forty days", () => void ran.push("in forty days"));
+        extension.api.work.at(at + 1, "after both", () => void ran.push("after both"));
+        await waitFor(() => expect(ran).toEqual(["after both"]));
         farOff.dispose();
         await waitFor(() => expect(extension.promises).toEqual([]));
-    });
-
-    test("promising without declaring `work` throws, naming the field", async () => {
-        const extension = await fake({ manifest: bare });
-        expect(() => extension.api.work.at(1, "anything", () => undefined)).toThrow(/declare it in permissions\.work in its manifest/);
     });
 });
 
@@ -184,36 +164,6 @@ describe("api.automations.onFire", () => {
             `extension "acme.maintenance" registered the fire handler "nightly" without declaring it: declare it in permissions.fires in its manifest`,
         );
     });
-});
-
-test("a process reads its declared reach from the environment the daemon started it with", async () => {
-    const root = await mkdtemp(join(tmpdir(), "process-declared-"));
-    const env = {
-        INTENTIC_EXTENSION_ID: "acme.maintenance",
-        INTENTIC_DAEMON: "http://127.0.0.1:1",
-        INTENTIC_EXTENSION_TOKEN: "t",
-        INTENTIC_WORKSPACE: root,
-        INTENTIC_EXTENSION_STATE: root,
-        INTENTIC_EXTENSION_CACHE: root,
-    };
-    try {
-        const undeclared = connectExtensionProcess(env);
-        expect(() => undeclared.api.work.hold("probes")).toThrow(/permissions\.work/);
-        undeclared.close();
-        const declared = connectExtensionProcess({
-            ...env,
-            INTENTIC_EXTENSION_DECLARED: JSON.stringify({ events: ["activity"], work: true, exec: ["toolchain"], fires: [] }),
-        });
-        const held = declared.api.work.hold("probes");
-        held.dispose();
-        expect(() => declared.api.events.onActivity(() => undefined).dispose()).not.toThrow();
-        declared.close();
-        expect(() => connectExtensionProcess({ ...env, INTENTIC_EXTENSION_DECLARED: JSON.stringify({ events: ["ci"] }) })).toThrow(
-            "INTENTIC_EXTENSION_DECLARED is not the JSON of a declared reach",
-        );
-    } finally {
-        await rm(root, { recursive: true, force: true });
-    }
 });
 
 const RECORD = { "@type": "Event", name: "Launch", startDate: "2026-12-01" };

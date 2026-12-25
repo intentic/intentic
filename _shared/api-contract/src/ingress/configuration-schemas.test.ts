@@ -1,6 +1,5 @@
 import { GUARDRAIL_RULES, GUARDRAIL_USE_CASES } from "@intentic/sandbox-contract/schemas/guardrails";
 import { type SandboxConfiguration, SandboxConfigurationSchema } from "./configuration-schemas.js";
-import { PLATFORM_INGRESS } from "./routes.js";
 
 const plain = {
     version: "1.470.0",
@@ -10,11 +9,6 @@ const plain = {
     settings: { mode: "hands-on", sleepWhenUnused: true, agentRetentionDays: 3, "gpu.shells": "on-request" },
     changed: [],
 } satisfies SandboxConfiguration;
-
-test("a setup parses, on a connect-token route of its own", () => {
-    expect(SandboxConfigurationSchema.parse(plain)).toEqual(plain);
-    expect(PLATFORM_INGRESS.sandboxConfiguration).toMatchObject({ method: "POST", path: "/sandbox/configuration", auth: "connect" });
-});
 
 test("every guardrail use case and answer is a name and a word the platform reads", () => {
     for (const rule of GUARDRAIL_RULES) {

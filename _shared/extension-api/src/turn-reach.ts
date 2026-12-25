@@ -1,5 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import { parseJsonWith } from "@intentic/base/json";
+import { webJsonLines } from "@intentic/base/web-stream";
 import type { ExtensionTurnPower } from "@intentic/extension-manifest/permissions";
 import {
     type ExtensionBrowserCall,
@@ -17,6 +18,7 @@ import {
     ExtensionTurnRefusalSchema,
     NO_TOOL_GRANTS,
 } from "@intentic/sandbox-contract/extension-protocol";
+import { type DaemonRequest, postJson } from "./daemon-door.js";
 import type { ExtensionServerApi, JobEnd, JobSpec, RunningJob, StartedJob, ToolContent, ToolResult, TurnStanding } from "./server.js";
 
 // (2026-11-26) What an extension's agent tools do with the grants of the turn calling them (`api.browser`,
@@ -24,7 +26,6 @@ import type { ExtensionServerApi, JobEnd, JobSpec, RunningJob, StartedJob, ToolC
 // manifest does not declare it in `permissions.turn`, or when the call carries no ticket, and refused by the daemon for
 // anything the turn does not hold. The backend host only: a process serves no tool through it, so it holds no ticket.
 
-type DaemonRequest = ExtensionServerApi["daemon"]["request"];
 type TurnReach = Pick<ExtensionServerApi, "browser" | "ownerBrowser" | "jobs">;
 
 const NO_TICKET =
@@ -59,13 +60,7 @@ export const createTurnReach = (id: string, request: DaemonRequest, declared: re
         }
         return standing.ticket;
     };
-    const post = (path: string, body: TurnBody, signal: AbortSignal | undefined): Promise<Response> => {
-        const init: RequestInit = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-        if (signal !== undefined) {
-            init.signal = signal;
-        }
-        return request(path, init);
-    };
+    const post = (path: string, body: TurnBody, signal?: AbortSignal): Promise<Response> => postJson(request, path, body, signal);
     // One turn call to its answer: the tool's result, or a rejection with the daemon's words.
     const callTurn = async (path: string, body: TurnBody, signal: AbortSignal | undefined): Promise<ToolResult> => {
         const answer = await post(path, body, signal);
@@ -97,7 +92,7 @@ export const createTurnReach = (id: string, request: DaemonRequest, declared: re
 
 interface JobDeps {
     readonly id: string;
-    readonly post: (path: string, body: TurnBody, signal: AbortSignal | undefined) => Promise<Response>;
+    readonly post: (path: string, body: TurnBody, signal?: AbortSignal) => Promise<Response>;
     readonly log: (message: string) => void;
 }
 
@@ -105,17 +100,10 @@ type FiledFrame = Extract<ExtensionJobFrame, { readonly kind: "filed" }>;
 
 // Every frame of the job's stream, in order, to its end.
 async function* framesOf(body: ReadableStream<Uint8Array>): AsyncGenerator<ExtensionJobFrame> {
-    const reader = body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-        const parts = (buffer + decoder.decode(chunk.value, { stream: true })).split("\n");
-        buffer = parts.pop() ?? "";
-        for (const line of parts) {
-            const frame = line.trim() === "" ? undefined : parseJsonWith(line, ExtensionJobFrameSchema);
-            if (frame !== undefined) {
-                yield frame;
-            }
+    for await (const line of webJsonLines(body)) {
+        const frame = parseJsonWith(line, ExtensionJobFrameSchema);
+        if (frame !== undefined) {
+            yield frame;
         }
     }
 }
@@ -133,7 +121,7 @@ const runWork = async (deps: JobDeps, filed: FiledFrame, job: RunningJob, spec: 
 
 const report = async (deps: JobDeps, filed: FiledFrame, body: Omit<ExtensionJobReport, "job">): Promise<void> => {
     try {
-        const answer = await deps.post(extensionJobUrl(filed.id), { job: filed.job, ...body }, undefined);
+        const answer = await deps.post(extensionJobUrl(filed.id), { job: filed.job, ...body });
         if (!answer.ok) {
             deps.log(`job ${filed.id}: the sandbox did not take its ${body.end === undefined ? "line" : "end"} (${answer.status}): ${await refusalOf(answer)}`);
         }
@@ -145,17 +133,8 @@ const report = async (deps: JobDeps, filed: FiledFrame, body: Omit<ExtensionJobR
 // Files the job and answers once it is filed; the rest of its stream (its turn coming, a stop) is read on, and its
 // work runs here, its lines and its end told to the daemon.
 const startJob = async (deps: JobDeps, ticket: string, standing: TurnStanding, spec: JobSpec): Promise<StartedJob> => {
-    const asked: ExtensionJobStart = { turn: ticket, command: spec.command, description: spec.description, started: spec.started };
-    if (spec.lane !== undefined) {
-        asked.lane = { name: spec.lane.name };
-        if (spec.lane.key !== undefined) {
-            asked.lane.key = spec.lane.key;
-        }
-        if (spec.lane.most !== undefined) {
-            asked.lane.most = spec.lane.most;
-        }
-    }
-    const answer = await deps.post(extensionJobsUrl(), asked, undefined);
+    const asked: ExtensionJobStart = { turn: ticket, command: spec.command, description: spec.description, started: spec.started, lane: spec.lane };
+    const answer = await deps.post(extensionJobsUrl(), asked);
     if (!answer.ok || answer.body === null) {
         throw new Error(`the sandbox refused (${answer.status}): ${await refusalOf(answer)}`);
     }

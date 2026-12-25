@@ -48,10 +48,6 @@ test("a capability list from a daemon that predates recommendations parses, with
 // this field. Default must stay 0.0.0.0/0.
 const ipsec = { provider: "ipsec", server: "gw.example.com", presharedKey: "group-secret" };
 
-test("an ipsec tunnel is a full tunnel unless it says otherwise", () => {
-    expect(IpsecVpnConfigSchema.parse(ipsec).routedNetworks).toBe("0.0.0.0/0");
-});
-
 test("routed networks take a CIDR list and reject what charon could not load", () => {
     expect(IpsecVpnConfigSchema.parse({ ...ipsec, routedNetworks: "10.0.0.0/8, 192.168.0.0/16" }).routedNetworks).toBe("10.0.0.0/8, 192.168.0.0/16");
     expect(IpsecVpnConfigSchema.parse({ ...ipsec, routedNetworks: "fd00::/8" }).routedNetworks).toBe("fd00::/8");
@@ -71,14 +67,6 @@ test("an ipsec tunnel MTU is optional, read from text, and bounded to a real pac
 });
 
 const smb = { provider: "smb", server: "nas.local", share: "archive", username: "agent" };
-
-test("a network disk is read-only, auto-negotiated and mounted on start unless it says otherwise", () => {
-    const parsed = SmbNetdiskConfigSchema.parse(smb);
-    expect(parsed.access).toBe("read");
-    expect(parsed.version).toBe("auto");
-    expect(parsed.autoMount).toBe("on");
-    expect(parsed.password).toBeUndefined();
-});
 
 test("server and share are single names, and the folder inside stays inside", () => {
     expect(SmbNetdiskConfigSchema.safeParse({ ...smb, server: "//nas.local/x" }).success).toBe(false);

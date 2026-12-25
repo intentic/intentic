@@ -41,52 +41,23 @@ afterEach(() => {
 test("the typing heartbeat re-sends on its cadence, stops with a closing word, and never outlives its cap", () => {
     const heartbeat = typingHeartbeat({ intervalMs: 1_000, maxMs: 3_500 });
     const sent: string[] = [];
-    heartbeat.start(
-        "room",
-        () => sent.push("typing"),
-        () => sent.push("paused"),
-    );
-    expect(sent).toEqual(["typing"]);
+    const start = (room: string): void => heartbeat.start(room, () => sent.push(room), () => sent.push(`${room} paused`));
+    start("a");
     jest.advanceTimersByTime(2_000);
-    expect(sent).toEqual(["typing", "typing", "typing"]);
-    // Restarting is a continuation: no "paused" fires in between.
-    heartbeat.start(
-        "room",
-        () => sent.push("typing"),
-        () => sent.push("paused"),
-    );
-    expect(sent.at(-1)).toBe("typing");
-    expect(sent).not.toContain("paused");
-    heartbeat.stop("room");
-    expect(sent.at(-1)).toBe("paused");
-    // Stopping an already-stopped room is a no-op.
-    const before = sent.length;
-    heartbeat.stop("room");
+    // Restarting is a continuation: no closing word in between.
+    start("a");
+    expect(sent).toEqual(["a", "a", "a", "a"]);
+    heartbeat.stop("a");
+    heartbeat.stop("a");
     jest.advanceTimersByTime(5_000);
-    expect(sent.length).toBe(before);
-    // maxMs cap: an indicator with no reply stops itself, closing word included.
-    heartbeat.start(
-        "late",
-        () => sent.push("late"),
-        () => sent.push("late-paused"),
-    );
+    expect(sent.slice(4)).toEqual(["a paused"]);
+    // An indicator with no reply stops itself, closing word included.
+    start("late");
     jest.advanceTimersByTime(10_000);
-    expect(sent.filter((entry) => entry === "late").length).toBeLessThanOrEqual(5);
-    expect(sent.at(-1)).toBe("late-paused");
-    // stopAll drops every heartbeat without a closing word.
-    heartbeat.start(
-        "a",
-        () => sent.push("a"),
-        () => sent.push("a-paused"),
-    );
-    heartbeat.start(
-        "b",
-        () => sent.push("b"),
-        () => sent.push("b-paused"),
-    );
+    expect(sent.slice(5)).toEqual(["late", "late", "late", "late", "late paused"]);
+    // stopAll drops every heartbeat without one.
+    start("b");
     heartbeat.stopAll();
-    const after = sent.length;
     jest.advanceTimersByTime(5_000);
-    expect(sent.length).toBe(after);
-    expect(sent).not.toContain("a-paused");
+    expect(sent.slice(10)).toEqual(["b"]);
 });

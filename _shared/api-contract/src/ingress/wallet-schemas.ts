@@ -68,7 +68,6 @@ export const WalletSvmSignatureSchema = z.object({ transaction: z.string(), paym
 // adds the transaction hash and hastens the read, never decides the outcome.
 export const WALLET_PAYMENT_STATUSES = ["signed", "settled", "expired"] as const;
 export const WalletPaymentStatusSchema = z.enum(WALLET_PAYMENT_STATUSES);
-export type WalletPaymentStatus = z.infer<typeof WalletPaymentStatusSchema>;
 export const WalletPaymentRowSchema = z.object({
     id: z.string(),
     network: z.string(),

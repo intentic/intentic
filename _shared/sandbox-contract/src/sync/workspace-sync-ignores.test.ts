@@ -1,5 +1,5 @@
 import { STATE_DIR } from "@intentic/constants";
-import { IGNORES, syncIgnoreMatcher, workspaceSyncIgnores } from "./workspace-sync-ignores.js";
+import { IGNORES, workspaceSyncIgnores } from "./workspace-sync-ignores.js";
 
 describe("workspaceSyncIgnores", () => {
     test.each([
@@ -31,11 +31,6 @@ describe("workspaceSyncIgnores", () => {
         "docs/target.md",
     ])("carries %s", (path) => {
         expect(workspaceSyncIgnores(path)).toBe(false);
-    });
-
-    test("matches nothing for a spelling it was never taught, which only ever over-signals", () => {
-        const matches = syncIgnoreMatcher(["!keep", "a?c", "[ab]"]);
-        expect(["keep", "abc", "a"].some(matches)).toBe(false);
     });
 
     test("understands every pattern the session is created with", () => {

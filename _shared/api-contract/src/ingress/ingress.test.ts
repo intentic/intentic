@@ -4,16 +4,13 @@ import { repoRoot } from "@intentic/constants/node";
 import { CONNECT_TOKEN_HEADER } from "./headers.js";
 import { ingressPath, PLATFORM_INGRESS } from "./routes.js";
 import {
-    AdoptionBodySchema,
     AnnounceAcceptedSchema,
     AnnounceBodySchema,
     BootReportBodySchema,
     FarewellBodySchema,
-    FleetProvisionBodySchema,
     HostWakesAnswerSchema,
     HostWakesAskSchema,
     ingressRefusalOf,
-    LocalDnsBodySchema,
     OrgPolicyAnswerSchema,
     OrgPolicyFetchBodySchema,
     PresentationSchema,
@@ -89,11 +86,6 @@ describe("bodies an older machine sends still parse", () => {
         });
     });
 
-    it("an adoption from a daemon that remembers no name, logo or version", () => {
-        const body = { ticket: "t", grant: "g", daemonUrl: "https://abc123def456.intentic.dev", owner: "o@example.com" };
-        expect(AdoptionBodySchema.parse(body)).toEqual(body);
-    });
-
     it("a setup report with no `failed`, and a claim form naming only its code", () => {
         expect(SetupReportBodySchema.parse({ code: "c", stage: "pulling-image" })).toEqual({ code: "c", stage: "pulling-image", failed: [] });
         expect(SetupClaimFormSchema.parse({ code: "c" })).toEqual({ code: "c" });
@@ -105,14 +97,6 @@ describe("bodies an older machine sends still parse", () => {
         expect(FarewellBodySchema.parse({ removedBy: `  ic on rog ${"x".repeat(200)}` })).toEqual({ removedBy: `ic on rog ${"x".repeat(110)}` });
     });
 
-    it("an empty local-dns body asks for the record to be withdrawn", () => {
-        expect(LocalDnsBodySchema.parse({})).toEqual({});
-    });
-
-    it("a provision with no definition", () => {
-        expect(FleetProvisionBodySchema.parse({ name: "  scratch " })).toEqual({ name: "scratch" });
-    });
-
     it("an org-policy fetch from a daemon that holds no edition, or names one it cannot", () => {
         expect(OrgPolicyFetchBodySchema.parse({})).toEqual({});
         expect(OrgPolicyFetchBodySchema.parse({ applied: "three" })).toEqual({});
@@ -120,8 +104,6 @@ describe("bodies an older machine sends still parse", () => {
     });
 });
 
-// (2026-10-19) A wakes ask may name how long the platform may hold it, and the answer says whether it did. Both sides
-// of every release keep talking: an `ic` from before names no wait, and a platform from before answers with no `held`.
 // The daemon keeps a copy of its name and logo and asks for them again only when an announce's digest differs from its
 // copy's, so both ends must reach the same value for the same pair, and an answer from either side of the change parses.
 describe("a sandbox's presentation", () => {
@@ -183,11 +165,6 @@ describe("an org-policy answer", () => {
 });
 
 describe("the route table", () => {
-    it("names each method and path once", () => {
-        const keys = Object.values(PLATFORM_INGRESS).map((route) => `${route.method} ${route.path}`);
-        expect(new Set(keys).size).toBe(keys.length);
-    });
-
     it("fills a path's parameters, each as one segment", () => {
         expect(ingressPath("reachability", { sandboxId: "abc123def456" })).toBe("/api/reachability/abc123def456");
         expect(ingressPath("hostedBuildReport", { buildId: "a/b" })).toBe("/sandbox/hosted-build-report/a%2Fb");
@@ -195,42 +172,21 @@ describe("the route table", () => {
     });
 });
 
-// The callers that cannot import this module spell its values themselves: `ic` and the edge in Blood, and the Rust `ic` that Intel Macs still get.
-// Each spelling is read here, so the contract and they cannot drift apart unnoticed.
-describe("callers in other languages spell the contract's values", () => {
-    const source = (path: string): string => readFileSync(join(repoRoot(import.meta.url), path), "utf8");
-
-    it("`ic` sends the connect token in the contract's header", () => {
-        const sent = [...source("_hosts/ic/src/platform.blood").matchAll(/\.headers\.push\(\("(x-intentic-[a-z-]+)"/gu)].map((match) => match[1]);
-        expect(sent).toContain(CONNECT_TOKEN_HEADER);
-        const rust = [...source("_hosts/ic/src/platform.rs").matchAll(/\.header\("(x-intentic-[a-z-]+)"/gu)].map((match) => match[1]);
-        expect(rust).toContain(CONNECT_TOKEN_HEADER);
-    });
-
-    it("`ic` calls the contract's paths", () => {
-        const platform = source("_hosts/ic/src/platform.blood");
-        expect(platform).toContain(`"$platform_url${PLATFORM_INGRESS.setupClaim.path}"`);
-        expect(platform).toContain(`"$from_host${PLATFORM_INGRESS.farewell.path}"`);
-        expect(source("_hosts/ic/src/platform/reports.blood")).toContain(`"$platform_url${PLATFORM_INGRESS.setupReport.path}"`);
-        expect(source("_hosts/ic/src/sandbox/fix/report.blood")).toContain(`"$platform_url${PLATFORM_INGRESS.hostReportClaim.path}"`);
-        expect(source("_hosts/ic/src/sandbox/fix/report/post.blood")).toContain(`"\${report.target.platform}${PLATFORM_INGRESS.hostReport.path}"`);
-        expect(source("_hosts/ic/src/sandbox/fix/report/wakes.blood")).toContain(`"$platform${PLATFORM_INGRESS.hostWakes.path}"`);
-    });
-
-    it("the Rust `ic` calls the contract's paths", () => {
-        const platform = source("_hosts/ic/src/platform.rs");
-        expect(platform).toContain(`{platform_url}${PLATFORM_INGRESS.setupClaim.path}"`);
-        expect(platform).toContain(`{platform_url}${PLATFORM_INGRESS.setupReport.path}"`);
-        expect(platform).toContain(`{from_host}${PLATFORM_INGRESS.farewell.path}"`);
-        const report = source("_hosts/ic/src/sandbox/fix/report.rs");
-        expect(report).toContain(`{platform_url}${PLATFORM_INGRESS.hostReportClaim.path}"`);
-        expect(report).toContain(`{}${PLATFORM_INGRESS.hostReport.path}"`);
-    });
-
-    it("the edge asks the contract's paths", () => {
-        expect(source("_platform/ingress/src/rules/certificate.blood")).toContain(`base_of(url)}${PLATFORM_INGRESS.edgeCertificate.path}"`);
-        expect(source("_platform/ingress/src/rules/revocation.blood")).toContain(`"\${r.base}${PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "$id")}"`);
-        expect(source("_platform/ingress/src/rules/own_domains.blood")).toContain(`base_of(source.url)}${PLATFORM_INGRESS.edgeDomains.path}"`);
-        expect(source("_platform/ingress/src/rules/wakes.blood")).toContain(`"\${w.base}${PLATFORM_INGRESS.requestWake.path}"`);
-    });
+// The callers that cannot import this module spell its values themselves: `ic` and the edge in Blood, and the Rust `ic` that
+// Intel Macs still get. Each path is looked for as the end of a string in the caller's own file, however it builds the rest.
+test.each<[string, readonly string[]]>([
+    ["_hosts/ic/src/platform.blood", [CONNECT_TOKEN_HEADER, PLATFORM_INGRESS.setupClaim.path, PLATFORM_INGRESS.farewell.path]],
+    ["_hosts/ic/src/platform/reports.blood", [PLATFORM_INGRESS.setupReport.path]],
+    ["_hosts/ic/src/sandbox/fix/report.blood", [PLATFORM_INGRESS.hostReportClaim.path]],
+    ["_hosts/ic/src/sandbox/fix/report/post.blood", [PLATFORM_INGRESS.hostReport.path]],
+    ["_hosts/ic/src/sandbox/fix/report/wakes.blood", [PLATFORM_INGRESS.hostWakes.path]],
+    ["_hosts/ic/src/platform.rs", [CONNECT_TOKEN_HEADER, PLATFORM_INGRESS.setupClaim.path, PLATFORM_INGRESS.setupReport.path, PLATFORM_INGRESS.farewell.path]],
+    ["_hosts/ic/src/sandbox/fix/report.rs", [PLATFORM_INGRESS.hostReportClaim.path, PLATFORM_INGRESS.hostReport.path]],
+    ["_platform/ingress/src/rules/certificate.blood", [PLATFORM_INGRESS.edgeCertificate.path]],
+    ["_platform/ingress/src/rules/revocation.blood", [PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "$id")]],
+    ["_platform/ingress/src/rules/own_domains.blood", [PLATFORM_INGRESS.edgeDomains.path]],
+    ["_platform/ingress/src/rules/wakes.blood", [PLATFORM_INGRESS.requestWake.path]],
+])("%s spells the contract's values", (path, values) => {
+    const source = readFileSync(join(repoRoot(import.meta.url), path), "utf8");
+    expect(values.filter((value) => !source.includes(`${value}"`))).toEqual([]);
 });

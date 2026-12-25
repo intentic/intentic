@@ -17,6 +17,7 @@ import {
 } from "@intentic/sandbox-contract/extension-protocol";
 import type { z } from "zod";
 import { keepStreaming } from "./backend-reach.js";
+import { answerOf, type DaemonRequest, postJson } from "./daemon-door.js";
 import type { Disposable } from "./disposable.js";
 import type { ExtensionServerApi, SleepHandler } from "./server.js";
 
@@ -26,18 +27,10 @@ import type { ExtensionServerApi, SleepHandler } from "./server.js";
 // `sleep` frame runs every handler at once under the frame's deadline, then answers ready, so the daemon stops as soon
 // as every extension is done rather than at the deadline.
 
-type DaemonRequest = ExtensionServerApi["daemon"]["request"];
-
 // Answered ready this long before the frame's deadline, so the answer lands before the daemon stops waiting.
 const READY_MARGIN_MS = 500;
 
 const AFTER_NOTHING: ExtensionSleepBoot = { afterSleep: false, requestWake: false };
-
-// What the doors are sent: a wake URL's ask, a sleep answered ready, and the watch's empty body.
-type Sent = z.input<typeof ExtensionWakeUrlAskSchema> | z.input<typeof ExtensionSleepReadySchema> | Record<string, never>;
-
-const post = (request: DaemonRequest, path: string, body: Sent, signal?: AbortSignal): Promise<Response> =>
-    request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: signal ?? null });
 
 // Every handler at once, each one's failure said and never raised, under one deadline.
 const runHandlers = async (handlers: ReadonlySet<SleepHandler>, deadline: number, log: (message: string) => void): Promise<void> => {
@@ -48,15 +41,7 @@ const runHandlers = async (handlers: ReadonlySet<SleepHandler>, deadline: number
             log(`a before-sleep handler threw: ${errorMessage(error)}`);
         }
     });
-    const outcome = await within(
-        async () => {
-            await Promise.all(each);
-            return "done" as const;
-        },
-        Math.max(0, deadline - Date.now() - READY_MARGIN_MS),
-        "late" as const,
-        { unref: true },
-    );
+    const outcome = await within(() => Promise.all(each), Math.max(0, deadline - Date.now() - READY_MARGIN_MS), "late" as const, { unref: true });
     if (outcome === "late") {
         log("a before-sleep handler did not finish before the sandbox stopped waiting for it");
     }
@@ -72,14 +57,14 @@ export const createSleepReach = (request: DaemonRequest, log: (message: string) 
             return;
         }
         void runHandlers(handlers, frame.deadline, log)
-            .then(() => post(request, extensionSleepReadyUrl(), { id: frame.id }))
+            .then(() => postJson(request, extensionSleepReadyUrl(), { id: frame.id } satisfies z.input<typeof ExtensionSleepReadySchema>))
             .catch((error: Error) => log(`telling the sandbox the before-sleep handlers are done failed: ${error.message}`));
     };
     const watch = (): void => {
         watching = new AbortController();
         void keepStreaming(
             {
-                open: (signal) => post(request, extensionSleepWatchUrl(), {}, signal),
+                open: (signal) => postJson(request, extensionSleepWatchUrl(), {}, signal),
                 line: heard,
                 gap: () => undefined,
                 dropped: (why) => {
@@ -94,12 +79,8 @@ export const createSleepReach = (request: DaemonRequest, log: (message: string) 
     };
     return {
         wakeUrl: async (route, options = {}) => {
-            const ask: z.input<typeof ExtensionWakeUrlAskSchema> = options.automationId === undefined ? { route } : { route, automationId: options.automationId };
-            const answered = await post(request, extensionWakeUrlUrl(), ask);
-            if (!answered.ok) {
-                throw new Error(`daemon answered ${answered.status} for POST ${extensionWakeUrlUrl()}: ${(await answered.text()).slice(0, 300)}`);
-            }
-            return ExtensionWakeUrlSchema.parse(await answered.json()).url;
+            const answered = await postJson(request, extensionWakeUrlUrl(), { route, automationId: options.automationId } satisfies z.input<typeof ExtensionWakeUrlAskSchema>);
+            return (await answerOf(ExtensionWakeUrlSchema, answered, `POST ${extensionWakeUrlUrl()}`)).url;
         },
         beforeSleep: (handler): Disposable => {
             handlers.add(handler);
@@ -122,21 +103,15 @@ export const createSleepReach = (request: DaemonRequest, log: (message: string) 
             if (answered.status === 404) {
                 return AFTER_NOTHING;
             }
-            if (!answered.ok) {
-                throw new Error(`daemon answered ${answered.status} for GET ${extensionSleepBootUrl()}: ${(await answered.text()).slice(0, 300)}`);
-            }
-            return ExtensionSleepBootSchema.parse(await answered.json());
+            return answerOf(ExtensionSleepBootSchema, answered, `GET ${extensionSleepBootUrl()}`);
         },
         heard: async () => {
-            const answered = await post(request, extensionSleepHeardUrl(), {});
+            const answered = await postJson(request, extensionSleepHeardUrl(), {});
             // A daemon from before it never slept with a watch: nothing was heard.
             if (answered.status === 404) {
                 return [];
             }
-            if (!answered.ok) {
-                throw new Error(`daemon answered ${answered.status} for POST ${extensionSleepHeardUrl()}: ${(await answered.text()).slice(0, 300)}`);
-            }
-            return ExtensionSleepHeardSchema.parse(await answered.json()).heard;
+            return (await answerOf(ExtensionSleepHeardSchema, answered, `POST ${extensionSleepHeardUrl()}`)).heard;
         },
         close: () => {
             handlers.clear();

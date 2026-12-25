@@ -238,7 +238,6 @@ export const AdminUserSchema = z.object({
     // True when the hosted lane is switched off for this account; absent in good standing.
     hostedSuspended: z.boolean().optional(),
 });
-export type AdminUser = z.infer<typeof AdminUserSchema>;
 
 // Cursor-paged: `nextCursor` is the last row's id, absent on the final page; ordered newest first.
 export const AdminUserListSchema = z.object({
@@ -322,7 +321,6 @@ export const AdminDirectoryListingSchema = z.object({
     hiddenAt: z.iso.datetime().nullable(),
     hiddenReason: z.string().nullable(),
 });
-export type AdminDirectoryListing = z.infer<typeof AdminDirectoryListingSchema>;
 
 // Newest card first; `total` counts every listing the filter matches.
 export const AdminDirectoryListSchema = z.object({
@@ -342,7 +340,6 @@ export const AdminShareReportSchema = z.object({
     link: z.string().nullable(),
     at: z.iso.datetime(),
 });
-export type AdminShareReport = z.infer<typeof AdminShareReportSchema>;
 
 export const AdminReportedShareSchema = z.object({
     shareId: z.string(),

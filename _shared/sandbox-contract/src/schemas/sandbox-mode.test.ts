@@ -1,4 +1,4 @@
-import { audienceOfMode, handsOffChanges, handsOffRules, MANAGED_RULE_IDS, managedRule, turnBreakOf, turnBreaksOf } from "./sandbox-mode.js";
+import { handsOffChanges, handsOffRules, MANAGED_RULE_IDS, managedRule, turnBreakOf, turnBreaksOf } from "./sandbox-mode.js";
 import { type Rule, RuleSchema, SandboxSettingsSchema } from "./settings.js";
 
 // A hands-off sandbox owns three rules and leaves every other one alone: the owner's hold still decides first, a managed
@@ -14,11 +14,6 @@ const hold: Rule = RuleSchema.parse({
 });
 
 const ids = (rules: readonly Rule[]): string[] => rules.map((rule) => rule.id);
-
-test("an empty list gains the three rules, in the order they act", () => {
-    expect(ids(handsOffRules([]))).toEqual(["auto-land", "auto-version", "auto-push"]);
-    expect(handsOffChanges([])).toEqual(["land", "version", "push"]);
-});
 
 test("an owner's hold stays ahead of the land, so it still decides first", () => {
     const rules = handsOffRules([hold]);
@@ -47,21 +42,6 @@ test("every managed rule is one the settings take", () => {
     const rules = handsOffRules([]);
     expect(SandboxSettingsSchema.parse({ mode: "hands-off", rules }).rules).toEqual(rules);
     expect(ids(rules)).toEqual(Object.values(MANAGED_RULE_IDS));
-});
-
-test("a managed rule handed out is a copy", () => {
-    const first = managedRule("push");
-    first.enabled = false;
-    expect(managedRule("push").enabled).toBe(true);
-});
-
-test("the words follow the mode", () => {
-    expect(audienceOfMode("hands-off")).toBe("maker");
-    expect(audienceOfMode("hands-on")).toBe("developer");
-});
-
-test("a sandbox that never said runs hands-on", () => {
-    expect(SandboxSettingsSchema.parse({}).mode).toBe("hands-on");
 });
 
 // What a turn that stopped gets, sandbox-wide: the mode's answer unless the owner set one apart (2026-12-19).

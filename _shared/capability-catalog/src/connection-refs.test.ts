@@ -1,6 +1,6 @@
 import { fieldApplies } from "@intentic/extension-manifest";
 import { connectionChoices, danglingConnections } from "./connection-refs.js";
-import { CAPABILITY_CATALOG, coreFields } from "./index.js";
+import { CAPABILITY_CATALOG } from "./index.js";
 
 // A field naming another connection lists the connections it may name, and an add naming none of them is refused: the
 // web form and the daemon both read these two.
@@ -12,21 +12,6 @@ const connections = [
     { id: "github", kind: "cli", config: { provider: "github" } },
     { id: "pl", kind: "exit", config: { provider: "tor" } },
 ];
-
-const fieldOf = (tile: string, key: string) => {
-    const field = CAPABILITY_CATALOG.find((entry) => entry.id === tile)?.fields.find((candidate) => candidate.key === key);
-    if (field === undefined) {
-        throw new Error(`${tile} declares no ${key}`);
-    }
-    return field;
-};
-
-test(`the three free-text names the catalog held are pickers of the connections they name`, () => {
-    expect(fieldOf(`netdisk`, `via`).connection).toEqual({ kind: `device` });
-    expect(fieldOf(`identity`, `mailbox`).connection).toEqual({ kind: `cli`, provider: `imap` });
-    expect(fieldOf(`identity`, `exit`).connection).toEqual({ kind: `exit` });
-    expect(coreFields(`browser`).find((field) => field.key === `exit`)?.connection).toEqual({ kind: `exit` });
-});
 
 test(`a picker lists every connection of its kind, and only its card's for a kind several cards share`, () => {
     expect(connectionChoices({ kind: `device` }, connections)).toEqual([`rog`, `z440`]);

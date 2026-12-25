@@ -1,14 +1,9 @@
 import { readFileSync } from "node:fs";
 import {
     hostOwnerId,
-    labelHostname,
     panelFromHost,
-    portHostname,
-    portLabel,
     portSlotFromHost,
     portUrl,
-    previewHostname,
-    previewLabel,
     previewUrl,
     publicSlotFromHost,
     sandboxHostname,
@@ -32,19 +27,15 @@ interface HostCase {
 }
 const HOST_CASES = JSON.parse(readFileSync(new URL("./hostnames.fixture.json", import.meta.url), "utf8")) as HostCase[];
 
-test.each(HOST_CASES)("the shared host cases parse as netd parses them: $host", (hostCase) => {
+test.each(HOST_CASES)("the shared host cases parse as netd parses them: $host", ({ host, sandboxId, ...read }) => {
+    // toEqual reads a key left out and one that is undefined alike.
     expect({
-        panel: panelFromHost(hostCase.host, hostCase.sandboxId),
-        port: portSlotFromHost(hostCase.host, hostCase.sandboxId),
-        public: publicSlotFromHost(hostCase.host, hostCase.sandboxId),
-    }).toEqual({ panel: hostCase.panel, port: hostCase.port, public: hostCase.public });
-});
-
-test.each(HOST_CASES)("the shared host cases name their owner, and a daemon address its minted id: $host", (hostCase) => {
-    expect({ owner: hostOwnerId(hostCase.host), daemon: sandboxIdOfDaemonUrl(hostCase.host) }).toEqual({
-        owner: hostCase.owner,
-        daemon: hostCase.daemon,
-    });
+        panel: panelFromHost(host, sandboxId),
+        port: portSlotFromHost(host, sandboxId),
+        public: publicSlotFromHost(host, sandboxId),
+        owner: hostOwnerId(host),
+        daemon: sandboxIdOfDaemonUrl(host),
+    }).toEqual({ panel: undefined, port: undefined, public: undefined, owner: undefined, daemon: undefined, ...read });
 });
 
 test("a daemon address is read with or without its scheme, and an unparsable one names no sandbox", () => {
@@ -52,28 +43,6 @@ test("a daemon address is read with or without its scheme, and an unparsable one
     expect(sandboxIdOfDaemonUrl(`sandbox-82789f4106b4.radarsu.com/`)).toBe(`82789f4106b4`);
     expect(sandboxIdOfDaemonUrl(`https://sandbox.example.com`)).toBeUndefined();
     expect(sandboxIdOfDaemonUrl(`http://[not a host`)).toBeUndefined();
-});
-
-test("preview and port hostnames round-trip through their Host-header parsers", () => {
-    expect(panelFromHost(`${previewHostname("shop--web", ID, "example.com")}:443`, ID)).toBe("shop--web");
-    expect(portSlotFromHost(`${portHostname("a", ID, "example.com")}:443`, ID)).toBe("a");
-    // The id-less form (loopback tests / provider-deployed workspaces fronting the proxy themselves).
-    expect(panelFromHost("preview-app.example.com", undefined)).toBe("app");
-    expect(portSlotFromHost("port-a.example.com", undefined)).toBe("a");
-});
-
-test("the two schemes never bleed into each other, and stray/wrong-id hosts parse to nothing", () => {
-    expect(portSlotFromHost(`preview-app-${ID}.example.com`, ID)).toBeUndefined();
-    expect(panelFromHost(`port-a-${ID}.example.com`, ID)).toBeUndefined();
-    expect(panelFromHost("app.example.com", ID)).toBeUndefined();
-    expect(panelFromHost(`preview-app-000000000000.example.com`, ID)).toBeUndefined();
-    expect(portSlotFromHost(`port-a-000000000000.example.com`, ID)).toBeUndefined();
-    expect(panelFromHost(undefined, ID)).toBeUndefined();
-});
-
-test("labels are the mintable unit: hostname = <label>-<id>.<zone> for both schemes", () => {
-    expect(labelHostname(previewLabel("app"), ID, "example.com")).toBe(previewHostname("app", ID, "example.com"));
-    expect(labelHostname(portLabel("a"), ID, "example.com")).toBe(portHostname("a", ID, "example.com"));
 });
 
 test("the local sync folder carries the very id the sandbox's URL does", () => {

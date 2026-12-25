@@ -236,7 +236,6 @@ export type HostReport = z.infer<typeof HostReportSchema>;
 
 // `POST /host-report`, bearer the sandbox's report key: `sandbox` is its tunnel id, the hex its hostname carries.
 export const HostReportPostSchema = z.object({ sandbox: z.string().regex(SANDBOX_ID), report: HostReportInputSchema });
-export type HostReportPost = z.infer<typeof HostReportPostSchema>;
 
 // `POST /host-report/wakes` (2026-10-10): a machine whose keeper put sandboxes to sleep asks, every few seconds while
 // any sleeps, whether somebody wants one of them back. Each ask names a sandbox by its tunnel id beside that sandbox's
@@ -256,18 +255,15 @@ export const HostWakesAskSchema = z.object({
         .max(64),
     waitMs: z.number().int().min(0).max(30_000).optional(),
 });
-export type HostWakesAsk = z.infer<typeof HostWakesAskSchema>;
 // `held` (2026-10-19) is true when the platform honoured `waitMs`: the machine may ask again at once rather than pausing
 // between asks, since the platform does the waiting. Absent from a platform that answered at once, an older one
 // included, and for an ask none of whose keys matched, which is never held.
 export const HostWakesAnswerSchema = z.object({ wake: z.array(z.string()), held: z.boolean().optional() });
-export type HostWakesAnswer = z.infer<typeof HostWakesAnswerSchema>;
 
 // `POST /host-report/claim`: a live fix code buys the sandbox it was minted for and that sandbox's report key, which
 // `ic` keeps in its channel record so later runs (the machine agent's among them) can report with no code at all.
 export const HostReportClaimSchema = z.object({ code: z.string().min(1).max(64) });
 export const HostReportClaimedSchema = z.object({ sandbox: z.string(), key: z.string() });
-export type HostReportClaimed = z.infer<typeof HostReportClaimedSchema>;
 
 // The report key is HMAC-SHA256 over this label, keyed with the sandbox's connect token, in lowercase hex: `ic` derives
 // it wherever it can read the container's env, the platform wherever it can decrypt the token, and it grants nothing
@@ -281,7 +277,6 @@ export const PlatformIdentitySchema = z.object({
     // ISO, when this database was given its identity.
     since: z.string(),
 });
-export type PlatformIdentityAnswer = z.infer<typeof PlatformIdentitySchema>;
 
 // What a machine redeeming a setup code may say about itself (POST /setup/claim, form fields beside `code`), from an
 // `ic` new enough (2026-10-05): its name (HOST_LABEL's value), the side it runs on, and its own run id. The first claim
@@ -315,7 +310,6 @@ export const SetupClaimFormSchema = z.object({
 // `POST /sandbox/boot-report` as the daemon sends it: the report without the `at` the platform stamps. Every field
 // past `reach` is optional, absent from an older daemon.
 export const BootReportBodySchema = BootReportSchema.omit({ at: true });
-export type BootReportBody = z.input<typeof BootReportBodySchema>;
 
 // What a route that only takes something answers once it has.
 export const IngressOkSchema = z.object({ ok: z.literal(true) });
@@ -502,9 +496,7 @@ export const ingressRefusalOf = (body: string): string | undefined => {
 export const OrgPolicyFetchBodySchema = z.object({
     applied: z.number().int().min(1).optional().catch(undefined),
 });
-export type OrgPolicyFetchBody = z.input<typeof OrgPolicyFetchBodySchema>;
 export const OrgPolicyAnswerSchema = z.object({ policy: OrgPolicySchema.nullable() });
-export type OrgPolicyAnswer = z.infer<typeof OrgPolicyAnswerSchema>;
 
 /* Account-level report routing: who on this account owns a project, and the claims a sandbox holds (projects.ts). */
 
@@ -558,7 +550,6 @@ export const RouteResolvedSchema = z.object({
         })
         .optional(),
 });
-export type RouteResolved = z.infer<typeof RouteResolvedSchema>;
 // The 409 body when a project is claimed by more than one sandbox the person reaches.
 export const RouteCandidatesSchema = z.object({
     error: z.string(),
@@ -568,4 +559,3 @@ export type RouteCandidates = z.infer<typeof RouteCandidatesSchema>;
 
 // `POST /projects/mine`: the projects the calling sandbox claims, for its own CLI and inbox.
 export const ProjectClaimsSchema = z.object({ projects: z.array(z.string()) });
-export type ProjectClaims = z.infer<typeof ProjectClaimsSchema>;

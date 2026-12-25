@@ -8,7 +8,6 @@ import { connectExtensionProcess, type ExtensionRuntime } from "@intentic/extens
 // The subpath, not the package root: the root loads every schema in the contract, tens of megabytes a gateway never uses.
 import {
     DELIVER_ID_FEATURE,
-    type ListenerDeliver,
     ListenerDeliverSchema,
     type ListenerGatewayPhase,
     type ListenerStatus,
@@ -173,18 +172,6 @@ export interface GatewaySpec<TConfig extends { readonly provider: string }, THan
     readonly create: (ctx: GatewayCtx<TConfig>, control: GatewayControl) => GatewayHooks<TConfig, THandle>;
 }
 
-const requireEnv = (name: string, onMissing: () => void): string => {
-    const value = process.env[name];
-    if (value === undefined || value === "") {
-        onMissing();
-        process.exit(1);
-    }
-    return value;
-};
-
-// A /deliver body as the contract shapes it, or undefined for one that is not: not JSON at all, or missing what it needs.
-const deliverBodyOf = (raw: string): ListenerDeliver | undefined => parseJsonWith(raw || "{}", ListenerDeliverSchema);
-
 const readBody = async (req: IncomingMessage): Promise<string> => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
@@ -219,7 +206,8 @@ const deliverAnswer = async (
     if (deliver === undefined) {
         return plain(501, `the ${provider} connector cannot post into a channel on its own`);
     }
-    const body = deliverBodyOf(raw);
+    // Not JSON at all, or missing what it needs.
+    const body = parseJsonWith(raw, ListenerDeliverSchema);
     if (body === undefined) {
         return plain(400, "channelId and text required");
     }
@@ -239,10 +227,6 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
     spec: GatewaySpec<TConfig, THandle>,
 ): Promise<void> => {
     const log = createLog(spec.provider);
-    const missing =
-        (name: string): (() => void) =>
-        () =>
-            log.error({ name }, "missing required env: the gateway can't start");
     // The process's own extension api, from the environment the daemon started it with (its token, its directories):
     // the same api a `server` bundle is handed, so a gateway reaches the daemon the way a backend does.
     let runtime: ExtensionRuntime;
@@ -252,7 +236,11 @@ export const runConnectorGateway = async <TConfig extends { readonly provider: s
         log.error({ err: error }, `the gateway can't start: ${errorMessage(error)}`);
         process.exit(1);
     }
-    const port = Number(requireEnv("PORT", missing("PORT")));
+    const port = Number(process.env["PORT"] ?? "");
+    if (port === 0) {
+        log.error({ name: "PORT" }, "missing required env: the gateway can't start");
+        process.exit(1);
+    }
     const workspaceRoot = runtime.api.workspaceRoot;
 
     // Every message heard goes through the spool: kept on disk until the daemon admits it (dispatch-spool.ts).

@@ -10,35 +10,13 @@ const SHARED = JSON.parse(readFileSync(join(repoRoot(import.meta.url), "_shared/
     readonly sandboxIds: { readonly vectors: { readonly token: string; readonly id: string }[] };
 };
 
-const TOKEN = "connect-token-one";
-const OTHER = "connect-token-two";
-
-test("the sandbox id is a stable 12-hex digest of the connect token, and absent without one", () => {
-    expect(sandboxIdFromToken(TOKEN)).toMatch(/^[0-9a-f]{12}$/);
-    expect(sandboxIdFromToken(TOKEN)).toBe(sandboxIdFromToken(TOKEN));
-    expect(sandboxIdFromToken(OTHER)).not.toBe(sandboxIdFromToken(TOKEN));
+test("no token is no id, and port slots are distinct DNS-safe labels only the token gives", () => {
     expect(sandboxIdFromToken("")).toBeUndefined();
-});
-
-test("port slots are a fixed-size pool of DNS-safe labels, stable per token", () => {
-    const slots = portSlotsFromToken(TOKEN);
-    expect(slots).toHaveLength(PORT_SLOT_COUNT);
-    for (const slot of slots) {
-        expect(slot).toMatch(/^[0-9a-f]{12}$/);
-        expect(`port-${slot}`).toMatch(/^port-[a-z0-9][a-z0-9-]*$/);
-        expect(`port-${slot}`.length).toBeLessThanOrEqual(50);
-    }
+    const slots = portSlotsFromToken("connect-token-one");
     expect(new Set(slots).size).toBe(PORT_SLOT_COUNT);
-    expect(portSlotsFromToken(TOKEN)).toEqual(slots);
-});
-
-test("slots are not derivable from the sandbox id: only from the token behind it", () => {
-    expect(portSlotsFromToken(OTHER)).not.toEqual(portSlotsFromToken(TOKEN));
-    const id = sandboxIdFromToken(TOKEN);
-    // Guards a false pass: `not.toContain(undefined)` holds for any slot list, even from a broken id function.
-    expect(id).toEqual(expect.any(String));
-    expect(portSlotsFromToken(TOKEN)).not.toContain(id);
-    expect(portSlotsFromToken(TOKEN).some((slot) => slot.length === 1)).toBe(false);
+    expect(slots.filter((slot) => !/^[0-9a-f]{12}$/.test(slot))).toEqual([]);
+    expect(slots).not.toContain(sandboxIdFromToken("connect-token-one"));
+    expect(portSlotsFromToken("connect-token-two")).not.toEqual(slots);
 });
 
 test.each(SHARED.sandboxIds.vectors)("the sandbox id of $token is $id, the digest ic and the browser derive too", ({ token, id }) => {

@@ -58,24 +58,12 @@ test("what is owed is asked afresh, one problem opened by its id, until the sour
     expect(await fake.openOwed("nightly-fix", "elsewhere")).toBeUndefined();
     owed = [];
     expect(await fake.owed("nightly-fix")).toEqual([]);
+
+    // Each job is a source of its own (main's CI repair and every other fix, for Pipelines): one letting go leaves the other.
+    fake.api.problems.source({ job: "weekly-fix", owed: async () => [{ id: "weekly", since: 1, problem: async () => undefined }] });
     desk.dispose();
     await expect(fake.owed("nightly-fix")).rejects.toThrow("is owed no agent");
-});
-
-// Pipelines is one: main's CI repair and every other fix are two jobs, each with its own place on the ladder.
-test("an extension with two jobs has a source of each, asked for what it is owed by its job", async () => {
-    const fake = await fakeOf();
-    const sourceOf = (job: string) => fake.api.problems.source({ job, owed: async () => [{ id: `${job}-problem`, since: 1, problem: async () => undefined }] });
-    const nightly = sourceOf("nightly-fix");
-    const weekly = sourceOf("weekly-fix");
-    expect(await fake.owed("nightly-fix")).toEqual([{ id: "nightly-fix-problem", since: 1 }]);
-    expect(await fake.owed("weekly-fix")).toEqual([{ id: "weekly-fix-problem", since: 1 }]);
-    await weekly.start(PROBLEM);
-    expect(fake.attempts).toMatchObject([{ job: "weekly-fix" }]);
-    // One letting go leaves the other answering.
-    nightly.dispose();
-    await expect(fake.owed("nightly-fix")).rejects.toThrow("is owed no agent");
-    expect(await fake.owed("weekly-fix")).toHaveLength(1);
+    expect(await fake.owed("weekly-fix")).toEqual([{ id: "weekly", since: 1 }]);
 });
 
 describe("a wake on the extension's own listener", () => {

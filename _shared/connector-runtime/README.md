@@ -20,7 +20,7 @@ holds none. A connector supplies its hooks and a `ChatSurface` (how to post, edi
 - [src/gateway.ts](src/gateway.ts): `runConnectorGateway` and the hooks.
 - [src/daemon.ts](src/daemon.ts): the client for the daemon's listener routes.
 - [src/chat-reply.ts](src/chat-reply.ts): the reply in Slack, Discord and Telegram.
-- [src/painter.ts](src/painter.ts): the answer sent once at the end, as WhatsApp does.
+- [src/reply.ts](src/reply.ts): the answer sent once at the end, as WhatsApp does.
 - [src/durable/dispatch-spool.ts](src/durable/dispatch-spool.ts): keeping messages while the daemon is away.
 - [src/cards/](src/cards): a card's tools from its command line, its sign-in, and actions the owner approves.
 - [src/chunks.ts](src/chunks.ts): cutting long answers without breaking code blocks.

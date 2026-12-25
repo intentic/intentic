@@ -50,9 +50,7 @@ const everyOf = <Union>() => <const Set extends readonly Union[]>(set: Set & ([M
 // Each closed set and the `other` its outsiders are counted under.
 export const USAGE_OTHER = "other";
 export const USAGE_RUNTIMES = [...AGENT_RUNTIMES, USAGE_OTHER] as const;
-export type UsageRuntime = (typeof USAGE_RUNTIMES)[number];
 export const USAGE_HARNESSES = [...AgentHarnessSchema.options, USAGE_OTHER] as const;
-export type UsageHarness = (typeof USAGE_HARNESSES)[number];
 // The model providers Intentic itself lists; an ACP agent or an endpoint the owner added and named is `other`.
 export const USAGE_PROVIDERS: readonly string[] = [...NATIVE_PROVIDERS, USAGE_OTHER];
 // How a turn ended, and `unknown` for a ledger row from before outcomes were recorded.

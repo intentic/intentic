@@ -1,5 +1,5 @@
 import { unspokenPromptRow } from "./agent-words.js";
-import { needRowText, needWakeOf, needWakePrompt, needWakeRow, type NeedWakeFields, type NeedWakeOutcome } from "./need-wake.js";
+import { needWakeOf, needWakePrompt, needWakeRow, type NeedWakeFields, type NeedWakeOutcome } from "./need-wake.js";
 
 const fields = (over: Partial<NeedWakeFields> = {}): NeedWakeFields => ({
     outcome: "met",
@@ -20,16 +20,6 @@ describe("need wake", () => {
         expect(needWakeOf(prompt)).toEqual({ outcome, title: "Connect GitHub", id: "need-7k2q", sent: prompt });
     });
 
-    it("tells a met need to carry on and a declined one not to wait", () => {
-        expect(needWakePrompt(fields()).split("\n").at(-1)).toBe("Continue the task that needed it.");
-        expect(needWakePrompt(fields({ outcome: "declined", use: [] }))).not.toContain("Continue the task");
-    });
-
-    it("leaves the agent's reason out when it gave none, rather than printing an empty label", () => {
-        expect(needWakePrompt(fields({ why: undefined }))).not.toContain("You asked because:");
-        expect(needWakePrompt(fields())).toContain("You asked because: to open the pull request for the fix");
-    });
-
     it("is not a wake once its labelled lines are gone", () => {
         const prompt = needWakePrompt(fields());
         expect(needWakeOf(prompt.replace("Need id: need-7k2q\n", ""))).toBeUndefined();
@@ -47,9 +37,5 @@ describe("need wake", () => {
         });
         expect(unspokenPromptRow(prompt)).toEqual(row);
         expect(needWakeRow(needWakePrompt(fields({ outcome: "declined" })))?.text).toBe("Connect GitHub: declined, and the agent was told.");
-    });
-
-    it("words a raised need's row for a reader that draws no card", () => {
-        expect(needRowText({ title: "The OPENAI_API_KEY secret" })).toBe("Needs a person: The OPENAI_API_KEY secret");
     });
 });

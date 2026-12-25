@@ -83,7 +83,11 @@ const paramsOf = (template: string, path: string): Readonly<Record<string, strin
 // The editor's OpenAPILink sends an object as JSON and sends no body at all for a call with nothing past its path.
 const bodyOf = async (request: Request): Promise<unknown> => {
     const text = await request.text();
-    return text === `` ? undefined : JSON.parse(text);
+    try {
+        return text === `` ? undefined : JSON.parse(text);
+    } catch {
+        return refuse(`The request body is not JSON.`, 400);
+    }
 };
 
 // Object query fields use OpenAPI's bracket spelling, e.g. view[repo]=app&view[branch]=feature.

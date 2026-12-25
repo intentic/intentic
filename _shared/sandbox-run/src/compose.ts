@@ -121,7 +121,7 @@ const recipeDirectivesOf = (content: string): string[] => [
 
 // The heredoc delimiters a Dockerfile line opens (`<<EOF`, `<<-"EOF"`), in the order their bodies follow it.
 const heredocsOpenedBy = (line: string): string[] =>
-    [...line.matchAll(/<<-?\s*(["']?)([A-Za-z_]\w*)\1/gu)].map((match) => match[2] ?? "").filter((tag) => tag !== "");
+    [...line.matchAll(/<<-?\s*(["']?)([A-Za-z_]\w*)\1/gu)].map((match) => match[2] ?? "");
 
 // The recipe as Compose needs it in the file: its instructions without the comments and blank lines around them (the
 // daemon's header, each fragment's explanation, the directives said as service keys). Docker drops those lines itself,
@@ -212,10 +212,7 @@ const volumeSourceOf = (mount: string): string | undefined => {
 // The container's env as one ordered map: the spec's pairs, then what only a Compose container carries. A later pair
 // replaces an earlier one of the same name, since a YAML map cannot hold a key twice.
 const environmentOf = (spec: SandboxRunSpec, inputs: ComposeInputs, image: string): Map<string, string> => {
-    const env = new Map<string, string>();
-    for (const [name, value] of spec.env) {
-        env.set(name, value);
-    }
+    const env = new Map(spec.env);
     env.set("SANDBOX_IMAGE", image);
     if (inputs.recipe !== undefined) {
         env.set("SANDBOX_ENVIRONMENT_HASH", inputs.recipe.hash);

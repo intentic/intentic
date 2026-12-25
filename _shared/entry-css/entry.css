@@ -10,7 +10,6 @@
     --plate: #14100b;
     --rule: rgba(201, 160, 92, 0.16);
     --rule-strong: rgba(201, 160, 92, 0.3);
-    --rule-bright: rgba(201, 160, 92, 0.5);
     --ink: #efe3cd;
     --ink-muted: #b7a68d;
     --ink-subtle: #9c8b73;
@@ -141,25 +140,6 @@ html[data-frameless] .entry {
         radial-gradient(128% 108% at 50% 40%, transparent 44%, rgba(9, 6, 4, 0.55) 100%), rgba(12, 9, 7, 0.14);
 }
 
-/* THE VEIL — the site's own (`.page-backdrop-veil` in global.css), and it exists for the same reason there. */
-.entry-veil {
-    --veil-clear: 8rem;
-    --veil-hold: 22rem;
-
-    position: absolute;
-    inset: 0;
-/* IT MUST BE THE LAST THING THE PLATE PAINTS, and that is what `z-index` is doing here rather than any question of layering over the page. */
-    z-index: 1;
-    background: linear-gradient(
-        180deg,
-        transparent 0,
-        transparent var(--veil-clear),
-        rgb(var(--scrim) / 0.72) calc(var(--veil-clear) + (var(--veil-hold) - var(--veil-clear)) * 0.55),
-        var(--canvas) min(var(--veil-hold), 100%),
-        var(--canvas) 100%
-    );
-}
-
 /* Band openers use the site's stop mark and caller-provided text colour. */
 .entry-eyebrow {
     display: inline-flex;
@@ -212,13 +192,6 @@ html[data-frameless] .entry {
     inset: 4px;
     border: 1px solid var(--rule);
     pointer-events: none;
-}
-
-/* THE PLAIN PLATE — the site's `.card`, which is the frame at content scale: one rule, one warm panel, and no ornament at all. */
-.entry-card {
-    position: relative;
-    border: 1px solid var(--rule);
-    background: var(--plate);
 }
 
 /* Corner elements preserve their drawn weight at every frame size. */
@@ -587,7 +560,6 @@ html:not([data-mode="dark"]) .entry {
     --plate: var(--role-card);
     --rule: var(--role-line);
     --rule-strong: var(--role-line-strong);
-    --rule-bright: color-mix(in oklab, var(--color-brand-700) 38%, var(--role-line-strong));
     --ink: var(--role-content);
     --ink-muted: var(--role-muted);
     --ink-subtle: var(--role-subtle);

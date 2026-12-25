@@ -16,11 +16,11 @@ import type { CapabilityCatalogEntry } from "./index.js";
 // set) are only ever compared with that one.
 // One decimal under ten, whole above it: 1.2 against 2.5 decides whether somebody waits for a download; 15 against 16
 // decides nothing.
-const BYTES_PER_GB = 1024 ** 3;
-export const localModelGb = (bytes: number): string => {
-    const gb = bytes / BYTES_PER_GB;
-    return `${gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10} GB`;
+const roundGb = (bytes: number): number => {
+    const gb = bytes / 1024 ** 3;
+    return gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10;
 };
+export const localModelGb = (bytes: number): string => `${roundGb(bytes)} GB`;
 
 // Cache cost of a window, from the contract's measured q8_0 rate: a new rung prices itself rather than needing a row
 // here, which is what the hand-written table this replaced could not promise.
@@ -35,10 +35,6 @@ export interface LocalModelMemory {
     readonly totalGb: number | undefined;
 }
 // Rounded once, at the end: adding two already-rounded halves is how "2.5 + 4 = 6" gets printed next to a 6.5 GB ask.
-const roundGb = (bytes: number): number => {
-    const gb = bytes / BYTES_PER_GB;
-    return gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10;
-};
 export const localModelMemory = (config: Readonly<Record<string, string | undefined>>): LocalModelMemory => {
     const model = config["model"] ?? "";
     const weightsBytes = localWeights(model)?.weightsBytes;

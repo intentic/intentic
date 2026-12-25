@@ -161,7 +161,6 @@ export const seenBackstop = (
     read: () => void,
     last: () => number,
     { page, window: win }: SeenPlaces = browserPage(),
-    now: () => number = Date.now,
 ): Disposable => {
     let timer: ReturnType<typeof setInterval> | undefined;
     const arm = (): void => {
@@ -177,7 +176,7 @@ export const seenBackstop = (
             return;
         }
         if (timer === undefined) {
-            if (now() - last() >= everyMs) {
+            if (Date.now() - last() >= everyMs) {
                 read();
             }
             arm();

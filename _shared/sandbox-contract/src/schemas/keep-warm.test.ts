@@ -1,4 +1,3 @@
-import { TranscriptFold } from "../text/transcript-fold.js";
 import {
     changedParts,
     keepWarmCap,
@@ -6,7 +5,6 @@ import {
     keepWarmHorizon,
     keepWarmLeadMs,
     keepWarmRefreshes,
-    keptWarmLine,
 } from "./keep-warm.js";
 
 const MINUTE = 60_000;
@@ -38,24 +36,5 @@ describe("keep-warm economics", () => {
         const before = { hash: "a", parts: { version: "1", model: "m", day: "d1" } };
         expect(changedParts(before, { hash: "b", parts: { version: "2", model: "m", day: "d2" } })).toEqual(["day", "version"]);
         expect(changedParts(before, before)).toEqual([]);
-    });
-});
-
-describe("the receipt a kept conversation's turn leaves", () => {
-    test("says it picked up warm, and for how long it was kept", () => {
-        expect(keptWarmLine({ readTokens: 251_000, writtenTokens: 3_000, kept: { forMs: 3 * HOUR + 12 * MINUTE, refreshes: 4 } })).toBe(
-            "Picked up warm: 251k tokens from cache, kept 3h 12m (4 refreshes).",
-        );
-    });
-
-    test("says so plainly when the turn went cold anyway", () => {
-        expect(keptWarmLine({ readTokens: 0, writtenTokens: 250_000, kept: { forMs: 40 * MINUTE, refreshes: 1 } })).toContain("Picked up cold");
-    });
-
-    test("is a notice row in the transcript, and nothing for a turn nobody kept", () => {
-        const fold = new TranscriptFold([]);
-        expect(fold.apply({ kind: "prompt_cache", readTokens: 10, writtenTokens: 200_000 })).toEqual([]);
-        fold.apply({ kind: "prompt_cache", readTokens: 251_000, writtenTokens: 3_000, kept: { forMs: HOUR, refreshes: 1 } });
-        expect(fold.rows.at(-1)).toMatchObject({ role: "notice", text: expect.stringContaining("Picked up warm") });
     });
 });

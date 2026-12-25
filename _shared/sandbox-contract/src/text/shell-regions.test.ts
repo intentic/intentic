@@ -36,3 +36,9 @@ test("an unterminated body runs to the end of the command, and an opener with no
 test("every heredoc in the command is found, in order", () => {
     expect(bodiesOf("cat <<A >a\n1\nA\ncat <<-B >b\n\t2\n\tB\nls")).toEqual(["1\n", "\t2\n"]);
 });
+
+// Either read as an opener would swallow the rest of the command: a hard rule skipped, a path left pointing at the main tree.
+test("a here-string opens no body, and neither does an opener written inside another's", () => {
+    expect(heredocBodies("cat <<<word\nrm -rf /")).toEqual([]);
+    expect(bodiesOf("cat <<'EOF' >notes\nuse cat <<END\nEOF\nrm -rf /")).toEqual(["use cat <<END\n"]);
+});

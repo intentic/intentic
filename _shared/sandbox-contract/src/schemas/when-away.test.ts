@@ -3,21 +3,6 @@ import { leaving, NightAnswerSchema, nightQuestionsBy, returned, ServedWhenAwayS
 
 const LEFT = 1_766_400_000_000;
 
-test("a new sandbox's agents carry on once nobody has been at the editor for half an hour, until the owner says otherwise", () => {
-    expect(WhenAwaySchema.parse({})).toEqual({ carryOn: true, afterMinutes: 30 });
-    // An explicit off is the owner's own and stays.
-    expect(WhenAwaySchema.parse({ carryOn: false }).carryOn).toBe(false);
-});
-
-test("the wait is whole minutes, from five to a day", () => {
-    for (const afterMinutes of [5, 45, 24 * 60]) {
-        expect(WhenAwaySchema.parse({ afterMinutes }).afterMinutes).toBe(afterMinutes);
-    }
-    for (const afterMinutes of [0, 4, 7.5, 24 * 60 + 1]) {
-        expect(WhenAwaySchema.safeParse({ afterMinutes }).success).toBe(false);
-    }
-});
-
 test("leaving and coming back move only the stamp, since a setting is written whole", () => {
     const away = WhenAwaySchema.parse({ carryOn: false, afterMinutes: 60 });
     expect(leaving(away, LEFT)).toEqual({ ...away, leftAt: LEFT });

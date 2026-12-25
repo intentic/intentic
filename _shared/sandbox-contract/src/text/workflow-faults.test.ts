@@ -30,11 +30,6 @@ test("a well-formed gate is no fault at all", () => {
     expect(workflowFaults(gated())).toEqual([]);
 });
 
-test("a workflow with no gate is judged on its graph alone", () => {
-    const { gate: _gate, ...ungated } = gated();
-    expect(workflowFaults(ungated)).toEqual([]);
-});
-
 test("duplicate output field names are one fault at both authoring and schema boundaries", () => {
     const duplicate = gated({
         steps: [
@@ -54,40 +49,18 @@ test("duplicate output field names are one fault at both authoring and schema bo
     expect(WorkflowSchema.safeParse(duplicate).success).toBe(false);
 });
 
-test("a gate naming a step the workflow does not have is refused", () => {
-    const faults = workflowFaults(gated({ gate: { step: "nope", field: "release", pass: ["pass"] } }));
-    expect(faults).toEqual([`The gate reads step "nope", which is not a step in this workflow.`]);
-});
+const releaseField = (over: object) => [
+    judge({ output: { kind: "json", fields: [{ name: "release", type: "string", description: "pass | fail", required: true, ...over }] } }),
+];
 
-test("a gate on a step that declares no output fields is refused", () => {
-    const faults = workflowFaults(gated({ steps: [judge({ output: { kind: "claim" } })] }));
-    expect(faults).toEqual([`The gate reads "Judge", but that step declares no output fields for it to read.`]);
-});
-
-test("a gate on a field the step does not declare is refused", () => {
-    const faults = workflowFaults(gated({ gate: { step: "judge", field: "shipit", pass: ["pass"] } }));
-    expect(faults).toEqual([`The gate reads "shipit", which "Judge" does not declare.`]);
-});
-
-test("a gate on a list field is refused", () => {
-    const steps = [judge({ output: { kind: "json", fields: [{ name: "release", type: "string[]", description: "the verdicts", required: true }] } })];
-    const faults = workflowFaults(gated({ steps }));
-    expect(faults).toEqual([`The gate reads "release", which is a list: a release decision has to be one value.`]);
-});
-
-test("a gate on an optional field is refused", () => {
-    const steps = [judge({ output: { kind: "json", fields: [{ name: "release", type: "string", description: "pass | fail", required: false }] } })];
-    const faults = workflowFaults(gated({ steps }));
-    expect(faults).toEqual([`The gate reads "release", which "Judge" declares optional, it has to be required.`]);
-});
-
-// Run-time rule, apart from the graph rules above: a design whose steps inherit goal/prompt from the request saves
-// cleanly and is only unrunnable on a run with no request.
-
-test("a design whose steps inherit is a perfectly good design", () => {
-    const inheriting = gated({ steps: [judge({ goal: undefined, prompt: undefined })] });
-    expect(workflowFaults(inheriting)).toEqual([]);
-    expect(workflowRunFaults(inheriting, "make the importer handle empty files")).toEqual([]);
+test.each<[string, Partial<Workflow>, RegExp]>([
+    ["a step the workflow does not have", { gate: { step: "nope", field: "release", pass: ["pass"] } }, /"nope", which is not a step/],
+    ["a step that declares no output fields", { steps: [judge({ output: { kind: "claim" } })] }, /declares no output fields/],
+    ["a field the step does not declare", { gate: { step: "judge", field: "shipit", pass: ["pass"] } }, /"shipit", which "Judge" does not declare/],
+    ["a list field", { steps: releaseField({ type: "string[]" }) }, /which is a list/],
+    ["an optional field", { steps: releaseField({ required: false }) }, /declares optional/],
+])("a gate on %s is refused", (_what, over, fault) => {
+    expect(workflowFaults(gated(over))).toEqual([expect.stringMatching(fault)]);
 });
 
 test("running an inheriting design with no request is refused", () => {

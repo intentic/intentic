@@ -75,7 +75,7 @@ export interface DaemonClient<TConfig> {
     readonly speak: (text: string, options?: SpeakOptions) => Promise<Speech | undefined>;
 }
 
-// A speech route's refusal as one sentence: the status and the start of what the daemon said about it.
+// A route's refusal as one sentence: the status and the start of what the daemon said about it.
 const refusal = async (route: string, res: Response, log: Logger): Promise<Error> => {
     const detail = await res.text().catch((error: Error) => {
         log.warn({ err: error }, `${route} returned ${res.status} and its body could not be read`);
@@ -87,8 +87,10 @@ const refusal = async (route: string, res: Response, log: Logger): Promise<Error
 // The two dispatch calls: a message posted to /dispatch, plain or with its turns' frames streamed back.
 const dispatchCalls = (provider: string, daemon: DaemonDoor, log: Logger): Pick<DaemonClient<unknown>, "dispatch" | "dispatchStreaming"> => {
     const url = listenerRouteUrl("dispatch", provider);
-    const dispatchHeaders = (options: DispatchOptions): Record<string, string> =>
-        options.key === undefined ? { "content-type": "application/json" } : { "content-type": "application/json", [LISTENER_DISPATCH_KEY_HEADER]: options.key };
+    const dispatchHeaders = (options: DispatchOptions): Record<string, string> => ({
+        "content-type": "application/json",
+        ...(options.key === undefined ? {} : { [LISTENER_DISPATCH_KEY_HEADER]: options.key }),
+    });
     return {
         dispatch: async (message, options = {}) => {
             const query = options.answer === undefined ? "" : `?answer=${options.answer}`;
@@ -127,17 +129,17 @@ export const createDaemonClient = <TConfig>(provider: string, daemon: DaemonDoor
             const res = await daemon.request(url(path), { method: "POST", headers: jsonHeaders, body: JSON.stringify(body) });
             await res.text();
             if (!res.ok) {
-                log.warn({ ...context, status: res.status }, `${listenerRouteUrl(path, provider)} returned ${res.status}`);
+                log.warn({ ...context, status: res.status }, `${url(path)} returned ${res.status}`);
             }
         } catch (error) {
-            log.warn({ ...context, err: error }, `${listenerRouteUrl(path, provider)} failed`);
+            log.warn({ ...context, err: error }, `${url(path)} failed`);
         }
     };
     return {
         state: async () => {
             const res = await daemon.request(url("state"));
             if (!res.ok) {
-                throw new Error(`${listenerRouteUrl("state", provider)} returned ${res.status}`);
+                throw new Error(`${url("state")} returned ${res.status}`);
             }
             // The schema checks the feed's frame; a connector's config is its own shape, read by the connector.
             return ListenerStateSchema.parse(await res.json()) as DaemonState<TConfig>;
@@ -146,11 +148,7 @@ export const createDaemonClient = <TConfig>(provider: string, daemon: DaemonDoor
         stop: async (stop) => {
             const res = await daemon.request(url("stop"), { method: "POST", headers: jsonHeaders, body: JSON.stringify(stop) });
             if (!res.ok) {
-                const detail = await res.text().catch((error: Error) => {
-                    log.warn({ err: error }, `${listenerRouteUrl("stop", provider)} returned ${res.status} and its body could not be read`);
-                    return "";
-                });
-                throw new Error(`${listenerRouteUrl("stop", provider)} returned ${res.status}${detail === "" ? "" : `: ${detail.slice(0, 200)}`}`);
+                throw await refusal(url("stop"), res, log);
             }
             // SAFETY: only the daemon answers this route, with the contract's ListenerStopAnswer.
             return (await res.json()) as ListenerStopAnswer;

@@ -1,26 +1,8 @@
-import { AgentTurnSchema, profileOf, TurnProfileSchema } from "./agent.js";
+import { AgentTurnSchema, profileOf } from "./agent.js";
 
 // The profile is what every continuation carries whole, so its field set and its normalisation are the contract: a key
 // dropped here is a knob every resume, wake and nudge silently resets.
 describe("TurnProfile", () => {
-    test("names exactly the fields that say which turn this is", () => {
-        expect(Object.keys(TurnProfileSchema.shape).toSorted()).toEqual([
-            "account",
-            "actsAs",
-            "agent",
-            "effort",
-            "fast",
-            "harness",
-            "isolated",
-            "job",
-            "model",
-            "runRole",
-            "safeguardFallback",
-            "thinking",
-            "unattended",
-        ]);
-    });
-
     test("takes every stated field off a turn, and nothing it says or where it goes", () => {
         const turn = AgentTurnSchema.parse({
             prompt: "Fix the login bug",
@@ -57,11 +39,6 @@ describe("TurnProfile", () => {
             runRole: "loop-iteration",
             job: "pipeline-fix",
         });
-    });
-
-    test("leaves absent fields absent rather than naming them undefined", () => {
-        expect(profileOf({ model: "sonnet", effort: undefined })).toStrictEqual({ model: "sonnet" });
-        expect(Object.keys(profileOf({}))).toEqual([]);
     });
 
     // `thinking: false` is a choice the next turn must keep; `isolated: false` only restates the default.

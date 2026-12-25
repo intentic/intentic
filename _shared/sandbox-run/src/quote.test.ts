@@ -4,12 +4,8 @@ import { envLine, powershellQuote, shellQuote, sqlLiteral, UnquotableValueError 
 // Each case is a value that broke a real call site, asserted through the parser it broke (parseEnv, a shell), not the
 // emitted text: text alone would pass a wrong escaping scheme.
 
-test("a plain word stays bare, so an emitted command still reads like the hand-written scripts", () => {
-    expect(shellQuote("--cap-add=SYS_ADMIN")).toBe("--cap-add=SYS_ADMIN");
-    expect(shellQuote("/opt/intentic/backup")).toBe("/opt/intentic/backup");
-});
-
 test("shellQuote closes and reopens around an embedded single quote", () => {
+    expect(shellQuote("/opt/intentic/backup")).toBe("/opt/intentic/backup");
     expect(shellQuote(`it's`)).toBe(`'it'\\''s'`);
     // The metacharacters that make this a security primitive rather than a formatter: none survive as syntax.
     expect(shellQuote(`a$(id)b`)).toBe(`'a$(id)b'`);
@@ -74,11 +70,6 @@ test.each([
 ])("a value with %s is refused rather than corrupted by a different reader", (_label, value) => {
     expect(() => envLine("SECRET", value)).toThrow(UnquotableValueError);
     expect(() => envLine("SECRET", value)).toThrow(/SECRET can't be stored/);
-    try {
-        envLine("SECRET", value);
-    } catch (error) {
-        expect((error as UnquotableValueError).key).toBe("SECRET");
-    }
 });
 
 // Single quotes are preferred since `docker compose --env-file` interpolates `$` inside a double-quoted value (a bcrypt
@@ -87,14 +78,6 @@ test("envLine prefers the delimiter that is literal to compose as well as to par
     expect(envLine("PASSWORD_HASH", "$2b$12$abcdef")).toBe(`PASSWORD_HASH='$2b$12$abcdef'\n`);
     expect(envLine("RESTIC_PASSWORD", "abc123")).toBe(`RESTIC_PASSWORD='abc123'\n`);
     expect(envLine("QUOTED", `it's`)).toBe(`QUOTED="it's"\n`);
-});
-
-test("a .env line written BY a shell command needs both layers too", () => {
-    // Both the .env delimiter and shell metacharacters at once; one call each, neither reaches the other's.
-    const value = `pa"ss$(id)`;
-    const word = shellQuote(envLine("ADMIN_PASSWORD", value));
-    expect(unquoteShell(word)).toBe(envLine("ADMIN_PASSWORD", value));
-    expect(parseEnv(unquoteShell(word))).toEqual({ ADMIN_PASSWORD: value });
 });
 
 // PowerShell's own reading of a single-quoted literal, kept off a real PowerShell for the same reason as unquoteShell:

@@ -54,6 +54,14 @@ export const eventStream = <T>(request: Request, start: (sink: StreamSink<T>) =>
                 }, ms);
             };
             commentIn(KEEP_ALIVE_MS);
+            const end = (): void => {
+                if (closed) {
+                    return;
+                }
+                over();
+                controller.close();
+                teardown?.();
+            };
             const sink: StreamSink<T> = {
                 emit: (value) => {
                     if (!closed) {
@@ -62,27 +70,25 @@ export const eventStream = <T>(request: Request, start: (sink: StreamSink<T>) =>
                     }
                 },
                 close: () => {
-                    if (closed) {
-                        return;
+                    if (!closed) {
+                        push(frame(`done`));
+                        end();
                     }
-                    over();
-                    push(frame(`done`));
-                    controller.close();
-                    teardown?.();
                 },
                 get closed() {
                     return closed;
                 },
             };
             teardown = start(sink);
-            request.signal.addEventListener(`abort`, () => {
-                if (closed) {
-                    return;
-                }
-                over();
-                controller.close();
-                teardown?.();
-            });
+            if (closed) {
+                // The producer closed before it handed its teardown over, so `end` had none to run.
+                teardown();
+            } else if (request.signal.aborted) {
+                // Gone before the stream began: no `abort` is coming.
+                end();
+            } else {
+                request.signal.addEventListener(`abort`, end);
+            }
         },
         cancel: () => {
             over();

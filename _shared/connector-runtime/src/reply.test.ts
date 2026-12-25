@@ -80,17 +80,23 @@ const daemonPlaying = (frames: readonly ListenerDispatchFrame[]) => ({
     },
 });
 
-test("a buffered reply is sent whole at the end, and the indicator is retired once the stream is over", async () => {
+test("each automation's reply is sent whole at its end, cut at the ceiling, and the indicator is retired once the stream is over", async () => {
     const sent: string[] = [];
     const settled: string[] = [];
-    await paintReply(daemonPlaying([{ automationId: "a", delta: "Hel" }, { automationId: "a", delta: "lo" }, { automationId: "a", end: true }]), PAYLOAD, {
+    await paintReply(daemonPlaying([
+            { automationId: "a", delta: "Hel" },
+            { automationId: "b", delta: "Yes" },
+            { automationId: "a", delta: "lo" },
+            { automationId: "a", end: true },
+            { automationId: "b", end: true },
+            { automationId: "c", end: true },
+        ]), PAYLOAD, {
         surface: { send: async (text) => void sent.push(text) },
-        maxChars: 100,
+        maxChars: 4,
         onError: () => undefined,
         settle: () => void settled.push("typing stopped"),
     });
-    await waitFor(() => sent.length === 1);
-    expect(sent).toEqual(["Hello"]);
+    await waitFor(() => expect(sent.toSorted()).toEqual(["Hell", "Yes", "o"]));
     expect(settled).toEqual(["typing stopped"]);
 });
 
@@ -101,7 +107,6 @@ test("a failed turn says so in the chat, marked and clamped to the ceiling, post
         maxChars: 12,
         onError: () => undefined,
     });
-    await waitFor(() => posted.length === 1);
     expect(posted).toEqual(["⚠️ the model"]);
 });
 

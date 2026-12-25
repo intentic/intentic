@@ -1,4 +1,4 @@
-import { asCivilDay, asZone, civilDayIn, cronOptions, isZone, sameClock, utcDayOf, UTC, wallClockInstant, zoneLabel } from "./zone.js";
+import { asCivilDay, asZone, civilDayIn, isZone, nextDayStartIn, sameClock, UTC, wallClockInstant, zoneLabel } from "./zone.js";
 import type { Zone } from "./zone.js";
 
 // The distinctions this module exists to keep, each of which was a live bug before it: a cron evaluated in the
@@ -43,10 +43,6 @@ describe(`civilDayIn`, () => {
         expect<string>(civilDayIn(lateEvening, NEW_YORK)).toBe(`2026-09-20`);
     });
 
-    test(`utcDayOf is civilDayIn UTC, spelled so every UTC bucket is greppable`, () => {
-        expect(utcDayOf(SEPTEMBER)).toBe(civilDayIn(SEPTEMBER, UTC));
-    });
-
     test(`asCivilDay takes the shape and nothing else`, () => {
         expect<string | undefined>(asCivilDay(`2026-09-20`)).toBe(`2026-09-20`);
         expect(asCivilDay(`2026-09-20T00:00:00Z`)).toBeUndefined();
@@ -76,16 +72,6 @@ describe(`zoneLabel`, () => {
         expect(zoneLabel(WARSAW, `Europe/Berlin` as Zone, SEPTEMBER)).toBeUndefined();
         expect(zoneLabel(UTC, UTC, SEPTEMBER)).toBeUndefined();
     });
-
-    test(`underscores become spaces, since the id is read as words here`, () => {
-        expect(zoneLabel(NEW_YORK, UTC, SEPTEMBER)).toBe(`America/New York`);
-    });
-});
-
-describe(`cronOptions`, () => {
-    test(`hands croner the key it actually reads`, () => {
-        expect(cronOptions(WARSAW)).toEqual({ timezone: `Europe/Warsaw` });
-    });
 });
 
 /* A time of day a program on some clock wrote ("try again at 5:46 PM") is an instant only with that clock's zone. */
@@ -103,4 +89,13 @@ describe(`wallClockInstant`, () => {
         expect(wallClockInstant(asCivilDay(`2026-10-25`)!, 1, 30, WARSAW)).toBe(Date.UTC(2026, 9, 24, 23, 30));
         expect(wallClockInstant(asCivilDay(`2026-10-25`)!, 9, 0, WARSAW)).toBe(Date.UTC(2026, 9, 25, 8, 0));
     });
+});
+
+// Sydney is ten hours ahead of UTC and eleven from 2026-10-03T16:00Z, two in the morning on its Sunday the 4th: the midnight
+// that Sunday began at is still on the old offset, though the UTC midnight it is worked out from is on the new one.
+test(`the next day starts at that midnight's own offset where the clocks change on the day it begins`, () => {
+    const sydney = `Australia/Sydney` as Zone;
+    const start = nextDayStartIn(Date.UTC(2026, 9, 3, 2, 0), sydney);
+    expect(start).toBe(Date.UTC(2026, 9, 3, 14, 0));
+    expect([civilDayIn(start - 1, sydney), civilDayIn(start, sydney)] as string[]).toEqual([`2026-10-03`, `2026-10-04`]);
 });

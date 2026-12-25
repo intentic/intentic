@@ -8,27 +8,18 @@ const control = () => {
     return { stopped, run: { stopping: (by: string) => void stopped.push(by), adopt: () => {} } };
 };
 
-test("a running turn is found by its conversation and by its place, and forgotten once closed", () => {
-    const runs = runRegistry();
-    const { run } = control();
-    runs.opened("conv-1", "thread-1", run);
-    expect(runs.byConversation("conv-1")).toBe(run);
-    expect(runs.running("thread-1")).toBe(run);
-    expect(runs.conversationAt("thread-1")).toBe("conv-1");
-    runs.closed("conv-1", "thread-1");
-    expect(runs.byConversation("conv-1")).toBeUndefined();
-    expect(runs.running("thread-1")).toBeUndefined();
-    expect(runs.conversationAt("thread-1")).toBeUndefined();
-});
-
-test("closing an older turn leaves the newer one running in the same place", () => {
+test("a running turn is found by its conversation and by its place until it closes, and closing an older one leaves the newer", () => {
     const runs = runRegistry();
     const older = control().run;
     const newer = control().run;
     runs.opened("conv-1", "thread-1", older);
+    expect([runs.byConversation("conv-1"), runs.running("thread-1"), runs.conversationAt("thread-1")]).toEqual([older, older, "conv-1"]);
     runs.opened("conv-2", "thread-1", newer);
     runs.closed("conv-1", "thread-1");
+    expect(runs.byConversation("conv-1")).toBeUndefined();
     expect(runs.running("thread-1")).toBe(newer);
+    runs.closed("conv-2", "thread-1");
+    expect(runs.running("thread-1")).toBeUndefined();
 });
 
 test("joined threads keep the most recent, bounded", () => {

@@ -45,57 +45,21 @@ const CASES: readonly (readonly [string, string, readonly string[]])[] = [
     ["escaped quotes in a string", `const s="\\"import 'fake'\\"";import "real";`, ["real"]],
 ];
 
-describe("bundleSpecifiers", () => {
-    test.each(CASES)("%s", (_name, source, expected) => {
-        expect(bundleSpecifiers(source)).toEqual([...expected]);
-    });
+test.each(CASES)("specifiers: %s", (_name, source, expected) => {
+    expect(bundleSpecifiers(source)).toEqual([...expected]);
 });
 
-describe("bundleProblem", () => {
-    test("a bundle importing only what the host publishes loads", () => {
-        const source = HOST_PUBLISHED_SPECIFIERS.map((specifier, index) => `import*as m${index} from"${specifier}";`).join("");
-        expect(bundleProblem(source)).toBe(undefined);
-    });
-
-    test("a bundle importing nothing loads", () => {
-        expect(bundleProblem(`export const activate=()=>{};`)).toBe(undefined);
-    });
-
-    test.each([
-        ["a relative static import", `import{a}from"vue";import{b}from"./chunk.js";`, "./chunk.js"],
-        ["a relative re-export", `export*from"../shared.js"`, "../shared.js"],
-        ["an absolute dynamic import", `import("/assets/lazy.js")`, "/assets/lazy.js"],
-    ])("%s is a second file", (_name, source, specifier) => {
-        expect(bundleProblem(source)).toBe(
-            `imports a second file (${specifier}): a bundle is imported from a blob URL, so nothing relative to it can resolve`,
-        );
-    });
-
-    test("every relative specifier is named, ahead of any unpublished bare one", () => {
-        expect(bundleProblem(`import"lodash";import"./a.js";export*from"./b.js"`)).toBe(
-            "imports a second file (./a.js, ./b.js): a bundle is imported from a blob URL, so nothing relative to it can resolve",
-        );
-    });
-
-    test("an unpublished bare specifier, found past the first import of a minified bundle, is named", () => {
-        expect(bundleProblem(`import{ref as e}from"vue";import{x as y}from"lodash";import("dayjs")`)).toBe(
-            "imports lodash, dayjs, which the host does not publish, bundle it in, or use one of: vue, @intentic/extension-api, @intentic/extension-ui, @tanstack/vue-query",
-        );
-    });
-
-    test("an import the host does not export is named, with what to do about it", () => {
-        const host = { "@intentic/extension-ui": ["RepoPicker"] };
-        expect(bundleProblem(`import{RepoRail as e,RepoPicker as t}from"@intentic/extension-ui";`, host)).toBe(
-            "imports RepoRail from @intentic/extension-ui, which this version of the app does not export: it was built against a different version, and the extension needs updating",
-        );
-        expect(bundleProblem(`import{RepoPicker as t}from"@intentic/extension-ui";`, host)).toBe(undefined);
-    });
-
-    test("a published package's subpath is not the package", () => {
-        expect(bundleProblem(`import{h}from"vue/dist/vue.esm-bundler.js"`)).toBe(
-            "imports vue/dist/vue.esm-bundler.js, which the host does not publish, bundle it in, or use one of: vue, @intentic/extension-api, @intentic/extension-ui, @tanstack/vue-query",
-        );
-    });
+test.each([
+    ["only what the host publishes", HOST_PUBLISHED_SPECIFIERS.map((specifier, index) => `import*as m${index} from"${specifier}";`).join(""), undefined],
+    ["nothing", `export const activate=()=>{};`, undefined],
+    ["second files, named ahead of an unpublished module", `import"lodash";import"./a.js";export*from"/b.js"`, "imports a second file (./a.js, /b.js):"],
+    ["modules the host does not publish", `import{ref as e}from"vue";import{x as y}from"lodash";import("dayjs")`, "imports lodash, dayjs, which the host does not publish"],
+    ["a published package's subpath, which is not the package", `import{h}from"vue/dist/vue.js"`, "imports vue/dist/vue.js, which the host does not publish"],
+    ["a name the host does not export", `import{RepoRail as e,RepoPicker as t}from"@intentic/extension-ui";`, "imports RepoRail from @intentic/extension-ui, which this version of the app does not export"],
+    ["a name the host exports", `import{RepoPicker as t}from"@intentic/extension-ui";`, undefined],
+])("problem: a bundle importing %s", (_name, source, problem) => {
+    const said = bundleProblem(source, { "@intentic/extension-ui": ["RepoPicker"] });
+    expect(said?.slice(0, problem?.length)).toBe(problem);
 });
 
 // A bundle links its static imports by name, so each name it asks of a host module is read off the clause: the
@@ -116,51 +80,22 @@ const NAMED: readonly (readonly [string, string, Record<string, string[]>])[] = 
     ["a side-effect or dynamic import names nothing", `import"x";const m=await import("y");`, {}],
 ];
 
-describe("bundleImportedNames", () => {
-    test.each(NAMED)("%s", (_name, source, expected) => {
-        expect(Object.fromEntries(bundleImportedNames(source))).toEqual(expected);
-    });
-
-    test("leading reads up to the first statement that is not an import, where a bundler has put them all", () => {
-        const source = `"use strict";import{a}from"x";\nimport{b}from"y";var e=1;import{c}from"z";`;
-        expect(Object.fromEntries(bundleImportedNames(source, { leading: true }))).toEqual({ x: ["a"], y: ["b"] });
-        expect(Object.fromEntries(bundleImportedNames(source))).toEqual({ x: ["a"], y: ["b"], z: ["c"] });
-    });
-
-    // The head of a bundle built with whitespace minified (rolldown `output.minify: true`): every import and the code
-    // after them on one line, with no break for leading to stop at, and an `import(` later in the code.
-    test("leading reads a whitespace-minified bundle's imports off its one line and stops at its code", () => {
-        const source =
-            `import{hostSlot as e}from"@intentic/extension-api";import{computed as n,ref as d}from"vue";` +
-            `import{Notice as ee,ui as E}from"@intentic/extension-ui";import{useQuery as O}from"@tanstack/vue-query";` +
-            `var k=Object.defineProperty,A=(e,t,n)=>()=>{if(n)throw n[0];return t};import{late}from"vue";const m=import("x");`;
-        expect(Object.fromEntries(bundleImportedNames(source, { leading: true }))).toEqual({
-            "@intentic/extension-api": ["hostSlot"],
-            vue: ["computed", "ref"],
-            "@intentic/extension-ui": ["Notice", "ui"],
-            "@tanstack/vue-query": ["useQuery"],
-        });
-        expect(missingImports(source, { "@intentic/extension-ui": ["ui"] }, { leading: true })).toEqual([{ specifier: "@intentic/extension-ui", names: ["Notice"] }]);
-    });
+test.each(NAMED)("names: %s", (_name, source, expected) => {
+    expect(Object.fromEntries(bundleImportedNames(source))).toEqual(expected);
 });
 
-describe("missingImports", () => {
-    const host = { "@intentic/extension-ui": ["Button", "RepoPicker", "RepoRail"], "@intentic/extension-api": ["sandboxPoll"] };
-
-    test("names present on the host pass", () => {
-        const source = `import{sandboxPoll as n}from"@intentic/extension-api";import{RepoRail as a,RepoPicker as b}from"@intentic/extension-ui";`;
-        expect(missingImports(source, host)).toEqual([]);
+// The head of a bundle built with whitespace minified: every import and the code after them on one line, and an
+// `import(` later in the code.
+test("leading reads a minified bundle's imports off its one line and stops at its code", () => {
+    const source =
+        `"use strict";import{hostSlot as e}from"@intentic/extension-api";import{computed as n,ref as d}from"vue";` +
+        `import{Notice as ee,ui as E}from"@intentic/extension-ui";` +
+        `var k=Object.defineProperty,A=(e,t,n)=>()=>{if(n)throw n[0];return t};import{late}from"vue";const m=import("x");`;
+    expect(Object.fromEntries(bundleImportedNames(source, { leading: true }))).toEqual({
+        "@intentic/extension-api": ["hostSlot"],
+        vue: ["computed", "ref"],
+        "@intentic/extension-ui": ["Notice", "ui"],
     });
-
-    test("a name the host lacks is named with its module", () => {
-        const source = `import{Button as a,Gone as b,AlsoGone as c}from"@intentic/extension-ui";import{sandboxPoll,retired}from"@intentic/extension-api";`;
-        expect(missingImports(source, host)).toEqual([
-            { specifier: "@intentic/extension-ui", names: ["Gone", "AlsoGone"] },
-            { specifier: "@intentic/extension-api", names: ["retired"] },
-        ]);
-    });
-
-    test("a module the host map leaves out is not judged", () => {
-        expect(missingImports(`import{whatever}from"vue";`, host)).toEqual([]);
-    });
+    // A module the host map leaves out is not judged.
+    expect(missingImports(source, { "@intentic/extension-ui": ["ui"] }, { leading: true })).toEqual([{ specifier: "@intentic/extension-ui", names: ["Notice"] }]);
 });

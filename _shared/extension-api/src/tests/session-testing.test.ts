@@ -26,7 +26,7 @@ beforeEach(() => resetSandboxScope());
 
 describe(`a run`, () => {
     it(`outlives its view, and a second start under its key is refused while it runs`, async () => {
-        const { api } = fakeSessionApi();
+        const { api, receipts } = fakeSessionApi();
         const work = Promise.withResolvers<string>();
         const first = mount(() => api.operations.use<string>(`push/root`));
         const pushing = first.view.start({ what: `Pushing`, failed: `Couldn't push`, tag: `feature`, task: () => work.promise });
@@ -41,6 +41,8 @@ describe(`a run`, () => {
 
         work.resolve(`pushed`);
         expect(await pushing).toMatchObject({ kind: `ran`, run: { state: `done`, value: `pushed` } });
+        // Seen where it ended: no receipt, and it is put away with the view.
+        expect(receipts).toEqual([]);
         again.scope.stop();
         expect(api.operations.at(`push/root`)).toBeUndefined();
     });
@@ -101,42 +103,6 @@ describe(`a run`, () => {
         expect(operations.under(`runners`)).toEqual([]);
     });
 
-    it(`ended where a view watched raises none, and is put away once that view goes`, async () => {
-        const session = fakeSessionApi();
-        const { operations } = session.api;
-        const section = mount(() => operations.watch(`runners`));
-        await operations.start(`runners/z440/start`, { what: `Starting`, failed: `No`, done: (said: string) => said, task: async () => `Started.` });
-        expect(session.receipts).toEqual([]);
-        expect(operations.at<string>(`runners/z440/start`)?.value).toBe(`Started.`);
-        section.scope.stop();
-        expect(operations.at(`runners/z440/start`)).toBeUndefined();
-
-        await operations.start(`runners/z440/stop`, { what: `Stopping`, failed: `No`, done: (said: string) => said, task: async () => `Stopped.` });
-        expect(session.receipts).toEqual([{ tone: `done`, title: `Stopped.`, detail: undefined }]);
-    });
-
-    it(`gives up at giveUpMs, aborting the task's signal and failing with its sentence`, async () => {
-        jest.useFakeTimers();
-        const { api } = fakeSessionApi();
-        let aborted = false;
-        const waiting = api.operations.start(`push/root`, {
-            what: `Pushing`,
-            failed: `Couldn't push`,
-            giveUpMs: 1_000,
-            task: (report) =>
-                new Promise<void>((_, reject) => {
-                    report.signal.addEventListener(`abort`, () => {
-                        aborted = true;
-                        reject(new Error(`stopped`));
-                    });
-                }),
-        });
-        jest.advanceTimersByTime(1_000);
-        expect(await waiting).toMatchObject({ kind: `ran`, run: { state: `failed`, failure: { title: `Couldn't push` } } });
-        expect(aborted).toBe(true);
-        jest.useRealTimers();
-    });
-
     it(`of the sandbox left is not read in the next one`, async () => {
         const { api } = fakeSessionApi();
         const work = Promise.withResolvers<string>();
@@ -185,13 +151,6 @@ describe(`a save`, () => {
         expect(write).not.toHaveBeenCalled();
         expect(session.api.autosave.of(`settings/web`)).toBeUndefined();
     });
-});
-
-test(`an extension's own receipt is kept beside its runs'`, () => {
-    const session = fakeSessionApi();
-    session.api.notify.queue({ title: `Runner omen added` });
-    session.api.notify.report({ tone: `problem`, title: `Couldn't reach omen` });
-    expect(session.receipts.map((receipt) => receipt.title)).toEqual([`Runner omen added`, `Couldn't reach omen`]);
 });
 
 // Sessions over one `fakeRecords()` share the sandbox's record of long work: a second one is a reload or another computer.

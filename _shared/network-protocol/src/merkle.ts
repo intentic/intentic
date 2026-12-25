@@ -72,8 +72,6 @@ export const consistencyProof = (m: number, leaves: readonly Hash[]): Hash[] => 
     return m === 0 || m === leaves.length ? [] : subproof(m, leaves, true);
 };
 
-const sameHash = sameBytes;
-
 // RFC 9162 2.1.3.2: the root an inclusion proof leads to from `leaf` at `index` in a tree of `size`, or undefined
 // when the proof has the wrong length for that position.
 const rootFromInclusion = (index: number, size: number, leaf: Hash, proof: readonly Hash[]): Hash | undefined => {
@@ -89,11 +87,9 @@ const rootFromInclusion = (index: number, size: number, leaf: Hash, proof: reado
         }
         if (fn % 2 === 1 || fn === sn) {
             r = nodeHash(p, r);
-            if (fn % 2 === 0) {
-                while (fn % 2 === 0 && fn !== 0) {
-                    fn = Math.floor(fn / 2);
-                    sn = Math.floor(sn / 2);
-                }
+            while (fn % 2 === 0 && fn !== 0) {
+                fn = Math.floor(fn / 2);
+                sn = Math.floor(sn / 2);
             }
         } else {
             r = nodeHash(r, p);
@@ -106,7 +102,7 @@ const rootFromInclusion = (index: number, size: number, leaf: Hash, proof: reado
 
 export const verifyInclusion = (index: number, size: number, leaf: Hash, proof: readonly Hash[], root: Hash): boolean => {
     const computed = rootFromInclusion(index, size, leaf, proof);
-    return computed !== undefined && sameHash(computed, root);
+    return computed !== undefined && sameBytes(computed, root);
 };
 
 // RFC 9162 2.1.4.2: whether `proof` shows the tree of `oldSize` with `oldRoot` is a prefix of the one of `newSize`.
@@ -115,7 +111,7 @@ export const verifyConsistency = (oldSize: number, newSize: number, oldRoot: Has
         return false;
     }
     if (oldSize === newSize) {
-        return proof.length === 0 && sameHash(oldRoot, newRoot);
+        return proof.length === 0 && sameBytes(oldRoot, newRoot);
     }
     if (oldSize === 0) {
         return proof.length === 0;
@@ -150,7 +146,7 @@ export const verifyConsistency = (oldSize: number, newSize: number, oldRoot: Has
         fn = Math.floor(fn / 2);
         sn = Math.floor(sn / 2);
     }
-    return sn === 0 && sameHash(fr, oldRoot) && sameHash(sr, newRoot);
+    return sn === 0 && sameBytes(fr, oldRoot) && sameBytes(sr, newRoot);
 };
 
 export { fromBase64, toBase64, toHex } from "./bytes.js";

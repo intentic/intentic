@@ -4,58 +4,42 @@ import { daemonBelowFloor, daemonSupportEnding, daemonVersionOfBuild, NEXT_DAEMO
 import { compareVersions, DEV_VERSION, parseVersion } from "./versions.js";
 
 describe(`the oldest supported daemon`, () => {
-    it(`names a released version`, () => {
-        expect(parseVersion(OLDEST_SUPPORTED_DAEMON)?.prerelease).toEqual([]);
+    it(`is a released version, and a planned raise one newer than it`, () => {
         expect(OLDEST_SUPPORTED_DAEMON).not.toBe(DEV_VERSION);
-    });
-
-    it(`reads the version off the head of a hello's build id`, () => {
-        expect(daemonVersionOfBuild(`1.337.0:1760000000000`)).toBe(`1.337.0`);
-        expect(daemonVersionOfBuild(`0.0.0:1760000000000`)).toBe(`0.0.0`);
-        // A bare version, should the mtime ever go, still reads.
-        expect(daemonVersionOfBuild(`1.249.0`)).toBe(`1.249.0`);
-    });
-
-    it(`reads no version where the build names none`, () => {
-        expect(daemonVersionOfBuild(undefined)).toBeUndefined();
-        expect(daemonVersionOfBuild(``)).toBeUndefined();
-        expect(daemonVersionOfBuild(`test`)).toBeUndefined();
-        expect(daemonVersionOfBuild(`:1760000000000`)).toBeUndefined();
-    });
-
-    it(`calls a release older than the floor too old, and the floor itself and anything newer supported`, () => {
-        expect(daemonBelowFloor(`1.436.0`)).toBe(true);
-        expect(daemonBelowFloor(`1.0.0`)).toBe(true);
-        expect(daemonBelowFloor(OLDEST_SUPPORTED_DAEMON)).toBe(false);
-        expect(daemonBelowFloor(`1.437.1`)).toBe(false);
-        expect(daemonBelowFloor(`2.0.0`)).toBe(false);
-    });
-
-    it(`plans a raise only to a released version newer than the floor`, () => {
+        expect(parseVersion(OLDEST_SUPPORTED_DAEMON)?.prerelease).toEqual([]);
         if (NEXT_DAEMON_FLOOR !== undefined) {
             expect(parseVersion(NEXT_DAEMON_FLOOR)?.prerelease).toEqual([]);
             expect(compareVersions(NEXT_DAEMON_FLOOR, OLDEST_SUPPORTED_DAEMON)).toBeGreaterThan(0);
         }
     });
 
-    it(`calls support ending only for a daemon between today's floor and the planned one`, () => {
-        expect(daemonSupportEnding(`1.300.0`, `1.400.0`, `1.249.0`)).toBe(true);
-        expect(daemonSupportEnding(`1.249.0`, `1.400.0`, `1.249.0`)).toBe(true);
-        // At the planned floor, past it, or already below today's (that one gets the update page instead).
-        expect(daemonSupportEnding(`1.400.0`, `1.400.0`, `1.249.0`)).toBe(false);
-        expect(daemonSupportEnding(`1.500.0`, `1.400.0`, `1.249.0`)).toBe(false);
-        expect(daemonSupportEnding(`1.200.0`, `1.400.0`, `1.249.0`)).toBe(false);
-        // No raise planned, a checkout's build, or no version at all.
-        expect(daemonSupportEnding(`1.300.0`, undefined, `1.249.0`)).toBe(false);
-        expect(daemonSupportEnding(DEV_VERSION, `1.400.0`, `1.249.0`)).toBe(false);
-        expect(daemonSupportEnding(undefined, `1.400.0`, `1.249.0`)).toBe(false);
+    it.each([
+        [`1.337.0:1760000000000`, `1.337.0`],
+        // A bare version, should the mtime ever go, still reads.
+        [`1.249.0`, `1.249.0`],
+        [undefined, undefined],
+        [``, undefined],
+        [`test`, undefined],
+        [`:1760000000000`, undefined],
+    ])(`reads the build id %s as version %s`, (build, version) => {
+        expect(daemonVersionOfBuild(build)).toBe(version);
     });
 
-    // A checkout's build never checks for updates and has none to take; an unknown version is no evidence at all.
-    it(`never calls a build from a checkout, or an unknown version, too old`, () => {
-        expect(daemonBelowFloor(DEV_VERSION)).toBe(false);
-        expect(daemonBelowFloor(undefined)).toBe(false);
-        expect(daemonBelowFloor(`unknown`)).toBe(false);
+    // A checkout's build has no update to take, and an unknown version is no evidence at all: neither is ever too old.
+    it.each([
+        // version, below a floor of 1.249.0, support ending at a planned 1.400.0
+        [`1.200.0`, true, false],
+        [`1.249.0`, false, true],
+        [`1.300.0`, false, true],
+        [`1.400.0`, false, false],
+        [`2.0.0`, false, false],
+        [DEV_VERSION, false, false],
+        [`unknown`, false, false],
+        [undefined, false, false],
+    ])(`judges %s: too old %s, support ending %s`, (version, tooOld, ending) => {
+        expect(daemonBelowFloor(version, `1.249.0`)).toBe(tooOld);
+        expect(daemonSupportEnding(version, `1.400.0`, `1.249.0`)).toBe(ending);
+        expect(daemonSupportEnding(version, undefined, `1.249.0`)).toBe(false);
     });
 });
 

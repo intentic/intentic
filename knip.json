@@ -325,7 +325,7 @@
         "_shared/entry-css": {
             "entry": []
         },
-        // Its scripts are run by hand or by `lock`: the codemod and the aggregate writer, with their suites.
+        // Its scripts are run by hand or by `lock`.
         "_shared/sandbox-contract": {
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}", "scripts/*.mjs"]
         },

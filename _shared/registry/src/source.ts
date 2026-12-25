@@ -26,15 +26,16 @@ export const resolveSource = (source: unknown, registryUrl: string, pluginRoot: 
     }
     const s = source as { source?: string; repo?: string; url?: string; path?: string; ref?: string; sha?: string };
     // An exact sha pins harder than a ref when both are present.
-    const ref = s.sha ?? s.ref;
+    const sha = s.sha ?? s.ref;
+    const pin = sha === undefined ? {} : { ref: sha };
     if (s.source === "github" && typeof s.repo === "string") {
-        return { url: `https://github.com/${s.repo}.git`, ...(ref !== undefined ? { ref } : {}) };
+        return { url: `https://github.com/${s.repo}.git`, ...pin };
     }
     if (s.source === "url" && typeof s.url === "string") {
-        return { url: s.url, ...(ref !== undefined ? { ref } : {}) };
+        return { url: s.url, ...pin };
     }
     if (s.source === "git-subdir" && typeof s.url === "string" && typeof s.path === "string") {
-        return { url: s.url, path: s.path, ...(ref !== undefined ? { ref } : {}) };
+        return { url: s.url, path: s.path, ...pin };
     }
     return undefined;
 };

@@ -1,7 +1,7 @@
 import type { ListenerDispatchFrame } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { chunkMessage } from "./chunks.js";
 import type { Logger } from "./log.js";
-import { trackTurnProgress, type TurnProgress, type TurnProgressTracker } from "./progress.js";
+import { trackTurnProgress, type TurnProgress } from "./progress.js";
 import type { CardView, ProgressDetail } from "./status-card.js";
 
 // One addressed message's answer in a team chat, from the moment it is heard to the moment its turn ends, the same on
@@ -118,7 +118,7 @@ export interface ChatReply {
 
 // A short line the agent says before it acts, which reads better on the card than as a message of its own.
 const NARRATION_MAX = 280;
-export const isNarration = (text: string): boolean => text.length <= NARRATION_MAX && !text.includes("```") && text.split("\n").length <= 2;
+const isNarration = (text: string): boolean => text.length <= NARRATION_MAX && !text.includes("```") && text.split("\n").length <= 2;
 
 // What a chat is told when the sandbox stopped streaming a turn before it ended (a restart, a dropped connection).
 export const LOST_NOTICE = "I lost the connection to the sandbox before this finished; open the conversation in Intentic to see how it ended.";
@@ -129,8 +129,9 @@ interface RunView {
     readonly ended: () => boolean;
 }
 
-// How a run ended, for the message's marks.
-type Outcome = "done" | "failed" | "held" | "stopped";
+// How a run ended, for the message's marks; of several runs, the first of these any of them ended as.
+const WORST_FIRST = ["failed", "stopped", "held", "done"] as const;
+type Outcome = (typeof WORST_FIRST)[number];
 
 // A turn that never opened and said nothing about why answered nothing, so it leaves no mark of its own.
 const outcomeOf = (state: TurnProgress, stoppedBy: string | undefined): Outcome | undefined => {
@@ -216,7 +217,7 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
     const views = new Map<string, RunView>();
 
     const postText = async (text: string, mention: boolean): Promise<void> => {
-        const formatted = surface.format === undefined ? text : surface.format(text);
+        const formatted = surface.format?.(text) ?? text;
         const chunks = chunkMessage(formatted, surface.maxChars - (mention ? (surface.mentionCost ?? 0) : 0));
         for (const [index, chunk] of chunks.entries()) {
             await surface.post(chunk, { mention: index === 0 && mention });
@@ -225,7 +226,7 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
 
     // One automation's turn answering this message.
     const runView = (): RunView => {
-        const progress: TurnProgressTracker = trackTurnProgress(timing.now);
+        const progress = trackTurnProgress(timing.now);
         let card: TCard | undefined;
         let cardWanted = false;
         let lastEditAt = 0;
@@ -238,16 +239,13 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
         let stoppedBy: string | undefined;
         // The conversation this turn runs in, registered for Stop and for steered messages.
         let registered: string | undefined;
-        const view = (): CardView => {
-            let shown: CardView = { progress: progress.state(), now: timing.now(), detail: deps.detail === "quiet" ? "quiet" : "steps" };
-            if (headline !== undefined) {
-                shown = { ...shown, headline };
-            }
-            if (stoppedBy !== undefined) {
-                shown = { ...shown, stoppedBy };
-            }
-            return shown;
-        };
+        const view = (): CardView => ({
+            progress: progress.state(),
+            now: timing.now(),
+            detail: deps.detail === "quiet" ? "quiet" : "steps",
+            headline,
+            stoppedBy,
+        });
         const paint = (): void => {
             lastEditAt = timing.now();
             void write("drawing the status card", async () => {
@@ -328,7 +326,11 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
         const control: RunControl = {
             stopping: (by) => {
                 stoppedBy = by;
-                paint();
+                // Only a card already drawn: one drawn here (cards off, or a stop before the card was due) would never be
+                // finished, and would say "stopping" forever.
+                if (cardWanted) {
+                    paint();
+                }
             },
             adopt: (message) => {
                 if (!marked.has(message.id)) {
@@ -422,21 +424,15 @@ export const createChatReply = <TCard>(deps: ChatReplyDeps<TCard>, target: ChatR
             if (clear !== undefined) {
                 void write("clearing typing", clear);
             }
-            if (marked.size === 0) {
-                await chain;
-                return;
-            }
             if (outcomes.length === 0) {
                 // Nothing took the message: take back the mark that said someone would.
                 for (const message of marked.values()) {
                     const ref = { channelId: message.channelId, id: message.id };
                     void write("taking back the acknowledgement", () => surface.unmark(ref, message.showing));
                 }
-                await chain;
-                return;
+            } else {
+                showMark(WORST_FIRST.find((outcome) => outcomes.includes(outcome)) ?? "done");
             }
-            const final: Outcome = outcomes.includes("failed") ? "failed" : outcomes.includes("stopped") ? "stopped" : outcomes.includes("held") ? "held" : "done";
-            showMark(final);
             await chain;
         },
     };

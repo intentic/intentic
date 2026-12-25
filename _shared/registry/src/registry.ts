@@ -112,14 +112,11 @@ export const RegistryFileSchema = z
     })
     .superRefine((file, ctx) => {
         const seen = new Set<string>();
-        for (let at = 0; at < file.plugins.length; at += 1) {
-            const name = file.plugins[at]?.name;
-            if (name !== undefined && seen.has(name)) {
+        for (const [at, { name }] of file.plugins.entries()) {
+            if (seen.has(name)) {
                 ctx.addIssue({ code: "custom", path: ["plugins", at, "name"], message: "entry names must be unique" });
             }
-            if (name !== undefined) {
-                seen.add(name);
-            }
+            seen.add(name);
         }
     });
 export type RegistryFile = z.infer<typeof RegistryFileSchema>;
@@ -182,21 +179,16 @@ export const RegistryEntrySchema = z.object({
 });
 export type RegistryEntry = z.infer<typeof RegistryEntrySchema>;
 
+const repoPath = (path: string): string => path.replace(/\.git\/?$/u, "").replace(/\/$/u, "").toLowerCase();
+
 const normalizedRegistryUrl = (value: string): string | undefined => {
-    const scp = value.includes("://") ? null : /^(?:[^@]+@)?([^:]+):\/?(.+)$/u.exec(value);
-    if (scp !== null) {
-        return `${scp[1]?.toLowerCase()}/${scp[2]
-            ?.replace(/\.git\/?$/u, "")
-            .replace(/\/$/u, "")
-            .toLowerCase()}`;
+    const [, host, path] = (value.includes("://") ? undefined : /^(?:[^@]+@)?([^:]+):\/?(.+)$/u.exec(value)) ?? [];
+    if (host !== undefined && path !== undefined) {
+        return `${host.toLowerCase()}/${repoPath(path)}`;
     }
     try {
         const url = new URL(value);
-        const path = url.pathname
-            .replace(/\.git\/?$/u, "")
-            .replace(/\/$/u, "")
-            .toLowerCase();
-        return `${url.host.toLowerCase()}${path}`;
+        return `${url.host.toLowerCase()}${repoPath(url.pathname)}`;
     } catch {
         return undefined;
     }

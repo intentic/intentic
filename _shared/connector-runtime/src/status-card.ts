@@ -13,7 +13,7 @@ export type ProgressDetail = "steps" | "quiet" | "off";
 export const progressDetailOf = (value: string | undefined): ProgressDetail => (value === "quiet" || value === "off" ? value : "steps");
 
 // A Stop button's id carries the conversation it stops; the gateway reads it back when someone presses it.
-export const STOP_BUTTON = "intentic:stop:";
+const STOP_BUTTON = "intentic:stop:";
 
 export const stopButtonId = (conversationId: string): string => `${STOP_BUTTON}${conversationId}`;
 
@@ -25,9 +25,9 @@ export interface CardView {
     readonly now: number;
     readonly detail: Exclude<ProgressDetail, "off">;
     // The agent's latest short line of narration, which reads better on the card than as a message of its own.
-    readonly headline?: string;
+    readonly headline?: string | undefined;
     // Someone pressed Stop: who, while it winds down and after.
-    readonly stoppedBy?: string;
+    readonly stoppedBy?: string | undefined;
 }
 
 // How many steps a card lists, and checklist items; the rest are counted.
@@ -56,22 +56,22 @@ export interface StatusCard {
     // How long the turn has worked, as a status reads it ("1m 12s").
     readonly elapsed: string;
     readonly stepCount: number;
-    readonly stoppedBy?: string;
+    readonly stoppedBy?: string | undefined;
     // The sentence a held or queued card says about why it waits.
-    readonly note?: string;
+    readonly note?: string | undefined;
     // While working: the narration line, the steps not listed, the steps listed (oldest first), and what the agent does
     // when no step runs.
-    readonly headline?: string;
+    readonly headline?: string | undefined;
     readonly earlier: number;
     readonly steps: readonly CardStep[];
-    readonly idle?: "thinking" | "writing";
+    readonly idle?: "thinking" | "writing" | undefined;
     // The checklist (the first PLAN_SHOWN items) and how many more it has; a turn that never opened has none.
     readonly plan: readonly ListenerPlanItem[];
     readonly planMore: number;
     // The conversation a Stop button stops, when the card offers one.
-    readonly stop?: string;
+    readonly stop?: string | undefined;
     // Where the conversation opens in the app.
-    readonly link?: string;
+    readonly link?: string | undefined;
 }
 
 const notOpenedState = (progress: TurnProgress): Pick<StatusCard, "state" | "note"> | undefined => {
@@ -111,7 +111,7 @@ export const statusCardOf = (view: CardView): StatusCard => {
     const live = state === "working";
     const shown = live ? progress.steps.slice(-STEPS_SHOWN) : [];
     const plan = progress.opened === undefined ? [] : (progress.plan ?? []);
-    let card: StatusCard = {
+    return {
         state,
         live,
         elapsed: formatElapsed(elapsedOf(progress, view.now)),
@@ -120,25 +120,11 @@ export const statusCardOf = (view: CardView): StatusCard => {
         steps: shown.map((step) => ({ status: step.status, ...stepPhrase(step, view.detail === "quiet") })),
         plan: plan.slice(0, PLAN_SHOWN),
         planMore: Math.max(0, plan.length - PLAN_SHOWN),
+        note,
+        stoppedBy: view.stoppedBy,
+        headline: live ? view.headline : undefined,
+        idle: live && currentStep(progress) === undefined ? (progress.writing ? "writing" : "thinking") : undefined,
+        stop: live ? progress.opened?.conversationId : undefined,
+        link: progress.opened?.link,
     };
-    if (note !== undefined) {
-        card = { ...card, note };
-    }
-    if (view.stoppedBy !== undefined) {
-        card = { ...card, stoppedBy: view.stoppedBy };
-    }
-    if (live && view.headline !== undefined) {
-        card = { ...card, headline: view.headline };
-    }
-    if (live && currentStep(progress) === undefined) {
-        card = { ...card, idle: progress.writing ? "writing" : "thinking" };
-    }
-    const opened = progress.opened;
-    if (live && opened !== undefined && view.stoppedBy === undefined) {
-        card = { ...card, stop: opened.conversationId };
-    }
-    if (opened?.link !== undefined) {
-        card = { ...card, link: opened.link };
-    }
-    return card;
 };

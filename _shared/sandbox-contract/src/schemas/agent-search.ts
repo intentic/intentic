@@ -98,7 +98,13 @@ export const termHits = (text: string, term: string, caseSensitive: boolean): re
     }
     // "side" and "sidebar" can start at one place: the longer covers the other.
     const each = apart.flatMap((word) => hitsOf(text, word)).sort((a, b) => a.start - b.start || b.end - a.end);
-    return each.filter((hit, at) => at === 0 || hit.start >= (each[at - 1]?.end ?? 0));
+    const marks: TermHit[] = [];
+    for (const hit of each) {
+        if (hit.start >= (marks.at(-1)?.end ?? 0)) {
+            marks.push(hit);
+        }
+    }
+    return marks;
 };
 
 // THE QUOTE A HIT IS SHOWN BY: one cut for the board's local tier, the daemon's index and its overlay, so a card reads the

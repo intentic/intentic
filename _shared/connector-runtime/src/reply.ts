@@ -1,7 +1,6 @@
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { chunkMessage } from "./chunks.js";
 import type { DaemonClient } from "./daemon.js";
-import { createBufferedPainter, failureNotice, framePainter } from "./painter.js";
 
 // What every chat gateway does the same way once it has decided a message is for us: deliver a message outside a turn
 // in chunks, and paint a turn's reply back into the chat. Each platform still decides what "for us" means.
@@ -46,34 +45,41 @@ export const deliverChunked = async <TTarget, TSent>(
     throw tried ? failure : none();
 };
 
-// Where a reply goes: sent whole once the turn ends (WhatsApp, which flags rapid edits as automation).
-export interface ReplySurface {
-    readonly send: (text: string) => Promise<void>;
-}
-
 export interface ReplyOptions {
-    readonly surface: ReplySurface;
-    // The platform's one-message ceiling; a longer reply spills into a follow-up.
+    // Where the reply goes: sent whole once the turn ends, for a chat that flags rapid edits as automation (WhatsApp).
+    readonly surface: { readonly send: (text: string) => Promise<void> };
+    // The platform's one-message ceiling; a longer reply spills into a follow-up, cut where chunkMessage cuts.
     readonly maxChars: number;
-    // A failed post or edit; it ends that painter, never the dispatch.
+    // A failed post; it ends that reply, never the dispatch.
     readonly onError: (error: unknown) => void;
     // Runs once the turn(s) ended or the stream broke: retire the typing indicator or acknowledgement.
     readonly settle?: () => void | Promise<void>;
 }
 
 // Dispatches a message that addressed us and sends every matched automation's answer back into the chat once its turn
-// ends, one painter per automation so two answers to one mention never share a message. A turn that fails says so in
-// the chat, posted directly rather than through the painter, which owns reply text a failed turn usually has none of.
+// ends, each automation's text kept apart so two answers to one mention never share a message. A turn that fails says so
+// at once, in the daemon's own words, marked as the system speaking.
 export const paintReply = async (daemon: Pick<DaemonClient<unknown>, "dispatchStreaming">, payload: ListenerMessage, options: ReplyOptions): Promise<void> => {
     const { surface, maxChars, onError } = options;
+    const written = new Map<string, string>();
+    const sendWhole = async (text: string): Promise<void> => {
+        for (const chunk of chunkMessage(text, maxChars)) {
+            await surface.send(chunk);
+        }
+    };
     try {
-        await daemon.dispatchStreaming(
-            payload,
-            framePainter(
-                () => createBufferedPainter(surface.send, onError, maxChars),
-                (reason) => void surface.send(failureNotice(reason, maxChars)).catch(onError),
-            ),
-        );
+        await daemon.dispatchStreaming(payload, ({ automationId, delta, failed, end }) => {
+            if (delta !== undefined) {
+                written.set(automationId, (written.get(automationId) ?? "") + delta);
+            }
+            if (failed !== undefined) {
+                void surface.send(`⚠️ ${failed}`.slice(0, maxChars)).catch(onError);
+            }
+            if (end === true) {
+                void sendWhole(written.get(automationId) ?? "").catch(onError);
+                written.delete(automationId);
+            }
+        });
     } finally {
         await options.settle?.();
     }

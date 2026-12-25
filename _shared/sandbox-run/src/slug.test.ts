@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { sandboxIdOfToken, sandboxSlugOf, slugOfDaemonUrl, slugOfHostname } from "./slug.js";
 
@@ -17,10 +16,6 @@ test("slugOfDaemonUrl answers undefined rather than throwing for no address or a
     ]);
 });
 
-test("slugOfHostname is the first label, and nothing for an empty name", () => {
-    expect([slugOfHostname("My-Box.example.com"), slugOfHostname("bare"), slugOfHostname(""), slugOfHostname(".x")]).toEqual(["my-box", "bare", undefined, undefined]);
-});
-
 test("sandboxSlugOf never guesses a slug from a name that is not a sandbox container", () => {
     expect([sandboxSlugOf("intentic-sandbox-abc"), sandboxSlugOf("intentic-sandbox-"), sandboxSlugOf("postgres"), sandboxSlugOf(undefined)]).toEqual([
         "abc",
@@ -28,11 +23,6 @@ test("sandboxSlugOf never guesses a slug from a name that is not a sandbox conta
         undefined,
         undefined,
     ]);
-});
-
-test("sandboxIdOfToken is the node digest's first 12 hex, and undefined for an empty token", async () => {
-    expect(await sandboxIdOfToken("tok_123")).toBe(createHash("sha256").update("tok_123").digest("hex").slice(0, 12));
-    expect(await sandboxIdOfToken("")).toBe(undefined);
 });
 
 // SAFETY: the fixture is this package's own file; the assertions below fail on any field it lacks.
@@ -44,6 +34,7 @@ const SHARED = JSON.parse(readFileSync(new URL("./names.fixture.json", import.me
 // The same vectors ic's util.rs and the contract's sandboxIdFromToken are held to: three implementations, one digest.
 test.each(SHARED.sandboxIds.vectors)("sandboxIdOfToken of $token is $id", async ({ token, id }) => {
     expect(await sandboxIdOfToken(token)).toBe(id);
+    expect(await sandboxIdOfToken("")).toBeUndefined();
 });
 
 test.each(SHARED.hostnameSlugs.vectors)("slugOfHostname reads '$hostname' the way ic names a container by it", ({ hostname, slug }) => {
