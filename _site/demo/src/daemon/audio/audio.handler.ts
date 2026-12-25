@@ -177,8 +177,7 @@ const sessionOf = (input: { readonly source: string; readonly language?: string 
 };
 
 // Everything opens on an agent twelve minutes into transcribing a call, keeping its sound; speech began 40 seconds
-// before the page did, so its transcript has a few lines and grows from there. Its id is fixed, so the smoke's samples
-// (scripts/samples/audio.samples.ts) can read and stop it.
+// before the page did, so its transcript has a few lines and grows from there.
 if (!demoQuiet()) {
     const seeded = sessionOf({ source: `${DEVICE}:app:9312`, diarize: true }, { id: `listen-zoom-call`, conversationId: FEATURED_ID, startedAt: Date.now() - 12 * 60_000 });
     held.push({

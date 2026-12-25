@@ -7,7 +7,7 @@ import { assertionOptions, assertPasskey, recoverSession } from "./passkeys";
 
 // Signing in at the daemon's own doors, with a passkey or a recovery code, and relinking to the platform. What a session
 // then manages (passkeys, tokens, sessions) is signIn.handler.ts's.
-// Spread into daemon/raw.ts's table; a route answered here is taken out of unserved.ts.
+// Spread into daemon/raw.ts's table.
 
 // Waiting on the platform twice (adopt, then announce), as a Reconnect does.
 const RELINK_MS = 2_400;

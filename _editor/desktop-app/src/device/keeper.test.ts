@@ -1,43 +1,28 @@
 import type { MachineEnvironment } from "../desktop";
-import { environmentLabel, keptBy, otherAgents } from "./keeper";
+import { keptBy, otherAgents } from "./keeper";
 
 const windows: MachineEnvironment = { kind: `windows`, here: true, agent: true, running: true, ic: true };
 const arch: MachineEnvironment = { kind: `wsl`, distro: `archlinux`, here: false, agent: true, running: true, ic: true };
-const ubuntu: MachineEnvironment = { kind: `wsl`, distro: `Ubuntu`, here: false, agent: true, running: false, ic: false };
+const debian: MachineEnvironment = { ...arch, distro: `Debian` };
+const stopped: MachineEnvironment = { ...arch, distro: `Ubuntu`, running: false };
 
-describe(`keptBy`, () => {
-    it(`says nothing of this side's own sandbox`, () => {
-        expect(keptBy({}, [windows, arch])).toBeUndefined();
-        expect(keptBy({ keptElsewhere: `` }, [windows, arch])).toBeUndefined();
-    });
-
-    it(`names the distro ic stamped on the container, whatever runs`, () => {
-        expect(keptBy({ keptElsewhere: `linux/Debian` }, [windows, arch])).toBe(`WSL (Debian)`);
-        expect(keptBy({ keptElsewhere: `wsl:Debian` }, [windows])).toBe(`WSL (Debian)`);
-        expect(keptBy({ keptElsewhere: `archlinux` }, [windows])).toBe(`WSL (archlinux)`);
-    });
-
-    it(`names the one distro whose agent runs, and no distro when it cannot tell which`, () => {
-        expect(keptBy({ keptElsewhere: `linux` }, [windows, arch, ubuntu])).toBe(`WSL (archlinux)`);
-        const debian: MachineEnvironment = { ...arch, distro: `Debian` };
-        expect(keptBy({ keptElsewhere: `linux` }, [windows, arch, debian])).toBe(`WSL`);
-        expect(keptBy({ keptElsewhere: `linux` }, [windows])).toBe(`WSL`);
-    });
-
-    it(`names Windows for a sandbox Windows keeps`, () => {
-        expect(keptBy({ keptElsewhere: `windows` }, [])).toBe(`Windows`);
-        // What ic says since it stamps the environment: `platform/env`, and the side's own name beside it.
-        expect(keptBy({ keptElsewhere: `linux/archlinux` }, [windows])).toBe(`WSL (archlinux)`);
-        expect(keptBy({ keptElsewhere: `linux/archlinux`, keptElsewhereName: `WSL (archlinux)` }, [])).toBe(`WSL (archlinux)`);
-        expect(keptBy({ keptElsewhere: `windows/windows` }, [])).toBe(`Windows`);
-    });
+// Every form ic has stamped on a container, older ones without the environment's own name.
+it.each<[string, string | undefined, MachineEnvironment[], string | undefined]>([
+    [`its own side`, undefined, [windows, arch], undefined],
+    [`an empty stamp`, ``, [windows, arch], undefined],
+    [`platform/env`, `linux/Debian`, [windows, arch], `WSL (Debian)`],
+    [`wsl:env`, `wsl:Debian`, [windows], `WSL (Debian)`],
+    [`a bare distro`, `archlinux`, [windows], `WSL (archlinux)`],
+    [`linux, with one agent running`, `linux`, [windows, arch, stopped], `WSL (archlinux)`],
+    [`linux, with two running`, `linux`, [windows, arch, debian], `WSL`],
+    [`linux, with none`, `linux`, [windows], `WSL`],
+    [`windows`, `windows`, [], `Windows`],
+    [`windows/env`, `windows/windows`, [], `Windows`],
+])(`names who keeps a sandbox from %s`, (_, keptElsewhere, environments, keeper) => {
+    expect(keptBy({ keptElsewhere }, environments)).toBe(keeper);
 });
 
-describe(`otherAgents`, () => {
-    it(`lists the other environments whose agent runs, never this one's`, () => {
-        expect(otherAgents([windows, arch, ubuntu])).toEqual([`WSL (archlinux)`]);
-        expect(otherAgents([windows])).toEqual([]);
-        expect(environmentLabel({ kind: `linux` })).toBe(`Linux`);
-        expect(environmentLabel({ kind: `wsl` })).toBe(`WSL`);
-    });
+it(`takes the side's own name where ic says it, and lists the other environments whose agent runs`, () => {
+    expect(keptBy({ keptElsewhere: `linux/archlinux`, keptElsewhereName: `WSL (Arch)` }, [])).toBe(`WSL (Arch)`);
+    expect(otherAgents([windows, arch, stopped])).toEqual([`WSL (archlinux)`]);
 });

@@ -1,5 +1,5 @@
 import { specShelves } from "@intentic/sandbox-openapi/groups";
-import { type Book, type BookPage, type BookSection, bookDestinations, bookHref, bookPages } from "./book";
+import { type Book, type BookPage, type BookSection, bookHref, bookPages } from "./book";
 
 // /api: every call a sandbox answers, for someone writing a program against one. Generated from
 // `@intentic/sandbox-openapi`, built from the wire contract: a route added there is a page here next build. Five
@@ -121,7 +121,6 @@ export const referenceBook: Book = {
 };
 
 export const referencePages = bookPages(referenceBook);
-export const referenceDestinations = bookDestinations(referenceBook);
 
 export function referenceHref(id: string): string {
     return bookHref(referenceBook, id);

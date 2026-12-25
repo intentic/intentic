@@ -1,11 +1,14 @@
 // @ts-check
 // Resolves a public URL to its source files and returns the ISO date of their last git commit, for the sitemap's <lastmod>
 // and article schema's dateModified. Paths resolve relative to `process.cwd()` (the Astro app being built).
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
 const projectRoot = process.cwd();
+
+/** @param {string[]} args */
+const git = (...args) => execFileSync("git", args, { cwd: projectRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
 /**
  * Return ISO date of the last commit touching any of `relPaths`, or null.
@@ -19,12 +22,7 @@ function gitLastModified(relPaths) {
         return null;
     }
     try {
-        const out = execSync(`git log -1 --format=%cI -- ${relPaths.map((relPath) => JSON.stringify(relPath)).join(" ")}`, {
-            cwd: projectRoot,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-        }).trim();
-        return out || null;
+        return git("log", "-1", "--format=%cI", "--", ...relPaths) || null;
     } catch {
         return null;
     }
@@ -37,12 +35,7 @@ let shallow;
 function isShallow() {
     if (shallow === undefined) {
         try {
-            shallow =
-                execSync("git rev-parse --is-shallow-repository", {
-                    cwd: projectRoot,
-                    encoding: "utf8",
-                    stdio: ["ignore", "pipe", "ignore"],
-                }).trim() !== "false";
+            shallow = git("rev-parse", "--is-shallow-repository") !== "false";
         } catch {
             shallow = true;
         }
@@ -56,6 +49,7 @@ function isShallow() {
  * @type {{ prefix: string; content: (slug: string) => string[] }[]}
  */
 const generatedRoutes = [
+    { prefix: "/compare", content: () => ["../site-content/src/compare.ts"] },
     { prefix: "/guides", content: () => ["../site-content/src/guides.ts"] },
     { prefix: "/features", content: () => ["../site-content/src/product.ts"] },
     { prefix: "/blog", content: (slug) => [`content/posts/${slug}.md`] },
@@ -70,13 +64,13 @@ const pageContent = {
     "": ["src/components/Landing.astro", "../site-content/src/landing.ts", "../site-content/src/faq.ts"],
     "/about": ["../site-content/src/about.ts"],
     "/pricing": ["../site-content/src/pricing.ts"],
+    "/compare": ["../site-content/src/compare.ts"],
     "/facts": ["../site-content/src/facts.ts"],
 };
 
 /**
  * Map a public URL pathname to its source file paths.
- * Tries `src/pages/<path>.astro` first, then `src/pages/<path>/index.astro`.
- * Comparison details fall back to their shared template; the hub and details also depend on compare.ts.
+ * Tries `src/pages/<path>.astro` first, then `src/pages/<path>/index.astro`, then a generated route's template.
  * @param {string} pathname
  * @returns {string[] | null}
  */
@@ -86,14 +80,9 @@ function urlPathToSources(pathname) {
     if (trimmed === "") {
         return ["src/pages/index.astro", ...content];
     }
-    const comparisonDetail = /^\/compare\/[^/]+$/.test(trimmed);
-    const candidates = [`src/pages${trimmed}.astro`, `src/pages${trimmed}/index.astro`];
-    if (comparisonDetail) {
-        candidates.push("src/pages/compare/[slug].astro");
-    }
-    for (const c of candidates) {
+    for (const c of [`src/pages${trimmed}.astro`, `src/pages${trimmed}/index.astro`]) {
         if (existsSync(path.join(projectRoot, c))) {
-            return trimmed === "/compare" || comparisonDetail ? [c, "../site-content/src/compare.ts"] : [c, ...content];
+            return [c, ...content];
         }
     }
     for (const route of generatedRoutes) {

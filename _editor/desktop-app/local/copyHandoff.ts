@@ -20,7 +20,7 @@ export type CopyHandoff = z.infer<typeof CopyHandoffSchema>;
 
 export const COPY_HELD_KEY = deviceKey(`intentic.copy.held`);
 
-/** Serialized handoff JSON with the required fields, unexpired at `now`; unknown keys are dropped by the schema. */
+/** A serialized handoff, as the link carries it and localStorage holds it: undefined when malformed or expired at `now`; unknown keys are dropped. */
 export const parseCopyHandoff = (raw: string | undefined, now = Date.now()): CopyHandoff | undefined => {
     if (raw === undefined) {
         return undefined;
@@ -46,9 +46,6 @@ const decode = (payload: string): string | undefined => {
 
 /** The payload after `#handoff=`, or nothing when it is not exactly the contract or has expired. */
 export const decodeCopyHandoff = (payload: string, now = Date.now()): CopyHandoff | undefined => parseCopyHandoff(decode(payload), now);
-
-/** The device-held form, read back from localStorage; malformed and expired values mean no held session. */
-export const readCopyHandoff = parseCopyHandoff;
 
 // Where the hosted app lives: its cached outage screen is what carries a browser's session over to this copy.
 const COPY_APP_URL = `https://app.intentic.dev`;

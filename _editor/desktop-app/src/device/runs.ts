@@ -7,7 +7,7 @@ import { refresh } from "./machine";
 // Each is one run, reported by its own id (`setup`, `power:<slug>`, `recreate:<slug>`, …) on `desktop://run`, and every
 // line it prints is kept under that id for the page to show. One runs at a time: they all drive docker on one machine.
 
-export const runs = ref<Record<string, RunEvent[]>>({});
+const runs = ref<Record<string, RunEvent[]>>({});
 // The run this window started, until it ends.
 const own = ref<string | undefined>(undefined);
 /** Whether a setup handed over is on its way here (setup.ts): the app's own run, not this window's. */

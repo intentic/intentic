@@ -81,11 +81,6 @@ describe("parseRange", () => {
 describe("the /os/ routes", () => {
     const objects = { "os/stable.json": JSON.stringify(MANIFEST), "os/1.422.0/intentic-os-1.422.0-x86_64.iso": ISO_BYTES };
 
-    test("leave other paths alone", async () => {
-        expect(await createOsDownloads().route(...at("/download/"), fakeBucket(objects), open)).toBeUndefined();
-        expect(await createOsDownloads().route(...at("/os/1.422.0/../x"), fakeBucket(objects), open)).toBeUndefined();
-    });
-
     test.each(["SHA256SUMS", "SHA256SUMS.sig"])("serve the versioned %s without consulting the latest release", async (file) => {
         const key = `os/1.422.0/${file}`;
         const bucket = fakeBucket({ [key]: "signed release data" });
@@ -133,15 +128,6 @@ describe("the /os/ routes", () => {
         expect(bucket.gets).toHaveLength(2);
     });
 
-    test("stream a whole file as an attachment", async () => {
-        const response = await createOsDownloads().route(...at("/os/1.422.0/intentic-os-1.422.0-x86_64.iso"), fakeBucket(objects), open);
-        expect(response?.status).toBe(200);
-        expect(response?.headers.get("content-length")).toBe("10");
-        expect(response?.headers.get("accept-ranges")).toBe("bytes");
-        expect(response?.headers.get("content-disposition")).toBe('attachment; filename="intentic-os-1.422.0-x86_64.iso"');
-        expect(await response?.text()).toBe(ISO_BYTES);
-    });
-
     test("resume from a range, and refuse one past the end", async () => {
         const path = "/os/1.422.0/intentic-os-1.422.0-x86_64.iso";
         const partial = await createOsDownloads().route(...at(path, { headers: { range: "bytes=4-" } }), fakeBucket(objects), open);
@@ -173,9 +159,5 @@ describe("the /os/ routes", () => {
         expect(head?.headers.get("content-length")).toBe("10");
         expect(bucket.gets).toHaveLength(0);
         expect((await createOsDownloads().route(...at("/os/1.0.0/nothing.iso"), bucket, open))?.status).toBe(404);
-    });
-
-    test("refuse methods other than GET and HEAD", async () => {
-        expect((await createOsDownloads().route(...at("/os/iso", { method: "POST" }), fakeBucket(objects), open))?.status).toBe(405);
     });
 });

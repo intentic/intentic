@@ -31,7 +31,7 @@
                         document.documentElement.setAttribute("data-skin", "sanctum");
                     }
                 } else {
-                    // THE DESK RECORDING IS READ IN DAYLIGHT, UNSKINNED, AS A MAKER (src/mode.ts DESK_LOOK says why).
+                    // THE DESK RECORDING IS READ IN DAYLIGHT, UNSKINNED, AS A MAKER.
                     // Written here so the first frame is already in it; a `?mode=desk` link is this page's own, and the
                     // stored mode is what a reload serves.
                     var demoMode = new URL(window.location.href).searchParams.get("mode") || sessionStorage.getItem("intentic.demo.mode");

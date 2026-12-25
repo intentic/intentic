@@ -21,9 +21,6 @@ export type PlatformHandler<C> = (input: InputOf<C>) => OutputOf<C> | Promise<Ou
 /** The platform's half of the contract the demo answers: a handler per procedure it serves, held to that procedure's types. */
 export type PlatformRouter = { readonly [G in keyof Api]?: { readonly [P in keyof Api[G]]?: PlatformHandler<Api[G][P]> } };
 
-/** Every procedure of the api contract, by the name `<group>.<procedure>`. */
-export type PlatformRoute = { readonly [G in keyof Api]: `${G & string}.${keyof Api[G] & string}` }[keyof Api];
-
 // Thrown by a handler to refuse: answered as oRPC answers an ORPCError, `{ code, status, message }`.
 class PlatformRefusal extends Error {
     constructor(
@@ -85,9 +82,6 @@ const wireInputOf = async (request: Request, url: URL): Promise<Wire | undefined
     // SAFETY: JSON.parse yields only JSON values, which is what `Wire` spells.
     return text === `` ? undefined : (JSON.parse(text) as Wire);
 };
-
-/** The procedure a request names, by the contract's name for it, or undefined for a path the contract does not route. */
-export const platformRouteOf = (request: Request, url: URL): string | undefined => ROUTES.get(`${request.method} ${url.pathname}`)?.route;
 
 // The one untyped seam, as contract-serve has it: a handler found by its procedure's name, handed the input that
 // procedure's own schema parsed.

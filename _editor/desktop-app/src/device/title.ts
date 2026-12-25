@@ -12,7 +12,7 @@ import { pending, setupMode } from "./setup";
 // whichever it shows.
 
 /** What the window is called while a setup for `name` (or an unnamed sandbox) owns it. */
-export const setupTitle = (name: string | undefined): string => `${t(`desktop.app.settingUp`)} ${name ?? t(`desktop.app.sandbox`)} · Intentic`;
+const setupTitle = (name: string | undefined): string => `${t(`desktop.app.settingUp`)} ${name ?? t(`desktop.app.sandbox`)} · Intentic`;
 
 /** Keep the main window's title on the setup while one is up, and give the folder its title back after. Once. */
 export const titleTheSetup = (): void => {

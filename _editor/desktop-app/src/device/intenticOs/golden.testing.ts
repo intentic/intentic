@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import {
+    type IntenticOsStatus,
     IntenticOsDisplayListSchema,
     IntenticOsDriveFilesSchema,
-    IntenticOsDriveImportProgressSchema,
     IntenticOsDriveImportSchema,
     IntenticOsDrivesSchema,
     IntenticOsKeyboardLayoutsSchema,
@@ -15,52 +15,33 @@ import {
     IntenticOsSoundStatusSchema,
     IntenticOsWifiListSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { IntenticOsClockStatusSchema, IntenticOsTimeZonesSchema } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
+import { IntenticOsTimeZonesSchema } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
 import { IntenticOsPointerStatusSchema } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
+import type { ZodType } from "zod";
 
 // The contract's examples of what `ic os` prints for this computer's settings (_shared/sandbox-contract/golden/
 // intentic-os.json), read through the contract's own schemas: what the app's os_settings.rs reads field for field, and
 // what System settings and the bar's panels are tested against.
 
-/** The golden's lists this module reads, each still to be read through its schema. */
-interface Golden {
-    readonly networkStatus: unknown;
-    readonly wifiList: unknown;
-    readonly soundStatus: unknown;
-    readonly soundOutputs: unknown;
-    readonly soundInputs: unknown;
-    readonly displayList: unknown;
-    readonly keyboardStatus: unknown;
-    readonly keyboardLayouts: unknown;
-    readonly pointerStatus: unknown;
-    readonly clockStatus: unknown;
-    readonly timeZones: unknown;
-    readonly drives: unknown;
-    readonly driveImportProgress: unknown;
-    readonly driveImport: unknown;
-    readonly driveFiles: unknown;
-}
-
 // SAFETY: the golden is this repository's own file; each answer is read through its schema below, which fails on any
 // field it lacks.
-const raw = JSON.parse(readFileSync(join(repoRoot(import.meta.url), `_shared/sandbox-contract/golden/intentic-os.json`), `utf8`)) as Golden;
+const raw = JSON.parse(readFileSync(join(repoRoot(import.meta.url), `_shared/sandbox-contract/golden/intentic-os.json`), `utf8`)) as Record<string, unknown>;
+const read = <T>(key: string, schema: ZodType<T>): T[] => schema.array().parse(raw[key]);
 
 export const GOLDEN = {
-    networkStatus: IntenticOsNetworkStatusSchema.array().parse(raw.networkStatus),
-    wifiList: IntenticOsWifiListSchema.array().parse(raw.wifiList),
-    soundStatus: IntenticOsSoundStatusSchema.array().parse(raw.soundStatus),
-    soundOutputs: IntenticOsSoundOutputsSchema.array().parse(raw.soundOutputs),
-    soundInputs: IntenticOsSoundInputsSchema.array().parse(raw.soundInputs),
-    displayList: IntenticOsDisplayListSchema.array().parse(raw.displayList),
-    keyboardStatus: IntenticOsKeyboardStatusSchema.array().parse(raw.keyboardStatus),
-    keyboardLayouts: IntenticOsKeyboardLayoutsSchema.array().parse(raw.keyboardLayouts),
-    pointerStatus: IntenticOsPointerStatusSchema.array().parse(raw.pointerStatus),
-    clockStatus: IntenticOsClockStatusSchema.array().parse(raw.clockStatus),
-    timeZones: IntenticOsTimeZonesSchema.array().parse(raw.timeZones),
-    drives: IntenticOsDrivesSchema.array().parse(raw.drives),
-    driveImportProgress: IntenticOsDriveImportProgressSchema.array().parse(raw.driveImportProgress),
-    driveImport: IntenticOsDriveImportSchema.array().parse(raw.driveImport),
-    driveFiles: IntenticOsDriveFilesSchema.array().parse(raw.driveFiles),
+    networkStatus: read(`networkStatus`, IntenticOsNetworkStatusSchema),
+    wifiList: read(`wifiList`, IntenticOsWifiListSchema),
+    soundStatus: read(`soundStatus`, IntenticOsSoundStatusSchema),
+    soundOutputs: read(`soundOutputs`, IntenticOsSoundOutputsSchema),
+    soundInputs: read(`soundInputs`, IntenticOsSoundInputsSchema),
+    displayList: read(`displayList`, IntenticOsDisplayListSchema),
+    keyboardStatus: read(`keyboardStatus`, IntenticOsKeyboardStatusSchema),
+    keyboardLayouts: read(`keyboardLayouts`, IntenticOsKeyboardLayoutsSchema),
+    pointerStatus: read(`pointerStatus`, IntenticOsPointerStatusSchema),
+    timeZones: read(`timeZones`, IntenticOsTimeZonesSchema),
+    drives: read(`drives`, IntenticOsDrivesSchema),
+    driveImport: read(`driveImport`, IntenticOsDriveImportSchema),
+    driveFiles: read(`driveFiles`, IntenticOsDriveFilesSchema),
 };
 
 /** The one example at `index` of a golden list: a test reading past the end is a test wrong about the golden. */
@@ -70,4 +51,28 @@ export const example = <T>(list: readonly T[], index = 0): T => {
         throw new Error(`the golden has no example ${index}`);
     }
     return found;
+};
+
+/** What `ic os status --json` prints for a computer that booted what it runs, a version kept to go back to. */
+export const BOOTED: IntenticOsStatus = {
+    os: `intentic-os`,
+    edition: `desktop`,
+    version: `2026.10.13.0`,
+    channel: `stable`,
+    image: `ghcr.io/intentic/os-desktop:stable`,
+    booted: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.13.0`, digest: `sha256:a`, timestamp: `2026-10-13T09:12:00Z` },
+    staged: null,
+    rollback: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.06.0`, digest: `sha256:b`, timestamp: null },
+    rollbackQueued: false,
+    rebootRequired: false,
+    health: { verdict: `green`, failed: [] },
+    isolation: `auto`,
+    vmRuntime: true,
+};
+
+/** The same with a newer version downloaded, waiting for the restart. */
+export const STAGED: IntenticOsStatus = {
+    ...BOOTED,
+    staged: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.20.0`, digest: `sha256:c`, timestamp: null },
+    rebootRequired: true,
 };

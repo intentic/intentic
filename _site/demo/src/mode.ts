@@ -1,4 +1,3 @@
-import { legacyPathOf, page } from "@intentic/sandbox-contract/app-routes";
 import {
     AUDIT_AGENT_ID,
     AWAITING_AGENT_ID,
@@ -17,10 +16,6 @@ export type DemoModeId = `minimal` | `default` | `full` | `busy` | `showcase` | 
 
 export interface DemoMode {
     readonly id: DemoModeId;
-    /** Switcher's button label. */
-    readonly label: string;
-    /** Line beside the label, in the product's own terms. */
-    readonly note: string;
     /** Agents on the board, fleet order; `undefined` is the whole roster. */
     readonly agents?: readonly string[];
     /** Extensions left on; `undefined` means all of them. */
@@ -42,8 +37,6 @@ export interface DemoMode {
 // One agent kept: the featured run, since its card is the one with a real conversation behind it.
 const MINIMAL: DemoMode = {
     id: `minimal`,
-    label: `Minimal`,
-    note: `One agent, no extensions.`,
     agents: [FEATURED_AGENT_ID],
     extensions: [],
     teammate: false,
@@ -54,8 +47,6 @@ const MINIMAL: DemoMode = {
 // Three agents matching the landing page's three claims; three extensions plus viewers for file previews.
 const DEFAULT: DemoMode = {
     id: `default`,
-    label: `Curated`,
-    note: `Three agents, three extensions.`,
     agents: [FEATURED_AGENT_ID, AWAITING_AGENT_ID, REVIEW_AGENT_ID],
     extensions: [`intentic.acceptance`, `intentic.documentation`, `intentic.pipelines`, `intentic.viewers`],
     teammate: true,
@@ -66,8 +57,6 @@ const DEFAULT: DemoMode = {
 // Every lane and extension, and the one mode served loud: every state a surface distinguishes, there to be explored.
 const FULL: DemoMode = {
     id: `full`,
-    label: `Everything`,
-    note: `The whole fleet, every extension, every state.`,
     teammate: true,
     openChats: true,
 };
@@ -75,7 +64,7 @@ const FULL: DemoMode = {
 // The whole fleet and a working day's worth more in Active (fixture/fleet.ts `busyFleet`), with two drafts: the crowded
 // lane the Active groups (working, up next, drafts) are designed and checked against; and a Finished longer than its
 // window over a foot of routines with their earlier runs (`busyFinished`).
-const BUSY: DemoMode = { ...FULL, id: `busy`, label: `Busy`, note: `The whole fleet, twenty sessions in Active and a full Finished lane.` };
+const BUSY: DemoMode = { ...FULL, id: `busy` };
 
 // What the site's screenshots are taken of (_tools/e2e/shots/capture.mts), and served quiet: the curated three plus two
 // more at work (one on Codex, one on Opus) and two more finished (one landed by hand, one started from Discord by the
@@ -83,8 +72,6 @@ const BUSY: DemoMode = { ...FULL, id: `busy`, label: `Busy`, note: `The whole fl
 // three working, three done. No extensions, so the rail is the core and nothing else.
 const SHOWCASE: DemoMode = {
     id: `showcase`,
-    label: `Showcase`,
-    note: `A calm afternoon: what the site's screenshots show.`,
     agents: [FEATURED_AGENT_ID, AWAITING_AGENT_ID, LATENCY_AGENT_ID, AUDIT_AGENT_ID, REVIEW_AGENT_ID, RELEASE_NOTES_AGENT_ID, DEP_AUDIT_AGENT_ID],
     extensions: [],
     teammate: true,
@@ -96,8 +83,6 @@ const SHOWCASE: DemoMode = {
 // own (fixture/desk.ts), so `agents` is not a filter here; the one extension is the viewers that draw a document.
 const DESK: DemoMode = {
     id: `desk`,
-    label: `Documents`,
-    note: `One assistant working on your files.`,
     extensions: [`intentic.viewers`],
     teammate: false,
     openChats: true,
@@ -108,8 +93,6 @@ const DESK: DemoMode = {
 // workspace. What the getting-started checklist and the first-run board are designed and checked against.
 const FRESH: DemoMode = {
     id: `fresh`,
-    label: `Fresh`,
-    note: `A sandbox on its first day: nothing started, nothing connected.`,
     agents: [],
     extensions: [],
     teammate: false,
@@ -117,10 +100,9 @@ const FRESH: DemoMode = {
     quiet: true,
 };
 
+// The person's own assistant, three sandboxes and connected model plans.
 const HOME: DemoMode = {
     id: `home`,
-    label: `Home`,
-    note: `Your assistant, three sandboxes and connected model plans.`,
     agents: [],
     extensions: [],
     teammate: false,
@@ -137,8 +119,6 @@ const HOME: DemoMode = {
 // (the owner's, 2026-11-26).
 const HERO: DemoMode = {
     id: `hero`,
-    label: `Hero`,
-    note: `A calm board, one agent at work and one finished, its chat beside it: what the landing page runs live.`,
     agents: [FEATURED_AGENT_ID, RELEASE_NOTES_AGENT_ID],
     extensions: [],
     teammate: false,
@@ -150,8 +130,6 @@ const HERO: DemoMode = {
 // is someone who has just made an account; signed out, the visitor who has not, on the anonymous Home.
 const FIRST: DemoMode = {
     id: `first`,
-    label: `First run`,
-    note: `A new account with no sandbox yet.`,
     agents: [],
     extensions: [],
     teammate: false,
@@ -160,18 +138,19 @@ const FIRST: DemoMode = {
     noSandboxes: true,
 };
 
-const WELCOME: DemoMode = { ...FIRST, id: `welcome`, label: `Welcome`, note: `A visitor before signing in.`, signedOut: true };
+// A visitor before signing in.
+const WELCOME: DemoMode = { ...FIRST, id: `welcome`, signedOut: true };
 
-export const DEMO_MODES: readonly DemoMode[] = [MINIMAL, DEFAULT, FULL, BUSY, SHOWCASE, HOME, HERO, DESK, FRESH, FIRST, WELCOME];
+const DEMO_MODES: readonly DemoMode[] = [MINIMAL, DEFAULT, FULL, BUSY, SHOWCASE, HOME, HERO, DESK, FRESH, FIRST, WELCOME];
 
-// Session storage: per tab, surviving the reload a switch causes but not a new visit.
+// Session storage: per tab, surviving a reload but not a new visit.
 const STORAGE_KEY = `intentic.demo.mode`;
 
 const resolve = (): DemoMode => {
     const url = new URL(window.location.href);
     const asked = url.searchParams.get(`mode`);
     if (asked !== null) {
-        // Consumed from the URL so a stale `?mode=` can't outrank the switcher on the next reload.
+        // Taken out of the address, which the visitor may share or bookmark without meaning the mode.
         url.searchParams.delete(`mode`);
         window.history.replaceState(window.history.state, ``, url);
     }
@@ -332,22 +311,7 @@ const resolveSeats = (): boolean => {
 /** Whether every Claude account on this page load is turned off by its organization, resolved once before boot. */
 export const seatsOff = resolveSeats();
 
-// The standalone documents recording keeps its original light look and simplified wording, and its letters' diffs read as
-// prose, as its reader left them.
-// index.html sets them before paint. Switching recordings restores the reader's preferences.
-const DESK_LOOK: Record<string, string> = { "ui-color-scheme": `light`, "ui-skin": `none`, "ui-audience": `maker`, "ui-diff-prose": `on` };
-
-const applyLook = (desk: boolean): void => {
-    for (const [key, value] of Object.entries(DESK_LOOK)) {
-        if (desk) {
-            window.localStorage.setItem(key, value);
-        } else {
-            window.localStorage.removeItem(key);
-        }
-    }
-};
-
-// Which extensions start on, with one override the switcher never writes: the marketing shots harness pins it so a
+// Which extensions start on, with one override a mode never writes: the marketing shots harness pins it so a
 // board screenshot can carry this mode's agents AND an empty rail. The two are one knob otherwise — every enabled
 // extension adds an icon and a badge — and a shot of the fleet wants the roster without the chrome around it.
 const EXTENSIONS_KEY = `intentic.demo.extensions`;
@@ -401,18 +365,6 @@ export const photographed = window.sessionStorage.getItem(QUIET_KEY) !== null;
 
 /** Whether this page load is served quiet, and so without the disturbance named unless the session kept it. */
 export const demoQuiet = (keeping?: QuietKeep): boolean => quiet.on && (keeping === undefined || !quiet.keeps.has(keeping));
-
-// Switching reloads: extensions activate once per app load, so a live rebroadcast would go half-stale. Lands on the
-// fleet board, since the current route might belong to an extension about to switch off.
-export const setDemoMode = (id: DemoModeId): void => {
-    window.sessionStorage.setItem(STORAGE_KEY, id);
-    if ((id === `desk`) !== deskEdition) {
-        applyLook(id === `desk`);
-    }
-    // The board's address from before frames, since this module cannot name the demo's sandbox (world/account.ts reads
-    // the mode): the editor opens it in the sandbox open last, which every load seeds as the demo's own (main.ts).
-    window.location.assign(`${import.meta.env.BASE_URL}${legacyPathOf(page.agents()).slice(1)}`);
-};
 
 // WHETHER A MOVE OF THE SANDBOX SERVING THE PAGE FAILS AFTER ITS HANDOVER, from `?move=`, sticky per tab like the outage:
 // `?move=fails` brings it back on the computer it left once its quiet ends, the source starting it again as a real

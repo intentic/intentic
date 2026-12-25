@@ -1,67 +1,52 @@
 import { type DeviceSigns, deviceBadge } from "./badge";
 
-// No catalog is registered here, so each message reads back as its own key: what is asserted is which message the tile
-// says, and in which of the badge's shapes.
+// No catalog is registered here, so each message reads back as its own key.
 const AT_REST: DeviceSigns = { settingUp: false, sandbox: undefined, fixing: undefined, waiting: false, startingDocker: false, updateReady: false };
 
-describe(`the This device tile`, () => {
-    it(`says nothing about a computer at rest`, () => {
-        expect(deviceBadge(AT_REST)).toBeUndefined();
-    });
-
-    it(`spins while a setup runs, ahead of everything else it could say`, () => {
-        expect(deviceBadge({ ...AT_REST, settingUp: true, sandbox: `shop`, waiting: true, updateReady: true })).toEqual({
-            running: `desktop.device.settingUpBadge`,
-        });
-    });
-
-    it(`spins while the recovery panel's fix runs, naming the sandbox, ahead of what waits for the reader`, () => {
-        expect(deviceBadge({ ...AT_REST, fixing: `shop`, waiting: true, updateReady: true })).toEqual({ running: `desktop.fix.fixing` });
-    });
-
-    it(`spins while the sandboxes move to another engine, behind a setup or a fix and ahead of what waits for the reader`, () => {
-        expect(deviceBadge({ ...AT_REST, movingSandboxes: true, waiting: true, startingDocker: true })).toEqual({ running: `desktop.engine.movingBadge` });
-        expect(deviceBadge({ ...AT_REST, movingSandboxes: true, fixing: `shop` })).toEqual({ running: `desktop.fix.fixing` });
-        expect(deviceBadge({ ...AT_REST, movingSandboxes: false })).toBeUndefined();
-    });
-
-    it(`marks a setup or a sync that stopped for the reader, in the warning tone`, () => {
-        expect(deviceBadge({ ...AT_REST, waiting: true, startingDocker: true })).toEqual({
-            mark: `exclamation`,
-            tone: `warning`,
-            tooltip: `desktop.device.needsYouBadge`,
-        });
-    });
-
-    it(`spins while a folder's own sandbox is made, behind a setup or a fix running here`, () => {
-        expect(deviceBadge({ ...AT_REST, folderSetup: true, updateReady: true })).toEqual({ running: `desktop.device.folderSetupBadge` });
-        expect(deviceBadge({ ...AT_REST, folderSetup: true, fixing: `shop` })).toEqual({ running: `desktop.fix.fixing` });
-        expect(deviceBadge({ ...AT_REST, folderSetup: false })).toBeUndefined();
-    });
-
-    it(`spins while this PC's own setup runs, beside a folder's sandbox being made and behind a setup or a fix`, () => {
-        expect(deviceBadge({ ...AT_REST, pc: `settingUp`, waiting: true, updateReady: true })).toEqual({ running: `desktop.device.pcSettingUpBadge` });
-        expect(deviceBadge({ ...AT_REST, pc: `settingUp`, folderSetup: true })).toEqual({ running: `desktop.device.folderSetupBadge` });
-        expect(deviceBadge({ ...AT_REST, pc: `settingUp`, settingUp: true })).toEqual({ running: `desktop.device.settingUpBadge` });
-    });
-
-    it(`marks this PC's own setup stopped for the reader as needing them, ahead of Docker being started`, () => {
-        expect(deviceBadge({ ...AT_REST, pc: `needsYou`, startingDocker: true, updateReady: true })).toEqual({
-            mark: `exclamation`,
-            tone: `warning`,
-            tooltip: `desktop.device.needsYouBadge`,
-        });
-    });
-
-    it(`offers this PC's own setup quietly, behind a setup waiting on the reader and ahead of the update`, () => {
-        expect(deviceBadge({ ...AT_REST, pc: `needsSetup`, updateReady: true })).toEqual({ mark: `bolt`, tone: `info`, tooltip: `desktop.device.pcSetupBadge` });
-        expect(deviceBadge({ ...AT_REST, pc: `needsSetup`, waiting: true })).toEqual({ mark: `exclamation`, tone: `warning`, tooltip: `desktop.device.needsYouBadge` });
-        expect(deviceBadge({ ...AT_REST, pc: `needsSetup`, startingDocker: true })).toEqual({ running: `desktop.device.startingDockerBadge` });
-        expect(deviceBadge({ ...AT_REST, pc: undefined })).toBeUndefined();
-    });
-
-    it(`spins while Docker is being started, and only then offers the update`, () => {
-        expect(deviceBadge({ ...AT_REST, startingDocker: true, updateReady: true })).toEqual({ running: `desktop.device.startingDockerBadge` });
-        expect(deviceBadge({ ...AT_REST, updateReady: true })).toEqual({ mark: `arrow-up`, tone: `info`, tooltip: `desktop.device.updateReadyBadge` });
-    });
+// Every sign at once, then each taken away in turn: what runs is said ahead of what waits for the reader, that ahead of
+// what is only offered.
+it(`says the most pressing of everything this computer has to say, and nothing at rest`, () => {
+    const signs: { -readonly [K in keyof DeviceSigns]: DeviceSigns[K] } = {
+        settingUp: true,
+        sandbox: `shop`,
+        fixing: `shop`,
+        movingSandboxes: true,
+        folderSetup: true,
+        pc: `settingUp`,
+        waiting: true,
+        startingDocker: true,
+        updateReady: true,
+    };
+    const said = () => {
+        const badge = deviceBadge(signs);
+        return badge === undefined ? undefined : `running` in badge ? badge.running : badge.tooltip;
+    };
+    const order = [said()];
+    const without = (next: Partial<DeviceSigns>) => {
+        Object.assign(signs, next);
+        order.push(said());
+    };
+    without({ settingUp: false });
+    without({ fixing: undefined });
+    without({ movingSandboxes: false });
+    without({ folderSetup: false });
+    without({ pc: `needsSetup` });
+    without({ waiting: false });
+    without({ startingDocker: false });
+    without({ pc: undefined });
+    without({ updateReady: false });
+    expect(order).toEqual([
+        `desktop.device.settingUpBadge`,
+        `desktop.fix.fixing`,
+        `desktop.engine.movingBadge`,
+        `desktop.device.folderSetupBadge`,
+        `desktop.device.pcSettingUpBadge`,
+        `desktop.device.needsYouBadge`,
+        `desktop.device.startingDockerBadge`,
+        `desktop.device.pcSetupBadge`,
+        `desktop.device.updateReadyBadge`,
+        undefined,
+    ]);
+    // This PC's own setup stopped for the reader waits on them like any other.
+    expect(deviceBadge({ ...AT_REST, pc: `needsYou`, startingDocker: true })).toMatchObject({ tone: `warning`, tooltip: `desktop.device.needsYouBadge` });
 });

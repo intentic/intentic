@@ -15,8 +15,8 @@ import { keyringApp } from "./keyringCommands";
    GTK3 is never told, and a window minimised another way (Super+H, the dock) is read as one behind another: it has lost
    the keyboard. */
 
-export const POLL_MS = 5000;
-export const AWAY_MS = 60_000;
+const POLL_MS = 5000;
+const AWAY_MS = 60_000;
 
 /** Whether anybody looks at the window, and word when that may have changed. */
 export interface Presence {
@@ -28,7 +28,7 @@ export interface Presence {
     readonly follow: (changed: () => void) => () => void;
 }
 
-export const pagePresence = (): Presence => ({
+const pagePresence = (): Presence => ({
     onScreen: () => onScreen.value,
     focused: () => document.hasFocus(),
     follow: (changed) => {
@@ -45,12 +45,49 @@ export const pagePresence = (): Presence => ({
     },
 });
 
-/** How long after the last read the next one goes: none while nobody can see the window. Pure. */
-export const readEvery = (shown: boolean, focused: boolean): number | undefined => {
-    if (!shown) {
-        return undefined;
-    }
-    return focused ? POLL_MS : AWAY_MS;
+/** How often something is read: `near` ms after the last read while the reader is in the window, `away` behind another. */
+interface Pace {
+    readonly near: number;
+    readonly away: number;
+    /** When it was last read some other way, which puts the next read off as one of its own does. */
+    readonly readAt?: () => number;
+}
+
+/** Runs `read` now and then again at its pace, one at a time, never while the window is out of sight, and at once when the
+ *  reader comes back after longer than that. Answers the stop. */
+export const whileSeen = (read: () => Promise<void>, { near, away, readAt = () => 0 }: Pace, presence: Presence = pagePresence()): (() => void) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastAt = 0;
+    let reading = false;
+    let stopped = false;
+    // The next read from when the last one began, or none: called after each read and whenever the presence moves.
+    const schedule = (): void => {
+        clearTimeout(timer);
+        timer = undefined;
+        if (stopped || reading || !presence.onScreen()) {
+            return;
+        }
+        const every = presence.focused() ? near : away;
+        // allow(product-polling): intentic-keyring's pipe answers questions and pushes nothing; read only while the window is seen, slower behind another, and at once when the reader comes back
+        timer = setTimeout(() => void run(), Math.max(0, Math.max(lastAt, readAt()) + every - Date.now()));
+    };
+    const run = async (): Promise<void> => {
+        reading = true;
+        lastAt = Date.now();
+        try {
+            await read();
+        } finally {
+            reading = false;
+            schedule();
+        }
+    };
+    const stopFollowing = presence.follow(schedule);
+    schedule();
+    return () => {
+        stopped = true;
+        clearTimeout(timer);
+        stopFollowing();
+    };
 };
 
 export interface PollSources {
@@ -59,7 +96,7 @@ export interface PollSources {
     readonly titleOf: (name: string) => string | undefined;
 }
 
-export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { requests, titleOf }: PollSources, presence: Presence = pagePresence()): (() => void) => {
+export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { requests, titleOf }: PollSources): (() => void) => {
     let since = Date.now();
     const seenNeeds = new Set<string>();
     let first = true;
@@ -93,37 +130,5 @@ export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { 
             // allow(silent-catch): a locked or absent keyring answers nothing new; the next read asks again
         }
     };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let lastAt = 0;
-    let reading = false;
-    let stopped = false;
-    // The next read from when the last one began, or none: called after each read and whenever the presence moves, so
-    // coming back to the window after a minute away reads at once.
-    const schedule = (): void => {
-        clearTimeout(timer);
-        timer = undefined;
-        const every = readEvery(presence.onScreen(), presence.focused());
-        if (stopped || reading || every === undefined) {
-            return;
-        }
-        // allow(product-polling): intentic-keyring's pipe answers questions and pushes nothing; read only while the window is seen, slower behind another, and at once when the reader comes back
-        timer = setTimeout(() => void run(), Math.max(0, lastAt + every - Date.now()));
-    };
-    const run = async (): Promise<void> => {
-        reading = true;
-        lastAt = Date.now();
-        try {
-            await read();
-        } finally {
-            reading = false;
-            schedule();
-        }
-    };
-    const stopFollowing = presence.follow(schedule);
-    schedule();
-    return () => {
-        stopped = true;
-        clearTimeout(timer);
-        stopFollowing();
-    };
+    return whileSeen(read, { near: POLL_MS, away: AWAY_MS });
 };

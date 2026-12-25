@@ -1,27 +1,23 @@
 import "@intentic/testing/dom";
-import type { IntenticOsPointerStatus } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import { advanceTimersByTimeAsync, freshImport, waitFor } from "@intentic/testing/bun";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { example, GOLDEN } from "./golden.testing";
-import { POINTER_SETTLE_MS, pointerAfter } from "./pointer";
+import { POINTER_SETTLE_MS } from "./pointer";
 
 // The touchpad and the mouse as System settings changes them: shown at once, a speed sent once its slider rests, each
 // device's own, and what ic refused said and put back. The app is Tauri's own IPC mock.
 
 const both = example(GOLDEN.pointerStatus, 0);
-const mouseOnly = example(GOLDEN.pointerStatus, 1);
 
 let calls: Record<string, unknown>[] = [];
-let status: IntenticOsPointerStatus = both;
 let refuse = false;
 
 beforeEach(() => {
     calls = [];
-    status = both;
     refuse = false;
     mockIPC((command, args) => {
         if (command === `os_pointer_status`) {
-            return status;
+            return both;
         }
         if (command === `os_pointer_set`) {
             // SAFETY: the command sends the device and its change by name.
@@ -43,11 +39,6 @@ const load = async () => {
     await pointer.loadPointer();
     return pointer;
 };
-
-it(`draws a change on the device it is for, and none on one that is not there`, () => {
-    expect(pointerAfter(both, `touchpad`, { tap: false })).toEqual({ ...both, touchpad: { ...both.touchpad!, tap: false } });
-    expect(pointerAfter(mouseOnly, `touchpad`, { tap: false })).toBe(mouseOnly);
-});
 
 it(`sends a switch at once, and a speed once its slider rests, a device's apart from the other's`, async () => {
     jest.useFakeTimers();

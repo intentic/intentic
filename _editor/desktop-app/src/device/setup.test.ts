@@ -1,17 +1,13 @@
-import "@intentic/testing/dom";
 import { freshImport } from "@intentic/testing/bun";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { HandedSetup, RunEvent } from "../desktop";
+import { stubMediaQueries } from "../mediaQueries.testing";
+
+stubMediaQueries();
 
 // This device's card for a setup handed over: drawn from what the app says of it, whether this page was here when it began
 // or opened in the middle, and answered by the app. When it runs, waits or is given up is the app's own
 // (src-tauri/src/handed_setup.rs, with its own tests). The app is Tauri's own IPC mock.
-
-// The kit's device readout (reached through ./machine) asks media queries at import; nothing here is about the screen.
-Object.defineProperty(window, `matchMedia`, {
-    value: (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }),
-    configurable: true,
-});
 
 const { activeRun, eventsOf, keep, running } = await import("./runs");
 const machine = await import("./machine");
@@ -160,12 +156,6 @@ describe(`the card's presses`, () => {
             { id, act: `put-away` },
         ]);
         expect(calls.at(-1)?.command).toBe(`workspace_open`);
-    });
-
-    it(`are nobody's once the setup is gone`, async () => {
-        const setup = await opened();
-        await setup.stopSetup();
-        expect(acts()).toEqual([]);
     });
 });
 

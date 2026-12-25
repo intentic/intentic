@@ -23,7 +23,7 @@ export const SPECIMEN_CHAT_ID = `cnv_transcript_specimen`;
 
 // A runner's refusal word for word as runner-dispatch.ts says it, the one that sent four subagents home on 2026-11-26.
 const OMEN_TOO_OLD = `Preparing the runner's workspace failed: the runner "omen" runs an older build (0.0.0), whose sync can lose a turn's uncommitted work, so nothing was sent there. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.`;
-export const SPECIMEN_SESSION = `ses_01j9specimen`;
+const SPECIMEN_SESSION = `ses_01j9specimen`;
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

@@ -20,7 +20,7 @@ export const modeMeaning = (mode: EngineMode): string => t(`desktop.background.m
  * What choosing it does, with this computer's own count of sandboxes where it is known. Unknown (the engine is down, so
  * nothing could be listed) says it of sandboxes in general; none says nothing of them.
  */
-export const modeConsequence = (mode: EngineMode, sandboxes: number | undefined): string => {
+const modeConsequence = (mode: EngineMode, sandboxes: number | undefined): string => {
     const lead = t(`desktop.background.lead.${mode}`);
     if (sandboxes === 0) {
         return lead;

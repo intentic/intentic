@@ -6,7 +6,7 @@ import { transcribe } from "../speech/speech";
 import { definitionDiff } from "./definition";
 
 // The sandbox's own machine as the editor drives it: its engines, its environment's image, bundles, arrivals, its definition, speech, sync, runners, phones, enrolment and the desktop's picture.
-// Spread into daemon/raw.ts's table; a route answered here is taken out of unserved.ts.
+// Spread into daemon/raw.ts's table.
 
 // The bytes of moving out and in (machine.handler.ts answers the rest): an export downloaded, a sandbox.toml compared, and
 // an archive read into a plan.

@@ -7,8 +7,6 @@
         "dev": "node scripts/dev.mjs",
         "build": "node scripts/sync-extensions.mjs && vite build",
         "sync": "node scripts/sync-extensions.mjs",
-        "smoke": "node scripts/smoke-daemon.ts",
-        "smoke:platform": "node scripts/smoke-platform.ts",
         "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && node ../../_tools/scripts/lib/with-test-slots.mjs 5 -- node --max-old-space-size=9216 --import ../../_tools/scripts/verify/own-files.mjs ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit --incremental false --tsBuildInfoFile null -p tsconfig.json"
     },
     "dependencies": {
@@ -24,8 +22,6 @@
         "@intentic/tsconfig": "workspace:*",
         "@shikijs/langs": "catalog:",
         "@shikijs/themes": "catalog:",
-        "@tailwindcss/vite": "catalog:",
-        "@vitejs/plugin-vue": "catalog:",
         "@vue-flow/core": "catalog:",
         "mermaid": "catalog:",
         "shiki": "catalog:",

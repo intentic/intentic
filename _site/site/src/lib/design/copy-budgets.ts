@@ -41,7 +41,7 @@ export const COPY_BUDGETS = {
 export type CopySlot = keyof typeof COPY_BUDGETS;
 
 /** A word is a run between spaces that has a letter or a digit in it, so "—", "·" and "→" count for nothing. */
-export const countWords = (text: string): number =>
+const countWords = (text: string): number =>
     text
         .trim()
         .split(/\s+/u)
@@ -49,12 +49,12 @@ export const countWords = (text: string): number =>
 
 /** Sentences end at a full stop, "!" or "?" followed by more words, so "1.9 GB", "app.intentic.dev" and a closing
  * stop count for nothing extra. */
-export const countSentences = (text: string): number => (text.trim() === "" ? 0 : text.trim().split(/[.!?…]["”’)]?\s+(?=\S)/u).length);
+const countSentences = (text: string): number => (text.trim() === "" ? 0 : text.trim().split(/[.!?…]["”’)]?\s+(?=\S)/u).length);
 
 const sentenceCap = (slot: CopySlot): number | undefined => (COPY_BUDGETS[slot] as { sentences?: number }).sentences;
 
 /** The string over budget, the slot it was for, and where it was used. */
-export class CopyBudgetError extends Error {
+class CopyBudgetError extends Error {
     readonly slot: CopySlot;
     readonly words: number;
 

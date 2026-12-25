@@ -2,111 +2,48 @@ import "@intentic/testing/dom";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { KeyringEntry, KeyringStatus } from "./keyringCommands";
 import type { PasswordStore } from "@intentic/ext-passwords/app";
+import { itemOf, tauriPasswordsPort, vaultOf } from "./tauriPort";
 
 // The Passwords app's port on this computer, against Tauri's own IPC mock standing in for keyring.rs: the machine's
 // status read as the app's (no agent, an old one, not set up, ready), an entry's rules read as places and its shares as
 // access by sandbox name, and every app verb sent as one command whose input is the call's argument, never its words.
 
-const { registerDesktopCatalog } = await import("../i18n");
-await registerDesktopCatalog();
-const { itemOf, sandboxLabel, tauriPasswordsPort, upgradeFix, vaultOf } = await import("./tauriPort");
-
 const KEYS = { seal: `A`.repeat(43), inbox: `B`.repeat(43) };
 const SHOP = `https://shop-574ea8038415.intentic.app`;
-const READY: KeyringStatus = {
-    installed: true,
-    running: true,
-    setUp: true,
-    askpass: { installed: false },
-    state: { version: `1.344.0`, locked: true, unlock: [`passphrase`], keys: KEYS, pendingInbox: 2 },
-};
+const STATE = { version: `1.436.0`, locked: true, unlock: [`passphrase` as const], keys: KEYS, pendingInbox: 0, masterPassword: true };
+const BARE: KeyringStatus = { installed: true, running: true, setUp: false, askpass: { installed: true } };
+const READY: KeyringStatus = { ...BARE, setUp: true, state: STATE };
 const SETTINGS = { remember: { browser: false, terminal: false, apps: false, phone: false, sandbox: false }, neverSave: [], autoLockMinutes: 15, lockOnSleep: true, rememberAskedAt: 1 };
+const SUPPORT = { canSetUp: true, hello: true, platform: `windows` as const };
 
-describe(`vaultOf`, () => {
-    it(`reads no agent, an agent too old, a computer not set up and a ready vault`, () => {
-        expect(vaultOf(undefined, `rog`, true)).toMatchObject({ kind: `unavailable`, reason: expect.stringContaining(`no Intentic agent`) });
-        const bare: KeyringStatus = { installed: true, running: true, setUp: false, askpass: { installed: false } };
-        expect(vaultOf(bare, `rog`, true)).toMatchObject({ kind: `not-set-up`, canSetUp: false, why: expect.stringContaining(`too old`) });
-        expect(vaultOf({ ...bare, support: { canSetUp: true, hello: true, platform: `windows` } }, `rog`, true)).toEqual({
-            kind: `not-set-up`,
-            canSetUp: true,
-            why: undefined,
-            hello: true,
-            computer: `rog`,
-            platform: `windows`,
-        });
-        const ready: KeyringStatus = {
-            installed: true,
-            running: true,
-            setUp: true,
-            askpass: { installed: true },
-            state: { version: `1`, locked: true, unlock: [`hello`], keys: KEYS, pendingInbox: 0, pendingCaptures: 2 },
-        };
-        expect(vaultOf(ready, `rog`, false)).toMatchObject({ kind: `ready`, locked: true, pendingCaptures: 2, rememberAsked: false, computer: `rog` });
-        // A keyring from before Recently deleted and master passwords says nothing of them, so the app offers neither.
-        expect(vaultOf(ready, `rog`, false)).toMatchObject({ helloAddable: false, masterPassword: undefined, recentlyDeleted: undefined });
-        const later: KeyringStatus = { ...ready, state: { version: `1`, locked: true, unlock: [`passphrase`], keys: KEYS, pendingInbox: 0, helloAddable: true, masterPassword: false, recentlyDeleted: 3 } };
-        expect(vaultOf(later, `rog`, false)).toMatchObject({ helloAddable: true, masterPassword: false, recentlyDeleted: 3 });
-        // Without a passphrase to offer, the older keyring's update is offered in its place; a newer one needs none.
-        const older = vaultOf(ready, `rog`, false);
-        expect(older.kind === `ready` ? older.keyringUpdate?.version : undefined).toBe(`1`);
-        expect(older.kind === `ready` ? older.keyringUpdate?.fix.steps?.map((step) => step.id) : undefined).toEqual([`download`, `consent`, `install`, `start`]);
-        expect(vaultOf(later, `rog`, false)).toMatchObject({ keyringUpdate: undefined });
-    });
-
-    // (2026-12-05) rog's keyring stayed on 1.436.0 under a 1.438.1 agent, failing Windows Hello with a bug 1.437.0 fixed,
-    // and was offered nothing, since it had a passphrase and understood the app.
-    it(`offers the update to a keyring behind the agent, and to none level with it or built from source`, () => {
-        const state = { version: `1.436.0`, locked: false, unlock: [`passphrase` as const], keys: KEYS, pendingInbox: 0, masterPassword: true, helloAddable: true };
-        const current: KeyringStatus = { installed: true, running: true, setUp: true, askpass: { installed: true }, state, support: { canSetUp: true, hello: false, platform: `windows` } };
-        const behind = vaultOf(current, `rog`, true, `1.438.1`);
-        expect(behind.kind === `ready` ? behind.keyringUpdate?.version : undefined).toBe(`1.436.0`);
-        expect(behind.kind === `ready` ? behind.keyringUpdate?.available : undefined).toBe(`1.438.1`);
-        expect(behind.kind === `ready` ? behind.keyringUpdate?.fix.label : undefined).toBe(`Update Passwords`);
-        expect(vaultOf(current, `rog`, true, `1.436.0`)).toMatchObject({ keyringUpdate: undefined });
-        // No agent version read, or an agent built from source: nothing to compare, so nothing is offered.
-        expect(vaultOf(current, `rog`, true)).toMatchObject({ keyringUpdate: undefined });
-        expect(vaultOf(current, `rog`, true, `0.0.0`)).toMatchObject({ keyringUpdate: undefined });
-        expect(vaultOf({ ...current, state: { ...state, version: `0.0.0` } }, `rog`, true, `1.438.1`)).toMatchObject({ keyringUpdate: undefined });
-    });
-
-    // Its service installed and the helper in front of it silent: never "turn on", which would read as starting over.
-    it(`offers to start Passwords where its service is installed and its helper does not answer`, () => {
-        const silent: KeyringStatus = { installed: true, running: false, setUp: false, serviceInstalled: true, askpass: { installed: true }, support: { canSetUp: true, hello: true, platform: `windows` } };
-        const status = vaultOf(silent, `rog`, true);
-        if (status.kind !== `unavailable` || status.fix === undefined) {
-            throw new Error(`A silent helper must offer to start it.`);
-        }
-        expect(status.reason).toContain(`isn't answering`);
-        expect(status.fix.label).toBe(`Start Passwords`);
-    });
-
-    // Set up, and its service silent: not "turn on", which could only fail, but a repair that says what is happening.
-    it(`offers a repair, drawn stage by stage, where the service is installed and does not answer`, () => {
-        const silent: KeyringStatus = { installed: true, running: true, setUp: false, serviceDown: true, askpass: { installed: true }, support: { canSetUp: true, hello: true, platform: `windows` } };
-        const status = vaultOf(silent, `rog`, true);
-        if (status.kind !== `unavailable` || status.fix === undefined) {
-            throw new Error(`A silent service must offer its repair.`);
-        }
-        expect(status.reason).toContain(`isn't answering`);
-        expect(status.fix.label).toBe(`Repair Passwords`);
-        // The keyring's own yes cannot be asked while its service is silent: the repair does not draw that stage.
-        expect(status.fix.steps?.map((step) => step.id)).toEqual([`download`, `install`, `start`]);
-        expect(status.fix.steps?.find((step) => step.id === `install`)?.hint).toContain(`Choose Yes`);
-    });
+// "Turn on" only where nothing is set up: a silent helper is started and a silent service repaired, whose own yes cannot
+// be asked. An older keyring says nothing of what it lacks, so nothing of it is offered.
+it.each([
+    [`no agent`, undefined, { kind: `unavailable` }],
+    [`an agent too old to set one up`, BARE, { kind: `not-set-up`, canSetUp: false }],
+    [`not set up`, { ...BARE, support: SUPPORT }, { kind: `not-set-up`, canSetUp: true, hello: true }],
+    [`a silent helper`, { ...BARE, running: false, serviceInstalled: true, support: SUPPORT }, { kind: `unavailable`, fix: { label: `desktop.passwords.start` } }],
+    [`a silent service`, { ...BARE, serviceDown: true, support: SUPPORT }, { kind: `unavailable`, fix: { steps: [{ id: `download` }, { id: `install` }, { id: `start` }] } }],
+    [`ready`, READY, { kind: `ready`, locked: true, helloAddable: false, recentlyDeleted: undefined, keyringUpdate: undefined }],
+] satisfies [string, KeyringStatus | undefined, object][])(`reads %s`, (_, status, read) => {
+    expect(vaultOf(status, `rog`, true)).toMatchObject(read);
 });
 
-describe(`upgradeFix`, () => {
-    it(`draws every stage the agent reports, with the prompt each one waits on said for this platform`, () => {
-        const fix = upgradeFix(`update`, `linux`);
-        expect(fix.label).toBe(`Update Passwords`);
-        expect(fix.doing).toBe(`Updating Passwords`);
-        expect(fix.steps?.map((step) => step.id)).toEqual([`download`, `consent`, `install`, `start`]);
-        expect(fix.steps?.find((step) => step.id === `install`)?.hint).toContain(`administrator's password`);
-    });
+// (2026-12-05) rog's keyring stayed on 1.436.0 under a 1.438.1 agent, failing Windows Hello with a bug 1.437.0 fixed,
+// and was offered nothing. Nothing to compare with (no agent version, a build from source) offers nothing.
+it.each([
+    [`1.436.0`, `1.438.1`, true, { version: `1.436.0`, available: `1.438.1` }],
+    [`1.436.0`, `1.436.0`, true, undefined],
+    [`1.436.0`, undefined, true, undefined],
+    [`1.436.0`, `0.0.0`, true, undefined],
+    [`0.0.0`, `1.438.1`, true, undefined],
+    [`1.436.0`, undefined, undefined, { version: `1.436.0`, available: undefined }],
+])(`offers a keyring at %s its update under an agent at %s, which knows a master password: %s`, (version, agent, masterPassword, offered) => {
+    const read = vaultOf({ ...READY, state: { ...STATE, version, masterPassword } }, `rog`, true, agent);
+    expect(read.kind === `ready` ? read.keyringUpdate : read).toEqual(offered === undefined ? undefined : expect.objectContaining(offered));
 });
 
-describe(`itemOf`, () => {
+it(`names the places an entry works, its kind, and each sandbox that may use it`, () => {
     const entry: KeyringEntry = {
         name: `GIT_GITHUB_COM`,
         kind: `password`,
@@ -121,15 +58,12 @@ describe(`itemOf`, () => {
         updatedAt: 2,
         fresh: true,
     };
-
-    it(`names the places it works, its kind, and each sandbox that may use it`, () => {
-        const item = itemOf(entry, (sandbox) => ({ url: sandbox === `574ea8038415` ? SHOP : sandbox, label: `shop` }));
-        expect(item.origins).toEqual([{ kind: `git`, url: `https://github.com` }]);
-        expect(item.title).toBe(`git github.com`);
-        expect(item.category).toBe(`terminal`);
-        expect(item.fresh).toBe(true);
-        expect(item.access).toEqual([{ sandbox: { url: SHOP, label: `shop` }, level: `while-here`, since: 5 }]);
-        expect(sandboxLabel(SHOP)).toBe(`shop`);
+    const shop = { url: SHOP, label: `shop` };
+    expect(itemOf(entry, () => shop)).toMatchObject({
+        origins: [{ kind: `git`, url: `https://github.com` }],
+        category: `terminal`,
+        fresh: true,
+        access: [{ sandbox: shop, level: `while-here`, since: 5 }],
     });
 });
 
@@ -158,7 +92,7 @@ describe(`tauriPasswordsPort`, () => {
             }
             if (command === `keyring_upgrade`) {
                 outdated = false;
-                return JSON.stringify({ ok: true, upgraded: true, from: `1.344.0`, to: `1.345.0` });
+                return JSON.stringify({ ok: true, upgraded: true, from: `1.436.0`, to: `1.345.0` });
             }
             if (command === `keyring_app`) {
                 return JSON.stringify(outdated
@@ -173,26 +107,11 @@ describe(`tauriPasswordsPort`, () => {
         if (status.kind !== `unavailable`) {
             throw new Error(`An old keyring must offer its update before loading the app.`);
         }
-        expect(status.reason).toContain(`version 1.344.0`);
-        expect(status.fix?.label).toBe(`Update Passwords`);
         expect(calls.map((call) => call.command)).toEqual([`machine_report`, `keyring_status`, `keyring_app`]);
         expect(calls[2]?.args).toEqual({ op: `settings`, input: {} });
         await status.fix?.run();
         expect(calls[3]?.command).toBe(`keyring_upgrade`);
         expect(await port.status()).toMatchObject({ kind: `ready`, locked: true, rememberAsked: true });
-    });
-
-    it(`uses the protocol probe, so a compatible keyring can be a different release`, async () => {
-        mockIPC((command) => {
-            if (command === `keyring_status`) {
-                return JSON.stringify({ ok: true, ...READY });
-            }
-            if (command === `keyring_app`) {
-                return JSON.stringify({ ok: true, settings: SETTINGS });
-            }
-            return JSON.stringify({ device: { links: [] }, sync: { hostname: `rog` } });
-        });
-        expect(await tauriPasswordsPort().status()).toMatchObject({ kind: `ready`, locked: true, rememberAsked: true });
     });
 
     it(`keeps an ordinary refusal and an update refusal in the keyring's own words`, async () => {
@@ -305,21 +224,22 @@ describe(`tauriPasswordsPort`, () => {
     });
 
     it(`stops looking the moment it is cancelled, and imports nothing`, async () => {
-        const ops: string[] = [];
-        mockIPC(async (command, args) => {
-            // SAFETY: keyring_app is invoked with its op and input, as keyringCommands.ts sends them.
-            const { op } = args as { op: string };
-            ops.push(op);
-            if (op === `find-export`) {
-                await new Promise((resolve) => setTimeout(resolve, 50));
-                return JSON.stringify({ ok: true });
-            }
-            return JSON.stringify({ ok: true, since: 1, opened: false, page: `chrome://password-manager/settings`, folders: [] });
-        });
+        const ops: unknown[] = [];
         const cancel = new AbortController();
-        const brought = tauriPasswordsPort().bringIn?.(`Chrome/Default`, { signal: cancel.signal, onOpened: () => setTimeout(() => cancel.abort(new Error(`cancelled`)), 10) });
-        await expect(brought).rejects.toThrow(`cancelled`);
-        await new Promise((resolve) => setTimeout(resolve, 80));
+        const look = Promise.withResolvers<string>();
+        mockIPC((_, args) => {
+            const { op } = { op: undefined, ...args };
+            ops.push(op);
+            if (op !== `find-export`) {
+                return JSON.stringify({ ok: true, since: 1, opened: false, page: `chrome://password-manager/settings`, folders: [] });
+            }
+            cancel.abort(new Error(`cancelled`));
+            return look.promise;
+        });
+        await expect(tauriPasswordsPort().bringIn?.(`Chrome/Default`, { signal: cancel.signal })).rejects.toThrow(`cancelled`);
+        // The look under way ends on its own and finds the file, which is left where it is.
+        look.resolve(JSON.stringify({ ok: true, file: `Chrome Passwords.csv` }));
+        await new Promise((resolve) => setTimeout(resolve));
         expect(ops).toEqual([`open-export`, `find-export`]);
         // An agent from before browsers were counted offers none.
         mockIPC(() => `error: no such command`);

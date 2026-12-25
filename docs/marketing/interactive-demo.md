@@ -72,13 +72,9 @@ daemon's handler would. A handler refuses by throwing, answered as the daemon's 
 procedure (`/events`, `/agent/attach`, a device's agent flow) answers with frames typed by its frame schema. The
 routes the daemon serves outside oRPC (bytes, uploads, signing in, an extension backend's `/x/…`
 namespace) are answered by hand, keyed by their `RAW_ROUTES` declaration, so a route renamed in the contract
-stops compiling here too. `coverage()` counts the served procedures against the contract's, and the boot line in
-the console reports both.
+stops compiling here too.
 
-`pnpm -C _site/demo smoke` (`scripts/smoke-daemon.ts`) is the runtime half: Vite bundles the demo's modules for
-Node, and the script sends one request per served procedure through the dispatcher, encoded as the `OpenAPILink`
-encodes it, and parses every answer, and every streamed frame, with the contract's schema. A procedure served
-without a sample input there does not compile. The one piece of protocol the demo still owns is the
+The one piece of protocol the demo still owns is the
 event-iterator framing in `sse.ts`: three lines, rather than a dependency on `@orpc/standard-server` (a transitive
 dep of the client, not one web declares).
 

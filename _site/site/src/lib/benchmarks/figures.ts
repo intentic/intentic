@@ -7,7 +7,7 @@
 
 import type { BenchFigures, BuildRun, FieldBar, FieldStanding, Paired } from "@intentic/site-content/benchmarks";
 
-export const BENCH_RUNS = {
+const BENCH_RUNS = {
     /** The intentic build whose B1 and B3 the pages lead with. */
     tokens: "2026-12-01-tokens-main",
     /** The orchestrated builds: main once children think as hard as their lead and briefs quote the task (8 December). */

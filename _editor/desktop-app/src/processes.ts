@@ -105,7 +105,7 @@ export const answering = (kind: ProcessKind, answer: Answer): void => {
 };
 
 /** Who answers an act, by the run's id's kind, among the kinds this window answers. Pure. */
-export const kindOf = (id: string): ProcessKind | undefined => [...owners.keys()].find((kind) => id.startsWith(`${kind}:`));
+const kindOf = (id: string): ProcessKind | undefined => [...owners.keys()].find((kind) => id.startsWith(`${kind}:`));
 
 const answer = async (asked: ProcessActEvent): Promise<void> => {
     const kind = kindOf(asked.id);

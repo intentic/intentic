@@ -146,8 +146,7 @@ export const browserDoors = {
         finishedAt: Date.now(),
     }),
     viewSource: () => ({}),
-    // No Chromium here to inspect: the frame opens on the demo's own page saying so. Answered as the fixture's refusal
-    // (403), as pages.handler.ts does, so the smoke run tells it apart from a procedure that broke.
+    // No Chromium here to inspect: the frame opens on the demo's own page saying so.
     devtools: () => refuse(`The demo has no browser to inspect: DevTools opens on a real sandbox.`, 403),
 } satisfies Doors<`browser`>;
 

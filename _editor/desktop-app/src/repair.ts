@@ -58,7 +58,7 @@ const asSessionState = (state: string): LocalRepairSession[`state`] => {
  * The session as the app sends it, in the shape the Repair view draws. The allowance's reset rides along: dropped here
  * until 2026-10-12, a spent allowance read as Repair saying nothing back, with no word of when it would again.
  */
-export const asSession = (raw: RawSession): LocalRepairSession => {
+const asSession = (raw: RawSession): LocalRepairSession => {
     const session: LocalRepairSession = {
         state: asSessionState(raw.state),
         messages: raw.messages.map(

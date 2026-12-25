@@ -181,59 +181,47 @@ export const longFlowSample = {
 /** The drawings the site still makes itself (DESIGN.md, "Icons" and "Figures and diagrams"): where each lives and why
     the editor's parts do not draw it. Everything else is the editor's glyphs, FigureNode, FigureGroup, FigureBox,
     FigureWire, Flow and the access map. */
-export const specialDrawings: readonly { name: string; where: string; why: string; files: readonly string[] }[] = [
+export const specialDrawings: readonly { name: string; where: string; why: string }[] = [
     {
         name: "The worksite",
         where: "WorksiteFigure",
         why: "An analogy where place matters: the camp that explains machine, sandbox, agent, role and project.",
-        files: ["components/figures/WorksiteFigure.astro"],
     },
     {
         name: "The shared agent",
         where: "SharedAgentEmblem, the headline",
         why: "Brand art at the headline's cap height, not a product subject.",
-        files: ["components/landing/SharedAgentEmblem.astro"],
     },
     {
         name: "Lotus, lozenge, corners",
         where: "ornaments.ts",
         why: "The brand's mark, a list row's mark, and the frame of a page's one featured exhibit.",
-        files: ["components/ornaments.ts"],
     },
     {
         name: "Gilt menu glyphs",
         where: "navIcons.ts, through NavNiche and Glyph",
         why: "The menu's layered rendering of the app's own lines, at twice the rail's size.",
-        files: ["lib/navIcons.ts", "components/kit/Glyph.astro"],
     },
     {
         name: "Role marks",
         where: "RoleMark, on the access map and Sandboxing",
         why: "The app's own drawing of a role (RoleMark.vue), rendered for static HTML.",
-        files: ["components/figures/RoleMark.astro"],
     },
     {
         name: "Brand marks",
         where: "PROVIDER_BRAND_PATHS, desktop-downloads.ts, download/glyphs.ts, CreatorLinks, the hero's system marks",
         why: "Owners' marks, kept intact. Each names a provider or a system.",
-        files: ["components/ProviderMark.astro", "components/download/glyphs.ts", "components/CreatorLinks.astro", "components/Landing.astro"],
     },
-    { name: "Charts", where: "benchmarks, ResultPoster", why: "Drawn from measured values, units and series, in HTML.", files: [] },
+    { name: "Charts", where: "benchmarks, ResultPoster", why: "Drawn from measured values, units and series, in HTML." },
     {
         name: "Bent lines",
         where: "AccessMapFigure, SameSandbox",
         why: "Connectors that bend between HTML cards, in the figure grammar's SVG parts. FigureWire only runs straight.",
-        files: ["components/download/SameSandbox.astro"],
     },
     {
         name: "Chrome strokes",
         where: "Nav and MobileNav chevrons and arrows, DownloadCta, /about/'s quote mark",
         why: "Single strokes tied to their own control's motion. No subject to name.",
-        files: ["components/Nav.astro", "components/MobileNav.astro", "components/DownloadCta.astro", "pages/about.astro"],
     },
 ];
 
-/** Every file that draws shapes of its own. `diagram-glyphs.test.ts` fails on a drawing missing from this list, and
-    `figure-grammar.test.ts` lets these, and only these, keep shapes, line weights and choreography of their own; their
-    colour and type still come from the roles. */
-export const specialDrawingFiles: readonly string[] = specialDrawings.flatMap((drawing) => drawing.files);

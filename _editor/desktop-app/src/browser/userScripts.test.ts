@@ -32,7 +32,8 @@ const page = (source: string, runAt: string, wayOut: `bound` | `handler`) => {
         },
     };
 };
-const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 2));
+// Past the script's own promises and any `setTimeout(…, 0)` it queued before.
+const turn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
 
 describe(`what the app runs around a script`, () => {
     it.each([`bound`, `handler`] as const)(`carries its lines and its values out by a way that is %s`, async (wayOut) => {

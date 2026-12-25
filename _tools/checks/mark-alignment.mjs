@@ -8,8 +8,7 @@
 //   `<Icon>`, a glyph-led line whose first words state a type size the line itself does not, and an `inline-flex` box led
 //   by a glyph on a line of words, which sits on that line by the glyph's bottom edge (the kit's `glyphFindings`,
 //   _shared/extension-ui/check/kit-decisions.mjs, where its tests read it).
-// Rendered geometry is checked separately, in a browser: the site's by check-alignment.mjs, the editor's in the nightly by
-// _tools/e2e/alignment/glyphs.mts.
+// The editor's rendered geometry is checked separately, in a browser, in the nightly by _tools/e2e/alignment/glyphs.mts.
 import { glyphFindings } from "../../_shared/extension-ui/check/kit-decisions.mjs";
 import { cssRules, stylesOf } from "./lib/css-rules.mjs";
 import { blank, located } from "./lib/templates.mjs";

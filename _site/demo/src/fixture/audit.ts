@@ -38,7 +38,7 @@ const rows: Omit<AuditRecord, `v` | `id` | `prevHash` | `hash`>[] = [
     { at: at(3 * DAY + 50), actor: owner, action: `auth.sign_in`, details: { methods: [`google`] } },
 ];
 
-export const demoAuditRecords: readonly AuditRecord[] = rows.map((row, index) => ({
+const demoAuditRecords: readonly AuditRecord[] = rows.map((row, index) => ({
     ...row,
     v: 1,
     id: `demo-audit-${index}`,

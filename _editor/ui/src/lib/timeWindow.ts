@@ -38,9 +38,6 @@ export const timeWindowWords = (window: TimeWindow): string => {
     }
 };
 
-/** True when the entry is inside the window, the filter every feed applies, spelled once. */
-export const withinWindow = (at: number, window: TimeWindow, now: number): boolean => at >= sinceOf(window, now);
-
 // Midnight on the reader's own calendar: the day an instant falls on is the reader's, not UTC's.
 const dayStart = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 

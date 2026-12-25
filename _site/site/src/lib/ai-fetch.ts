@@ -31,12 +31,12 @@ const AGENTS: readonly (readonly [string, RegExp])[] = [
 ];
 
 /** The AI agent a user agent names, or undefined for anything else (browsers, search engines, other bots). */
-export const aiAgentOf = (userAgent: string): string | undefined => AGENTS.find(([, pattern]) => pattern.test(userAgent))?.[0];
+const aiAgentOf = (userAgent: string): string | undefined => AGENTS.find(([, pattern]) => pattern.test(userAgent))?.[0];
 
 export type FetchKind = "page" | "markdown" | "llms" | "robots";
 
 /** What kind of reading a path is, or undefined for assets and anything else not worth a count. */
-export const fetchKindOf = (pathname: string): FetchKind | undefined => {
+const fetchKindOf = (pathname: string): FetchKind | undefined => {
     if (/^\/llms(-index|-full)?\.txt$/u.test(pathname)) {
         return "llms";
     }

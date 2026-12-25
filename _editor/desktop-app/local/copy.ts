@@ -2,7 +2,7 @@ import { startI18n, t } from "@intentic/ui/i18n";
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { accountKey, removeStoredValue, sandboxKeys, storedValue, storeValue } from "@intentic/ui/storage";
 import { registerDesktopCatalog } from "../src/i18n";
-import { appOpenUrlFor, COPY_HELD_KEY, decodeCopyHandoff, machineFaceForCopy, readCopyHandoff } from "./copyHandoff";
+import { appOpenUrlFor, COPY_HELD_KEY, decodeCopyHandoff, machineFaceForCopy, parseCopyHandoff } from "./copyHandoff";
 import { installMachinePlatform, sandboxKeyOf, seedSessions } from "./machineFace";
 import { LOCAL_PLATFORM_ORIGIN } from "./origin";
 
@@ -20,7 +20,7 @@ if (window.location.hash.startsWith(HANDOFF)) {
 }
 
 const heldRaw = storedValue(COPY_HELD_KEY);
-const held = readCopyHandoff(heldRaw);
+const held = parseCopyHandoff(heldRaw);
 if (heldRaw !== undefined && held === undefined) {
     removeStoredValue(COPY_HELD_KEY);
 }
@@ -80,7 +80,7 @@ const signInWithCode = async (typed: string): Promise<string | undefined> => {
     }
     // allow(silent-catch): an answer that is not the session reads as no session, refused in the page's words below
     const session: unknown = answer.ok ? await answer.json().catch(() => undefined) : undefined;
-    const handoff = readCopyHandoff(JSON.stringify({ v: 1, session, sandbox: { tier: `owner` } }));
+    const handoff = parseCopyHandoff(JSON.stringify({ v: 1, session, sandbox: { tier: `owner` } }));
     if (handoff === undefined) {
         return refusalOf(answer.status);
     }

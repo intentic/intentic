@@ -12,7 +12,6 @@
    Chosen over a first-party cookie, which would have needed asking every European visitor before counting anything. */
 
 export const CAMPAIGN_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
-export type CampaignKey = (typeof CAMPAIGN_KEYS)[number];
 /** A visit's source, in the five standard campaign tags; each absent when the visit did not carry it. */
 export interface Campaign {
     utm_source?: string;

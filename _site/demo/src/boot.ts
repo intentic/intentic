@@ -21,7 +21,6 @@ import { declineLocalShortcut } from "./world/browserSeeds";
 import { installIdentity } from "./world/identity";
 import { installElementAddresses } from "./world/elements";
 import { withPreviewSites } from "./daemon/workspace/previewSites";
-import { coverage } from "./unserved";
 import { showRailHint } from "./railHint";
 import { deviceTerminalSocket } from "./deviceTerminal";
 import { crowdRows, installOsScreen } from "./osScreen";
@@ -101,11 +100,6 @@ const checkout = checkoutNote();
 if (checkout !== undefined) {
     console.info(checkout);
 }
-
-const served = coverage();
-console.info(
-    `[demo] ${demoMode.id}: fixture daemon serving ${served.served} of the contract's ${served.contract} routes; anything else answers 404 and logs here, with the reason unserved.ts gives for it.`,
-);
 
 // The hero's rail wears no counts. Each badge is true of the recording (uncommitted files, waiting messages, runs, needs),
 // but on the landing page five numbers down the rail read as a product shouting for attention before the visitor has

@@ -28,11 +28,11 @@ export const DEP_AUDIT_AGENT_ID = `cnv_dep_audit`;
 // A chat whose last message the sandbox turned away for low memory: the words wait in its queue, held for one press.
 export const HELD_AGENT_ID = `cnv_support_card`;
 // That message, as the queue holds it; its picture is the sweep capture the workspace carries (fixture/browserShots.ts).
-export const HELD_MESSAGE_ID = `msg_01j9supportcard`;
+const HELD_MESSAGE_ID = `msg_01j9supportcard`;
 // A conversation that has not started: its first message waits for the checkout agent's work to land, booked from the
 // composer's Send later, and its own work lands by itself once it finishes.
-export const SCHEDULED_AGENT_ID = `cnv_checkout_docs`;
-export const SCHEDULED_MESSAGE_ID = `msg_01j9checkoutdocs`;
+const SCHEDULED_AGENT_ID = `cnv_checkout_docs`;
+const SCHEDULED_MESSAGE_ID = `msg_01j9checkoutdocs`;
 // The one fix agent the sandbox put on each failing main line (fixture/ci.ts), at the first failed job of the run that
 // made it fail. Their ids are the daemon's own shape (ciFixConversationId): the repository, then that run's id, which a
 // later failed run on the same branch does not share.

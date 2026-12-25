@@ -9,24 +9,19 @@ export { appLink, browserOwnsClick } from "./lib/link.js";
 export { provideShownAddress, shownAddress } from "./lib/address/shownAddress.js";
 // Waiting for a freshly minted preview hostname, and the tab-opening dance for a forwarded port.
 export {
-    type ForwardedPortTab,
     openForwardedPort,
     parseLoopbackLink,
     type PreviewProbe,
-    type PreviewServer,
-    type PreviewState,
     type ProbeOptions,
     probePreview,
     probePreviewOnce,
 } from "./lib/address/portPreview.js";
 export {
     type ChipVariants,
-    type ClassArg,
     type IconButtonVariants,
     type InputVariants,
     type Recipe,
     type SectionLabelVariants,
-    type TabVariants,
     type TextButtonVariants,
     ui,
 } from "./lib/ui.js";
@@ -65,11 +60,10 @@ export { type Cross, placeAnchored, type Placement, type Side } from "./lib/anch
 // What `v-tooltip` takes: a one- or two-word label, or a `Tip` card of headline, figures and key cap. `holdTooltips`
 // quiets every hint but a panel's own while that panel is up.
 export { holdTooltips, type Tip, type TipRow, type TipTone, type TooltipValue, tipOnHover, vTooltip } from "./lib/tooltip.js";
-export { isTip, tipText } from "./lib/tipText.js";
+export { tipText } from "./lib/tipText.js";
 export { default as BarChart } from "./components/charts/BarChart.vue";
 export { default as LineChart } from "./components/charts/LineChart.vue";
 export { figureNumber } from "./components/charts/figureNumber.js";
-export { type BarItem } from "./components/charts/barChart.js";
 export { default as BottomSheet } from "./components/layout/BottomSheet.vue";
 // A phone screen's one creating press, floating over its bottom-right corner.
 export { default as FloatingAction } from "./components/layout/FloatingAction.vue";
@@ -91,7 +85,7 @@ export { default as Card } from "./components/layout/Card.vue";
 // drawn together.
 export { default as ChangeStatusMark } from "./components/feedback/ChangeStatusMark.vue";
 export { type ChangeStatus } from "./components/feedback/changeStatus.js";
-export { type CountBadgeTone, countBadgePlate, countBadgeText } from "./components/feedback/countBadge.js";
+export { countBadgePlate, countBadgeText } from "./components/feedback/countBadge.js";
 export { default as DiffStat } from "./components/charts/DiffStat.vue";
 export { default as Code } from "./components/primitives/Code.vue";
 // Editable counterpart to <Code>: same styling, with a caret.
@@ -125,7 +119,7 @@ export const DagGraph =
 export { default as DisclosureRow } from "./components/rows/DisclosureRow.vue";
 // Row's tier constants (padding, gaps, tones), plus `useRowDensity`: a tier is declared once on <RowGroup> and
 // read by every row on that surface. Needed only for a row that can't be expressed as a <Row>.
-export { ROW_BLOCK_PAD, ROW_TIERS, ROW_TOGGLE_GAPS, ROW_TONES, type RowDensity, type RowTone, useRowDensity } from "./components/rows/row.js";
+export { ROW_BLOCK_PAD, ROW_TIERS, type RowTone, useRowDensity } from "./components/rows/row.js";
 // Types only; the layout functions ship as `@intentic/ui/dag` so a plain unit test avoids this barrel's component
 // graph. `layoutDag` is exported here too since callers need to know where the graph placed nodes.
 export { type DagEdge, type DagNode, layoutDag } from "./components/charts/dagLayout.js";
@@ -167,19 +161,15 @@ export {
     agentStateNote,
     agentProcessState,
     agentSkewNote,
-    type DeviceAgentState,
     restartAgent,
 } from "./components/sandbox/deviceAgent.js";
 // Verbatim machine output pane under a working row; shared by the desktop app and web, which drive the same
 // containers.
 export { default as DeviceRunLog } from "./components/sandbox/DeviceRunLog.vue";
 export {
-    type GroupChip,
     // The folded row's facts as glyphs with a count, and its one status glyph: what <DeviceDetail> draws on a closed line.
     groupChips,
-    type GroupStatus,
     groupStatus,
-    type GroupSummary,
     groupNeedsAttention,
     groupSummary,
     type DeviceFolderRow,
@@ -206,39 +196,34 @@ export {
     // A card's lines as parts, for a caller drawing one sandbox in its own frame (a computer's inspector): its files,
     // the ports that reached localhost, its version, which side keeps it, and why a port did not reach.
     type CardPart,
-    type CardTone,
     filesLine,
     portsLine,
     versionLine,
     keeperLine,
     portHolder,
     portNote,
-    // What a folder's conflicts say, and which of them a button can clear.
-    type FolderConflicts,
     folderConflicts,
     // A backup's word and its tint: said only when it is not running.
     backupState,
     backupTone,
 } from "./components/sandbox/deviceDetail.js";
 // Runners among a machine's sandboxes: whether a row is one, and its "runner of <sandbox>" word.
-export { isRunnerRow, runnerLine, type RunnerOfRow } from "./components/sandbox/deviceRunner.js";
+export { isRunnerRow, runnerLine } from "./components/sandbox/deviceRunner.js";
 // Sandbox Resources… dialog: memory/CPU caps, privileged mode, GPU, applied as a recreate onto the same image.
 // Its arithmetic also ships DOM-free as `@intentic/ui/sandbox-resources`.
 export { default as SandboxResourcesDialog } from "./components/sandbox/SandboxResourcesDialog.vue";
 // The sandbox's switcher logo: picture, monogram, or server glyph, with no plate behind it.
 export { default as SandboxLogo } from "./components/sandbox/SandboxLogo.vue";
 // The Stylize logo's glyphs in the Glaze look, saved as an SVG data URL any logo surface draws, and read back from one.
-export { LOGO_ICONS, type LogoIcon, type LogoStyle, logoSilhouette, logoStyleImage, readLogoStyle } from "./components/sandbox/logoStyle.js";
-export { askFrom, type EngineFacts, type ResourcesAsk, type ResourcesForm, runningShape } from "./components/sandbox/sandboxResources.js";
+export { LOGO_ICONS, type LogoStyle, logoSilhouette, logoStyleImage, readLogoStyle } from "./components/sandbox/logoStyle.js";
+export { askFrom, type EngineFacts, type ResourcesForm, runningShape } from "./components/sandbox/sandboxResources.js";
 // Verb row (buttons, order, labels, which one is destructive) for one sandbox's line; shared by the desktop
 // manager and the web Devices tab.
 // The open project as a chip with its way out; one control for every surface the project scope narrows.
 export { default as ProjectChip } from "./components/sandbox/ProjectChip.vue";
 export { default as SandboxVerbs } from "./components/sandbox/SandboxVerbs.vue";
 export {
-    DESTRUCTIVE_VERB,
     menuVerbs,
-    primaryVerb,
     // One version a machine kept, as Roll back's own list offers it, and the question before going back to it.
     type RollbackChoice,
     rollbackToPrompt,
@@ -277,7 +262,7 @@ export { useKeyedDraft } from "./composables/useKeyedDraft.js";
 // severity and collapses repeats.
 export { default as Notice } from "./components/feedback/Notice.vue";
 // The centred block a surface shows instead of its content (empty, failed, waiting), sized for a panel or a page.
-export { default as EmptyState, type EmptyStateSize, type EmptyStateTone } from "./components/feedback/EmptyState.vue";
+export { default as EmptyState } from "./components/feedback/EmptyState.vue";
 export { default as NoticeStack } from "./components/feedback/NoticeStack.vue";
 export { type NoticeAction, type NoticeModel, type NoticeTone } from "./components/feedback/notice.js";
 export { default as Page } from "./components/layout/Page.vue";
@@ -325,7 +310,7 @@ export { SurfaceGround } from "./components/overlays/surfaceGround.js";
 // group's own tier.
 // A long list drawn a screenful first; <RowGroup> does it by itself, any other list wraps its `v-for` in it.
 export { ListFill } from "./components/rows/fill/listFill.js";
-export { type FillClock, fillClock, nextStep } from "./components/rows/fill/fillClock.js";
+export { fillClock, nextStep } from "./components/rows/fill/fillClock.js";
 // The rows behind a fold's row, sliding out from under it and back, with any the host keeps drawn while it is shut.
 export { default as ListFold } from "./components/rows/ListFold.vue";
 export { default as RowNote } from "./components/rows/RowNote.vue";
@@ -361,20 +346,19 @@ export {
     lendImprints,
     loadImprintScope,
     type SkeletonPersistence,
-    type SkeletonSnapshotOptions,
 } from "./lib/skeleton/skeletonStore.js";
 export { IMPRINT_VERSION, type SkeletonImprint } from "./lib/skeleton/imprintModel.js";
 // The other half of a wait: an answer already on screen while a newer one is asked for. Every read with one reports
 // its age (`reportFreshness`), and the <FreshnessFrame> around a pane says when what it shows may be out of date.
 export { default as FreshnessFrame } from "./components/feedback/FreshnessFrame.vue";
-export { FRESHNESS_SCOPE, type ReadFreshness, reportFreshness } from "./components/feedback/freshness.js";
+export { type ReadFreshness, reportFreshness } from "./components/feedback/freshness.js";
 // Index-and-body screen layout.
 export { default as SplitView } from "./components/layout/SplitView.vue";
 // Whether the screen has folded its index above its body; lets a rail match the shell's compact-width breakpoint.
 export { useCompact } from "./components/layout/splitView.js";
 // The area a page is one of (the Inbox and its sources' boards): its places docked in every page's column, published by
 // the host around the area's pages.
-export { provideSplitArea, type SplitArea, useSplitArea } from "./components/layout/splitArea.js";
+export { provideSplitArea, type SplitArea } from "./components/layout/splitArea.js";
 export { default as Meter, type MeterTone } from "./components/charts/Meter.vue";
 export { default as StatStrip } from "./components/charts/StatStrip.vue";
 // The one tag (a state, a verdict, a source): no box, the tone's glyph and quiet words; `loud` is a plate, for what asks
@@ -384,13 +368,12 @@ export { default as StepSection } from "./components/layout/StepSection.vue";
 // A measured figure (value, unit, qualifier, sample) drawn at one of three ranks (card, settings row, inline).
 // Used where the app reports the same experiment result on more than one tab.
 export { default as Verdict } from "./components/charts/Verdict.vue";
-export { VERDICT_RANKS, VERDICT_TONES, type VerdictSize, type VerdictTone } from "./components/charts/verdict.js";
+export { type VerdictTone } from "./components/charts/verdict.js";
 export { Theme } from "./styles/theme.js";
 export { installUi } from "./plugin.js";
 export {
     type ChunkAssetStatus,
     type ChunkReloadDecision,
-    type ChunkReloadGuard,
     installChunkRecovery,
     isStaleChunkError,
     loadChunk,
@@ -402,7 +385,6 @@ export {
 export { type AgentControl, armAgentControls, type ControlAction, type ControlChoice, type ControlStateValue } from "./composables/agentControls.js";
 // Markdown engine ships separately as `@intentic/ui/markdown`, so plain-TypeScript callers and tests avoid this
 // barrel's component graph.
-export { vTw } from "./lib/tw.js";
 export { type CodeToken, useHighlighter } from "./composables/useHighlighter.js";
 export {
     formatAge,
@@ -429,7 +411,7 @@ export {
     timeAgo,
 } from "./lib/format.js";
 // Time-window vocabulary (1h/24h/7d/All): the cutoff each pill means and the words to show for it.
-export { sinceOf, timeWindows, type TimeWindow, timeWindowWords, withinWindow } from "./lib/timeWindow.js";
+export { sinceOf, timeWindows, type TimeWindow, timeWindowWords } from "./lib/timeWindow.js";
 // Path splitting, the Shiki grammar table and `seriesColor` also ship as plain-TypeScript subpaths
 // (`@intentic/ui/path`, `@intentic/ui/langs`, `@intentic/ui/series`) so DOM-free callers and tests avoid this
 // barrel's component graph. Icon names live at `@intentic/ui/icons` for the same reason; render with <Icon name="…">.
@@ -442,15 +424,13 @@ export { type Device, useDevice } from "./composables/useDevice.js";
 // Whether this element, not the screen, is too narrow for its layout; useDevice answers about the screen only.
 export { NARROW_HYSTERESIS_REM, useNarrow } from "./composables/useNarrow.js";
 export { useListNavigation } from "./composables/useListNavigation.js";
-// Every draggable divider in the app; only the per-surface setter differs.
-export { type PointerResize, usePointerResize } from "./composables/usePointerResize.js";
 export { afterResize, beginResizeGesture, layoutResizing, noteResizeMove, RESIZE_REST_MS } from "./composables/resizeGesture.js";
 // Resets a page-scrolling surface's scroll position when the shown document changes; otherwise the old offset
 // points into the new content.
 export { useScrollReset } from "./composables/useScrollReset.js";
 // A list that can reach the thousands (a folder's entries): only the rows on screen are drawn. A shorter one is a <ListFill>.
-export { type RowWindow, type RowWindowOptions, type UniformRows, useRowWindow, useUniformRows } from "./windowing/useRowWindow.js";
-export { type RowMetrics, scrollToShow, uniformRows, variableRows, windowOf } from "./windowing/rowWindow.js";
+export { useRowWindow, useUniformRows } from "./windowing/useRowWindow.js";
+export { scrollToShow, uniformRows, variableRows, windowOf } from "./windowing/rowWindow.js";
 // What a second sticky element must clear below the first; measured, since a filter bar's height depends on its
 // width.
 export { type StickyTop, useStickyTop } from "./composables/useStickyTop.js";
@@ -458,16 +438,16 @@ export { type StickyTop, useStickyTop } from "./composables/useStickyTop.js";
 // at its bare address.
 export { useRailMemory } from "./composables/useRailMemory.js";
 // Shared wall clock and mutation-report shape, for any view with a live readout or a user-facing mutation.
-export { followClockVisibility, type NowOptions, useNow } from "./composables/useNow.js";
+export { followClockVisibility, useNow } from "./composables/useNow.js";
 export { type Poll, type PollOptions, usePoll, usePollWhile } from "./composables/usePoll.js";
 export { useLatest } from "./composables/useLatest.js";
-export { type SettledOptions, useSettled } from "./composables/useSettled.js";
+export { useSettled } from "./composables/useSettled.js";
 // Gates when a loading placeholder may appear; a fast response resolves within the reveal delay so nothing
 // flashes for a normal round trip.
 export { MINIMUM_HOLD_MS, REVEAL_DELAY_MS, useLoadingReveal } from "./composables/loadingReveal.js";
-export { type HoverIntent, type HoverIntentOptions, useHoverIntent } from "./composables/useHoverIntent.js";
+export { useHoverIntent } from "./composables/useHoverIntent.js";
 // A menu the pointer opens and a press pins, with the corridor that keeps it up on the way to it.
-export { type HoverMenu, useHoverMenu } from "./composables/useHoverMenu.js";
+export { useHoverMenu } from "./composables/useHoverMenu.js";
 export { inCorridor } from "./lib/pointerCorridor.js";
 export { isOverlayTarget, isTypingTarget } from "./lib/input/eventTarget.js";
 export { messageOr, noticeFrom, noticeOf, useAsyncAction, useConcurrentActions } from "./composables/useAsyncAction.js";
@@ -478,15 +458,14 @@ export {
     definePreference,
     enumPreference,
     numberPreference,
-    type PreferenceOptions,
     receivePreferenceChange,
     storedPreference,
     textPreference,
 } from "./composables/preference.js";
-export { type ColorScheme, type SchemeChoice, useTheme } from "./composables/useTheme.js";
+export { type SchemeChoice, useTheme } from "./composables/useTheme.js";
 // The swatch picker and the ladder it picks from (a sandbox's colour, a preset logo's glyph): every pick at one lightness.
 export { default as ColorPicker } from "./components/forms/ColorPicker.vue";
-export { DEFAULT_SWATCH, SWATCHES, type Swatch, type SwatchKey, nearestSwatch, swatchHex } from "./lib/themeColor.js";
-export { basePx, type TextSize, UI_BASE, useTextSize } from "./composables/useTextSize.js";
+export { DEFAULT_SWATCH, SWATCHES, nearestSwatch, swatchHex } from "./lib/themeColor.js";
+export { basePx, UI_BASE, useTextSize } from "./composables/useTextSize.js";
 // Whether the interface moves: the Appearance row, its OS fallback, and the one answer script-played moves ask.
 export { lessMotion, useMotion } from "./motion/choice.js";

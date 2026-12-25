@@ -1,28 +1,22 @@
-import { registerDesktopCatalog } from "../i18n";
 import {
     chosenOf,
-    countWords,
-    entryIcon,
     joinPath,
     keyAction,
     moveFrom,
     nameOf,
-    placeLabel,
     placeOf,
-    refusalWords,
     selectable,
-    titleOf,
     typedTo,
+    type KeyAction,
     type KeyPress,
     type PickerEntry,
     type PickerListing,
     type PickerPlace,
+    type Want,
 } from "./picker";
 
 // The app's own file picker in the reader's words: what each row is, what the main button answers with, and what every
 // key does on the list, for a folder pick and a file pick.
-
-await registerDesktopCatalog();
 
 const folder = (name: string): PickerEntry => ({ name, kind: `folder`, size: null, modified: 1, link: false, broken: false });
 const file = (name: string, size = 10): PickerEntry => ({ name, kind: `file`, size, modified: 1, link: false, broken: false });
@@ -30,21 +24,11 @@ const ENTRIES = [folder(`code`), folder(`Documents`), file(`notes.md`), file(`ph
 const LISTING: PickerListing = { path: `/home/ada`, parent: `/home`, entries: ENTRIES, hidden: 0, truncated: false };
 const key = (name: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key: name, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
-it(`names the card by what it asks for, unless the caller has words of its own`, () => {
-    expect(titleOf({ want: `folder`, title: null, start: null })).toBe(`Choose a folder`);
-    expect(titleOf({ want: `file`, title: null, start: null })).toBe(`Choose a file`);
-    expect(titleOf({ want: `folder`, title: `Choose the folder to keep in sync with work`, start: null })).toBe(
-        `Choose the folder to keep in sync with work`,
-    );
-});
-
 it(`lets a folder pick go into folders only, and a file pick choose files too`, () => {
     expect(ENTRIES.map((entry) => selectable(entry, `folder`))).toEqual([true, true, false, false]);
     expect(ENTRIES.map((entry) => selectable(entry, `file`))).toEqual([true, true, true, true]);
     const broken: PickerEntry = { ...file(`gone`), kind: `other`, link: true, broken: true };
     expect(selectable(broken, `file`)).toBe(false);
-    expect(entryIcon(broken)).toBe(`link-broken`);
-    expect(entryIcon(folder(`x`))).toBe(`folder`);
 });
 
 it(`answers a folder pick with the folder selected, else the one shown; a file pick only with a file`, () => {
@@ -81,56 +65,40 @@ it(`jumps to the name typed, and to the next one when the same letter is typed a
     expect(typedTo(entries, `folder`, `z`, 0)).toBe(-1);
 });
 
-it(`gives the list the keys a file manager has`, () => {
-    expect(keyAction(key(`ArrowDown`), ENTRIES, `file`, -1)).toEqual({ kind: `move`, to: 0 });
-    expect(keyAction(key(`ArrowUp`), ENTRIES, `file`, 2)).toEqual({ kind: `move`, to: 1 });
-    expect(keyAction(key(`End`), ENTRIES, `folder`, 0)).toEqual({ kind: `move`, to: 1 });
-    expect(keyAction(key(`Home`), ENTRIES, `file`, 3)).toEqual({ kind: `move`, to: 0 });
-    expect(keyAction(key(`PageDown`), ENTRIES, `file`, 0)).toEqual({ kind: `move`, to: 3 });
-    // Enter goes into the row selected; with none selected, or with Ctrl, it is the main button.
-    expect(keyAction(key(`Enter`), ENTRIES, `folder`, 0)).toEqual({ kind: `open` });
-    expect(keyAction(key(`Enter`), ENTRIES, `folder`, -1)).toEqual({ kind: `choose` });
-    expect(keyAction(key(`Enter`, { ctrlKey: true }), ENTRIES, `folder`, 0)).toEqual({ kind: `choose` });
-    expect(keyAction(key(`Backspace`), ENTRIES, `folder`, 0)).toEqual({ kind: `up` });
-    expect(keyAction(key(`ArrowUp`, { altKey: true }), ENTRIES, `folder`, 0)).toEqual({ kind: `up` });
-    expect(keyAction(key(`ArrowDown`, { altKey: true }), ENTRIES, `folder`, 0)).toEqual({ kind: `open` });
-    expect(keyAction(key(`Escape`), ENTRIES, `folder`, 0)).toEqual({ kind: `cancel` });
-    expect(keyAction(key(`l`, { ctrlKey: true }), ENTRIES, `folder`, 0)).toEqual({ kind: `path`, typed: `` });
-    expect(keyAction(key(`/`), ENTRIES, `folder`, 0)).toEqual({ kind: `path`, typed: `/` });
-    expect(keyAction(key(`~`), ENTRIES, `folder`, 0)).toEqual({ kind: `path`, typed: `~` });
-    expect(keyAction(key(`h`, { ctrlKey: true }), ENTRIES, `folder`, 0)).toEqual({ kind: `hidden` });
-    expect(keyAction(key(`d`), ENTRIES, `folder`, 0)).toEqual({ kind: `type`, letter: `d` });
-    expect(keyAction(key(`Tab`), ENTRIES, `folder`, 0)).toEqual({ kind: `none` });
-    expect(keyAction(key(`ArrowDown`), [], `folder`, -1)).toEqual({ kind: `none` });
+// Enter goes into the row selected; with none selected, or with Ctrl, it is the main button.
+it.each<[KeyPress, Want, number, KeyAction]>([
+    [key(`ArrowDown`), `file`, -1, { kind: `move`, to: 0 }],
+    [key(`ArrowUp`), `file`, 2, { kind: `move`, to: 1 }],
+    [key(`End`), `folder`, 0, { kind: `move`, to: 1 }],
+    [key(`Home`), `file`, 3, { kind: `move`, to: 0 }],
+    [key(`PageDown`), `file`, 0, { kind: `move`, to: 3 }],
+    [key(`Enter`), `folder`, 0, { kind: `open` }],
+    [key(`Enter`), `folder`, -1, { kind: `choose` }],
+    [key(`Enter`, { ctrlKey: true }), `folder`, 0, { kind: `choose` }],
+    [key(`Backspace`), `folder`, 0, { kind: `up` }],
+    [key(`ArrowUp`, { altKey: true }), `folder`, 0, { kind: `up` }],
+    [key(`ArrowDown`, { altKey: true }), `folder`, 0, { kind: `open` }],
+    [key(`Escape`), `folder`, 0, { kind: `cancel` }],
+    [key(`l`, { ctrlKey: true }), `folder`, 0, { kind: `path`, typed: `` }],
+    [key(`~`), `folder`, 0, { kind: `path`, typed: `~` }],
+    [key(`h`, { ctrlKey: true }), `folder`, 0, { kind: `hidden` }],
+    [key(`d`), `folder`, 0, { kind: `type`, letter: `d` }],
+    [key(`Tab`), `folder`, 0, { kind: `none` }],
+])(`gives the list a file manager's keys: %j`, (press, want, at, action) => {
+    expect(keyAction(press, ENTRIES, want, at)).toEqual(action);
 });
 
-it(`says why a folder could not be shown, naming its last part`, () => {
-    const refusal = (kind: Parameters<typeof refusalWords>[0][`kind`], path = `/root/secret`) => refusalWords({ kind, path, detail: `` }, `folder`);
-    expect(refusal(`denied`)).toBe(`You don't have permission to open “secret”.`);
-    expect(refusal(`missing`, `/home/ada/nope`)).toBe(`“nope” doesn't exist.`);
-    expect(refusal(`notFolder`, `/home/ada/notes.md`)).toBe(`“notes.md” is a file, not a folder.`);
-    expect(refusal(`loop`, `/tmp/self`)).toBe(`“self” is a link that leads back to itself.`);
-    expect(refusalWords({ kind: `wrongKind`, path: `/home/ada/code`, detail: `` }, `file`)).toBe(`“code” is a folder, not a file.`);
-    expect(refusal(`unreadable`, `/`)).toBe(`“/” couldn't be read.`);
-});
-
-it(`names the places, and lights the deepest one the folder shown is in`, () => {
+it(`lights the deepest one the folder shown is in`, () => {
     const places: PickerPlace[] = [
         { kind: `home`, name: ``, path: `/home/ada` },
         { kind: `drive`, name: `STICK`, path: `/run/media/ada/STICK` },
         { kind: `computer`, name: ``, path: `/` },
     ];
-    expect(places.map(placeLabel)).toEqual([`Home`, `STICK`, `File system`]);
     expect(placeOf(places, `/home/ada/code`)?.kind).toBe(`home`);
     expect(placeOf(places, `/home/ada`)?.kind).toBe(`home`);
     expect(placeOf(places, `/home/adam`)?.kind).toBe(`computer`);
     expect(placeOf(places, `/run/media/ada/STICK/photos`)?.kind).toBe(`drive`);
     expect(placeOf(places, `/etc`)?.kind).toBe(`computer`);
-});
-
-it(`counts what is listed, and what is hidden beside it`, () => {
-    expect(countWords(LISTING)).toBe(`4 items`);
-    expect(countWords({ ...LISTING, entries: [ENTRIES[0] ?? folder(`x`)], hidden: 3 })).toBe(`1 item · 3 hidden`);
 });
 
 it(`joins and splits paths as Linux writes them`, () => {

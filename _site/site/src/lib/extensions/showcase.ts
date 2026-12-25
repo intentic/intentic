@@ -15,7 +15,7 @@ const TITLES = {
 } as const satisfies Record<string, string>;
 
 /** What each listing does, in a visitor's words; at most twelve. A listing without one gets its description cut by cardLine. */
-export const LINES = {
+const LINES = {
     "intentic.acceptance": "User stories, checked by agents clicking through your running app",
     "intentic.contact-sheet": "See any folder of photos as a contact sheet",
     "intentic.deployments": "Container health, incidents and one-click redeploys through Komodo",

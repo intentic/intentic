@@ -10,7 +10,6 @@ import { speechStreamSession } from "./daemon/speech/speech";
 import { speechSaySession } from "./daemon/speech/voiceSay";
 import { terminalSession } from "./terminal";
 import type { DemoSession } from "./transport";
-import { UNSERVED } from "./unserved";
 
 // The daemon the demo stands in for: procedures.ts answers every oRPC procedure in its contract's types, raw.ts every
 // other route the app reaches, and the two below upgrade to a WebSocket, answered by a recorded session. serve() ties
@@ -28,4 +27,4 @@ export const sockets = {
     "GET /speech/say": speechSaySession,
 } satisfies { readonly [K in RawRouteKey]?: DemoSession };
 
-export const daemon = serve(procedures, raw, UNSERVED, { speaker: `The demo fixture`, tag: `[demo]`, log: console.info });
+export const daemon = serve(procedures, raw, {}, { speaker: `The demo fixture`, tag: `[demo]`, log: console.info });

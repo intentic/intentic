@@ -16,8 +16,7 @@ const conversationOf = (page: string): string | undefined => (page.startsWith(PA
 
 export const pagesDoors = {
     // Only an MCP server's app calls its server, and no page in this recording is one: the daemon's own refusal for
-    // that, in its words, since the page names no server to call. Answered as the fixture's refusal (403) rather than
-    // the daemon's 404, so the smoke run tells it apart from a route nobody serves; the app reads the same sentence.
+    // that, in its words, since the page names no server to call.
     appCall: ({ page }) => {
         const html = page.startsWith(PAGES_DIR) ? PAGE_FILES.get(page) : undefined;
         if (html === undefined) {

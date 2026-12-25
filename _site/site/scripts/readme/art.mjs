@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 
-export const REPO = repoRoot(import.meta.url);
+const REPO = repoRoot(import.meta.url);
 export const FONTS = join(REPO, "_editor/web/public/fonts");
 export const PLATES = join(REPO, "_site/site/src/assets/plate");
 
@@ -20,7 +20,7 @@ const LOTUS_PETALS = ornament("LOTUS_PETALS");
 export const LOTUS = `<svg viewBox="0 -1.3 32 32" fill="currentColor" aria-hidden="true">${LOTUS_PETALS}</svg>`;
 // The carved frame's turned corner and the lozenge. The site's own pages no longer draw either (they wear the editor's
 // plates), so the README pictures are their last consumer and keep the drawings here.
-export const CORNER = `<svg viewBox="0 0 44 44" fill="none" aria-hidden="true">
+const CORNER = `<svg viewBox="0 0 44 44" fill="none" aria-hidden="true">
   <g stroke="currentColor" stroke-width="1.1" stroke-linecap="round">
     <path d="M43 1H13.5A12.5 12.5 0 0 0 1 13.5V43"/>
     <path d="M43 7H16a9 9 0 0 0-9 9v27" opacity=".55"/>

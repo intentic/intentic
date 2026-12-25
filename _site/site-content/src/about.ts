@@ -52,7 +52,6 @@ export interface OpenSourceProject {
 }
 
 export const CREATOR_NAME = "Artur Kurowski";
-export const CREATOR_HANDLE = "radarsu";
 
 // Split so no `\S+@\S+` exists in served HTML; assembled in the browser to dodge harvesters.
 export const CONTACT_EMAIL_PARTS = { user: "radarsu", domain: "gmail.com" } as const;

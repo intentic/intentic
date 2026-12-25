@@ -35,8 +35,6 @@ export const SWATCHES = [
     { key: `plum`, hue: 335, chroma: 0.058 },
 ] as const satisfies readonly (Swatch & { readonly key: string })[];
 
-export type SwatchKey = (typeof SWATCHES)[number][`key`];
-
 /** Hex for a swatch. */
 export const swatchHex = ({ hue, chroma = SWATCH_CHROMA, lightness = SWATCH_LIGHTNESS }: Swatch): string =>
     oklchToHex({ L: lightness, C: Math.min(chroma, maxChroma(lightness, hue)), h: hue });

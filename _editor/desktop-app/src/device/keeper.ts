@@ -9,7 +9,7 @@ import type { MachineEnvironment, SandboxStatus } from "../desktop";
 // at all.
 
 /** How a person names an environment: `Windows`, `Linux`, `WSL (archlinux)`. */
-export const environmentLabel = (environment: Pick<MachineEnvironment, `kind` | `distro`>): string => {
+const environmentLabel = (environment: Pick<MachineEnvironment, `kind` | `distro`>): string => {
     if (environment.kind === `wsl`) {
         return environment.distro === undefined ? `WSL` : `WSL (${environment.distro})`;
     }

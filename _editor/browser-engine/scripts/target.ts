@@ -40,7 +40,7 @@ export const servedVersion = (releases: readonly Release[]): string => {
     return first.version;
 };
 
-export const cefBranchOf = (chromium: string): string => {
+const cefBranchOf = (chromium: string): string => {
     const branch = VERSION.exec(chromium)?.[1];
     if (branch === undefined) {
         throw new Error(`not a Chromium version: ${chromium}`);
@@ -48,7 +48,7 @@ export const cefBranchOf = (chromium: string): string => {
     return branch;
 };
 
-export const cefChromiumOf = (compatibility: string): string => {
+const cefChromiumOf = (compatibility: string): string => {
     const version = CEF_CHROMIUM.exec(compatibility)?.[1];
     if (version === undefined) {
         throw new Error("CEF's CHROMIUM_BUILD_COMPATIBILITY.txt names no Chromium version");
@@ -56,7 +56,7 @@ export const cefChromiumOf = (compatibility: string): string => {
     return version;
 };
 
-export const GN_DEFINES = [
+const GN_DEFINES = [
     "is_official_build=true",
     // H.264 and AAC, by Chrome's own decoders. Both are licensed for each copy that goes out.
     "proprietary_codecs=true",

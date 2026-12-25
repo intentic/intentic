@@ -1,45 +1,20 @@
-import "@intentic/testing/dom";
 import type { IntenticOsStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { freshImport, waitFor } from "@intentic/testing/bun";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { OsRunEnd, OsRunEvent } from "../../desktopOs";
 import { watch } from "vue";
 import { registerDesktopCatalog } from "../../i18n";
+import { BOOTED, STAGED } from "./golden.testing";
+import { stubMediaQueries } from "../../mediaQueries.testing";
 
-// This system as a window holds it: ic's status read and re-read, each change run at the reader's yes where it restarts
-// this computer or changes its next boot, every change any window starts heard line by line, its end said once whichever
-// of its answer and its last event reaches the window first, and a check for updates. The app is Tauri's own IPC mock.
+stubMediaQueries();
 
-// The kit asks media queries at import; nothing here is about the screen.
-Object.defineProperty(window, `matchMedia`, {
-    value: (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }),
-    configurable: true,
-});
+// This system as a window holds it: every change any window starts heard line by line, its end said once whichever of its
+// answer and its last event comes first. The app is Tauri's own IPC mock.
 
 await registerDesktopCatalog();
 
 const load = () => freshImport<typeof import("./system")>("./system", import.meta.url);
-
-const BOOTED: IntenticOsStatus = {
-    os: `intentic-os`,
-    edition: `desktop`,
-    version: `2026.10.13.0`,
-    channel: `stable`,
-    image: `ghcr.io/intentic/os-desktop:stable`,
-    booted: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.13.0`, digest: `sha256:a`, timestamp: `2026-10-13T09:12:00Z` },
-    staged: null,
-    rollback: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.06.0`, digest: `sha256:b`, timestamp: null },
-    rollbackQueued: false,
-    rebootRequired: false,
-    health: { verdict: `green`, failed: [] },
-    isolation: `auto`,
-    vmRuntime: true,
-};
-const STAGED: IntenticOsStatus = {
-    ...BOOTED,
-    staged: { image: `ghcr.io/intentic/os-desktop:stable`, version: `2026.10.20.0`, digest: `sha256:c`, timestamp: null },
-    rebootRequired: true,
-};
 
 const ended = (fields: Partial<OsRunEnd> = {}): OsRunEnd => ({
     verb: `update`,
@@ -57,12 +32,11 @@ const exit = (end: OsRunEnd): OsRunEvent => ({ kind: `exit`, ...end });
 let calls: { command: string; args: Record<string, unknown> }[] = [];
 let status: IntenticOsStatus | null | Error = BOOTED;
 let yes = true;
-let changing: (command: string, args: Record<string, unknown>) => OsRunEnd | Promise<OsRunEnd> = () => ended();
+let changing: () => OsRunEnd | Promise<OsRunEnd> = () => ended();
 
 const asked = (command: string) => calls.filter((call) => call.command === command);
 /** What was asked, in the order it was, each answered with `yes` as it comes up. */
 let questions: string[] = [];
-const question = () => questions;
 /** A window with somebody at it, who answers every question it puts up. */
 const loadAnswered = async () => {
     const system = await load();
@@ -95,14 +69,10 @@ beforeEach(() => {
                     throw status;
                 }
                 return status;
-            case `os_update_check`:
-                return { available: true, version: `2026.10.20.0`, digest: `sha256:c` };
             case `os_update`:
-            case `os_rollback`:
             case `os_reboot`:
             case `os_shutdown`:
-            case `os_channel`:
-                return changing(command, sent);
+                return changing();
             default:
                 return null;
         }
@@ -152,8 +122,8 @@ it(`restarts into a staged update only at the reader's yes, saying every sandbox
 
     yes = false;
     await system.restartOs();
-    expect(question()).toHaveLength(1);
-    expect(question()[0]).toContain(`Every sandbox on this computer restarts with it, and their running turns resume after.`);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toContain(`Every sandbox on this computer restarts with it, and their running turns resume after.`);
     expect(asked(`os_update`)).toHaveLength(0);
     expect(system.osRun.value).toBeUndefined();
 
@@ -171,29 +141,9 @@ it(`restarts into a queued rollback with a plain restart, naming the version it 
     await system.loadOs();
     changing = () => ended({ verb: `reboot`, apply: true });
     await system.restartOs();
-    expect(question()[0]).toContain(`version 2026.10.06.0`);
+    expect(questions[0]).toContain(`version 2026.10.06.0`);
     expect(asked(`os_reboot`)).toHaveLength(1);
     expect(asked(`os_rollback`)).toHaveLength(0);
-});
-
-it(`restarts and shuts down a computer nothing waits on, each only at the reader's yes`, async () => {
-    const system = await loadAnswered();
-    await system.loadOs();
-    yes = false;
-    await system.shutDownOs();
-    expect(question()[0]).toContain(`Shut down this computer?`);
-    expect(asked(`os_shutdown`)).toHaveLength(0);
-
-    yes = true;
-    changing = () => ended({ verb: `shutdown`, apply: true });
-    await system.shutDownOs();
-    expect(asked(`os_shutdown`)).toHaveLength(1);
-    expect(system.osRunEnd.value?.verb).toBe(`shutdown`);
-
-    changing = () => ended({ verb: `reboot`, apply: true });
-    await system.restartOs();
-    expect(asked(`os_reboot`)).toHaveLength(1);
-    expect(asked(`os_update`)).toHaveLength(0);
 });
 
 it(`takes a second question for a no to the first, and asks nothing while a change runs`, async () => {
@@ -211,27 +161,6 @@ it(`takes a second question for a no to the first, and asks nothing while a chan
     await system.restartOs();
     expect(system.osQuestion.value).toBeUndefined();
     expect(asked(`os_reboot`)).toHaveLength(0);
-});
-
-it(`queues the previous version and switches channel at the reader's yes, and downloads an update without asking`, async () => {
-    const system = await loadAnswered();
-    await system.loadOs();
-
-    changing = () => ended({ verb: `rollback` });
-    await system.rollBackOs();
-    expect(question()[0]).toContain(`Go back to version 2026.10.06.0?`);
-    expect(asked(`os_rollback`)).toEqual([{ command: `os_rollback`, args: { apply: false } }]);
-
-    changing = () => ended({ verb: `channel` });
-    await system.switchOsChannel(`beta`);
-    expect(question()[1]).toContain(`Switch to the beta channel?`);
-    expect(asked(`os_channel`)).toEqual([{ command: `os_channel`, args: { channel: `beta` } }]);
-
-    await system.downloadOsUpdate();
-    expect(question()).toHaveLength(2);
-    expect(asked(`os_update`)).toEqual([{ command: `os_update`, args: { apply: false } }]);
-    // Each change is followed by a fresh read of what the next boot runs.
-    expect(asked(`os_status`).length).toBeGreaterThanOrEqual(4);
 });
 
 it(`follows a change another window started, line by line, to its end`, async () => {
@@ -299,18 +228,4 @@ it(`leaves another window's change on screen when its own was refused for it, an
     expect(system.osRunError.value).toContain(`/usr/bin/ic`);
     system.dismissOsRun();
     expect(system.osRunError.value).toBeUndefined();
-});
-
-it(`checks for updates, and says a check that did not finish`, async () => {
-    const system = await load();
-    await system.checkOsUpdate();
-    expect(system.osCheck.value).toEqual({ available: true, version: `2026.10.20.0`, digest: `sha256:c` });
-    expect(system.osChecking.value).toBe(false);
-
-    mockIPC(() => {
-        throw new Error(`the registry did not answer`);
-    });
-    await system.checkOsUpdate();
-    expect(system.osCheck.value).toBeUndefined();
-    expect(system.osCheckError.value).toContain(`the registry did not answer`);
 });

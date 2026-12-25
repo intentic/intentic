@@ -19,7 +19,7 @@ export const sleepsAt = (stretch: AwakeStretch): number =>
     quietFrom(stretch) + (stretch.wokenBy === "person" ? hosted.idleStopMinutes : hosted.wakeGraceMinutes);
 
 /** The phase at one minute of the day. */
-export const phaseAt = (stretches: readonly AwakeStretch[], minute: number): DayPhase => {
+const phaseAt = (stretches: readonly AwakeStretch[], minute: number): DayPhase => {
     const stretch = stretches.find((candidate) => minute >= candidate.from && minute < sleepsAt(candidate));
     if (stretch === undefined) {
         return "asleep";

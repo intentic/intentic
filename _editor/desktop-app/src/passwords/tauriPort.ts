@@ -41,7 +41,7 @@ import {
 // is: scope "computer". The keyring's own shapes become the app's here and nowhere else: an entry's rules its "Works
 // on" places, a share's mode its access level, a link id its sandbox's name.
 
-/** This computer's links to sandboxes, its name and the agent's version, as the machine agent reports them. Read at most every 30 s. */
+/** This computer's links to sandboxes, its name and the agent's version, as the machine agent reports them. Read at most once every 30 s. */
 interface Here {
     readonly computer: string;
     readonly links: readonly { readonly sandboxUrl: string; readonly id: string }[];
@@ -55,7 +55,7 @@ const HERE_MS = 30_000;
  * What a person calls a sandbox from its address: its host's first label without the id the platform appends,
  * `intentic-dev` of intentic-dev-2c8eb2c5b3a5.intentic.app.
  */
-export const sandboxLabel = (url: string): string => {
+const sandboxLabel = (url: string): string => {
     try {
         return (new URL(url).hostname.split(`.`)[0] ?? url).replace(/-[0-9a-f]{12}$/u, ``);
     } catch {
@@ -89,12 +89,11 @@ export const itemOf = (entry: KeyringEntry, sandboxOf: (sandbox: string) => Sand
     };
 };
 
-/** The machine's status as the app's. Pure, so each state is a test. */
 /**
  * `keyring upgrade` as the app's fix, with the stages the agent reports drawn for the person: an update asks the running
  * keyring first; a repair cannot (its service is what is silent), so that stage is left out. Pure.
  */
-export const upgradeFix = (kind: `update` | `repair`, platform: NonNullable<KeyringStatus[`support`]>[`platform`] | undefined): StatusFix => {
+const upgradeFix = (kind: `update` | `repair`, platform: NonNullable<KeyringStatus[`support`]>[`platform`] | undefined): StatusFix => {
     const steps: FixStep[] = [{ id: `download`, label: t(`desktop.passwords.steps.download`) }];
     if (kind === `update`) {
         steps.push({ id: `consent`, label: t(`desktop.passwords.steps.consent`), hint: t(`desktop.passwords.steps.consentHint`) });
@@ -111,6 +110,7 @@ export const upgradeFix = (kind: `update` | `repair`, platform: NonNullable<Keyr
     };
 };
 
+/** The machine's status as the app's. Pure, so each state is a test. */
 export const vaultOf = (status: KeyringStatus | undefined, computer: string, rememberAsked: boolean, agent?: string): VaultStatus => {
     if (status === undefined) {
         return { kind: `unavailable`, reason: t(`desktop.passwords.noAgent`) };
@@ -184,7 +184,7 @@ const lineOf = (line: KeyringActivityLine): ActivityLine => ({
     asked: line.asked,
 });
 
-// This computer's name and the sandboxes linked to it, read from the machine agent's status at most once a minute.
+// This computer's name and the sandboxes linked to it, read from the machine agent's status at most once per HERE_MS.
 const hereReader = (): (() => Promise<Here>) => {
     let here: { at: number; read: Promise<Here> } | undefined;
     return () => {

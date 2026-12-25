@@ -1031,8 +1031,6 @@ export const comparePages: ComparePage[] = [
     ...recentComparePages,
 ];
 
-export const comparePage = (slug: string): ComparePage | undefined => comparePages.find((page) => page.slug === slug);
-
 export const familyPages = (id: string): ComparePage[] => comparePages.filter((page) => page.family === id);
 
 export { type CompareChoice, compareIndex } from "./compare/hub";

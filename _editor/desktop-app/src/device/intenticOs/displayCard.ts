@@ -19,7 +19,7 @@ export const sameMode = (one: IntenticOsDisplayMode, other: IntenticOsDisplayMod
     one.width === other.width && one.height === other.height && sameRate(one.refresh, other.refresh);
 
 /** The screen built into a laptop or a tablet, which its connector says (`eDP-1`, `LVDS-1`, `DSI-1`). */
-export const isBuiltIn = (display: IntenticOsDisplay): boolean => /^(?:eDP|LVDS|DSI)-/iu.test(display.name);
+const isBuiltIn = (display: IntenticOsDisplay): boolean => /^(?:eDP|LVDS|DSI)-/iu.test(display.name);
 
 /** What a person calls a screen: the built-in one as such, else its model (a bare hex code says nothing), else its maker,
  *  else nothing, and the card numbers it. */

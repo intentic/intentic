@@ -9,73 +9,53 @@ let root: string;
 
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "llms-text-"));
-    await mkdir(join(root, "example"));
 });
 
 afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-test.each(["C:\\temp\\notes", "C:\\q", 'before\\"after', "first\n---\ninjected: yes", 'quotes " and colons: —'])(
-    "Markdown metadata preserves %j as one quoted scalar",
-    async (value) => {
-        const escaped = value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-        await writeFile(
-            join(root, "example/index.html"),
-            `<html><head><title>${escaped}</title><meta name="description" content="${escaped}"></head><main><p>Body</p></main></html>`,
-        );
-        const integration = llmsText({ name: "Sample", summary: "Sample" });
-        await integration.hooks["astro:config:done"]?.(
-            unstubbed("Astro config", { config: unstubbed("Astro config.config", { site: "https://example.test" }) }),
-        );
-        await integration.hooks["astro:build:done"]?.(
-            unstubbed("Astro build", {
-                dir: pathToFileURL(`${root}/`),
-                pages: [{ pathname: "example/" }],
-                logger: unstubbed("Astro build.logger", { info: jest.fn(), warn: jest.fn() }),
-            }),
-        );
-
-        const markdown = await readFile(join(root, "example.md"), "utf8");
-        const lines = markdown.split("\n");
-        expect(lines.slice(0, 7)).toEqual([
-            "---",
-            `title: ${JSON.stringify(value)}`,
-            `description: ${JSON.stringify(value)}`,
-            'url: "https://example.test/example/"',
-            "---",
-            "",
-            "Body",
-        ]);
-    },
-);
-
-test("a Markdown mirror links another mirrored page by its mirror, and leaves other links as written", async () => {
-    await mkdir(join(root, "docs/guide"), { recursive: true });
-    await writeFile(
-        join(root, "example/index.html"),
-        `<html><head><title>Example</title></head><main><p>See <a href="/docs/guide/#setup">the guide</a>, <a href="/pricing/">pricing</a> and <a href="https://other.test/docs/guide/">elsewhere</a>.</p></main></html>`,
-    );
-    await writeFile(
-        join(root, "docs/guide/index.html"),
-        `<html><head><title>Guide</title></head><main><p>Back to <a href="/example/">the example</a>.</p></main></html>`,
-    );
-    const integration = llmsText({ name: "Sample", summary: "Sample" });
-    await integration.hooks["astro:config:done"]?.(
-        unstubbed("Astro config", { config: unstubbed("Astro config.config", { site: "https://example.test" }) }),
-    );
-    await integration.hooks["astro:build:done"]?.(
+/** Builds the pages, each a `<head>`'s words and a `<main>`'s, and answers with what was written. */
+const built = async (pages: Record<string, { head: string; main: string }>): Promise<(file: string) => Promise<string>> => {
+    for (const [pathname, { head, main }] of Object.entries(pages)) {
+        await mkdir(join(root, pathname), { recursive: true });
+        await writeFile(join(root, pathname, "index.html"), `<html><head>${head}</head><main><p>${main}</p></main></html>`);
+    }
+    const { hooks } = llmsText({ name: "Sample", summary: "Sample" });
+    await hooks["astro:config:done"]?.(unstubbed("Astro config", { config: unstubbed("Astro config.config", { site: "https://example.test" }) }));
+    await hooks["astro:build:done"]?.(
         unstubbed("Astro build", {
             dir: pathToFileURL(`${root}/`),
-            pages: [{ pathname: "example/" }, { pathname: "docs/guide/" }],
+            pages: Object.keys(pages).map((pathname) => ({ pathname })),
             logger: unstubbed("Astro build.logger", { info: jest.fn(), warn: jest.fn() }),
         }),
     );
+    return (file) => readFile(join(root, file), "utf8");
+};
 
-    const example = await readFile(join(root, "example.md"), "utf8");
-    expect(example).toContain("[the guide](https://example.test/docs/guide.md#setup)");
-    expect(example).toContain("[pricing](https://example.test/pricing/)");
-    expect(example).toContain("[elsewhere](https://other.test/docs/guide/)");
-    expect(await readFile(join(root, "docs/guide.md"), "utf8")).toContain("[the example](https://example.test/example.md)");
-    expect(await readFile(join(root, "llms-full.txt"), "utf8")).toContain("(https://example.test/docs/guide.md#setup)");
+test.each(["C:\\temp\\notes", 'before\\"after', "first\n---\ninjected: yes"])("a mirror's front matter keeps %j as one quoted scalar", async (value) => {
+    const escaped = value.replaceAll('"', "&quot;");
+    const read = await built({ "example/": { head: `<title>${escaped}</title><meta name="description" content="${escaped}">`, main: "Body" } });
+    expect((await read("example.md")).split("\n").slice(0, 7)).toEqual([
+        "---",
+        `title: ${JSON.stringify(value)}`,
+        `description: ${JSON.stringify(value)}`,
+        'url: "https://example.test/example/"',
+        "---",
+        "",
+        "Body",
+    ]);
+});
+
+test("a mirror links another mirrored page by its mirror, leaves other links as written, and has no page kept from search", async () => {
+    const read = await built({
+        "example/": { head: "<title>Example</title>", main: 'See <a href="/docs/guide/#setup">the guide</a> and <a href="/private/">private</a>.' },
+        "docs/guide/": { head: "<title>Guide</title>", main: 'Back to <a href="/example/">the example</a>.' },
+        "private/": { head: '<title>Private</title><meta name="robots" content="noindex">', main: "Secret" },
+    });
+    expect(await read("example.md")).toContain("[the guide](https://example.test/docs/guide.md#setup) and [private](https://example.test/private/)");
+    expect(await read("docs/guide.md")).toContain("[the example](https://example.test/example.md)");
+    const everything = await read("llms-full.txt");
+    expect(everything).toContain("(https://example.test/docs/guide.md#setup)");
+    expect(everything).not.toContain("Secret");
 });

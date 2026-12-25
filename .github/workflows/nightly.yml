@@ -38,7 +38,6 @@ on:
           - images-public
           - install-urls
           - demo-live
-          - demo-routes
           - provider-canary
           - capabilities
           - automation-evals
@@ -659,31 +658,6 @@ jobs:
       # is a TypeScript export and a second copy of it here is how the two drift apart.
       - run: pnpm --filter @intentic/constants build
       - run: node _tools/scripts/ci/check-demo-live.mjs
-
-  # The demo's route ledger as a report, not a gate. _site/demo/src/unserved.ts gives a reason for each contract route
-  # the demo's fixture daemon does not answer. Its type used to be held to the contract, so every new daemon route
-  # failed @intentic/demo#typecheck on main until someone listed it: 15 main runs from 2026-10-23 to 11-05, while the
-  # demo answered an unlisted route with the same 404 it gives a listed one. This lists the routes out of step as
-  # warnings and in the run's summary, and exits 0 whatever it finds.
-  demo-routes:
-    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'demo-routes' }}
-    runs-on: [self-hosted, intentic]
-    container:
-      image: ghcr.io/intentic/ci-base:latest
-      volumes:
-        - /ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          clean: false
-      - uses: ./.github/actions/pnpm-setup
-      - run: node scripts/unserved-report.ts
-        working-directory: _site/demo
 
   # THE VENDOR CANARY: the conformance tier again, but against each provider's NEWEST CLI instead of the
   # version the packs pin.

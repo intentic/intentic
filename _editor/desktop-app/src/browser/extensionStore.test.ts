@@ -25,21 +25,15 @@ const page = (origin: string, { installer = true, framed = false } = {}) => {
     return { does: (call: string) => runInContext(call, context) as Promise<unknown>, said: () => said.map((word) => JSON.parse(word)) };
 };
 
-test(`a press on the store's button asks the app, and leaves the button as it was`, async () => {
+test(`asks the app for what the store's buttons do, and never Edge's own installer`, async () => {
     const store = page(STORE);
     expect(store.said()).toEqual([]);
-    const answered = await store.does(
-        `new Promise((resolve) => chrome.webstorePrivate.beginInstallWithManifest3({ id: "${ID}", manifest: "{}" }, resolve))`,
-    );
-    expect(answered).toBe(`user_cancelled`);
-    expect(store.said()).toEqual([{ store: { do: `add`, id: ID } }]);
-});
-
-test(`what the store takes away or turns off, the app does`, async () => {
-    const store = page(STORE);
+    const added = `new Promise((resolve) => chrome.webstorePrivate.beginInstallWithManifest3({ id: "${ID}", manifest: "{}" }, resolve))`;
+    // As if refused, which leaves the button as it was.
+    expect(await store.does(added)).toBe(`user_cancelled`);
     await store.does(`chrome.management.uninstall("${ID}", { showConfirmDialog: true })`);
     await store.does(`new Promise((resolve) => chrome.management.setEnabled("${ID}", false, resolve))`);
-    expect(store.said()).toEqual([{ store: { do: `remove`, id: ID } }, { store: { do: `turn`, id: ID, on: false } }]);
+    expect(store.said()).toEqual([{ store: { do: `add`, id: ID } }, { store: { do: `remove`, id: ID } }, { store: { do: `turn`, id: ID, on: false } }]);
 });
 
 test(`a store page the engine gave no installer says so`, () => {

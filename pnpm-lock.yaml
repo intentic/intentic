@@ -1401,9 +1401,6 @@ importers:
       pdfjs-dist:
         specifier: 'catalog:'
         version: 6.5.438
-      playwright:
-        specifier: 'catalog:'
-        version: 1.64.1
       shiki:
         specifier: 'catalog:'
         version: 4.5.0
@@ -3865,12 +3862,6 @@ importers:
       '@shikijs/themes':
         specifier: 'catalog:'
         version: 4.5.0
-      '@tailwindcss/vite':
-        specifier: 'catalog:'
-        version: 4.3.5(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-      '@vitejs/plugin-vue':
-        specifier: 'catalog:'
-        version: 6.1.2(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.44(typescript@6.0.3))
       '@vue-flow/core':
         specifier: 'catalog:'
         version: 1.48.2(vue@3.5.44(typescript@6.0.3))

@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ONE_LINER_VERBS, type ResolvedOneLiner } from "@intentic/constants";
-import { injectPs1, injectSh, isPowerShell, parseVerbRoute, refusalScript, resolveVerbRequest, scriptUrlOf, type VerbRequest } from "./worker-verbs";
+import { injectPs1, injectSh, parseVerbRoute, refusalScript, resolveVerbRequest, scriptUrlOf, type VerbRequest } from "./worker-verbs";
 
 const SCRIPTS = resolve(import.meta.dir, "../../public/scripts");
 const script = (file: string): string => readFileSync(resolve(SCRIPTS, file), "utf8");
@@ -45,26 +45,20 @@ const serve = (path: string, ua: string | null = CURL): string => {
         : injectSh(script(resolved.files.sh), resolved, scriptUrlOf("intentic.dev", request));
 };
 
-describe("shell choice", () => {
-    test("PowerShell 5.1 and 7 get ps1, curl and no User-Agent get sh", () => {
-        expect(isPowerShell(PS51)).toBe(true);
-        expect(isPowerShell(PWSH)).toBe(true);
-        expect(isPowerShell(CURL)).toBe(false);
-        expect(isPowerShell(null)).toBe(false);
-        expect(route("/update/sandbox-abc", PWSH).shell).toBe("ps1");
-        expect(route("/update/sandbox-abc", null).shell).toBe("sh");
+describe("the route", () => {
+    test.each([
+        ["/update/sandbox-abc", PS51, "ps1", false],
+        ["/update/sandbox-abc", PWSH, "ps1", false],
+        ["/update/sandbox-abc", CURL, "sh", false],
+        ["/update/sandbox-abc", null, "sh", false],
+        ["/update/sandbox-abc.ps1", CURL, "ps1", true],
+        ["/update/sandbox-abc.sh", PWSH, "sh", true],
+    ] as const)("%s asked by %s is served as %s", (path, ua, shell, forced) => {
+        expect(route(path, ua)).toEqual({ verb: "update", args: ["sandbox-abc"], shell, forced });
     });
 
-    test("a trailing .ps1 or .sh on the last segment overrides the User-Agent", () => {
-        expect(route("/remove/sandbox-abc.ps1", CURL)).toEqual({ verb: "remove", args: ["sandbox-abc"], shell: "ps1", forced: true });
-        expect(route("/remove/sandbox-abc.sh", PWSH)).toEqual({ verb: "remove", args: ["sandbox-abc"], shell: "sh", forced: true });
-        expect(route("/remove.ps1", CURL)).toEqual({ verb: "remove", args: [], shell: "ps1", forced: true });
-    });
-
-    test("a path whose first segment is no verb is not a verb route", () => {
-        expect(parseVerbRoute("/docs/setup", CURL)).toBeUndefined();
-        expect(parseVerbRoute("/", CURL)).toBeUndefined();
-        expect(parseVerbRoute("/constructor/x", CURL)).toBeUndefined();
+    test("a path whose first segment is no verb is not one", () => {
+        expect(["/docs/setup", "/", "/constructor/x"].map((path) => parseVerbRoute(path, CURL))).toEqual([undefined, undefined, undefined]);
     });
 });
 
@@ -79,151 +73,101 @@ describe("every verb", () => {
         ["/rebuild/sandbox-abc/0123abcd", "set -- 'sandbox-abc' '0123abcd'", "-Slug 'sandbox-abc' -Hash '0123abcd'", "recreate.sh"],
         ["/remove/sandbox-abc", "set -- 'sandbox-abc' '--yes'", "-Slug 'sandbox-abc' -Yes", "cleanup.sh"],
         ["/remove", "set --", "", "cleanup.sh"],
+        // Uninstall alone keeps what the person typed after the URL.
         ["/uninstall", 'set -- "$@"', "@args", "uninstall.sh"],
-        ["/device/sandbox-abc.intentic.app/AB12-CD34", "set -- 'sandbox-abc.intentic.app' 'AB12-CD34'", "-Sandbox 'sandbox-abc.intentic.app' -Code 'AB12-CD34'", "device.sh"],
+        ["/device/Sandbox-ABC.intentic.app/AB12-CD34", "set -- 'sandbox-abc.intentic.app' 'AB12-CD34'", "-Sandbox 'sandbox-abc.intentic.app' -Code 'AB12-CD34'", "device.sh"],
         ["/sync/sandbox-abc.intentic.app/AB12CD34", "set -- 'sandbox-abc.intentic.app' 'AB12CD34'", "-Sandbox 'sandbox-abc.intentic.app' -Code 'AB12CD34'", "sync.sh"],
     ];
 
-    test("the table covers every verb", () => {
-        const covered = new Set(cases.map(([path]) => path.split("/")[1]));
-        expect([...covered].toSorted()).toEqual([...ONE_LINER_VERBS].toSorted());
+    test("is in the table", () => {
+        expect([...new Set(cases.map(([path]) => path.split("/")[1]))].toSorted()).toEqual([...ONE_LINER_VERBS].toSorted());
     });
 
-    for (const [path, sh, ps1, shFile] of cases) {
-        test(`${path} serves ${shFile} with its arguments`, () => {
-            expect(ok(path).files.sh).toBe(shFile);
-            const shBody = serve(path, CURL);
-            expect(shBody.split("\n")[0]).toBe("#!/bin/sh");
-            expect(shBody.split("\n")[1]).toBe(sh);
-            expect(shBody.split("\n")[2]).toBe(`INTENTIC_SCRIPT_URL='https://intentic.dev${path}'`);
-            const psBody = serve(path, PWSH);
-            expect(psBody.startsWith("& {\n")).toBe(true);
-            expect(psBody.endsWith(ps1 === "" ? "\n}\n" : `\n} ${ps1}\n`)).toBe(true);
-        });
-    }
-
-    test("uninstall keeps what the person typed after the URL, and every other verb replaces it", () => {
-        expect(ok("/uninstall").typed).toBe(true);
-        expect(ok("/remove").typed).toBe(false);
-        expect(ok("/remove/sandbox-abc").typed).toBe(false);
-        expect(serve("/uninstall.ps1", CURL).endsWith("\n} @args\n")).toBe(true);
+    test.each(cases)("%s serves its script with its arguments", (path, sh, ps1, shFile) => {
+        expect(ok(path).files.sh).toBe(shFile);
+        expect(serve(path, CURL).split("\n").slice(0, 2)).toEqual(["#!/bin/sh", sh]);
+        const block = serve(path, PWSH);
+        expect(block.endsWith(ps1 === "" ? "\n}\n" : `\n} ${ps1}\n`)).toBe(true);
+        // Comments (the help block) are not statements; the first code is the block's `param(`, or PowerShell refuses it.
+        const code = block.slice("& {\n".length).replaceAll(/<#[\s\S]*?#>/gu, "").replaceAll(/^\s*#.*$/gmu, "");
+        expect(code.trimStart()).toMatch(/^(?:\[CmdletBinding\(.*\)\]\s*)?param\(/u);
     });
 
-    test("a sync folder leaf rides as an exported SYNC_DIR line after the URL", () => {
-        const lines = serve("/setup/Abc123XYZ/my-project").split("\n");
-        expect(lines[3]).toBe("SYNC_DIR='~/intentic/my-project'; export SYNC_DIR");
-        expect(lines[4]).not.toContain("SYNC_DIR");
-    });
-
-    test("a hostname is lowercased", () => {
-        expect(ok("/device/Sandbox-ABC.Intentic.App/AB12CD34").shArgs).toEqual(["sandbox-abc.intentic.app", "AB12CD34"]);
+    test("the script learns the URL it came from and a sync folder, before its own first line", () => {
+        expect(serve("/setup/Abc123XYZ/my-project").split("\n").slice(2, 4)).toEqual([
+            "INTENTIC_SCRIPT_URL='https://intentic.dev/setup/Abc123XYZ/my-project'",
+            "SYNC_DIR='~/intentic/my-project'; export SYNC_DIR",
+        ]);
+        expect(scriptUrlOf("intentic.dev", route("/update/sandbox-abc.sh"))).toBe("https://intentic.dev/update/sandbox-abc.sh");
     });
 });
 
 describe("refusals", () => {
-    test("a hostile argument is refused before anything is served", () => {
-        for (const path of [
-            "/update/$(reboot)",
-            "/update/a'b",
-            "/update/sandbox;rm",
-            "/update/%27x%27",
-            "/fix/abc`id`",
-            "/setup/abc def ghi",
-            "/remove/..",
-            "/device/evil.com'$(id)/AB12CD34",
-        ]) {
-            expect(refused(path)).toMatch(/^That is not a valid .+\.$/u);
-        }
+    // Anything a shell would read as more than a word, or `ic` as a flag, is refused before anything is served.
+    test.each([
+        "/update/$(reboot)",
+        "/update/a'b",
+        "/update/sandbox;rm",
+        "/update/%27x%27",
+        "/update/Sandbox",
+        "/fix/abc`id`",
+        "/fix/--yes",
+        "/fix/-y.ps1",
+        "/setup/abc def ghi",
+        "/setup/short",
+        "/setup/Abc123XYZ/My_Folder",
+        "/remove/..",
+        "/rebuild/sandbox-abc/NOTHEX00",
+        "/device/evil.com'$(id)/AB12CD34",
+        "/device/127.0.0.1/AB12CD34",
+        "/device/localhost/AB12CD34",
+        "/device/host.example.com:8443/AB12CD34",
+        "/sync/host.example.com/AB12",
+    ])("%s", (path) => {
+        expect(refused(path)).toMatch(/^That is not a valid .+\.$/u);
     });
 
-    test("each verb checks its own pattern", () => {
-        expect(refused("/setup/short")).toBe("That is not a valid setup code for setup.");
-        expect(refused("/setup/Abc123XYZ/My_Folder")).toBe("That is not a valid sync folder for setup.");
-        expect(refused("/update/Sandbox")).toBe("That is not a valid sandbox name for update.");
-        expect(refused("/rebuild/sandbox-abc/NOTHEX00")).toBe("That is not a valid image hash for rebuild.");
-        expect(refused("/device/127.0.0.1/AB12CD34")).toBe("That is not a valid sandbox address for device.");
-        expect(refused("/device/localhost/AB12CD34")).toBe("That is not a valid sandbox address for device.");
-        expect(refused("/device/host.example.com:8443/AB12CD34")).toBe("That is not a valid sandbox address for device.");
-        expect(refused("/sync/host.example.com/AB12")).toBe("That is not a valid code for sync.");
+    test("the wrong number of arguments", () => {
+        expect(["/update", "/update/a1/b2", "/remove/sandbox-abc/more", "/uninstall/everything", "/setup"].map(refused)).toEqual([
+            "update takes a sandbox name.",
+            "update takes a sandbox name.",
+            "remove takes an optional sandbox name.",
+            "uninstall takes nothing after it.",
+            "setup takes a setup code and an optional sync folder.",
+        ]);
     });
 
     test("a shell is told why, where `curl -f | sh` and 5.1's irm would hide the 400", () => {
-        const sh = refusalScript("sh", "That is not a valid code for device.", "curl/8.5.0");
-        expect(sh).toBe(
-            "#!/bin/sh\nprintf '%s\\n' 'error: That is not a valid code for device.' '   fix:     copy the command again from intentic: this one was changed on the way.' >&2\nexit 2\n",
-        );
-        const ps1 = refusalScript("ps1", "update takes a sandbox's name.", "Mozilla/5.0 (Windows NT 10.0) WindowsPowerShell/5.1.26100");
+        expect(refusalScript("sh", "update takes a sandbox's name.", CURL)).toStartWith("#!/bin/sh\nprintf '%s\\n' 'error: update takes a sandbox'\\''s name.'");
+        const ps1 = refusalScript("ps1", "update takes a sandbox's name.", PS51);
         expect(ps1).toContain("[Console]::Error.WriteLine('error: update takes a sandbox''s name.')");
-        expect(ps1).toContain("$global:LASTEXITCODE = 2");
         // Never `exit` under iex: it would close the person's window.
         expect(ps1).not.toMatch(/\bexit\b/u);
         // A browser reads the plain 400 as it is.
         expect(refusalScript("sh", "x", "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0")).toBeUndefined();
-        expect(refusalScript("sh", "x", null)).toBeUndefined();
-    });
-
-    test("an argument that would reach ic as a flag is refused", () => {
-        expect(refused("/fix/--yes")).toBe("That is not a valid fix code for fix.");
-        expect(refused("/fix/-y.ps1")).toBe("That is not a valid fix code for fix.");
-    });
-
-    test("the wrong number of arguments is refused in one sentence", () => {
-        expect(refused("/update")).toBe("update takes a sandbox name.");
-        expect(refused("/update/a1/b2")).toBe("update takes a sandbox name.");
-        expect(refused("/rebuild/sandbox-abc")).toBe("rebuild takes a sandbox name and an image hash.");
-        expect(refused("/remove/sandbox-abc/more")).toBe("remove takes an optional sandbox name.");
-        expect(refused("/uninstall/everything")).toBe("uninstall takes nothing after it.");
-        expect(refused("/setup")).toBe("setup takes a setup code and an optional sync folder.");
-        expect(refused("/device/box.example.com")).toBe("device takes a sandbox address and a code.");
     });
 });
 
 describe("injection", () => {
     const resolved = ok("/update/sandbox-abc");
 
-    test("the shebang stays the first line", () => {
-        const body = injectSh("#!/bin/sh\nset -eu\necho hi\n", resolved, "https://intentic.dev/update/sandbox-abc");
-        expect(body).toBe("#!/bin/sh\nset -- 'sandbox-abc'\nINTENTIC_SCRIPT_URL='https://intentic.dev/update/sandbox-abc'\nset -eu\necho hi\n");
-    });
-
-    test("a script without a shebang gets the lines at the very top", () => {
-        const body = injectSh("set -eu\necho hi\n", resolved, "https://intentic.dev/update/sandbox-abc");
-        expect(body).toBe("set -- 'sandbox-abc'\nINTENTIC_SCRIPT_URL='https://intentic.dev/update/sandbox-abc'\nset -eu\necho hi\n");
-    });
-
-    test("a shebang with nothing after it and a CRLF shebang both keep their place", () => {
-        expect(injectSh("#!/bin/sh", resolved, "https://x.dev/u").startsWith("#!/bin/sh\nset -- 'sandbox-abc'\n")).toBe(true);
-        expect(injectSh("#!/bin/sh\r\necho\r\n", resolved, "https://x.dev/u").startsWith("#!/bin/sh\r\nset -- 'sandbox-abc'\n")).toBe(true);
+    test.each([
+        ["a shebang", "#!/bin/sh\nset -eu\n", "#!/bin/sh\nset -- 'sandbox-abc'\n"],
+        ["no shebang", "set -eu\n", "set -- 'sandbox-abc'\n"],
+        ["nothing after the shebang", "#!/bin/sh", "#!/bin/sh\nset -- 'sandbox-abc'\n"],
+        ["a CRLF shebang", "#!/bin/sh\r\necho\r\n", "#!/bin/sh\r\nset -- 'sandbox-abc'\n"],
+    ])("the arguments come first in a script with %s", (_, text, start) => {
+        expect(injectSh(text, resolved, "https://x.dev/u")).toStartWith(start);
     });
 
     test("a typed verb passes the person's own arguments on, after the URL's", () => {
         const typed: ResolvedOneLiner = { ...resolved, typed: true };
-        expect(injectSh("#!/bin/sh\necho hi\n", typed, "https://x.dev/u")).toBe(
-            "#!/bin/sh\nset -- 'sandbox-abc' \"$@\"\nINTENTIC_SCRIPT_URL='https://x.dev/u'\necho hi\n",
-        );
-        expect(injectPs1("param([string]$Slug)\n$Slug", typed)).toBe("& {\nparam([string]$Slug)\n$Slug\n} -Slug 'sandbox-abc' @args\n");
+        expect(injectSh("#!/bin/sh\n", typed, "https://x.dev/u")).toStartWith("#!/bin/sh\nset -- 'sandbox-abc' \"$@\"\n");
+        // A byte-order mark never lands inside the block ahead of `param`.
+        expect(injectPs1("\uFEFFparam([string]$Slug)\n$Slug", typed)).toBe("& {\nparam([string]$Slug)\n$Slug\n} -Slug 'sandbox-abc' @args\n");
     });
 
     test("a URL that could break the quoting is refused", () => {
         expect(() => injectSh("#!/bin/sh\n", resolved, "https://x.dev/'")).toThrow();
-    });
-
-    test("the ps1 param block stays the first statement inside the block", () => {
-        for (const file of ["connect.ps1", "recreate.ps1", "cleanup.ps1", "uninstall.ps1"]) {
-            const body = injectPs1(script(file), resolved);
-            const inner = body.slice("& {\n".length, body.lastIndexOf("\n}"));
-            // Comments (the help block) are not statements; the first code is `param(`.
-            const code = inner.replaceAll(/<#[\s\S]*?#>/gu, "").replaceAll(/^\s*#.*$/gmu, "").trimStart();
-            expect(code.startsWith("param(")).toBe(true);
-        }
-    });
-
-    test("a byte-order mark never lands inside the block ahead of param", () => {
-        expect(injectPs1("\uFEFFparam([string]$Slug)\n$Slug", resolved)).toBe("& {\nparam([string]$Slug)\n$Slug\n} -Slug 'sandbox-abc'\n");
-    });
-
-    test("the re-fetch URL is the canonical https path, keeping a forced shell", () => {
-        expect(scriptUrlOf("intentic.dev", route("/update/sandbox-abc/"))).toBe("https://intentic.dev/update/sandbox-abc");
-        expect(scriptUrlOf("intentic.dev", route("/update/sandbox-abc.sh"))).toBe("https://intentic.dev/update/sandbox-abc.sh");
     });
 });

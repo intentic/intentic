@@ -10,7 +10,7 @@ import { keptFramePicture } from "../camera/camera.routes";
 // The workspace's byte routes beside its procedures: a file's bytes and tile, a file's upload, a dropped tree's archive,
 // and the three an element loads by its ticket (a player's ranges, a selection's ZIP, a served page and its files),
 // which reach here through the demo's element addresses (world/elements.ts).
-// Spread into daemon/raw.ts's table; a route answered here is taken out of unserved.ts.
+// Spread into daemon/raw.ts's table.
 
 const bodyOf = async (request: Request): Promise<Uint8Array<ArrayBuffer>> => new Uint8Array(await request.arrayBuffer());
 

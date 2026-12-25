@@ -12,15 +12,14 @@ import { projectsAnswers } from "./platform/projects.handler";
 import { pushAnswers } from "./platform/pushRelay.handler";
 import { sandboxAnswers } from "./platform/sandbox.handler";
 import { tokenAnswers, walletAnswers } from "./platform/keys.handler";
-import { type PlatformRouter, platformRouteOf, servePlatform } from "./platform/serve";
-import { platformUnservedReason } from "./platform/platformUnserved";
+import { type PlatformRouter, servePlatform } from "./platform/serve";
 import { json } from "./transport";
 import { DEMO_USER } from "./world/account";
 
 // THE PLATFORM'S ANSWERS. Every procedure is held to the api contract's own types (platform/serve.ts), the account's
 // sandboxes are live state (world/sandboxRegistry.ts) and their machines are played (world/machines.ts), so a sandbox made,
-// renamed, deleted or restored here stays that way until the page reloads. platform/platformUnserved.ts lists every procedure
-// not answered here, with its reason, and the typecheck holds that list to the contract both ways.
+// renamed, deleted or restored here stays that way until the page reloads. A procedure not
+// answered here is a 404 and a console line.
 
 // The account and its first sandbox, for the modules that read them as the platform's (main.ts, floors.ts, the roster).
 export { DEMO_SANDBOX, DEMO_SANDBOXES, DEMO_USER } from "./world/account";
@@ -46,9 +45,6 @@ const ANSWERS = {
     projects: projectsAnswers,
     push: pushAnswers,
 } satisfies PlatformRouter;
-
-/** The procedures the platform answers, as served; platform/platformUnserved.ts reads its type to hold its list to the contract. */
-export const PLATFORM_ANSWERS = ANSWERS;
 
 const answer = servePlatform(ANSWERS);
 
@@ -90,6 +86,6 @@ export const platform = async (request: Request, url: URL): Promise<Response> =>
         }
         return answered;
     }
-    console.info(`[demo] the platform's ${request.method} ${path} is left out: ${platformUnservedReason(platformRouteOf(request, url)) ?? `not a route of the api contract`}`);
+    console.info(`[demo] the platform's ${request.method} ${path} is left out`);
     return json({ message: `The demo doesn't serve ${path}.` }, 404);
 };

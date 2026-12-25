@@ -82,10 +82,6 @@ export function bookPage(book: Book, id: string): BookPage | undefined {
     return bookPages(book).find((page) => page.id === id);
 }
 
-export function bookPlacement(book: Book, id: string): BookPlacement | undefined {
-    return bookPlacements(book).find((placement) => placement.page.id === id);
-}
-
 /**
  * One row per shelf (not per page), for the top bar menu and footer column. `covers` lists every page under a shelf so
  * the row can be marked current without the href matching the wrong page.

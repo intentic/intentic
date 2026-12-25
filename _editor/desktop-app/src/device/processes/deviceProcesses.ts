@@ -13,7 +13,7 @@ import { dockerStarting, info } from "../machine";
 // reader last used (lib.rs `opening`). _(2026-10-26) That launch opened Devices, then handed over to the workspace._
 
 /** A Docker start as a process, or nothing while none runs or the last one brought the engine up. Pure. */
-export const dockerProcessOf = (starting: boolean, ended: string | undefined): ProcessReport | undefined => {
+const dockerProcessOf = (starting: boolean, ended: string | undefined): ProcessReport | undefined => {
     if (starting) {
         return processOf(`docker`, `engine`, `running`);
     }
@@ -24,7 +24,7 @@ export const dockerProcessOf = (starting: boolean, ended: string | undefined): P
 };
 
 /** A move between engines as a process, or nothing. Pure. */
-export const moveProcessOf = (moving: boolean, ended: `moved` | `failed` | `busy` | undefined, error: string | undefined): ProcessReport | undefined => {
+const moveProcessOf = (moving: boolean, ended: `moved` | `failed` | `busy` | undefined, error: string | undefined): ProcessReport | undefined => {
     if (moving) {
         return processOf(`engine-move`, `this`, `running`);
     }

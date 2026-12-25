@@ -11,7 +11,7 @@ import { followPcSetup, NEW_SANDBOX_HOSTED_PATH, setUpThisPc } from "./pc";
 // computer's card still draws it in full. Started by the main window, which follows this PC's setup (useDevice.ts).
 
 /** This PC's setup as a process, or nothing while it rests unasked. `ranHere`: this window saw it run. Pure. */
-export const pcProcessOf = (setup: OnboardingSetup, ranHere: boolean): ProcessReport | undefined => {
+const pcProcessOf = (setup: OnboardingSetup, ranHere: boolean): ProcessReport | undefined => {
     const base = processOf(`pc-setup`, `this`, `running`);
     switch (setup.state) {
         case `running`:

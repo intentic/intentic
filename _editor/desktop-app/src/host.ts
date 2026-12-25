@@ -148,7 +148,7 @@ const PROJECT: LocalProjectHost = {
     detailsPath: `/${DEVICE_VIEW.path}`,
 };
 
-export const nativeHost = (face: Pick<LocalFace, `file`>): LocalHost => ({
+const nativeHost = (face: Pick<LocalFace, `file`>): LocalHost => ({
     native: true,
     views: [DEVICE_VIEW, PASSWORDS_VIEW],
     facts: async () => {

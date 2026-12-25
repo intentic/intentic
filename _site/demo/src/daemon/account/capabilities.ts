@@ -388,7 +388,7 @@ export const endpointModels = (id: string): SandboxHandlerOutput<`endpoints`, `m
 // The Larger window press, as the daemon answers it (endpoints/larger-window.ts): the copy joins the server's list with
 // the window it was given, which that server then reports, and a server that is not Ollama is refused in the daemon's
 // words. The laptop's Ollama has its two models whether or not a connection points at it yet, so an id nothing holds
-// is answered as that server: the id its Use it press files it under, asked before the press (scripts/samples).
+// is answered as that server: the id its Use it press files it under, asked before the press.
 export const endpointLargerWindow = (id: string, model: string, tokens: number): SandboxHandlerOutput<`endpoints`, `largerWindow`> => {
     const endpoint = connections().find((row) => row.id === id);
     if (endpoint !== undefined && !servesOllama(endpoint)) {

@@ -52,7 +52,7 @@ Start with a plain canvas for reading, diagrams and product controls. A differen
 | Plinth | A strip one step of tone off the canvas, no rules (`.plinth`). | A row of stats, or one measured figure. |
 | Plain | The canvas. | Docs, tables, FAQ, legal pages and detailed diagrams. |
 
-Use `Band` for spacing and the separator between sections. Every band names its ground in `data-ground` (`Band` does it), and `check-kit.mjs` reads them: it fails on two walls running, a second lamp, a lamp beside a wall, a plate mid-page or a wall on a band that does not say it is one. A plinth has its own rules and shorter `--plinth-pad`. The footer is Sanctum's shadow step (`--color-ground`) and carries no light. A panel, a figure or a card never brings a glow or a tint of its own: the reader's own card is `.card-picked`. [site-visual-audit.md](../../docs/marketing/site-visual-audit.md) holds the measured grounds in both schemes.
+Use `Band` for spacing and the separator between sections. Every band names its ground in `data-ground` (`Band` does it). No two walls run together, a page has at most one lamp and never beside a wall, and a plate only opens or closes a page. A plinth has its own rules and shorter `--plinth-pad`. The footer is Sanctum's shadow step (`--color-ground`) and carries no light. A panel, a figure or a card never brings a glow or a tint of its own: the reader's own card is `.card-picked`. [site-visual-audit.md](../../docs/marketing/site-visual-audit.md) holds the measured grounds in both schemes.
 
 ## Materials and depth
 
@@ -177,7 +177,7 @@ Every diagram, chart and scene on the site, homepage to docs, is drawn from one 
 - **Ground.** A figure stands on its band's ground with no frame of its own. Containment comes from a group. A figure that is the band's one exhibit can sit on `.frame`. A wall, a lamp or a glow belongs to the band (`Band`), never inside a figure.
 - **Still.** The complete answer shows at rest. Motion uses the motion tokens and pauses with `--motion-loop`. A figure has no `@keyframes` of its own.
 
-The special drawings (the worksite, the shared agent, brand marks and the rest) keep their own shapes, listed with the reason each one exists in the kit's Drawings section (`specialDrawings` in [samples.ts](src/components/kit/samples.ts)). They still read the roles above for colour and line. [figure-grammar.test.ts](src/lib/design/figure-grammar.test.ts) holds every visual file on the site to these rules. Its exemptions are that list, so a new exception is a new row with a reason, reviewed against the nearest drawing already there.
+The special drawings (the worksite, the shared agent, brand marks and the rest) keep their own shapes, listed with the reason each one exists in the kit's Drawings section (`specialDrawings` in [samples.ts](src/components/kit/samples.ts)). They still read the roles above for colour and line. A new exception is a new row there with a reason, reviewed against the nearest drawing already on it.
 
 A docs page draws each picture as its own component, in a folder named for the page (`src/components/figures/network/`). It is built from `DocsFigure` (the frame, its name, and its text equivalent as a screen-reader caption the Markdown mirror keeps), `FigureNode`, `FigureBox` (the explainer's box, with quiet, success, danger and lit tones) and `FigureWire` (the arrow, drawn in CSS, turning down when the figure narrows). Any number a picture shows is worked out in a tested module under `src/lib/`, such as `src/lib/network/`.
 
@@ -223,13 +223,13 @@ On phones, stack the head, exhibit and action in reading order. Tiles drop to tw
 | `Stat` | A number that counts up, its label, an optional meter. | `/about/`'s stat strip, "It builds itself", the pricing figures. |
 | `Flow` | Ordered steps joined by wires, with an optional pulse. | The automation card, setup steps. |
 
-The kit's Drawings section lists every drawing the site still makes itself (the worksite, the ornaments, brand marks, charts, bent lines and the rest) with the reason the editor's parts do not draw it. [diagram-glyphs.test.ts](src/lib/diagram-glyphs.test.ts) fails on a file that draws shapes and is not on that list: compose the new example from the editor's parts, or review it against the nearest drawing there and add it with its reason.
+The kit's Drawings section lists every drawing the site still makes itself (the worksite, the ornaments, brand marks, charts, bent lines and the rest) with the reason the editor's parts do not draw it. Compose a new example from the editor's parts, or review it against the nearest drawing there and add it with its reason.
 
 Run `pnpm -C _site/site dev` from the repository root and open `/kit/`. The section links jump to examples, tokens and copy budgets. Compare the compact Automations flow with the paired editor capture and the full diagram below. Compare the homepage access map with the editor map. The editor kit is at `/demo/kit`. Switch the system colour scheme for the other look.
 
-The route exists only during development. `pnpm -C _site/site test` renders it with [check-kit.mjs](scripts/check-kit.mjs) and verifies each section, both editor captures and the last Flow. The same check looks for the day, the review and the access map on the homepage and for the automation diagram on `/docs/automations/`. The production build gets no paths for the kit.
+The route exists only during development. The production build gets no paths for the kit.
 
-The trust claims are `trustClaims` in `site-content/src/about.ts`, one wording each with its evidence link. The homepage lists them as a ledger of rows beside the creator's name; `/about/` sets them as tiles with the detail behind a Tip and the commit count in its tile. [trust-claims.test.ts](src/lib/design/trust-claims.test.ts) fails on a second wording, and `check-kit.mjs` checks that both pages link the same evidence without corners. Benchmarks and the homepage measurement section share Band, SectionHead and Stat.
+The trust claims are `trustClaims` in `site-content/src/about.ts`, one wording each with its evidence link. The homepage lists them as a ledger of rows beside the creator's name; `/about/` sets them as tiles with the detail behind a Tip and the commit count in its tile. Benchmarks and the homepage measurement section share Band, SectionHead and Stat.
 
 ## Before a band ships
 

@@ -218,8 +218,7 @@ const sessionOf = (input: SandboxHandlerInput<`camera`, `start`>, seed?: { reado
 };
 
 // Everything opens on an agent watching the front door for twenty minutes, waking its conversation on a change, and an
-// earlier one kept on record. Its id is fixed, so the smoke's samples (scripts/samples/camera.samples.ts) can read and
-// stop it.
+// earlier one kept on record.
 if (!demoQuiet()) {
     held.push(sessionOf({ camera: `${PC}:${WEBCAM}`, onChange: 0.05, wakeOnChange: true }, { id: `watch-front-door`, conversationId: FEATURED_ID, startedAt: Date.now() - 20 * 60_000 }));
     const earlier = sessionOf({ camera: `${PC}:${WEBCAM}`, everySeconds: 8 }, { id: `watch-parcel`, conversationId: FEATURED_ID, startedAt: Date.now() - 26 * 3_600_000 });

@@ -65,7 +65,7 @@ const midY = (rect: MapRect): number => (rect.top + rect.bottom) / 2;
 const stateOf = (lit: boolean, focused: boolean): EdgeState => (!focused ? "rest" : lit ? "on" : "off");
 
 /** Spreads socket coordinates along a box edge, keeping at least `gap` between neighbours and staying inside the corners. */
-export const portsAlong = (wanted: readonly number[], from: number, to: number, gap: number): number[] => {
+const portsAlong = (wanted: readonly number[], from: number, to: number, gap: number): number[] => {
     const inset = Math.min(gap, (to - from) / 2);
     const low = from + inset;
     const high = to - inset;
@@ -84,7 +84,7 @@ export const portsAlong = (wanted: readonly number[], from: number, to: number, 
 };
 
 /** Horizontal-vertical-horizontal bus elbow with rounded corners; falls back to a straight line when level. */
-export const elbow = (from: MapPoint, to: MapPoint, spine: number, radius = 10): string => {
+const elbow = (from: MapPoint, to: MapPoint, spine: number, radius = 10): string => {
     const rise = to.y - from.y;
     if (Math.abs(rise) < 0.5) {
         return `M${round(from.x)} ${round(from.y)} H${round(to.x)}`;

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 
 // Two looks, one per GitHub colour scheme. Dark wears Sanctum, the carved skin the site's own dark shots wear.
-export const LOOKS = {
+const LOOKS = {
     dark: { scheme: "dark", skin: "sanctum" },
     light: { scheme: "light", skin: "none" },
 };
@@ -34,7 +34,7 @@ const CATALOGUE = "/s/demo/connections?category=all";
 const CONNECTORS = ["intentic.connectors", "intentic.discord", "intentic.slack"];
 
 /** Every raw picture the README is built from. `extensions` pins which are on; every shot's default is none. */
-export const SHOTS = [
+const SHOTS = [
     // The hero's window: the board, and the docked chat holding a plan that waits for a yes. Default text, since the
     // window is drawn small beside the phone; the board falls to two columns beside the chat, which reads at that size.
     {

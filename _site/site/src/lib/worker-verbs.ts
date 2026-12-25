@@ -4,7 +4,7 @@
 import { isOneLinerVerb, type OneLinerShell, type OneLinerVerb, ps1ParamsText, type ResolvedOneLiner, resolveOneLiner, shArgsText } from "@intentic/constants";
 
 /** Windows PowerShell 5.1 sends `WindowsPowerShell/5.1`, pwsh sends `PowerShell/7.x`; everything else gets sh. */
-export const isPowerShell = (userAgent: string | null): boolean => userAgent !== null && userAgent.includes("PowerShell");
+const isPowerShell = (userAgent: string | null): boolean => userAgent !== null && userAgent.includes("PowerShell");
 
 /** A verb route, parsed: the verb, its raw arguments, the shell to serve, and the canonical path it was asked by. */
 export interface VerbRequest {

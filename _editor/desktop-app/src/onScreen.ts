@@ -9,7 +9,7 @@ import { computed, type ComputedRef, ref } from "vue";
 // window the app has said nothing about is shown, as the editor's reading has it too.
 
 /** The DOM event the app dispatches on the window (shown.rs `SHOWN_EVENT`). */
-export const DESKTOP_SHOWN_EVENT = `intentic-desktop-shown`;
+const DESKTOP_SHOWN_EVENT = `intentic-desktop-shown`;
 
 const visible = ref(true);
 const shown = ref(true);

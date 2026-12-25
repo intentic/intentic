@@ -1,5 +1,4 @@
-// Commit ids for the simulated graph (gitGraph.ts): forty hex characters, as git's are. Free of imports so the smoke's
-// samples can name a seeded commit by the same id the page gives it.
+// Commit ids for the simulated graph (gitGraph.ts): forty hex characters, as git's are.
 
 /** Forty hex characters from a text: FNV-1a, five rounds with different offsets. */
 export const shaOf = (text: string): string => {

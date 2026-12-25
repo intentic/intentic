@@ -18,7 +18,7 @@ export const pointerError = ref<string | undefined>(undefined);
 export const POINTER_SETTLE_MS = 250;
 
 /** The status once a change lands, drawn at once. Nothing changes on a device that is not there. Pure. */
-export const pointerAfter = (
+const pointerAfter = (
     status: IntenticOsPointerStatus,
     device: IntenticOsPointerDevice,
     change: IntenticOsPointerChange,

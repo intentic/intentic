@@ -442,11 +442,6 @@
             "rules": { "no-restricted-imports": "off" }
         },
         {
-            // Sorted so concurrent additions land in different places instead of all at the end of one reason block.
-            "files": ["_site/demo/src/unserved.ts"],
-            "rules": { "sort-keys": "error" }
-        },
-        {
             // A CommonJS file has no `import`: it exists because it is loaded by `node --require` into programs of any
             // Node version an agent's project pins (@intentic/constants heavy-hook.cjs), which `--import` is not.
             "files": ["**/*.cjs"],

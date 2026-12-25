@@ -5,7 +5,7 @@
 // inks from global.css, so a code block belongs to the same wall as the prose around it.
 // Keywords carry the single brand-orange signal; everything else is warm neutrals/tans: code reads
 // as "engineered terminal", not a rainbow. Background is transparent so the .code-window frame shows.
-export const intenticWarm = {
+const intenticWarm = {
     name: "intentic-warm",
     type: "dark" as const,
     bg: "transparent",
@@ -54,7 +54,7 @@ export const intenticWarm = {
 // clears 4.5:1 on the light code ground (#f7f4ef, the app's own light terminal), so a snippet is readable and not
 // merely tinted. Shipped alongside the dark theme rather than instead of it: `<Code>` emits both, the dark one
 // inline and this one as `--shiki-light`, and desk.css switches between them.
-export const intenticPaper = {
+const intenticPaper = {
     name: "intentic-paper",
     type: "light" as const,
     bg: "transparent",

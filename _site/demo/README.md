@@ -7,7 +7,7 @@ The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes
 ## Rules
 
 - The fakes are typed by the real contracts, so a contract change breaks this typecheck.
-- A contract route the demo does not answer is listed in `src/unserved.ts` with the reason.
+- A contract route the demo does not answer is a 404 and a console line.
 - In the home page frame, storage is kept in memory so visitors' own demo is untouched. Do not read storage before `main.ts` has sealed it.
 - In an agent's turn, `pnpm dev` starts one background preview per conversation. It stops after 10 idle minutes. Stop it with `--stop`, never by killing every Vite process.
 - The build goes to `_site/site/public/demo/`, which git ignores.
@@ -27,7 +27,5 @@ The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes
 ```sh
 pnpm -C _site/demo dev            # http://127.0.0.1:47146/demo/
 pnpm -C _site/demo build
-pnpm -C _site/demo smoke          # one request per fake sandbox procedure
-pnpm -C _site/demo smoke:platform
 pnpm -C _site/demo typecheck
 ```

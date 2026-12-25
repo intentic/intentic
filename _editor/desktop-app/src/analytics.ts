@@ -1,5 +1,4 @@
 import type { DesktopInfo } from "./desktop";
-import { captureUrl } from "./analyticsHost";
 import { listen } from "@tauri-apps/api/event";
 
 // Reports desktop-only events (install, update, environment) via hand-rolled POST rather than the PostHog SDK.
@@ -10,7 +9,6 @@ import { listen } from "@tauri-apps/api/event";
 // builds, which disables this.
 declare const __POSTHOG_KEY__: string;
 declare const __POSTHOG_HOST__: string;
-
 
 let consent = false;
 let listening = false;
@@ -82,7 +80,8 @@ export const track = (event: string, properties?: Record<string, unknown>): void
         timestamp: new Date().toISOString(),
     });
     // Read here, not at module load: only the Vite build defines __POSTHOG_HOST__, and tests import this module.
-    void fetch(captureUrl(__POSTHOG_HOST__), { method: `POST`, headers: { "content-type": `application/json` }, body, keepalive: true }).then(
+    // A trailing slash in POSTHOG_HOST is harmless.
+    void fetch(`${__POSTHOG_HOST__.replace(/\/$/, ``)}/i/v0/e/`, { method: `POST`, headers: { "content-type": `application/json` }, body, keepalive: true }).then(
         () => undefined,
         () => undefined,
     );

@@ -36,12 +36,6 @@ export interface LiveContent {
     switches: { download: LiveSwitch; workspace: LiveSwitch };
 }
 
-/** What the site behaves as when there is no usable document at all: nothing announced, nothing blocked. */
-export const DEFAULT_LIVE_CONTENT: LiveContent = {
-    notice: { active: false, tone: "info", message: "", href: "", linkLabel: "" },
-    switches: { download: { enabled: true, reason: "" }, workspace: { enabled: true, reason: "" } },
-};
-
 // Allowlist, not a URL check, for a notice href: an injected redirect would be attacker-controlled.
 const ALLOWED_LINK_HOSTS = new Set(["intentic.dev", "www.intentic.dev", "status.intentic.dev", new URL(PLATFORM_WEB_ORIGIN).hostname, "github.com", "discord.gg"]);
 

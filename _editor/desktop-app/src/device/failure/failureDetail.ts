@@ -19,7 +19,7 @@ const ITEM = /^\d+\.\s+(.+)$/;
 const LABELLED = /^(problem|fix):\s*(.*)$/;
 
 /** The items of a stop block, in order: a block that is no list is one item. Lines that are neither are skipped. Pure. */
-export const stopItems = (block: string): StopItem[] => {
+const stopItems = (block: string): StopItem[] => {
     const items: StopItem[] = [];
     let current: StopItem | undefined;
     for (const raw of block.split(/\r?\n/)) {

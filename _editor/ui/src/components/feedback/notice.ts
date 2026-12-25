@@ -68,10 +68,6 @@ export const noticeLook = (
     return { box: (own) => look.box({ class: own }), icon: look.icon() };
 };
 
-/** The box's whole class list: base, tone, size, and the wrapping layout a row of actions needs. */
-export const noticeBox = (tone: NoticeTone, size: NoticeSize, actions: boolean, strip = false): string =>
-    noticeLook(tone, size, actions, strip).box();
-
 export const NOTICE_ICON: Record<NoticeTone, IconName> = {
     danger: `exclamation-circle`,
     warning: `exclamation-circle`,

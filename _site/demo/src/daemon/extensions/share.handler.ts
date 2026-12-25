@@ -5,7 +5,7 @@ import { roster } from "../board/roster";
 import type { Doors } from "../doors";
 
 // The Share dialog's list of a conversation's turns to pick from, as the sandbox's own share.turns lists them. What is
-// shared is `shareLinks`' (share-links.handler.ts); the rest of this group is older editors' (unserved.ts).
+// shared is `shareLinks`' (share-links.handler.ts); the rest of this group is older editors'.
 export const shareDoors = {
     turns: ({ id }) => {
         if (!roster.agents.some((agent) => agent.id === id)) {

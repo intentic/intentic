@@ -28,7 +28,6 @@ pnpm -C _site/site dev           # /demo starts the demo on first request
 pnpm -C _site/site build
 pnpm -C _site/site typecheck
 pnpm -C _site/site test
-pnpm -C _site/site test:compare  # after a build
 pnpm -C _site/site run deploy    # publish, then tell IndexNow
 pnpm -C _site/site readme        # redraw the front page pictures (needs the demo running)
 ```

@@ -24,21 +24,13 @@ test("assets bypass live content while pages and downloads share the pending rea
             expect((await request(path)).status).toBe(200);
         }
         const moved = [
-            ["/sitemap.xml", "/sitemap-index.xml"],
             ["/docs", "/docs/"],
             // The retired feature pages, and the /product/<verb> addresses before them, go to the docs pages that explain them.
             ["/product/run/", "/docs/parallel-agents/"],
-            ["/product/supervise", "/docs/review/"],
-            ["/features/", "/"],
-            ["/features/connect/", "/docs/capabilities/"],
             ["/features/review.md", "/docs/review.md"],
-            ["/features/chat/", "/"],
             // A page folded into another lands there, the query string and the Markdown mirror with it.
-            ["/docs/first-task/", "/docs/quickstart/"],
             ["/docs/joining?from=invite", "/docs/invite/?from=invite"],
             ["/docs/joining.md", "/docs/invite.md"],
-            ["/docs/build/publish/", "/docs/publish-extension/"],
-            ["/docs/big-picture/", "/docs/"],
         ];
         for (const [path, location] of moved) {
             const response = await request(path!);

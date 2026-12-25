@@ -1,81 +1,60 @@
 import "@intentic/testing/dom";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { PasswordsEvent } from "@intentic/ext-passwords/app";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { AWAY_MS, POLL_MS, pollPasswordEvents, type Presence, readEvery } from "./tauriEvents";
+import { pollPasswordEvents, whileSeen } from "./tauriEvents";
 
-// What the Passwords page hears without asking: how often it reads by whether anybody looks at the window, and a capture
-// read as a toast. Against Tauri's IPC mock standing in for keyring.rs.
-
-const settle = (ms = 30): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** A window whose presence the test moves, telling the poll as the page's events would. */
-const presenceOf = (start: { shown: boolean; focused: boolean }) => {
-    const state = { ...start };
-    let changed: (() => void) | undefined;
-    const presence: Presence = {
-        onScreen: () => state.shown,
-        focused: () => state.focused,
-        follow: (heard) => {
-            changed = heard;
-            return () => {
-                changed = undefined;
-            };
-        },
-    };
-    const move = (next: Partial<typeof state>): void => {
-        Object.assign(state, next);
-        changed?.();
-    };
-    return { presence, move };
-};
-
-describe(`readEvery`, () => {
-    it(`reads often while the reader is in the window, now and then while it is behind another, never out of sight`, () => {
-        expect(readEvery(true, true)).toBe(POLL_MS);
-        expect(readEvery(true, false)).toBe(AWAY_MS);
-        expect(readEvery(false, true)).toBeUndefined();
-        expect(readEvery(false, false)).toBeUndefined();
-    });
+beforeEach(() => void jest.useFakeTimers());
+afterEach(() => {
+    jest.useRealTimers();
+    clearMocks();
 });
 
-describe(`pollPasswordEvents`, () => {
-    let reads: string[] = [];
-    let lines: object[] = [];
-    beforeEach(() => {
-        reads = [];
-        lines = [];
-        mockIPC((command, args) => {
-            // SAFETY: keyring_app is invoked with `{ op, input }` (keyringCommands.ts).
-            const op = (args as { op: string }).op;
-            reads.push(`${command}:${op}`);
-            return JSON.stringify(op === `activity` ? { ok: true, lines } : { ok: true, pending: [] });
-        });
-    });
-    afterEach(() => clearMocks());
+it(`reads often while the reader is in the window, now and then behind another, never out of sight, and at once when it is back`, async () => {
+    let [shown, focused] = [false, false];
+    let changed: () => void = () => undefined;
+    let reads = 0;
+    const slow = Promise.withResolvers<void>();
+    let read = (): Promise<void> => Promise.resolve();
+    const stop = whileSeen(
+        () => {
+            reads += 1;
+            return read();
+        },
+        { near: 1_000, away: 10_000 },
+        { onScreen: () => shown, focused: () => focused, follow: (heard) => {
+                changed = heard;
+                return () => undefined;
+            } },
+    );
+    const after = async (ms: number, now: { shown?: boolean; focused?: boolean } = {}): Promise<number> => {
+        ({ shown, focused } = { shown, focused, ...now });
+        changed();
+        const before = reads;
+        await advanceTimersByTimeAsync(ms);
+        return reads - before;
+    };
+    expect(await after(60_000)).toBe(0);
+    expect(await after(1, { shown: true, focused: true })).toBe(1);
+    expect(await after(3_000)).toBe(3);
+    expect(await after(9_000, { focused: false })).toBe(0);
+    expect(await after(2_000)).toBe(1);
+    expect(await after(60_000, { shown: false })).toBe(0);
 
-    it(`reads nothing while the window is out of sight, and at once when it is back`, async () => {
-        const { presence, move } = presenceOf({ shown: false, focused: false });
-        const stop = pollPasswordEvents(() => undefined, { requests: async () => [], titleOf: () => undefined }, presence);
-        await settle();
-        expect(reads).toEqual([]);
-        move({ shown: true, focused: true });
-        await settle();
-        expect(reads).toEqual([`keyring_app:activity`]);
-        // Hidden again before the next read is due: none goes.
-        move({ shown: false });
-        await settle();
-        expect(reads).toHaveLength(1);
-        stop();
-    });
+    // One at a time, however long it takes, and none after the stop, even one it interrupts.
+    read = () => slow.promise;
+    expect(await after(60_000, { shown: true })).toBe(1);
+    stop();
+    slow.resolve();
+    expect(await after(60_000)).toBe(0);
+});
 
-    it(`hears a capture made since the last read as a toast`, async () => {
-        const { presence } = presenceOf({ shown: true, focused: false });
-        lines = [{ at: Date.now() + 1000, op: `capture`, outcome: `saved`, secret: `GITHUB_COM`, program: `firefox` }];
-        const heard: PasswordsEvent[] = [];
-        const stop = pollPasswordEvents((event) => heard.push(event), { requests: async () => [], titleOf: () => `GitHub` }, presence);
-        await settle();
-        stop();
-        expect(reads).toEqual([`keyring_app:activity`]);
-        expect(heard).toEqual([{ kind: `captured`, outcome: `saved`, name: `GITHUB_COM`, title: `GitHub`, via: `firefox`, at: expect.any(Number) }]);
-    });
+it(`hears a capture made since the last read as a toast`, async () => {
+    const line = { at: Date.now() + 1, op: `capture`, outcome: `saved`, secret: `GITHUB_COM`, program: `firefox` };
+    mockIPC(() => JSON.stringify({ ok: true, lines: [{ ...line, at: Date.now() - 1, secret: `OLD` }, line] }));
+    const heard: PasswordsEvent[] = [];
+    const stop = pollPasswordEvents((event) => heard.push(event), { requests: async () => [], titleOf: () => `GitHub` });
+    await advanceTimersByTimeAsync(1);
+    stop();
+    expect(heard).toEqual([{ kind: `captured`, outcome: `saved`, name: `GITHUB_COM`, title: `GitHub`, via: `firefox`, at: line.at }]);
 });

@@ -92,7 +92,7 @@ const phoneShot = async (rawDir, name, look, width) =>
  * capture's CSS size; `area` (CSS pixels of the capture) keeps only that part of it, so a frame can close in on what
  * the paragraph beside it is about.
  */
-export const windowFrame = ({ src, width, source, area, fade = false, finial = false }) => {
+const windowFrame = ({ src, width, source, area, fade = false, finial = false }) => {
     const { x = 0, y = 0, w = source.width, h = source.height } = area ?? {};
     const scale = width / w;
     return `<div class="win" style="width:${width}px">
@@ -106,7 +106,7 @@ export const windowFrame = ({ src, width, source, area, fade = false, finial = f
 const STATUS_ICONS = `<svg viewBox="0 0 46 10" fill="currentColor" aria-hidden="true"><rect x="0" y="6" width="2.4" height="4" rx=".6"/><rect x="3.6" y="4.5" width="2.4" height="5.5" rx=".6"/><rect x="7.2" y="3" width="2.4" height="7" rx=".6"/><rect x="10.8" y="1.2" width="2.4" height="8.8" rx=".6"/><path d="M22 2.2a8.5 8.5 0 0 1 6.1 2.5l-1.1 1.1A7 7 0 0 0 22 3.8a7 7 0 0 0-5 2l-1.1-1.1A8.5 8.5 0 0 1 22 2.2zm0 3a5.5 5.5 0 0 1 3.9 1.6l-1.1 1.1a4 4 0 0 0-5.6 0l-1.1-1.1A5.5 5.5 0 0 1 22 5.2zm0 3a2.4 2.4 0 0 1 1.7.7L22 10.6l-1.7-1.7a2.4 2.4 0 0 1 1.7-.7z"/><rect x="31.5" y="1" width="12" height="8" rx="2.2" fill="none" stroke="currentColor" stroke-opacity=".5"/><rect x="33" y="2.5" width="8" height="5" rx="1.1"/><rect x="44.3" y="3.6" width="1.4" height="2.8" rx=".6" opacity=".5"/></svg>`;
 
 /** `top` is the app's colour at its top edge, `ink` the status bar's text colour on it. */
-export const phoneFrame = ({ src, width, top, ink }) => `<div class="phone" style="width:${width}px">
+const phoneFrame = ({ src, width, top, ink }) => `<div class="phone" style="width:${width}px">
     <div class="screen" style="background:${top}"><div class="status" style="color:${ink}"><span>9:41</span><span class="island"></span>${STATUS_ICONS}</div><img src="${src}"></div></div>`;
 
 /** The colour of a capture's top edge, and a readable ink for it. */

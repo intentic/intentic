@@ -35,7 +35,6 @@
         "@types/bun": "catalog:",
         "@vitejs/plugin-vue": "catalog:",
         "pdfjs-dist": "catalog:",
-        "playwright": "catalog:",
         "shiki": "catalog:",
         "tailwindcss": "catalog:",
         "typescript": "catalog:typescript6",

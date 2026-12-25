@@ -83,7 +83,7 @@ const manifestOf = (files: ShareManifest[`files`]): ShareManifest => ({
 });
 
 describe(`opening a shared file`, () => {
-    it(`opens a small file fetched whole`, async () => {
+    it(`opens a small file fetched whole, and an empty one`, async () => {
         const plain = bytesOf(ISHARE_CHUNK_BYTES * 2 + 17);
         const { api, ranges } = hostOf(new Map([[`f1`, ishareSeal(master, `f1`, plain)]]));
         const progress: number[] = [];
@@ -91,11 +91,8 @@ describe(`opening a shared file`, () => {
         expect(opened).toEqual(plain);
         expect(ranges).toHaveLength(0);
         expect(progress.at(-1)).toBe(plain.length);
-    });
-
-    it(`opens an empty file`, async () => {
-        const { api } = hostOf(new Map([[`empty`, ishareSeal(master, `empty`, new Uint8Array())]]));
-        expect(await openFile({ api, key: master }, { blob: `empty`, size: 0 })).toEqual(new Uint8Array());
+        const { api: bare } = hostOf(new Map([[`empty`, ishareSeal(master, `empty`, new Uint8Array())]]));
+        expect(await openFile({ api: bare, key: master }, { blob: `empty`, size: 0 })).toEqual(new Uint8Array());
     });
 
     it(`opens a large file by ranges, chunk by chunk, and reports its progress`, async () => {

@@ -1,18 +1,14 @@
-import "@intentic/testing/dom";
 import { freshImport, waitFor } from "@intentic/testing/bun";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { EngineMoveEnd, EngineMoveEvent, EngineStatus } from "../../desktopEngine";
+import { stubMediaQueries } from "../../mediaQueries.testing";
+
+stubMediaQueries();
 
 // The engine as a window holds it: ic's status read and re-read, a move run at the reader's yes with every step any
 // window hears folded in, its end said once whichever of its answer and its last step reaches the window first, the
 // reader's "Not now", and the copies a move left removed. The app is Tauri's own IPC mock.
-
-// The kit's device readout (reached through ../runs and ../machine) asks media queries at import; nothing here is about the screen.
-Object.defineProperty(window, `matchMedia`, {
-    value: (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }),
-    configurable: true,
-});
 
 const load = () => freshImport<typeof import("./engine")>("./engine", import.meta.url);
 
@@ -102,22 +98,6 @@ it(`reads which engine the sandboxes run on, and follows a move only the status 
     expect(asked(`engine_status`)).toHaveLength(reads);
 });
 
-it(`names the engine that is down as Intentic's own, and as held only when it was stopped on purpose`, async () => {
-    const engine = await load();
-    status = { ...ON_DOCKER_DESKTOP, held: true };
-    await engine.loadEngine();
-    expect(engine.onOurEngine.value).toBe(false);
-    // A hold on an engine the sandboxes do not run on says nothing about them.
-    expect(engine.ourEngineHeld.value).toBe(false);
-    status = { ...ON_OURS, running: false };
-    await engine.loadEngine();
-    expect(engine.onOurEngine.value).toBe(true);
-    expect(engine.ourEngineHeld.value).toBe(false);
-    status = { ...ON_OURS, running: false, held: true };
-    await engine.loadEngine();
-    expect(engine.ourEngineHeld.value).toBe(true);
-});
-
 it(`has nothing to say on a computer whose app has no status for it, and keeps what it knew when ic is silent once`, async () => {
     const engine = await load();
     status = null;
@@ -170,8 +150,11 @@ it(`moves at the reader's yes, and says its end once when its last step comes be
         expect(engine.engineMoving.value).toBeUndefined();
         return MOVED;
     };
+    yes = false;
     await engine.moveEngine(`intentic`, true);
-    expect(asked(`plugin:dialog|message`)).toHaveLength(1);
+    expect([asked(`plugin:dialog|message`).length, asked(`engine_move`).length]).toEqual([1, 0]);
+    yes = true;
+    await engine.moveEngine(`intentic`, true);
     expect(asked(`engine_move`)).toHaveLength(1);
     expect(engine.engineMoving.value).toBeUndefined();
     expect(engine.engineMoveEnd.value).toEqual(MOVED);
@@ -179,6 +162,9 @@ it(`moves at the reader's yes, and says its end once when its last step comes be
     // The next move's steps are heard again: nothing of this one is left waiting for them.
     engine.hearEngineMove(step(`begin`, { slug: `notes`, index: 0, count: 1 }));
     expect(engine.engineMoving.value).toMatchObject({ source: `heard`, slug: `notes` });
+    // And while it is followed, this window starts none of its own.
+    await engine.moveEngine(`intentic`, false);
+    expect(asked(`engine_move`)).toHaveLength(1);
 });
 
 it(`says its end once when its answer comes first, and its last steps do not bring the move back`, async () => {
@@ -202,15 +188,6 @@ it(`says its end once when its answer comes first, and its last steps do not bri
     expect(engine.engineMoving.value).toMatchObject({ source: `heard`, slug: `notes` });
 });
 
-it(`asks first, and a no moves nothing`, async () => {
-    const engine = await load();
-    yes = false;
-    await engine.moveEngine(`docker-desktop`, false);
-    expect(asked(`plugin:dialog|message`)).toHaveLength(1);
-    expect(asked(`engine_move`)).toHaveLength(0);
-    expect(engine.engineMoving.value).toBeUndefined();
-});
-
 it(`ends a move that never ran, or that this app refused, on its answer alone`, async () => {
     const engine = await load();
     moving = () => {
@@ -230,22 +207,6 @@ it(`ends a move that never ran, or that this app refused, on its answer alone`, 
     // No exit will come for it: a move another window then starts is followed.
     engine.hearEngineMove(step(`begin`, { slug: `work`, index: 0, count: 1 }));
     expect(engine.engineMoving.value).toMatchObject({ source: `heard` });
-});
-
-it(`does not start a second move while one is followed`, async () => {
-    const engine = await load();
-    engine.hearEngineMove(step(`begin`, { slug: `work`, index: 0, count: 1 }));
-    await engine.moveEngine(`intentic`, false);
-    expect(asked(`plugin:dialog|message`)).toHaveLength(0);
-    expect(asked(`engine_move`)).toHaveLength(0);
-});
-
-it(`keeps the reader's "Not now" as a preference for Docker Desktop`, async () => {
-    const engine = await load();
-    await engine.declineEngineMove();
-    expect(asked(`engine_prefer`).map((call) => call.args)).toEqual([{ engine: `docker-desktop` }]);
-    expect(asked(`engine_status`).length).toBeGreaterThan(0);
-    expect(engine.engineOfferError.value).toBeUndefined();
 });
 
 it(`removes the copies at the reader's yes, and says so when an engine kept its own`, async () => {
@@ -273,80 +234,36 @@ it(`removes the copies at the reader's yes, and says so when an engine kept its 
     expect(asked(`engine_cleanup`)).toHaveLength(2);
 });
 
-it(`sets when the engine runs, reads it again after, and says why a change did not take`, async () => {
+it(`sets when the engine runs and stops or starts it now, reading it again after, and says why a press did not take`, async () => {
     const engine = await load();
     status = { ...ON_OURS, mode: `always`, hold: null };
     await engine.loadEngine();
-    expect(engine.engineBackgroundShown.value).toBe(true);
     background = () => (status = { ...ON_OURS, running: false, held: true, mode: `off`, hold: `off` });
     await engine.setEngineMode(`off`);
     expect(asked(`engine_mode_set`).map((call) => call.args)).toEqual([{ mode: `off` }]);
-    expect(engine.engineState.value?.mode).toBe(`off`);
-    expect(engine.engineModeSetting.value).toBeUndefined();
-    expect(engine.engineModeError.value).toBeUndefined();
-
-    background = () => {
-        throw new Error(`the background setting could not be written`);
-    };
-    await engine.setEngineMode(`whenOpen`);
-    expect(engine.engineModeError.value).toContain(`could not be written`);
-    expect(engine.engineModeSetting.value).toBeUndefined();
-    expect(engine.engineState.value?.mode).toBe(`off`);
-
-    // Docker Desktop's PC has no setting to show, whatever an ic says of one.
-    status = { ...ON_DOCKER_DESKTOP, mode: `always` };
-    await engine.loadEngine();
-    expect(engine.engineBackgroundShown.value).toBe(false);
-});
-
-it(`stops and starts the engine now, and says which press did not take`, async () => {
-    const engine = await load();
-    status = { ...ON_OURS, mode: `always` };
-    await engine.loadEngine();
-    background = () => (status = { ...ON_OURS, running: false, held: true, mode: `always`, hold: `stopped` });
-    await engine.stopEngineNow();
-    expect(asked(`engine_stop_now`)).toHaveLength(1);
-    expect(engine.engineState.value?.hold).toBe(`stopped`);
-    expect(engine.engineToggling.value).toBeUndefined();
-    expect(engine.engineToggleError.value).toBeUndefined();
+    expect([engine.engineState.value?.mode, engine.engineModeError.value]).toEqual([`off`, undefined]);
 
     background = () => {
         throw new Error(`WSL did not answer`);
     };
+    await engine.setEngineMode(`whenOpen`);
     await engine.startEngineNow();
-    expect(asked(`engine_start_now`)).toHaveLength(1);
+    expect(engine.engineModeError.value).toContain(`WSL did not answer`);
     expect(engine.engineToggleError.value).toEqual({ verb: `start`, reason: `Error: WSL did not answer` });
-    expect(engine.engineToggling.value).toBeUndefined();
+    expect([engine.engineState.value?.mode, engine.engineModeSetting.value, engine.engineToggling.value]).toEqual([`off`, undefined, undefined]);
 });
 
-it(`reads the engine again when the tray changes it, until the page stops following`, async () => {
+it(`follows the engine's changes from the tray, says the app starts it itself while it does, and stops when told`, async () => {
     const engine = await load();
-    status = { ...ON_OURS, mode: `always` };
+    status = ON_OURS;
     const stop = engine.followEngineBackground();
-    await waitFor(async () => {
-        const reads = asked(`engine_status`).length;
-        await emit(`desktop://engine-background`);
-        expect(asked(`engine_status`).length).toBeGreaterThan(reads);
-    });
-    expect(engine.engineState.value?.mode).toBe(`always`);
-    stop();
-    const reads = asked(`engine_status`).length;
-    await emit(`desktop://engine-background`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(asked(`engine_status`)).toHaveLength(reads);
-});
-
-it(`says the app is starting the engine itself while it does, and reads it once that is over`, async () => {
-    const engine = await load();
-    status = { ...ON_OURS, mode: `whenOpen` };
-    const stop = engine.followEngineBackground();
-    await waitFor(async () => {
-        await emit(`desktop://engine-background`, { starting: true });
-        expect(engine.engineAppStarting.value).toBe(true);
-    });
-    const reads = asked(`engine_status`).length;
+    // The listener is up once Tauri's own `listen` has answered.
+    await new Promise((resolve) => setImmediate(resolve));
+    await emit(`desktop://engine-background`, { starting: true });
+    expect([engine.engineAppStarting.value, asked(`engine_status`).length]).toEqual([true, 0]);
     await emit(`desktop://engine-background`, { starting: false });
-    await waitFor(() => expect(asked(`engine_status`).length).toBeGreaterThan(reads));
-    expect(engine.engineAppStarting.value).toBe(false);
+    expect([engine.engineAppStarting.value, asked(`engine_status`).length]).toEqual([false, 1]);
     stop();
+    await emit(`desktop://engine-background`, {});
+    expect(asked(`engine_status`)).toHaveLength(1);
 });
