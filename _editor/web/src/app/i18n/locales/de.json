@@ -15080,7 +15080,8 @@
             "wallpaper": {
                 "mist": "Nebel",
                 "none": "Keins",
-                "valley": "Tal"
+                "valley": "Tal",
+                "sunset": "Sonnenuntergang"
             },
             "plain": {
                 "languageHint": "Die Sprache dieser Oberfläche. Deine Dateien und Gespräche bleiben unberührt.",

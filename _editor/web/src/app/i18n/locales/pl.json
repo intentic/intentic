@@ -14150,7 +14150,8 @@
             "wallpaper": {
                 "mist": "Mgła",
                 "none": "Brak",
-                "valley": "Dolina"
+                "valley": "Dolina",
+                "sunset": "Zachód słońca"
             },
             "plain": {
                 "languageHint": "Język, w którym napisany jest ten interfejs. Twoje pliki i rozmowy pozostają nietknięte.",

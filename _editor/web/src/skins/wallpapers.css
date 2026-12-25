@@ -1,6 +1,6 @@
 /* WALLPAPERS — a picture behind the agents board, worn under any look and scoped to `data-wallpaper` on <html>
    (useWallpaper.ts), so this whole file is inert until one is picked in Appearance. Each picture has a dark and a
-   light master; the scheme picks between them. It is drawn as backgrounds of `.agents-board` itself rather than a
+   light version; the scheme picks between them. It is drawn as backgrounds of `.agents-board` itself rather than a
    layer inside it, so nothing has to be lifted over it and no stacking context changes. */
 
 @layer components {
@@ -16,6 +16,13 @@
     }
     [data-wallpaper="valley"][data-mode="dark"] {
         --wallpaper-art: url("/assets/wallpaper/valley-dark-1600.avif");
+    }
+    /* Sunset has a dark master alone so far: a light scheme wears Mist's morning under it. */
+    [data-wallpaper="sunset"] {
+        --wallpaper-art: url("/assets/wallpaper/mist-light-1600.avif");
+    }
+    [data-wallpaper="sunset"][data-mode="dark"] {
+        --wallpaper-art: url("/assets/wallpaper/sunset-dark-1600.avif");
     }
     /* Silver wears its own cut of the valley, the sky's glow pulled down (wallpaper-art.mjs `CUTS`): beside that glow
        the rail's grey glass read as near-black. */
@@ -35,6 +42,12 @@
         [data-wallpaper="valley"][data-mode="dark"] {
             --wallpaper-art: url("/assets/wallpaper/valley-dark-900.avif");
         }
+        [data-wallpaper="sunset"] {
+            --wallpaper-art: url("/assets/wallpaper/mist-light-900.avif");
+        }
+        [data-wallpaper="sunset"][data-mode="dark"] {
+            --wallpaper-art: url("/assets/wallpaper/sunset-dark-900.avif");
+        }
         [data-wallpaper="valley"][data-skin="silver"][data-mode="dark"] {
             --wallpaper-art: url("/assets/wallpaper/valley-silver-900.avif");
         }
@@ -47,13 +60,19 @@
         --wallpaper-ground: linear-gradient(#f1e1d0, #f2e1cb, #dcc9b3);
     }
     [data-wallpaper="mist"][data-mode="dark"] {
-        --wallpaper-ground: linear-gradient(#112547, #75515a, #192a49);
+        --wallpaper-ground: linear-gradient(#0c1828, #171c28, #0d111a);
     }
     [data-wallpaper="valley"] {
         --wallpaper-ground: linear-gradient(#bec2c6, #b9bcbf, #919494);
     }
     [data-wallpaper="valley"][data-mode="dark"] {
         --wallpaper-ground: linear-gradient(#7d878f, #727b81, #242b2b);
+    }
+    [data-wallpaper="sunset"] {
+        --wallpaper-ground: linear-gradient(#f1e1d0, #f2e1cb, #dcc9b3);
+    }
+    [data-wallpaper="sunset"][data-mode="dark"] {
+        --wallpaper-ground: linear-gradient(#112547, #75515a, #192a49);
     }
     [data-wallpaper="valley"][data-skin="silver"][data-mode="dark"] {
         --wallpaper-ground: linear-gradient(#6c747b, #636a6f, #252c2c);

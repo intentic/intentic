@@ -15080,7 +15080,8 @@
             "wallpaper": {
                 "mist": "Niebla",
                 "none": "Ninguno",
-                "valley": "Valle"
+                "valley": "Valle",
+                "sunset": "Atardecer"
             },
             "plain": {
                 "languageHint": "El idioma de esta interfaz. Tus archivos y conversaciones no cambian.",
