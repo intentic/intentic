@@ -187,6 +187,8 @@ export {
     syncSessionLive,
     // One sandbox's machine-resource share as a single line, for display outside the row.
     resourcesSummary,
+    // Its memory and cores alone, for a line that says the rest elsewhere.
+    capsSummary,
     // The view's own grouping, for a caller that needs to count sandboxes and attention flags before drawing.
     sandboxGroups,
     // Whether nothing named a sandbox, so a caller's own lead mark draws no initial of its raw id.

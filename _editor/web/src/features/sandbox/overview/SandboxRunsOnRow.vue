@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { Icon, type Tip } from "@intentic/ui";
+import type { Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
 import MoveProgressLine from "../placement/MoveProgressLine.vue";
 import MoveToPicker from "../placement/MoveToPicker.vue";
 import type { MoveTo } from "../placement/useMoveTo";
-import OverviewSettingRow from "./OverviewSettingRow.vue";
-import { EDITABLE_VALUE } from "./overviewLook";
+import OverviewSettingRow from "./row/OverviewSettingRow.vue";
+import OverviewValue from "./row/OverviewValue.vue";
 import type { SandboxPlacement } from "./placement";
 
 // WHERE THE SANDBOX RUNS, AND THE PRESS THAT MOVES IT (2026-12-10). The rail's corner mark in words: the machine spelled
@@ -36,37 +36,28 @@ const tip = computed((): Tip | undefined => {
     return placement.tip.rows === undefined ? undefined : placement.tip;
 });
 
-const value = useTemplateRef<HTMLButtonElement>(`value`);
+const value = useTemplateRef<InstanceType<typeof OverviewValue>>(`value`);
+const offered = computed(() => offer.value.kind === `offered`);
 const press = (): void => {
-    if (slug !== undefined) {
-        moveTo.openPicker(slug, value.value ?? undefined);
+    if (slug !== undefined && offered.value) {
+        moveTo.openPicker(slug, value.value?.pressed ?? undefined);
     }
 };
 </script>
 
 <template>
-    <OverviewSettingRow data-overview="placement" brief :label="t(`sandbox.sandboxOverview.runsOn`)">
-        <button
-            v-if="offer.kind === `offered`"
+    <OverviewSettingRow data-overview="placement" :icon="placement.icon" :label="t(`sandbox.sandboxOverview.runsOn`)">
+        <OverviewValue
             ref="value"
-            type="button"
-            :class="EDITABLE_VALUE"
-            aria-haspopup="menu"
-            :aria-expanded="moveTo.picker.open.value"
-            v-tooltip.top="tip"
+            :text="placement.label"
+            :tip="tip"
+            :mark="offered ? `arrow-right` : undefined"
+            :verb="t(`sandbox.placement.runsOnMove`)"
+            :aria-haspopup="offered ? `menu` : undefined"
+            :aria-expanded="offered ? moveTo.picker.open.value : undefined"
             @click="press"
-        >
-            <span class="flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]">
-                <Icon :name="placement.icon" class="shrink-0 text-2xs text-subtle" />{{ placement.label }}
-                <Icon name="arrow-right" class="shrink-0 text-2xs text-subtle opacity-60 transition-opacity group-hover/value:opacity-100" aria-hidden="true" />
-            </span>
-            <span class="sr-only">{{ t(`sandbox.placement.runsOnMove`) }}</span>
-        </button>
-        <!-- Not FIXED_VALUE: its column's `items-start` also offsets a glyph (utilities.css), and this is a row. -->
-        <span v-else class="flex min-w-0 items-center gap-1.5 py-1 [overflow-wrap:anywhere]" v-tooltip.top="tip">
-            <Icon :name="placement.icon" class="shrink-0 text-2xs text-subtle" />{{ placement.label }}
-        </span>
-        <MoveProgressLine v-if="run" :run="run" class="w-full" @dismiss="moveTo.move.dismiss(slug ?? ``)" />
-        <MoveToPicker v-if="offer.kind === `offered`" :move-to="moveTo" cross="start" />
+        />
+        <MoveToPicker v-if="offered" :move-to="moveTo" cross="start" />
+        <template v-if="run" #below><MoveProgressLine :run="run" class="w-full" @dismiss="moveTo.move.dismiss(slug ?? ``)" /></template>
     </OverviewSettingRow>
 </template>

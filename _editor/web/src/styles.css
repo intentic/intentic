@@ -67,8 +67,8 @@
     padding-top: 0.25rem;
 }
 
-/* The live sandbox nameplate measures when to fold the image chip or stack the facts.
-   Its saved layout can draw before that view loads, so let both rows wrap here. */
+/* A saved layout draws the sandbox nameplate before its view loads, at whatever width the window has by then, so let
+   its rows wrap here. */
 .skeleton-snapshot .sandbox-nameplate > .flex,
 .skeleton-snapshot .sandbox-nameplate > .flex > .flex {
     flex-wrap: wrap;

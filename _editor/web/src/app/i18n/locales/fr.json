@@ -10798,8 +10798,7 @@
         "sandboxOverview": {
             "addLogo": "Ajouter un logo",
             "available": "Mise à jour disponible",
-            "image": "Image",
-            "imageCopy": "Cliquer pour copier",
+            "imageCopy": "Cliquer pour copier l'image",
             "version": "Version",
             "busyLiveActionsResume": "Le sandbox est occupé ; les actions en direct reprennent automatiquement.",
             "change": "Modifier…",
@@ -10817,23 +10816,25 @@
             "resizeRestarting": "Redémarrage avec la nouvelle part…",
             "resizeSaving": "Enregistrement pour le prochain redémarrage…",
             "sandboxName": "Nom du sandbox",
-            "sandboxUrl": "URL du sandbox",
             "runsOn": "S'exécute sur",
-            "details": "Détails",
             "sleep": "Mettre en veille quand il est inutilisé",
-            "sleepOn": "Se met en veille quand personne ne l'utilise et se réveille pour ses tâches programmées ou à l'ouverture",
-            "sleepOff": "Reste actif même quand personne ne l'utilise",
-            "sleepTipNote": "Libère sa mémoire pendant les périodes d'inactivité.",
+            "sleepOn": "Quand il est inutilisé",
+            "sleepOff": "Jamais",
             "gpu": "GPU de l'hôte",
-            "gpuOnRequest": "Les agents ne l'utilisent que pour les commandes lancées via gpu-run",
-            "gpuAll": "Chaque commande d'un agent peut l'utiliser",
-            "gpuTipNote": "Ton GPU d'affichage, via WSL.",
-            "gpuPaused": "Le travail GPU est en pause : {reason}",
+            "gpuOnRequest": "À la demande",
+            "gpuAll": "Chaque commande",
+            "gpuTipNote": "Ton GPU d'affichage, via WSL",
             "gpuResume": "Reprendre le travail GPU",
             "reach": "Connexions",
             "reachNone": "Rien de connecté pour l'instant",
             "reachCount": "{count} connexion | {count} connexions",
-            "reachAttention": "{count} demande un coup d'œil | {count} demandent un coup d'œil"
+            "reachAttention": "{count} demande un coup d'œil | {count} demandent un coup d'œil",
+            "address": "Adresse",
+            "agentsList": "Ce que ses agents peuvent faire",
+            "machineList": "Où il s'exécute",
+            "resourcesAll": "Sans limite",
+            "sleepRow": "Veille",
+            "gpuPausedTag": "En pause"
         },
         "ownDomain": {
             "title": "Domaine propre",
@@ -13184,13 +13185,13 @@
                     "title": "Confort",
                     "note": "Le travail continue ; seules quelques étapes risquées attendent ton accord.",
                     "tag": "Recommandé",
-                    "summary": "Confort · seules les étapes risquées t'attendent"
+                    "line": "Seules les étapes risquées t'attendent"
                 },
                 "secure": {
                     "title": "Sécurisé",
                     "note": "Les agents te demandent avant chaque étape couverte par un garde-fou.",
                     "tag": "Le plus prudent",
-                    "summary": "Sécurisé · les agents demandent avant chaque étape"
+                    "line": "Les agents demandent avant chaque étape"
                 },
                 "unreadable": "Impossible de lire les garde-fous : tout répond en Sécurisé jusqu'à ce que tu enregistres un changement ici.",
                 "older": "Ce sandbox tourne sur une version antérieure aux garde-fous. Mets-le à jour pour les régler ici.",
@@ -13750,7 +13751,8 @@
             "hosted": "Tourne sur l'hébergement Intentic : aucun réseau privé autour à clôturer.",
             "tcpUdp": "TCP + UDP",
             "tcp": "TCP",
-            "udp": "UDP"
+            "udp": "UDP",
+            "hostedAnswer": "Pas nécessaire"
         },
         "storageCheckouts": {
             "heading": "Copies de travail des conversations",
@@ -13827,14 +13829,16 @@
             "handsOff": {
                 "note": "Automatique : intégré tout seul",
                 "tag": "Le plus simple",
-                "summary": "Automatique · Intentic s'occupe du code",
-                "title": "Intentic s'en charge"
+                "title": "Intentic s'en charge",
+                "name": "Automatique",
+                "line": "Intentic s'occupe du code"
             },
             "handsOn": {
                 "note": "Manuel : vous relisez tout",
                 "tag": "Contrôle total",
-                "summary": "Manuel · vous vous occupez du code",
-                "title": "Moi"
+                "title": "Moi",
+                "name": "Manuel",
+                "line": "Vous vous occupez du code"
             },
             "howItRuns": "Fonctionnement",
             "preview": {
@@ -15019,6 +15023,45 @@
                 "dist": "Build compilé",
                 "source": "Code du daemon",
                 "netd": "netd"
+            }
+        },
+        "overviewHint": {
+            "mode": {
+                "lane": "Quand un travail est terminé",
+                "land": "Intégré",
+                "version": "Enregistré",
+                "push": "Sauvegardé",
+                "byItself": "tout seul",
+                "byYou": "par toi"
+            },
+            "posture": {
+                "steps": "{count} type d'étape | {count} types d'étapes"
+            },
+            "fence": {
+                "on": "Seul internet passe",
+                "off": "Il atteint chaque réseau autour de lui"
+            },
+            "resources": {
+                "title": "Sa part de {machine}",
+                "memory": "{part} sur {whole} GiB",
+                "cpus": "{part} sur {whole}",
+                "inUse": "{size} GiB de mémoire utilisés maintenant",
+                "gpu": "Utilise le GPU",
+                "privileged": "Privilégié : accès complet aux périphériques de l'ordinateur"
+            },
+            "sleep": {
+                "on": "Libère sa mémoire tant qu'il est inutilisé",
+                "off": "Garde sa mémoire en permanence",
+                "nobody": "Personne ici",
+                "sleeps": "Se met en veille",
+                "runs": "Reste actif",
+                "schedule": "Une tâche programmée",
+                "opened": "Tu l'ouvres",
+                "wakes": "Se réveille"
+            },
+            "gpu": {
+                "with": "GPU",
+                "without": "Pas de GPU"
             }
         }
     },

@@ -7,14 +7,11 @@ import {
     Button,
     Card,
     CopyButton,
-    resourcesSummary,
     SandboxLogo,
-    SandboxResourcesDialog,
     toneHover,
     ui,
     vAction,
 } from "@intentic/ui";
-import type { ResourcesForm } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, onBeforeUnmount, ref } from "vue";
@@ -26,15 +23,16 @@ import { sandboxAvailabilityVisual } from "./availability";
 import { useSandboxAvailability } from "./useSandboxAvailability";
 import { useSandboxPlacement } from "./useSandboxPlacement";
 import { useWorkspaceTree } from "../../../models/workspace/tree/useWorkspaceTree";
-import { useSelfResources } from "../../../models/sandbox/devices/useSelfResources";
 import { useTier } from "../../../client/sandbox/useTier";
 import SandboxBackupCard from "./backup/SandboxBackupCard.vue";
 import SandboxPlanCard from "../../settings/hosted-plan/SandboxPlanCard.vue";
 import SandboxManifestCard from "./manifest/SandboxManifestCard.vue";
-import OverviewSettingRow from "./OverviewSettingRow.vue";
-import OverviewSettingsOutline from "./outline/OverviewSettingsOutline.vue";
+import OverviewSettingRow from "./row/OverviewSettingRow.vue";
+import OverviewValue from "./row/OverviewValue.vue";
+import SandboxResourcesRow from "./row/SandboxResourcesRow.vue";
+import OverviewRowsOutline from "./outline/OverviewRowsOutline.vue";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import { EDITABLE_VALUE, FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, LISTS_ONE, NAMEPLATE } from "./overviewLook";
+import { LIST, LISTS, LISTS_ONE, NAMEPLATE } from "./overviewLook";
 import SandboxDomainRow from "./domain/SandboxDomainRow.vue";
 import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
@@ -118,43 +116,18 @@ const moveTo = useMoveTo(
     () => machines.readAt.value,
 );
 
-// THIS SANDBOX'S SHARE OF ITS MACHINE, beside the image and the URL it already reports. The Devices tab can change
-// it too, but only for a reader who knows which machine to open first; this is the same form reached from the facts
-// about the sandbox itself. Self-hides when its machine is not a connected device — there is no door to send a
-// reshape through, and a row saying so would be a row about somebody else's problem.
-const selfResources = useSelfResources();
-// Changing that share is a device op, maintainer and up at the daemon (`manageDeviceSandbox`), so it reads `canShip`;
-// the name and the logo read `canEditIdentity` (owner or Full access at the platform), and the hosted card `isOwner`,
-// since it goes to the platform's owner-only routes.
+// Moving it is a device op, maintainer and up at the daemon, so it reads `canShip`; the name and the logo read
+// `canEditIdentity` (owner or Full access at the platform), and the hosted card `isOwner`, since it goes to the
+// platform's owner-only routes.
 const { canShip } = useTier();
-// The Settings rows each hide until their own read answers; the list waits on the settings read as one region instead,
-// so a first visit draws the rows' outline rather than an empty heading (OverviewSettingsOutline.vue).
+// The rows each hide until their own read answers; the ones that read the settings wait on them as one region instead,
+// so a first visit draws their outline rather than a gap (OverviewRowsOutline.vue).
 const { loaded: settingsLoaded } = useSandboxSettings();
-const shareLine = computed(() => (selfResources.row.value === undefined ? undefined : resourcesSummary(selfResources.row.value)));
-const resizing = ref(false);
-// The sandbox recreates under this page, so success is the reconnect, not a sentence here. Only a refusal the machine
-// actually sent has anything to say, and it is the composable's, so the chat's memory notice shows the same one.
-const resizeFailed = computed(() => {
-    const failure = selfResources.failure.value;
-    return failure === undefined ? undefined : (failure.detail ?? failure.title);
+// The address as a reader says it: the scheme is on every one of them, and the copy still carries it.
+const addressHost = computed(() => {
+    const url = agentUrl.value;
+    return url === undefined ? undefined : URL.canParse(url) ? new URL(url).host : url;
 });
-// What the row says in place of its button while a reshape runs, from whichever surface started it.
-const resizePending = computed(() => {
-    const pending = selfResources.pending.value;
-    if (pending === undefined) {
-        return undefined;
-    }
-    return pending === `apply` ? t(`sandbox.sandboxOverview.resizeRestarting`) : t(`sandbox.sandboxOverview.resizeSaving`);
-});
-const applyResize = async (shape: ResourcesForm): Promise<void> => {
-    resizing.value = false;
-    await selfResources.apply(shape);
-};
-// Saving leaves the sandbox running, so unlike Apply this one answers: the share line picks up "changes on restart".
-const saveResize = async (shape: ResourcesForm | undefined): Promise<void> => {
-    resizing.value = false;
-    await selfResources.save(shape);
-};
 
 // The name renames itself in place (<InlineRename>, owner and Full access). The logo is separate and live at all times:
 // an SVG saves as soon as it is picked, and any other picture opens the cropper first (`pickFile`), whose Save writes it.
@@ -314,11 +287,11 @@ const saveStyledLogo = async (image: string): Promise<void> => {
         <div v-if="!detailHosted" class="flex justify-end">
             <DetailSwitch v-model="detailLevel" page :label="t(`sandbox.sandboxNav.overview`)" />
         </div>
-        <!-- Identity: logo and name (owner and Full access edit them), self-reported image/version/URL. -->
+        <!-- Identity (logo and name, which the owner and Full access edit, and the version), then the settings as one-line rows. -->
         <Card data-setting="overview-name" class="flex flex-col gap-4">
-            <!-- WHO IT IS, as one block: the logo, the name and its colour, each the press that changes it. What it runs
-                 (the image, the version) stands at the line's far end while there is room, and under the name, on the
-                 name's own edge, when there is not, so nothing is ever stranded under the logo. -->
+            <!-- WHO IT IS, as one block: the logo and the name, each the press that changes it. The version it runs stands
+                 at the line's far end while there is room, and under the name, on the name's own edge, when there is
+                 not, so nothing is ever stranded under the logo. -->
             <div :class="NAMEPLATE">
                 <div class="relative size-12">
                     <!-- The logo tile is the control itself for the owner and Full access, in every state; anyone else sees the logo alone. -->
@@ -404,107 +377,52 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                 />
             </div>
 
-            <!-- What the sandbox reports about itself, relayed via /info and never stored by the platform. Its one wait, the
-                 first read, is the hub section's own (lazySection), which holds this page's last look until /info answers.
-                 Two lists, told apart by what a reader does with them: what can be changed, where each value is itself
-                 the press that changes it, and what is only read. No heading over either: the rule between them and
-                 the rows' own names say which is which, and "Settings" / "Details" only pushed the rows down (2026-12-16). Side by side from 48rem, where the narrower one still
-                 holds an address on one line; split at 36rem it was 12rem wide and broke the sandbox's URL mid-host
-                 (2026-12-05), so under 48rem the details follow the settings in the same columns.
+            <!-- TWO LISTS, BY TOPIC (2026-12-25): what its agents may do (how it runs, what waits for a yes, what they
+                 reach, on which networks), then the computer it stands on (which one, its share of it, when it sleeps,
+                 its GPU, its address). Side by side from 48rem, one after the other below that; Simple draws the first
+                 alone, without the fence. Every row is one line: an answer in a word or two, and its explanation on the
+                 name's hover card (row/, hints/). They used to be split by whether a row could be changed, which put
+                 seven rows beside two and said nothing of what any of them was about.
+                 No heading over either ("Settings" / "Details" only pushed the rows down, 2026-12-16).
                  Drawn from the last answer while the sandbox is away too (the pane's frame says how old it is): hidden
                  until it answered again, the whole block left the page while a sandbox woke and came back with it,
                  pushing everything under it down (2026-12-03). -->
-            <div
-                v-if="info?.image || installed || agentUrl"
-                :class="advanced ? LISTS : LISTS_ONE"
-            >
-                <section :class="LIST_SECTION" :aria-label="t(`shared.settings`)">
-                    <dl data-overview="settings" :class="LIST">
-                        <Await :of="settingsLoaded" :imprint="advanced ? `sandbox.overview.settings` : `sandbox.overview.answers`">
-                            <template #fallback><OverviewSettingsOutline :advanced="advanced" /></template>
-                            <!-- A failed read leaves the rows that read it hidden, as before: the page says nothing more of it. -->
-                            <template #failed />
-                        <!-- The three answers, first: how it runs decides what the rest of the app asks of the reader
-                             (overview/mode/SandboxModeRow.vue), the guardrails what waits for a yes, and what it reaches
-                             what agents can work on. -->
+            <div v-if="info?.image || installed || agentUrl" :class="advanced ? LISTS : LISTS_ONE">
+                <dl data-overview="agents" :class="LIST" :aria-label="t(`sandbox.sandboxOverview.agentsList`)">
+                    <Await :of="settingsLoaded" :imprint="advanced ? `sandbox.overview.agents` : `sandbox.overview.answers`">
+                        <template #fallback><OverviewRowsOutline :list="advanced ? `agents` : `answers`" /></template>
+                        <!-- A failed read leaves the rows that read it hidden, as before: the page says nothing more of it. -->
+                        <template #failed />
                         <SandboxModeRow />
                         <SandboxPostureRow />
                         <SandboxReachRow />
-                        <template v-if="advanced">
-                        <!-- Its share of the machine, and the one form that changes it. Maintainer and up: acting on a device is
-                             maintainer-floored at the daemon, so a member below that gets the fact without a press that would refuse. -->
-                        <OverviewSettingRow v-if="shareLine" data-setting="overview-resources" :label="t(`sandbox.sandboxOverview.resources`)">
-                            <!-- In flight, the press gives way to what it set going: a value that still looked
-                                 pressable answered nothing for the seconds before the sandbox drops. -->
-                            <button v-if="canShip && resizePending === undefined" type="button" :class="EDITABLE_VALUE" @click="resizing = true">
-                                <span class="flex min-w-0 items-baseline gap-1.5">
-                                    <span class="min-w-0 break-words">{{ shareLine }}</span>
-                                    <Icon name="pencil" class="shrink-0 text-2xs text-subtle opacity-60 transition-opacity group-hover/value:opacity-100" aria-hidden="true" />
-                                </span>
-                                <span class="sr-only">{{ t(`sandbox.sandboxOverview.change`) }}</span>
-                            </button>
-                            <span v-else :class="FIXED_VALUE">{{ shareLine }}</span>
-                            <span
-                                v-if="canShip && resizePending !== undefined"
-                                role="status"
-                                data-testid="overview-resize-pending"
-                                class="inline-flex items-center gap-1.5 text-subtle"
-                            >
-                                <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />{{ resizePending }}
-                            </span>
-                            <p v-if="resizeFailed !== undefined" class="text-warning">{{ resizeFailed }}</p>
-                        </OverviewSettingRow>
-                        <!-- Whether the machine it stands on may put it to sleep while nobody needs it; self-hides for a hosted one. -->
-                        <SandboxSleepRow />
-                        <!-- Who may use the host GPU, and GPU work paused after the host reported a GPU reset; self-hides without one. -->
-                        <SandboxGpuRow />
-                        <!-- What it may reach on the networks around that machine; says a hosted one has none to fence. -->
-                        <SandboxFenceRow />
-                        </template>
-                        </Await>
-                    </dl>
-                </section>
+                        <SandboxFenceRow v-if="advanced" />
+                    </Await>
+                </dl>
 
-                <section v-if="advanced" :class="[LIST_SECTION, LIST_SECTION_AFTER]" :aria-label="t(`sandbox.sandboxOverview.details`)">
-                    <dl data-overview="details" :class="LIST">
-                        <!-- The rail's corner mark, in words, and on the owner's own computers the press that moves it. -->
-                        <SandboxRunsOnRow v-if="placement" :placement="placement" :move-to="moveTo" :slug="machines.ownSlug.value" :movable="canShip" />
-                        <OverviewSettingRow v-if="agentUrl" stacked :label="t(`sandbox.sandboxOverview.sandboxUrl`)">
-                            <!-- `touch-target`: this link isn't exempt like inline prose text, since it's icon-bearing, alone on its row, and opens a new tab. -->
-                            <a
-                                :href="agentUrl"
-                                target="_blank"
-                                rel="noopener"
-                                class="touch-target inline-flex min-w-0 items-start gap-1 py-1 font-mono text-link hover:underline"
-                            >
-                                <span class="min-w-0 [overflow-wrap:anywhere]">{{ agentUrl }}</span>
-                                <Icon name="external-link" class="shrink-0 text-2xs" />
-                            </a>
-                            <template #action><CopyButton :text="agentUrl" /></template>
-                        </OverviewSettingRow>
-                        <!-- The owner's own domain beside it; self-hides for everyone else and where the platform offers none. -->
-                        <SandboxDomainRow />
-                    </dl>
-                </section>
+                <dl v-if="advanced" data-overview="machine" :class="LIST" :aria-label="t(`sandbox.sandboxOverview.machineList`)">
+                    <!-- The rail's corner mark, in words, and on the owner's own computers the press that moves it. -->
+                    <SandboxRunsOnRow v-if="placement" :placement="placement" :move-to="moveTo" :slug="machines.ownSlug.value" :movable="canShip" />
+                    <SandboxResourcesRow :machine="placement?.label ?? ``" />
+                    <Await :of="settingsLoaded" imprint="sandbox.overview.machine">
+                        <template #fallback><OverviewRowsOutline list="machine" /></template>
+                        <template #failed />
+                        <SandboxSleepRow />
+                        <SandboxGpuRow />
+                    </Await>
+                    <OverviewSettingRow v-if="agentUrl" data-overview="address" icon="globe" :label="t(`sandbox.sandboxOverview.address`)">
+                        <OverviewValue :text="addressHost" :href="agentUrl" mark="external-link" />
+                        <!-- Pulled out by its own inset, so its glyph ends the row where the marks above it do. -->
+                        <template #action><CopyButton :text="agentUrl" class="-me-1.5" /></template>
+                    </OverviewSettingRow>
+                    <!-- The owner's own domain beside it; self-hides for everyone else and where the platform offers none. -->
+                    <SandboxDomainRow />
+                </dl>
             </div>
         </Card>
 
         <!-- A move picked from "Runs on", said before it is made: under the card, where the strip has the page's width. -->
         <MoveToRow :move-to="moveTo" :slug="machines.ownSlug.value" strip-only />
-
-        <!-- Recreates the container serving this page, so it warns before it is applied and the reconnect is the answer. -->
-        <SandboxResourcesDialog
-            v-if="canShip && selfResources.reshapable.value"
-            :open="resizing"
-            :name="sandbox.active.value?.name ?? selfResources.slug.value ?? ``"
-            :current="selfResources.current.value"
-            :engine="selfResources.engine.value"
-            :self-warning="true"
-            :can-save="selfResources.canSave.value"
-            @cancel="resizing = false"
-            @apply="applyResize"
-            @save="saveResize"
-        />
 
         <!-- PROBLEMS, while there are any, most severe first. A full disk stops everything. -->
         <SandboxStorageCard v-if="diskUrgent" />

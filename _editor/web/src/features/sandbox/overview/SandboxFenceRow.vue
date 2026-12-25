@@ -4,17 +4,20 @@
 <script setup lang="ts">
 import { deviceEnvironment } from "@intentic/sandbox-contract/schemas/devices";
 import { HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
+import { StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { canFence, fenceLine } from "../../../models/sandbox/devices/egressFlow";
+import { canFence, fenceParts } from "../../../models/sandbox/devices/egressFlow";
 import { useDevices } from "../../../models/sandbox/devices/useDevices";
 import { useSelfResources } from "../../../models/sandbox/devices/useSelfResources";
 import { useFenceSave } from "../fence/networkFence";
 import NetworkFenceDialog from "../fence/NetworkFenceDialog.vue";
-import OverviewSettingRow from "./OverviewSettingRow.vue";
-import { EDITABLE_VALUE, FIXED_VALUE } from "./overviewLook";
+import FenceHint from "./hints/FenceHint.vue";
+import HintCard from "./hints/HintCard.vue";
+import OverviewSettingRow from "./row/OverviewSettingRow.vue";
+import OverviewValue from "./row/OverviewValue.vue";
 
 const t = useT();
 
@@ -27,8 +30,12 @@ const hosted = computed(() => (sandbox.active.value?.hosted ?? null) !== null);
 const door = computed(() => devices.value.find((device) => device.hostId !== undefined && device.hostId === hostId.value));
 const fences = computed(() => door.value !== undefined && canFence(door.value.facts) && slug.value !== undefined);
 const status = computed(() => door.value?.sandboxes?.find((box) => box.slug === slug.value)?.egress);
-const line = computed(() => fenceLine(status.value));
-const TONE = { default: `text-content`, success: `text-content`, warning: `text-warning`, danger: `text-danger` } as const;
+const fence = computed(() => fenceParts(status.value));
+// One fact beside the answer: a fence that does not hold before a way through one that does.
+const flaw = computed(() => {
+    const { tone, advisory, standing } = fence.value;
+    return tone === `warning` || tone === `danger` ? { tone, label: advisory ? t(`sandbox.networkFence.stepAround`) : (standing ?? ``) } : undefined;
+});
 
 const { opened, show, said, failure } = useFenceSave(() => slug.value);
 const target = computed(() => ({
@@ -39,20 +46,34 @@ const target = computed(() => ({
 </script>
 
 <template>
-    <OverviewSettingRow v-if="hosted || (fences && row)" data-setting="overview-fence" :label="t(`sandbox.networkFence.rowLabel`)">
-        <span v-if="hosted" :class="FIXED_VALUE" class="text-muted">{{ t(`sandbox.networkFence.hosted`) }}</span>
-        <button v-else-if="canShip" type="button" :class="EDITABLE_VALUE" @click="show">
-            <span class="flex min-w-0 items-baseline gap-1.5">
-                <span class="min-w-0 break-words" :class="TONE[line.tone]">{{ line.text }}</span>
-                <Icon name="pencil" class="shrink-0 text-2xs text-subtle opacity-60 transition-opacity group-hover/value:opacity-100" aria-hidden="true" />
-            </span>
-            <span class="sr-only">{{ t(`sandbox.networkFence.change`) }}</span>
-        </button>
-        <span v-else :class="[FIXED_VALUE, TONE[line.tone]]">{{ line.text }}</span>
-        <span v-if="said" class="text-subtle" role="status">{{ said }}</span>
-        <span v-else-if="failure && !opened" class="text-danger" role="alert">{{ failure }}</span>
+    <OverviewSettingRow v-if="hosted" data-setting="overview-fence" icon="lock" :label="t(`sandbox.networkFence.rowLabel`)">
+        <template #hint><HintCard :title="t(`sandbox.networkFence.hosted`)" /></template>
+        <OverviewValue :text="t(`sandbox.networkFence.hostedAnswer`)" />
+    </OverviewSettingRow>
+    <OverviewSettingRow
+        v-else-if="fences && row"
+        data-setting="overview-fence"
+        :icon="fence.on ? `lock` : `unlock`"
+        :label="t(`sandbox.networkFence.rowLabel`)"
+    >
+        <template #hint><FenceHint :status="status" :machine="door?.label ?? ``" /></template>
+        <OverviewValue
+            :text="fence.answer"
+            :mark="canShip ? `pencil` : undefined"
+            :verb="t(`sandbox.networkFence.change`)"
+            @click="canShip && show()"
+        >
+            <template v-if="flaw || fence.exceptions" #aside>
+                <StatusBadge v-if="flaw" size="xs" :variant="flaw.tone" :label="flaw.label" />
+                <span v-else class="truncate">{{ fence.exceptions }}</span>
+            </template>
+        </OverviewValue>
+        <template v-if="said || (failure && !opened)" #below>
+            <span v-if="said" class="text-subtle" role="status">{{ said }}</span>
+            <span v-else class="text-danger" role="alert">{{ failure }}</span>
+        </template>
         <NetworkFenceDialog
-            v-if="canShip && fences && hostId !== undefined"
+            v-if="canShip && hostId !== undefined"
             :open="opened"
             :machine="door?.label ?? ``"
             :host-id="hostId"

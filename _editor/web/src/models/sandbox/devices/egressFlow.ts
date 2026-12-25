@@ -104,22 +104,42 @@ export const exceptionWords = (entry: EgressAllow): string => {
     return [ports, protocol, entry.note].filter((part) => part !== undefined && part !== ``).join(` · `);
 };
 
-/** The fence in one line, and the colour its state reads in. */
-export interface FenceLine {
-    readonly text: string;
+/** The fence as the facts a row draws apart: the answer, how it stands, and what gets through. */
+export interface FenceParts {
+    readonly on: boolean;
+    /** "Off", or "Internet only". */
+    readonly answer: string;
+    /** How the fence stands, while it is on: "enforced", "can be stepped around". */
+    readonly standing?: string | undefined;
+    /** "2 exceptions", while there are any. */
+    readonly exceptions?: string | undefined;
+    /** It is in force, yet root in the sandbox could remove it. */
+    readonly advisory: boolean;
     readonly tone: `default` | `success` | `warning` | `danger`;
 }
 
-/** The one-line account of the fence on a sandbox's card and the Overview: what is held, and how it stands. */
-export const fenceLine = (status: EgressStatus | undefined): FenceLine => {
+export const fenceParts = (status: EgressStatus | undefined): FenceParts => {
     const policy = heldPolicy(status);
     if (policy.profile === `open` || status === undefined) {
-        return { text: t(`sandbox.networkFence.lineOff`), tone: `default` };
+        return { on: false, answer: t(`sandbox.networkFence.lineOff`), advisory: false, tone: `default` };
     }
-    const exceptions = policy.allow.length === 0 ? `` : ` · ${t(`sandbox.networkFence.exceptionCount`, { count: policy.allow.length }, policy.allow.length)}`;
-    const state = status.state === `enforced` && status.advisory === true ? `advisory` : status.state;
-    const tone = state === `enforced` ? `success` : state === `failed` ? `danger` : state === `off` ? `default` : `warning`;
-    return { text: `${t(`sandbox.networkFence.lineInternetOnly`)} · ${t(`sandbox.networkFence.state.${state}`)}${exceptions}`, tone };
+    const count = policy.allow.length;
+    const advisory = status.state === `enforced` && status.advisory === true;
+    const state = advisory ? `advisory` : status.state;
+    return {
+        on: true,
+        answer: t(`sandbox.networkFence.lineInternetOnly`),
+        standing: t(`sandbox.networkFence.state.${state}`),
+        exceptions: count === 0 ? undefined : t(`sandbox.networkFence.exceptionCount`, { count }, count),
+        advisory,
+        tone: state === `enforced` ? `success` : state === `failed` ? `danger` : state === `off` ? `default` : `warning`,
+    };
+};
+
+/** The one-line account of the fence on a sandbox's card: what is held, how it stands, and the colour that reads in. */
+export const fenceLine = (status: EgressStatus | undefined): { readonly text: string; readonly tone: FenceParts[`tone`] } => {
+    const { answer, standing, exceptions, tone } = fenceParts(status);
+    return { text: [answer, standing, exceptions].filter((part) => part !== undefined).join(` · `), tone };
 };
 
 // One argument as a POSIX shell reads it back: bare when nothing in it is special, else single-quoted.

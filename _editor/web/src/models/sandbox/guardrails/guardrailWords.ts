@@ -10,7 +10,8 @@ import { t } from "@intentic/ui/i18n";
 export const FOLLOW = `follow`;
 export type RuleChoice = GuardrailRule | typeof FOLLOW;
 
-const RULE_ICONS = { allow: `check-circle`, queue: `clock`, ask: `question-circle`, never: `times` } as const satisfies Record<GuardrailRule, IconName>;
+/** Each answer's glyph, wherever one is drawn. */
+export const RULE_ICONS = { allow: `check-circle`, queue: `clock`, ask: `question-circle`, never: `times` } as const satisfies Record<GuardrailRule, IconName>;
 
 export const ruleWord = (rule: GuardrailRule): string => t(`sandbox.guardrails.rule.${rule}`);
 const ruleHint = (rule: GuardrailRule): string => t(`sandbox.guardrails.ruleHint.${rule}`);

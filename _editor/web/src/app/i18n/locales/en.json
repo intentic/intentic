@@ -10798,8 +10798,7 @@
         "sandboxOverview": {
             "addLogo": "Add a logo",
             "available": "Update available",
-            "image": "Image",
-            "imageCopy": "Click to copy",
+            "imageCopy": "Click to copy the image",
             "version": "Version",
             "busyLiveActionsResume": "The sandbox is busy, live actions resume automatically.",
             "change": "Change…",
@@ -10817,23 +10816,25 @@
             "resizeRestarting": "Restarting with the new share…",
             "resizeSaving": "Saving for the next restart…",
             "sandboxName": "Sandbox name",
-            "sandboxUrl": "Sandbox URL",
             "runsOn": "Runs on",
-            "details": "Details",
             "sleep": "Sleep when unused",
-            "sleepOn": "Sleeps when nobody uses it, and wakes for its schedules and when opened",
-            "sleepOff": "Stays running even when nobody uses it",
-            "sleepTipNote": "Frees its memory while unused.",
+            "sleepOn": "When unused",
+            "sleepOff": "Never",
             "gpu": "Host GPU",
-            "gpuOnRequest": "Agents use it only for commands they run through gpu-run",
-            "gpuAll": "Every command an agent runs can use it",
-            "gpuTipNote": "Your display GPU, through WSL.",
-            "gpuPaused": "GPU work is paused: {reason}",
+            "gpuOnRequest": "On request",
+            "gpuAll": "Every command",
+            "gpuTipNote": "Your display GPU, through WSL",
             "gpuResume": "Resume GPU work",
             "reach": "Connections",
             "reachNone": "Nothing connected yet",
             "reachCount": "{count} connection | {count} connections",
-            "reachAttention": "{count} needs a look | {count} need a look"
+            "reachAttention": "{count} needs a look | {count} need a look",
+            "address": "Address",
+            "agentsList": "What its agents may do",
+            "machineList": "Where it runs",
+            "resourcesAll": "No limit",
+            "sleepRow": "Sleep",
+            "gpuPausedTag": "Paused"
         },
         "ownDomain": {
             "title": "Own domain",
@@ -13184,13 +13185,13 @@
                     "title": "Comfort",
                     "note": "Work continues; only a few risky steps queue for your yes.",
                     "tag": "Recommended",
-                    "summary": "Comfort · only risky steps wait for you"
+                    "line": "Only risky steps wait for you"
                 },
                 "secure": {
                     "title": "Secure",
                     "note": "Agents ask you before every step a guardrail covers.",
                     "tag": "Most careful",
-                    "summary": "Secure · agents ask before each step"
+                    "line": "Agents ask before each step"
                 },
                 "unreadable": "The guardrails could not be read, so everything answers as Secure until you save a change here.",
                 "older": "This sandbox runs a version from before guardrails. Update it to set them here.",
@@ -13750,7 +13751,8 @@
             "hosted": "Runs on Intentic's hosting: there is no private network around it to fence.",
             "tcpUdp": "TCP + UDP",
             "tcp": "TCP",
-            "udp": "UDP"
+            "udp": "UDP",
+            "hostedAnswer": "Not needed"
         },
         "storageCheckouts": {
             "heading": "Conversation checkouts",
@@ -13827,14 +13829,16 @@
             "handsOff": {
                 "note": "Hands-off: ships by itself",
                 "tag": "Easiest",
-                "summary": "Hands-off · Intentic handles the code",
-                "title": "Intentic does"
+                "title": "Intentic does",
+                "name": "Hands-off",
+                "line": "Intentic handles the code"
             },
             "handsOn": {
                 "note": "Hands-on: you review changes",
                 "tag": "Full control",
-                "summary": "Hands-on · you handle the code",
-                "title": "I do"
+                "title": "I do",
+                "name": "Hands-on",
+                "line": "You handle the code"
             },
             "howItRuns": "How it runs",
             "preview": {
@@ -15019,6 +15023,45 @@
                 "dist": "Compiled build",
                 "source": "Daemon code",
                 "netd": "netd"
+            }
+        },
+        "overviewHint": {
+            "mode": {
+                "lane": "When work is finished",
+                "land": "Brought in",
+                "version": "Saved",
+                "push": "Backed up",
+                "byItself": "by itself",
+                "byYou": "by you"
+            },
+            "posture": {
+                "steps": "{count} kind of step | {count} kinds of step"
+            },
+            "fence": {
+                "on": "Only the internet gets through",
+                "off": "It reaches every network around it"
+            },
+            "resources": {
+                "title": "Its share of {machine}",
+                "memory": "{part} of {whole} GiB",
+                "cpus": "{part} of {whole}",
+                "inUse": "{size} GiB of memory in use now",
+                "gpu": "Uses the GPU",
+                "privileged": "Privileged: full access to the computer's devices"
+            },
+            "sleep": {
+                "on": "Frees its memory while unused",
+                "off": "Keeps its memory all the time",
+                "nobody": "Nobody here",
+                "sleeps": "Sleeps",
+                "runs": "Keeps running",
+                "schedule": "A schedule",
+                "opened": "You open it",
+                "wakes": "Wakes"
+            },
+            "gpu": {
+                "with": "GPU",
+                "without": "No GPU"
             }
         }
     },

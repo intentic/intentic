@@ -7,21 +7,28 @@
 import type { SandboxMode } from "@intentic/constants";
 import { Button, Notice, ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { modeSwitchLines, useSandboxMode } from "../../../../models/sandbox/mode/useSandboxMode";
+import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import ModeChoice from "../../../../parts/sandbox/ModeChoice.vue";
-import OverviewSettingRow from "../OverviewSettingRow.vue";
-import { EDITABLE_VALUE, FIXED_VALUE } from "../overviewLook";
+import ModeHint from "../hints/ModeHint.vue";
+import OverviewSettingRow from "../row/OverviewSettingRow.vue";
+import OverviewValue from "../row/OverviewValue.vue";
 
 const t = useT();
 const { canShip } = useTier();
 const { mode, settings, switchTo, saving, refusal } = useSandboxMode();
 
-const summary = computed(() => (mode.value === `hands-off` ? t(`sandbox.mode.handsOff.summary`) : t(`sandbox.mode.handsOn.summary`)));
+const advanced = usePageAdvanced();
+const answer = computed(() =>
+    mode.value === `hands-off`
+        ? { name: t(`sandbox.mode.handsOff.name`), line: t(`sandbox.mode.handsOff.line`) }
+        : { name: t(`sandbox.mode.handsOn.name`), line: t(`sandbox.mode.handsOn.line`) },
+);
 
 const open = ref(false);
-const anchor = ref<HTMLElement>();
+const value = useTemplateRef<InstanceType<typeof OverviewValue>>(`value`);
 const draft = ref<SandboxMode>(`hands-on`);
 // Each opening starts from what the sandbox runs as now, so a pick abandoned with Cancel is not waiting next time.
 watch(open, (opened) => {
@@ -39,20 +46,26 @@ const save = async (): Promise<void> => {
 </script>
 
 <template>
-    <OverviewSettingRow v-if="mode !== undefined" data-setting="overview-mode" :label="t(`sandbox.mode.howItRuns`)">
-        <button v-if="canShip" ref="anchor" type="button" :class="EDITABLE_VALUE" @click="open = true">
-            <span class="flex min-w-0 items-baseline gap-1.5">
-                <span class="min-w-0 break-words">{{ summary }}</span>
-                <Icon name="pencil" class="shrink-0 text-2xs text-subtle opacity-60 transition-opacity group-hover/value:opacity-100" aria-hidden="true" />
-            </span>
-            <span class="sr-only">{{ t(`sandbox.sandboxOverview.change`) }}</span>
-        </button>
-        <span v-else :class="FIXED_VALUE">{{ summary }}</span>
+    <OverviewSettingRow
+        v-if="mode !== undefined"
+        data-setting="overview-mode"
+        :icon="mode === `hands-off` ? `sparkles` : `user`"
+        :label="t(`sandbox.mode.howItRuns`)"
+    >
+        <template #hint><ModeHint /></template>
+        <OverviewValue
+            ref="value"
+            :text="answer.name"
+            :gloss="advanced ? undefined : answer.line"
+            :mark="canShip ? `pencil` : undefined"
+            :verb="t(`sandbox.sandboxOverview.change`)"
+            @click="open = canShip"
+        />
         <template v-if="canShip">
             <!-- The question heads the panel on both: the sheet's title on a phone, the panel's first line on a desktop. -->
             <ResponsiveOverlay
                 v-model="open"
-                :anchor="anchor"
+                :anchor="value?.pressed ?? undefined"
                 :header="t(`sandbox.mode.question`)"
                 side="bottom"
                 cross="start"

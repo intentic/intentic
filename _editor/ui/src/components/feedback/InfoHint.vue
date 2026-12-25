@@ -11,7 +11,9 @@ import Icon from "../primitives/Icon.vue";
 // back; RolesExplainer and the web app's explainerAtoms show the house way.
 // Visible label beside the icon; use when content shouldn't be discoverable only by hovering.
 // `wide` for a card that draws (which is nearly every card): a sentence wants none.
-const { label, text = ``, wide = false } = defineProps<{ label: string; text?: string; wide?: boolean }>();
+// `delay` (ms) for a trigger wide enough that a pointer crosses it on its way elsewhere (a row's name): the card waits for
+// one that rests. Focus and a tap never wait.
+const { label, text = ``, wide = false, delay = 0 } = defineProps<{ label: string; text?: string; wide?: boolean; delay?: number }>();
 
 const NARROW = 288;
 const WIDE = 416;
@@ -108,14 +110,21 @@ const show = (): void => {
     armed = { doc, view };
 };
 
+let resting: ReturnType<typeof setTimeout> | undefined;
 const hide = (): void => {
+    clearTimeout(resting);
     open.value = false;
     disarm();
 };
 
 const onMouseEnter = (): void => {
     hovered = true;
-    show();
+    if (delay === 0) {
+        show();
+        return;
+    }
+    clearTimeout(resting);
+    resting = setTimeout(show, delay);
 };
 const onMouseLeave = (): void => {
     hovered = false;

@@ -147,14 +147,21 @@ const gibOf = (bytes: number): string => {
     return Number.isInteger(value) ? String(value) : value.toFixed(1);
 };
 
+const capParts = (share: DeviceSandboxResources): string[] => [
+    ...(share.memoryBytes === undefined ? [] : [`${gibOf(share.memoryBytes)} GiB`]),
+    ...(share.cpus === undefined ? [] : [t(`ui.deviceDetail.cpuCount`, { count: share.cpus }, share.cpus)]),
+];
+
+/** Its caps alone, "12 GiB · 4 CPUs", for a line that says the rest elsewhere; undefined where it was given none. */
+export const capsSummary = (share: DeviceSandboxResources): string | undefined => capParts(share).join(` · `) || undefined;
+
 export const resourcesSummary = (row: DeviceSandboxRow): string | undefined => {
     const share = row.resources;
     if (share === undefined) {
         return undefined;
     }
     const parts = [
-        ...(share.memoryBytes === undefined ? [] : [`${gibOf(share.memoryBytes)} GiB`]),
-        ...(share.cpus === undefined ? [] : [t(`ui.deviceDetail.cpuCount`, { count: share.cpus }, share.cpus)]),
+        ...capParts(share),
         ...(share.privileged ? [t(`ui.deviceDetail.privileged`)] : []),
         ...(share.gpu ? [`GPU`] : []),
         // Said on the row too, not only in the form: a saved shape is a change still waiting for a restart.

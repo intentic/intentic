@@ -9,7 +9,9 @@ import { computed, useId } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import OverviewSettingRow from "./OverviewSettingRow.vue";
+import SleepHint from "./hints/SleepHint.vue";
+import OverviewSettingRow from "./row/OverviewSettingRow.vue";
+import OverviewValue from "./row/OverviewValue.vue";
 
 const t = useT();
 
@@ -24,11 +26,15 @@ const id = useId();
 </script>
 
 <template>
-    <OverviewSettingRow v-if="shown" data-setting="overview-sleep" :label="t(`sandbox.sandboxOverview.sleep`)" :label-for="canShip ? id : undefined">
-        <span v-tooltip.top="{ title: t(`sandbox.sandboxOverview.sleep`), note: t(`sandbox.sandboxOverview.sleepTipNote`) }" class="min-w-0 break-words py-1">{{
-            on ? t(`sandbox.sandboxOverview.sleepOn`) : t(`sandbox.sandboxOverview.sleepOff`)
-        }}</span>
-        <Notice v-if="refusal" :of="refusal" />
+    <OverviewSettingRow
+        v-if="shown"
+        data-setting="overview-sleep"
+        :icon="on ? `moon` : `sun`"
+        :label="t(`sandbox.sandboxOverview.sleepRow`)"
+        :label-for="canShip ? id : undefined"
+    >
+        <template #hint><SleepHint :on="on === true" /></template>
+        <OverviewValue :text="on ? t(`sandbox.sandboxOverview.sleepOn`) : t(`sandbox.sandboxOverview.sleepOff`)" />
         <!-- Below maintainer the words above are the whole row: the setting is read, with no switch to press. -->
         <template v-if="canShip" #action>
             <ToggleSwitch
@@ -39,5 +45,6 @@ const id = useId();
                 @update:model-value="(value: boolean) => patch({ sleepWhenUnused: value })"
             />
         </template>
+        <template v-if="refusal" #below><Notice :of="refusal" /></template>
     </OverviewSettingRow>
 </template>

@@ -8,27 +8,30 @@
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 import { Button, Notice, ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
 import { useGuardrailExceptions } from "../../../../models/sandbox/guardrails/exceptions";
+import { postureWord } from "../../../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
+import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import PostureChoice from "../../../../parts/sandbox/PostureChoice.vue";
-import OverviewSettingRow from "../OverviewSettingRow.vue";
-import { EDITABLE_VALUE, FIXED_VALUE } from "../overviewLook";
+import PostureHint from "../hints/PostureHint.vue";
+import OverviewSettingRow from "../row/OverviewSettingRow.vue";
+import OverviewValue from "../row/OverviewValue.vue";
 
 const t = useT();
 const guardrails = useGuardrails();
 const { document, canSet, saving, refusal, served } = guardrails;
 
 const posture = computed(() => document.value?.posture);
-const summary = computed(() => (posture.value === undefined ? `` : t(`sandbox.guardrails.posture.${posture.value}.summary`)));
+const advanced = usePageAdvanced();
 const exceptions = useGuardrailExceptions();
 const differing = computed(() => exceptions.value.length);
 const toGuardrails = computed(() => here(page.sandboxSettings(`guardrails`)));
 
 const open = ref(false);
-const anchor = ref<HTMLElement>();
+const value = useTemplateRef<InstanceType<typeof OverviewValue>>(`value`);
 const draft = ref<GuardrailPosture>(`comfort`);
 // Each opening starts from the posture the sandbox has now, so a pick abandoned with Cancel is not waiting next time.
 watch(open, (opened) => {
@@ -46,22 +49,27 @@ const save = async (): Promise<void> => {
 </script>
 
 <template>
-    <OverviewSettingRow v-if="served && posture !== undefined" data-setting="overview-posture" :label="t(`sandbox.sandboxNav.guardrails`)">
-        <button v-if="canSet" ref="anchor" type="button" :class="EDITABLE_VALUE" data-overview-posture @click="open = true">
-            <span class="flex min-w-0 items-baseline gap-1.5">
-                <span class="min-w-0 break-words">{{ summary }}</span>
-                <Icon name="pencil" class="shrink-0 text-2xs text-subtle opacity-60 transition-opacity group-hover/value:opacity-100" aria-hidden="true" />
-            </span>
-            <span class="sr-only">{{ t(`sandbox.sandboxOverview.change`) }}</span>
-        </button>
-        <span v-else :class="FIXED_VALUE" data-overview-posture>{{ summary }}</span>
-        <RouterLink v-if="differing > 0" :to="toGuardrails" class="touch-target text-2xs text-link hover:underline" data-overview-posture-exceptions>
-            {{ t(`sandbox.guardrails.exceptions.count`, { count: differing }, differing) }}
-        </RouterLink>
+    <OverviewSettingRow v-if="served && posture !== undefined" data-setting="overview-posture" icon="shield" :label="t(`sandbox.sandboxNav.guardrails`)">
+        <template #hint><PostureHint :posture="posture" /></template>
+        <OverviewValue
+            ref="value"
+            :text="postureWord(posture)"
+            :gloss="advanced ? undefined : t(`sandbox.guardrails.posture.${posture}.line`)"
+            :mark="canSet ? `pencil` : undefined"
+            :verb="t(`sandbox.sandboxOverview.change`)"
+            data-overview-posture
+            @click="open = canSet"
+        >
+            <template v-if="differing > 0" #aside>
+                <RouterLink :to="toGuardrails" class="truncate transition-colors hover:text-content hover:underline" data-overview-posture-exceptions>
+                    {{ t(`sandbox.guardrails.exceptions.count`, { count: differing }, differing) }}
+                </RouterLink>
+            </template>
+        </OverviewValue>
         <ResponsiveOverlay
             v-if="canSet"
             v-model="open"
-            :anchor="anchor"
+            :anchor="value?.pressed ?? undefined"
             :header="t(`sandbox.guardrails.posture.question`)"
             side="bottom"
             cross="start"

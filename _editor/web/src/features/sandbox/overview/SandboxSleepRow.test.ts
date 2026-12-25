@@ -50,14 +50,13 @@ afterEach(() => {
 
 test("a sandbox on its owner's machine says it sleeps, and flipping the switch keeps it running", async () => {
     const el = await mount();
-    expect(el.textContent).toContain(`Sleep when unused`);
-    expect(el.textContent).toContain(`wakes for its schedules`);
+    expect(el.textContent).toContain(`When unused`);
     expect(toggle(el)?.checked).toBe(true);
     toggle(el)?.click();
     expect(patch).toHaveBeenCalledWith({ sleepWhenUnused: false });
 });
 
-// The words are the row: no switch at all, rather than a disabled one that says nothing about why.
+// The answer is the row: no switch at all, rather than a disabled one that says nothing about why.
 test("a member below maintainer reads it without being able to flip it", async () => {
     canShip.value = false;
     const el = await mount();

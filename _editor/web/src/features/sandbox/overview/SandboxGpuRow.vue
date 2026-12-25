@@ -5,13 +5,15 @@
      Overview's facts beside the sleep switch, since both are about the machine it stands on. Drawn only where the Docker
      capability asks for the GPU, or something about the GPU is already set; changing it is a settings write, and one that sends `gpu` without the pause resumes. -->
 <script setup lang="ts">
-import { Notice, ToggleSwitch } from "@intentic/ui";
+import { Notice, StatusBadge, ToggleSwitch } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useId } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import OverviewSettingRow from "./OverviewSettingRow.vue";
+import GpuHint from "./hints/GpuHint.vue";
+import OverviewSettingRow from "./row/OverviewSettingRow.vue";
+import OverviewValue from "./row/OverviewValue.vue";
 
 const t = useT();
 
@@ -41,19 +43,31 @@ const setAll = (value: boolean): void => {
 </script>
 
 <template>
-    <OverviewSettingRow v-if="shown && gpu" data-setting="overview-gpu" :label="t(`sandbox.sandboxOverview.gpu`)" :label-for="canShip ? id : undefined">
-        <div v-if="gpu.pausedFor !== undefined" data-gpu="paused" class="flex min-w-0 flex-col items-start gap-1">
-            <span class="min-w-0 break-words text-warning">{{ t(`sandbox.sandboxOverview.gpuPaused`, { reason: gpu.pausedFor }) }}</span>
-            <button v-if="canShip" type="button" class="shrink-0 font-medium text-link hover:underline" :disabled="save.isPending.value" @click="resume">
-                {{ t(`sandbox.sandboxOverview.gpuResume`) }}
-            </button>
-        </div>
-        <span v-tooltip.top="{ title: t(`sandbox.sandboxOverview.gpu`), note: t(`sandbox.sandboxOverview.gpuTipNote`) }" class="min-w-0 break-words py-1">{{
-            all ? t(`sandbox.sandboxOverview.gpuAll`) : t(`sandbox.sandboxOverview.gpuOnRequest`)
-        }}</span>
-        <Notice v-if="refusal" :of="refusal" />
+    <OverviewSettingRow
+        v-if="shown && gpu"
+        data-setting="overview-gpu"
+        icon="bolt"
+        :label="t(`sandbox.sandboxOverview.gpu`)"
+        :label-for="canShip ? id : undefined"
+    >
+        <template #hint><GpuHint :all="all" /></template>
+        <OverviewValue :text="all ? t(`sandbox.sandboxOverview.gpuAll`) : t(`sandbox.sandboxOverview.gpuOnRequest`)">
+            <template v-if="gpu.pausedFor !== undefined" #aside>
+                <StatusBadge size="xs" loud variant="warning" :label="t(`sandbox.sandboxOverview.gpuPausedTag`)" />
+            </template>
+        </OverviewValue>
         <template v-if="canShip" #action>
             <ToggleSwitch :input-id="id" :model-value="all" :disabled="save.isPending.value" class="ui-switch-sm shrink-0" @update:model-value="setAll" />
+        </template>
+        <!-- Why it is paused is the reader's to act on, so it stands on the page and never only on a card. -->
+        <template v-if="refusal || gpu.pausedFor !== undefined" #below>
+            <div v-if="gpu.pausedFor !== undefined" data-gpu="paused" class="flex min-w-0 flex-col items-start gap-1">
+                <span class="min-w-0 break-words text-muted">{{ gpu.pausedFor }}</span>
+                <button v-if="canShip" type="button" class="shrink-0 font-medium text-link hover:underline" :disabled="save.isPending.value" @click="resume">
+                    {{ t(`sandbox.sandboxOverview.gpuResume`) }}
+                </button>
+            </div>
+            <Notice v-if="refusal" :of="refusal" />
         </template>
     </OverviewSettingRow>
 </template>

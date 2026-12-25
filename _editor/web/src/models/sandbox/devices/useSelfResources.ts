@@ -1,6 +1,6 @@
 import { slugOfDaemonUrl } from "@intentic/sandbox-run/slug";
-import { hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
-import { type DeviceSandboxResources, type DeviceSandboxRow, type EngineFacts, type NoticeModel, type ResourcesForm, runningShape } from "@intentic/ui";
+import { type DeviceSandbox, hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
+import { type DeviceSandboxResources, type EngineFacts, type NoticeModel, type ResourcesForm, runningShape } from "@intentic/ui";
 import { liveOnly } from "@intentic/ui/sandbox-resources";
 import { computed, type ComputedRef } from "vue";
 import { t } from "@intentic/ui/i18n";
@@ -23,8 +23,8 @@ export interface SelfResources {
     readonly hostId: ComputedRef<string | undefined>;
     /** This container's slug out there, from the daemon's own hostname. */
     readonly slug: ComputedRef<string | undefined>;
-    /** This container as its machine lists it, so a caller can reuse the kit's own `resourcesSummary`. */
-    readonly row: ComputedRef<DeviceSandboxRow | undefined>;
+    /** This container as its machine lists it, what it uses now included; the kit's own `resourcesSummary` reads it too. */
+    readonly row: ComputedRef<DeviceSandbox | undefined>;
     /** Its share as docker enforces it now; undefined until the machine has reported it. */
     readonly current: ComputedRef<DeviceSandboxResources | undefined>;
     /** The engine's size, the rails the caps run between; absent when the machine could not say. */
