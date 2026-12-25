@@ -1,5 +1,6 @@
 import { gitCommandLabel, observeGitCommands, observeStaleLocks } from "@intentic/base/git";
 import { waitingParentIds } from "../agent/subagents/waiting/subagent-waits.js";
+import { parentsAwaitingRuns } from "../agent/subagents/workflows/script-runs.js";
 import { liveTurnConversations, turnRunMetrics } from "../conversations/actor/conversation-holdings.js";
 import { browserSessionMetrics } from "../browser/sessions/browser-sessions.js";
 import { archiveLines } from "../logs/log-files.js";
@@ -14,10 +15,11 @@ import type { BootPhase } from "./boot-phase.js";
 export const startDaemonMetrics = ({ config, logger, services, shutdown }: BootPhase): void => {
     const envelope = config.historyRoot === "" ? createAgentEnvelope() : fileAgentEnvelope(config.historyRoot);
     const liveHere = (): ReadonlySet<string> => new Set(liveTurnConversations(services.conversations).map((run) => run.conversationId));
-    // A parent parked in `subagents.wait` runs no commands until a child returns: its actual RSS is already counted in
-    // `reading.usedBytes`, so holding a full growth lease for it only starves the children it is waiting on.
+    // A parent parked in `subagents.wait`, or on a fan-out's `waitSeconds`, runs no commands until a child returns: its
+    // actual RSS is already counted in `reading.usedBytes`, so holding a full growth lease for it only starves the
+    // children it is waiting on.
     const leasingHere = (): ReadonlySet<string> => {
-        const waiting = waitingParentIds(services.conversations);
+        const waiting = new Set([...waitingParentIds(services.conversations), ...parentsAwaitingRuns(services.conversations)]);
         const active = new Set<string>();
         for (const id of liveHere()) {
             if (!waiting.has(id)) {

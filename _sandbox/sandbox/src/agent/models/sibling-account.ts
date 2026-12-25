@@ -3,6 +3,8 @@ import { HANDOFF_CARRY_UNDER } from "@intentic/sandbox-contract/schemas/provider
 import type { Services } from "../../composition.js";
 import { moveDestinationFor, type PlaceDeps } from "../providers/accounts/placement.js";
 import { breakPolicyFor } from "../run/turn/break-policy.js";
+import type { BookedMove } from "../run/turn/holds/held-turn.js";
+import { opt } from "../../opt.js";
 import { ACCOUNTS_ALL, accountReachAllows } from "../../secrets/credential-reach.js";
 
 // Every loop whose turns name an account (Claude, Cursor, Devin, the minted keys, a vendor CLI's sign-ins), among the
@@ -50,7 +52,8 @@ export const moveDestinationOf = async (
 };
 
 // Whether the owner's answer moves a held turn, onto which account first, and whether its session goes with it: the
-// move's intent, booked at the failure. Undefined means no policy applies or no account has room. `carry` requires the
+// move's intent, booked at the failure. Undefined means no policy applies; no `account` means none has room yet, and the
+// resume pass keeps asking (held-verdict.ts moveTo). `carry` requires the
 // turn to have run, a known context under the owner's line, and not already refused elsewhere. The account is only where
 // it goes first: once that one is spent, the resume pass picks another with room (held-verdict.ts) rather than waiting
 // behind it, as it did until 2026-11-19.
@@ -68,17 +71,14 @@ export const bookLimitMove = async (
         // The hand-off already worked out for this hold (limit-handoff.ts): whether its way on carries the session.
         readonly carry?: boolean | undefined;
     },
-): Promise<{ readonly account: string; readonly carry: boolean } | undefined> => {
+): Promise<BookedMove | undefined> => {
     if ((await breakPolicyFor(services, params.conversationId, "limit")) !== "move") {
         return undefined;
     }
     const account = await moveDestinationOf(services, params);
-    if (account === undefined) {
-        return undefined;
-    }
     const carry =
         params.ran &&
         params.carryRefused !== true &&
         (params.carry ?? (params.contextTokens !== undefined && params.contextTokens < HANDOFF_CARRY_UNDER));
-    return { account, carry };
+    return { ...opt("account", account), carry };
 };

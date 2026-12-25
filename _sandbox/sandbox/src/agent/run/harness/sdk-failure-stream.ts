@@ -63,6 +63,9 @@ export async function* drainSdkMessages(messages: AsyncIterable<SDKMessage>, fol
         }
     } catch (error) {
         if (!(error instanceof Error) || !fold.failures.repeats(error)) {
+            // A stop reaches here too: the CLI throws once aborted, and what its requests spent was never said. All 72
+            // stopped turns of ten days were filed at no tokens that way, four of them 93 minutes long (2026-12-25).
+            yield* fold.tally.owedFrames();
             throw error;
         }
     }

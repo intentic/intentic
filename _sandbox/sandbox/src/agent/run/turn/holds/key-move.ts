@@ -11,7 +11,7 @@ import type { Ending } from "../../../../conversations/registry/agents-store.js"
 import type { RoutedTurn } from "../../../../seams/turn-starter.js";
 import { accountReachAllows } from "../../../../secrets/credential-reach.js";
 import { judgedOnLoop, moveTarget, pinGroups } from "../../../providers/accounts/placement.js";
-import { principalsOfTurn } from "../../decide/turn-facts.js";
+import { accountReachOfTurn } from "../../decide/turn-facts.js";
 import { requestOf } from "../queued-message.js";
 
 /* A CHAT ITS API KEY REFUSED GOES ON BY ITSELF ON THE SIGN-IN THE KEY IS FILED UNDER. An API key that runs out of
@@ -65,7 +65,7 @@ const serves = async (services: Services, provider: NativeProvider, model: strin
     if (judged === undefined) {
         return (await pinGroups(services, provider, model, allows)).serving.length > 0;
     }
-    return (await moveTarget(services, provider, model, judged.filter((row) => allows(row.id)))) !== undefined;
+    return (await moveTarget(services, provider, model, judged.filter((row) => allows(row.id)), "unservable")) !== undefined;
 };
 
 const moveOf = async (services: Services, turn: RoutedTurn): Promise<KeyMove | undefined> => {
@@ -85,7 +85,7 @@ const moveOf = async (services: Services, turn: RoutedTurn): Promise<KeyMove | u
     }
     // The loop the key ran on, spelled as the sign-in spells it; its own default where it offers no such loop.
     const harness = canonicalHarness(signIn, loopOf(turn.agent, turn.harness));
-    const reach = await services.accountReach(...principalsOfTurn(turn));
+    const reach = await accountReachOfTurn(services, turn);
     const allowed = await serves(services, signIn, model, harness, (account) => accountReachAllows(reach, signIn, account));
     return allowed ? { from: turn.agent, agent: signIn, harness, model } : undefined;
 };

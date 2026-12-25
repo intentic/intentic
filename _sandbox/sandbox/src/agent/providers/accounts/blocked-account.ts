@@ -19,10 +19,11 @@ export type AccountRoute =
     | { readonly kind: "keep"; readonly servable?: true }
     // Moved to a ready account of the same provider; the conversation follows (switchAccount's profile write). `reach`
     // marks a move off an account the people it works for may not use (agent/run/decide/account-reach.ts) rather than
-    // one that cannot serve; `spent` a move off one the records call spent (account-placement.ts offSpentAccount), which
-    // a person's own pick overrides; `cold` a move off one that can serve, onto one with clearly more room, made because the
-    // cache had expired (account-placement.ts). `labels` are both accounts' own names, read with their verdicts, for the
-    // row the move leaves in the chat (turn-plan.ts), which names accounts, never ids.
+    // one that cannot serve, `avoided` with it where it is one the conversation keeps off instead; `spent` a move off
+    // one the records call spent (account-placement.ts offSpentAccount), which a person's own pick overrides; `cold` a
+    // move off one that can serve, onto one with clearly more room, made because the cache had expired
+    // (account-placement.ts). `labels` are both accounts' own names, read with their verdicts, for the row the move
+    // leaves in the chat (turn-plan.ts), which names accounts, never ids.
     | {
           readonly kind: "move";
           readonly from: string;
@@ -30,6 +31,7 @@ export type AccountRoute =
           readonly labels: AccountLabels;
           readonly reason: string;
           readonly reach?: true;
+          readonly avoided?: true;
           readonly spent?: true;
           readonly cold?: true;
       }
@@ -89,6 +91,7 @@ export const offBlockedAccount = async (
         provider,
         model,
         accounts.filter((account) => account.id !== remembered),
+        "unservable",
     );
     if (to !== undefined) {
         return { kind: "move", from: remembered, to: to.id, labels: { from: current?.label ?? remembered, to: to.label }, reason: state.reason };

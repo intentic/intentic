@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { answeringFetch } from "../../http/fetch.testing.js";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createCacheBreakTracker } from "../gateway/cache-breaks.js";
+import { createCacheHold } from "../gateway/cache-hold.js";
+import { tokenDigest } from "../gateway/current-credential.js";
 import type { CacheBreakRecord } from "../gateway/cache-watch.js";
 import { createGatewayRoute } from "../gateway/gateway-route.js";
 import { privacySliceFake } from "../privacy-slice.testing.js";
@@ -114,4 +117,69 @@ test("each model request is recorded with its class, the block that broke, and w
         },
     ]);
     expect(JSON.stringify(records)).not.toContain(PERSON);
+});
+
+// A child's turn waiting for room to run its tests asks nothing for minutes, and its five-minute cache ends (2026-12-25):
+// the gateway reads that cache again with the turn's own last request, under the account's token of that moment.
+test("a running turn's last request goes again before its cache expires, asking for no answer, and the next one still finds the cache", async () => {
+    jest.useFakeTimers({ now: 0 });
+    try {
+        const fake = privacySliceFake({ policy: { mode: "off" } });
+        const records: CacheBreakRecord[] = [];
+        const sent: { readonly token: string | null; readonly body: { readonly max_tokens: number; readonly stream: boolean } }[] = [];
+        const tokens = ["T2", "T3", "T3"];
+        const app = new Hono<AppEnv>();
+        app.all(
+            "/privacy/gateway/:session/*",
+            createGatewayRoute({
+                shield: fake.privacyShield,
+                warn: () => undefined,
+                // SAFETY: only ever called as a function, the way the gateway sends; fetch's static extras are never read off it.
+                fetch: (async (_url: string, init: RequestInit) => {
+                    // SAFETY: the bodies this test sends, or the gateway's refresh of one.
+                    const body = JSON.parse(new TextDecoder().decode(init.body as Uint8Array)) as (typeof sent)[number]["body"];
+                    sent.push({ token: new Headers(init.headers).get("authorization"), body: { max_tokens: body.max_tokens, stream: body.stream } });
+                    return body.max_tokens === 0
+                        ? Response.json({ content: [], usage: { input_tokens: 4, cache_read_input_tokens: 9_000, cache_creation_input_tokens: 0 } })
+                        : answer(0, 9_000);
+                }) as unknown as typeof fetch,
+                credentials: { held: () => true, sent: () => undefined, current: async () => tokens.shift(), replace: async () => undefined },
+                cacheBreaks: { tracker: createCacheBreakTracker(), record: (entry) => void records.push(entry) },
+                cacheHold: createCacheHold({ working: (conversationId, run) => conversationId === "sub-a" && run === "run-1", refreshed: () => undefined, ended: () => undefined }),
+            }),
+        );
+        const relay = { account: "acct", held: tokenDigest("T1") };
+        const base = await fake.privacyShield.gatewayUrl({ provider: "claude", upstream: "https://api.anthropic.com", conversationId: "sub-a", relay, run: "run-1" });
+        const ask = async (turns: number, header: Record<string, string> = {}): Promise<void> => {
+            const response = await app.request(`${new URL(base).pathname}/v1/messages`, {
+                method: "POST",
+                headers: { "content-type": "application/json", authorization: "Bearer T1", "x-claude-code-session-id": "s-1", ...header },
+                body: JSON.stringify({ ...request(turns), max_tokens: 32_000 }),
+            });
+            await response.text();
+        };
+        await ask(1);
+        await advanceTimersByTimeAsync(4 * 60_000);
+        await advanceTimersByTimeAsync(2 * 60_000);
+        await ask(2);
+        await advanceTimersByTimeAsync(1_000);
+
+        expect(sent).toEqual([
+            { token: "Bearer T2", body: { max_tokens: 32_000, stream: true } },
+            { token: "Bearer T3", body: { max_tokens: 0, stream: false } },
+            { token: "Bearer T3", body: { max_tokens: 32_000, stream: true } },
+        ]);
+        expect(records.map(({ at, reading }) => [at, reading.lane, reading.class, reading.gapMs])).toEqual([
+            [0, "main", "new", undefined],
+            [240_000, "keep-warm", "extends", 240_000],
+            [360_000, "main", "extends", 120_000],
+        ]);
+
+        // An in-process helper's request says nothing of whether it was its last, and holds nothing.
+        await ask(3, { "x-claude-code-agent-id": "helper-1" });
+        await advanceTimersByTimeAsync(3 * 60_000);
+        expect(sent).toHaveLength(4);
+    } finally {
+        jest.useRealTimers();
+    }
 });

@@ -38,17 +38,25 @@ import { canArchive, type FleetAgent } from "../useAgents-fleet";
 // The routes rows are offered by, asked of the daemon and of the reader's access alike (`may`).
 const AUTO_APPROVE_ROUTE = `agents.autoApprove` as const;
 const PROCEED_ROUTE = `agents.proceed` as const;
+const AVOID_ACCOUNT_ROUTE = `agents.avoidAccount` as const;
 const NOTIFY_ROUTE = `agents.notify` as const;
 const BUNDLE_ROUTE = `GET /fleet/{handle}/bundle` as const;
 export type MenuRoute =
     | typeof AUTO_APPROVE_ROUTE
     | typeof PROCEED_ROUTE
+    | typeof AVOID_ACCOUNT_ROUTE
     | typeof NOTIFY_ROUTE
     | typeof BUNDLE_ROUTE
     | `agent.run`
     | `agents.archive`
     | `agents.unarchive`
     | `agents.assign`;
+
+/** An AI account as the menu names it. */
+export interface MenuAccount {
+    readonly key: string;
+    readonly label: string;
+}
 
 /** What the menu is told about where it is drawn and who reads it. */
 export interface AgentMenuFacts {
@@ -64,6 +72,8 @@ export interface AgentMenuFacts {
     readonly shared?: boolean;
     // The sandbox's own answer to whether a turn goes ahead without asking (the guardrails' `agents.questions`).
     readonly proceedsByDefault?: boolean;
+    // The AI accounts the agent's turns choose between (menuAccounts.ts), each under the key its list names it by.
+    readonly accounts?: (agent: FleetAgent) => readonly MenuAccount[];
     // The cards selected together with this one (the panes a Ctrl or Shift click opened), which its auto-approve row marks.
     readonly selected?: readonly FleetAgent[];
     // The surface draws Land itself (the agent page's header, its review's foot on a phone): no Land row.
@@ -95,6 +105,8 @@ export interface AgentMenuActions {
     readonly stopAll: (agent: FleetAgent) => void;
     readonly stopWatching: (id: string) => void;
     readonly setProceed: (agent: FleetAgent, answer: boolean | null) => void;
+    // Keeps the agent, and what it starts, off one AI account, or lets it back on.
+    readonly avoidAccount: (agent: FleetAgent, account: string, avoid: boolean) => void;
     // Puts the auto-approve mark on, or takes it off, these conversations at once.
     readonly setAutoApprove: (ids: readonly string[], on: boolean) => void;
     readonly restore: (ids: readonly string[]) => void;
@@ -292,6 +304,26 @@ const goingRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActio
     ];
 };
 
+// Which of its provider's accounts the agent and its subagents may run on, each checked while it may; only where there is
+// a choice to make, or one already made.
+const accountRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuActions): MenuItem[] => {
+    const accounts = facts.accounts?.(agent) ?? [];
+    const kept = agent.avoidAccounts ?? [];
+    if (!facts.here || agent.archivedAt !== undefined || unregistered(agent.status) || !facts.may(AVOID_ACCOUNT_ROUTE) || (accounts.length < 2 && kept.length === 0)) {
+        return [];
+    }
+    return [
+        {
+            label: t(`agents.agentSessionMenu.accountsLabel`),
+            icon: `key`,
+            items: accounts.map(({ key, label }) => {
+                const avoided = kept.includes(key);
+                return { label, checked: !avoided, command: () => act.avoidAccount(agent, key, !avoided) };
+            }),
+        },
+    ];
+};
+
 // HOW IT ASKS, the two answers kept together in one place: whether its turns go ahead on their own recommendation instead
 // of stopping for a go-ahead (`proceedWithoutAsking`, else the sandbox's), and the auto-approve mark (sandbox-contract
 // schemas/auto-approve.ts). Choosing the sandbox's own answer clears the session's. The mark goes the way the card pressed
@@ -398,7 +430,7 @@ export const agentMenuItems = (agent: FleetAgent, facts: AgentMenuFacts, act: Ag
         conversationRows(agent, facts, act, own),
         [...ownerRows(agent, facts, act), ...notifyRows(agent, facts, act)],
         goingRows(agent, facts, act),
-        askingRows(agent, facts, act),
+        [...accountRows(agent, facts, act), ...askingRows(agent, facts, act)],
         own.place ?? [],
         [...(own.close ?? []), ...filingRows(agent, facts, act, own)],
         ...(own.tail ?? []),

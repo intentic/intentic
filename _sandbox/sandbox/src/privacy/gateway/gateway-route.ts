@@ -11,7 +11,8 @@ import { compactAnthropicTools } from "./protocols/anthropic-tools.js";
 import { isRecord, isText, type Json, toJson } from "./protocols/walk.js";
 import type { Masker } from "../masker.js";
 import { noteCoinedCall } from "./coined-calls.js";
-import { type CacheBreakWatch, cacheWatchOf, watchedSend } from "./cache-watch.js";
+import type { CacheHold } from "./cache-hold.js";
+import { type CacheBreakWatch, cacheWatchOf, isMainLoop, refreshWatch, watchedSend } from "./cache-watch.js";
 import { emptyTally, maskingShield, watchingShield } from "./request-shield.js";
 import { sentScope } from "./sent-forms.js";
 import { type RelayCredentials, standInFor, standingIn } from "./current-credential.js";
@@ -56,6 +57,9 @@ export interface GatewayRouteDeps {
     readonly credentials?: RelayCredentials;
     // Where each Messages request's prompt-cache reading goes (cache-breaks.ts); unwatched without one.
     readonly cacheBreaks?: CacheBreakWatch;
+    // What keeps a running turn's five-minute cache alive across a long wait (cache-hold.ts), told of each request of a
+    // stored Claude account's turn that was answered. Only where the prompt cache is watched.
+    readonly cacheHold?: CacheHold;
     // Whether a turn's request may go, asked as it is about to: noted as the turn's leaving, and refused for one a stop
     // called back (conversations/departure/departure.ts). Every request goes without it.
     readonly leaves?: (conversationId: string, run: string) => boolean;
@@ -191,7 +195,7 @@ const senderOf = (
 };
 
 export const createGatewayRoute = (deps: GatewayRouteDeps) => {
-    const { shield, warn, cacheBreaks, now = Date.now } = deps;
+    const { shield, warn, cacheBreaks, cacheHold, now = Date.now } = deps;
     const statefulGiven = new BoundedMap<string, Set<string>>(STATEFUL_CONVERSATIONS);
     const record = (
         session: GatewaySession,
@@ -294,19 +298,34 @@ export const createGatewayRoute = (deps: GatewayRouteDeps) => {
         const upstreamUrl = `${session.upstream.replace(/\/$/u, "")}${rest}`;
         const headers = forwardHeaders(c.req.raw.headers, REQUEST_REFRAMED);
         headers.set("accept-encoding", "identity");
+        const { conversationId, run, relay } = session;
+        const watched = cacheWatchOf(cacheBreaks, { protocol, method: c.req.method, rest, body, headers: c.req.raw.headers, conversationId, at: now() });
         let upstream: Response;
         try {
             upstream = await watchedSend(
                 senderOf(deps, session, protocol, headers),
                 upstreamUrl,
                 { method: c.req.method, headers, ...(body !== undefined ? { body } : {}), signal: c.req.raw.signal },
-                cacheWatchOf(cacheBreaks, { protocol, method: c.req.method, rest, body, headers: c.req.raw.headers, conversationId: session.conversationId, at: now() }),
+                watched,
             );
         } catch (error) {
             if (c.req.raw.signal.aborted) {
                 return new Response(null, { status: 499 });
             }
             return failedSend(c, error, upstreamUrl, warn);
+        }
+        if (cacheHold !== undefined && watched !== undefined && conversationId !== undefined && run !== undefined && relay !== undefined && upstream.ok && isMainLoop(watched)) {
+            const allowed = JSON.stringify(decision);
+            cacheHold.sent({
+                conversationId,
+                run,
+                account: relay.account,
+                body: watched.bytes,
+                at: watched.at,
+                send: (bytes, signal) =>
+                    watchedSend(senderOf(deps, session, protocol, headers), upstreamUrl, { method: "POST", headers, body: bytes, signal }, refreshWatch(watched, bytes, now())),
+                allowed: async () => JSON.stringify(await shield.decide({ provider: session.provider, conversationId, route: "gateway" })) === allowed,
+            });
         }
         // Tokens can come back even from a request that carried none: the model repeats what earlier ones carried.
         const restoring = masking && protocol !== undefined ? { protocol, masker: await shield.masker(policy), given, session } : undefined;

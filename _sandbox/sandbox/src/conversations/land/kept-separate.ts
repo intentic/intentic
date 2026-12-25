@@ -1,4 +1,5 @@
 import { parentOfActor } from "../../auth/principal.js";
+import { opt } from "../../opt.js";
 import type { PersistedAgent } from "../registry/agents-store.js";
 
 // A CONVERSATION KEPT SEPARATE: its own answer to landing is no (`postures.autoLand` false), so what it finishes waits on
@@ -29,11 +30,14 @@ export const keptSeparate = (entry: Entry | undefined, entryOf: (id: string) => 
     return false;
 };
 
-/** The answers a conversation opens with: its opening turn's, and, for a fork that gave none, a hold on what it was cut from. */
+/**
+ * The answers a conversation opens with: its opening turn's, and, for a fork that gave none, a hold on what it was cut
+ * from and the AI accounts that kept off, since a fork goes on with the same work.
+ */
 export const openingPostures = (
     turn: { readonly postures?: PersistedAgent["postures"] | undefined; readonly forkedFrom?: { readonly conversationId: string } | undefined },
     entryOf: (id: string) => Entry | undefined,
 ): PersistedAgent["postures"] => {
     const source = turn.forkedFrom === undefined ? undefined : entryOf(turn.forkedFrom.conversationId);
-    return { ...(keptSeparate(source, entryOf) ? { autoLand: false } : {}), ...turn.postures };
+    return { ...(keptSeparate(source, entryOf) ? { autoLand: false } : {}), ...opt("avoidAccounts", source?.postures.avoidAccounts), ...turn.postures };
 };

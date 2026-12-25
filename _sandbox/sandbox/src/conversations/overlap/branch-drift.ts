@@ -1,8 +1,8 @@
 import { mapPool, serialLock } from "@intentic/base/async";
-import { exitCodeOf, stdoutOf } from "@intentic/base/errors";
 import { defaultGit } from "@intentic/base/git";
 import { CONVERSATION_TRAILER } from "../../git-identity.js";
 import { agentBranchTips, type AgentTips, branchSha } from "../../git/agent-refs.js";
+import { mergeConflicts } from "../../git/changes/merge-conflicts.js";
 import { mainLineSha } from "../../git/main-line-tip.js";
 import { parentOfActor } from "../../auth/principal.js";
 import { opt } from "../../opt.js";
@@ -49,23 +49,6 @@ interface Tried {
     readonly conflicts: readonly string[];
     readonly anchor?: string;
 }
-
-/** The files a three-way merge of `tip` into `upstream` from `anchor` leaves conflicted; none when it merges clean. Git
- *  exits 1 for a conflicted merge and higher for one it could not run, which throws. */
-const mergeConflicts = async (dir: string, anchor: string, upstream: string, tip: string): Promise<string[]> => {
-    const args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", `--merge-base=${anchor}`, upstream, tip];
-    try {
-        await defaultGit(dir, args);
-        return [];
-    } catch (error) {
-        const listed = stdoutOf(error);
-        if (exitCodeOf(error) !== 1 || listed === undefined) {
-            throw error;
-        }
-        // The merged tree's id first, then each conflicted path once.
-        return [...new Set(listed.split("\0").slice(1).filter((path) => path !== ""))];
-    }
-};
 
 /** For each of `paths`, the conversations whose landed commits on `upstream` since `from` changed it, read off their
  *  `Conversation-Id` trailers; a commit nobody in this sandbox landed (the owner's own, a pull) names nobody. */

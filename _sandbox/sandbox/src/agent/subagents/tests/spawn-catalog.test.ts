@@ -83,7 +83,7 @@ test("quotes the costlier active assignment when two short tasks outnumber one l
             ...base.burnRates,
             ready: async () => {},
             tokensPerPoint: () => 1_000_000,
-            modelPace: (_: string, model: string) => ({ tokensPerHour: 5_000_000, childHours: model === "opus" ? 1 : 0.25 }),
+            modelPace: (_: string, model: string) => ({ tokensPerHour: 5_000_000, childHours: model === "opus" ? 1 : 0.25, opening: { hours: model === "opus" ? 1 : 0.25 } }),
         },
         runOuts: { read: async () => ({}), record: async () => {} },
     };

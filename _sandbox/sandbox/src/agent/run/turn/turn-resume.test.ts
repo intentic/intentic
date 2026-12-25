@@ -9,6 +9,7 @@ import type { TurnInput } from "../../../seams/turn-starter.js";
 import { claudeLimitRefusal, claudeReading } from "../../providers/claude/claude-usage.testing.js";
 import { CHILDREN, SEATS } from "../../subagents/child-records.js";
 import { childRecordOf } from "../../subagents/child-spec.js";
+import { ACCOUNTS_ALL } from "../../../secrets/credential-reach.js";
 import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { delegationLimits } from "../../subagents/starting/limits.js";
 import { dropClaim, resetBudgetPlanner } from "../spend/budget-planner.js";
@@ -103,11 +104,12 @@ describe("the resume pass fires only the hold it judged", () => {
             const at = await twoHeld("acct-a", {
                 accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ "acct-a": reading }) }),
                 headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => {} }),
+                accountReach: async () => ACCOUNTS_ALL,
                 runOuts: { read: async () => ({}), record: async () => {} },
                 burnRates: {
                     ready: async () => {},
                     tokensPerPoint: () => 1_000_000,
-                    modelPace: () => ({ tokensPerHour: 10_000_000, childHours: 1 }),
+                    modelPace: () => ({ tokensPerHour: 10_000_000, childHours: 1, opening: { hours: 1 } }),
                     reading: async () => {},
                     turnEnded: async () => {},
                 },

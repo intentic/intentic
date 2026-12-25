@@ -26,10 +26,12 @@ import {
     type FailedJob,
     findingOf,
     fixerOf,
+    fixersOf,
     heardOf,
     isMainsOwn,
     mainFailureOf,
     runningOf,
+    toldAllAt,
     waitsForOwner,
     withFixPressed,
     withHeard,
@@ -38,6 +40,7 @@ import {
     withoutStale,
     withoutWorkflow,
     withRecovered,
+    withTold,
     workflowOf,
 } from "./main-streak.js";
 import { opt } from "./opt.js";
@@ -521,6 +524,33 @@ export const stepReachable = (repair: Repair, repo: string, branch: string, fixe
         repair.logger.info({ repo, branch, fixer, device }, "ci repair: a computer the owner step waited on is back, and the fix agent was told");
     });
 
+// A run's parked jobs less those its fix agent already fixed: failing on nothing but what it was told, in a run of a
+// commit older than a fix of its own on the main line since. 2026-12-25: 11 of the 40 failures one agent was sent
+// overnight came from runs older than a fix it had landed, and it answered them with a turn that changed nothing. They are
+// heard, not told: the next run has the fix in it, and says whether it holds.
+const withoutFixed = async (repair: Repair, project: CiProject, streak: CiFailure, branch: string, runId: number, parked: readonly Parked[]): Promise<readonly Parked[]> => {
+    const sha = parked.find(({ job }) => job.sha !== undefined)?.job.sha;
+    const repeats = parked.flatMap((each) => {
+        const at = toldAllAt(streak, each);
+        return at === undefined ? [] : [{ each, at }];
+    });
+    if (sha === undefined || repeats.length === 0) {
+        return parked;
+    }
+    const where = { repo: project.repo, branch, runId };
+    const ask = { repo: project.repo, sha, conversations: fixersOf(streak), ...opt("pushed", streak.pushed?.sha) };
+    const fixes = await orElse(repair, repair.daemon.untested(ask), [], "ci repair: the fixes a run did not test could not be read", where);
+    const newest = Math.max(0, ...fixes.map(({ at }) => at));
+    const fixed = new Set(repeats.filter(({ at }) => at < newest).map(({ each }) => each));
+    if (fixed.size === 0) {
+        return parked;
+    }
+    const jobs = [...fixed].map(({ job }) => job);
+    await repair.store.failure(project.repo, branch, (current) => (current === undefined ? current : withHeard(current, jobs)));
+    repair.logger.info({ ...where, sha, jobs: jobs.map(({ name }) => name), fixes: fixes.map((fix) => fix.sha) }, "ci repair: a run older than the fix failed as before, so nobody is told");
+    return parked.filter((each) => !fixed.has(each));
+};
+
 // Hands a run's parked jobs over as one: to a fix agent started for them, or to the one already on the streak. Nobody is
 // told when a later pass ended the failure, it waits for the owner, or the repair job was taken off the ladder meanwhile.
 const handOverRun = (repair: Repair, project: CiProject, branch: string, runId: number, reason: HandOverReason): Promise<void> =>
@@ -532,9 +562,13 @@ const handOverRun = (repair: Repair, project: CiProject, branch: string, runId: 
         }
         batches.delete(key);
         try {
-            const parked = [...batch.jobs.values()];
+            const heard = [...batch.jobs.values()];
             const streak = (await repair.store.failures())[keyOf(project.repo, branch)];
-            if (parked.length === 0 || streak === undefined || waitsForOwner(streak) || !(await repair.repairOnLadder())) {
+            if (heard.length === 0 || streak === undefined || waitsForOwner(streak) || !(await repair.repairOnLadder())) {
+                return;
+            }
+            const parked = await withoutFixed(repair, project, streak, branch, runId, heard);
+            if (parked.length === 0) {
                 return;
             }
             const reached =
@@ -542,7 +576,7 @@ const handOverRun = (repair: Repair, project: CiProject, branch: string, runId: 
                     ? await startFixer(repair, project, streak, branch, runId, parked, reason)
                     : await sendOn(repair, project, streak, branch, runId, parked, reason);
             if (reached) {
-                await repair.store.failure(project.repo, branch, (current) => (current === undefined ? current : withHeard(current, parked.map(({ job }) => job))));
+                await repair.store.failure(project.repo, branch, (current) => (current === undefined ? current : withTold(current, parked, Date.now())));
             }
         } finally {
             release(batch);
@@ -553,7 +587,7 @@ const handOverRun = (repair: Repair, project: CiProject, branch: string, runId: 
 const HOLD_LABEL = "main's CI failures waiting to be handed to its fix agent";
 
 // Parks a failed job, with what is kept of its log, for its run's handover, and starts the clock when it is the first.
-const park = (repair: Repair, project: CiProject, job: FailedJob, excerpt: JobExcerpt): void => {
+const park = (repair: Repair, project: CiProject, job: FailedJob, excerpt: JobExcerpt, read: boolean): void => {
     const key = batchKeyOf(project.repo, job.runId);
     const batch: Batch = batches.get(key) ?? {
         jobs: new Map(),
@@ -568,7 +602,7 @@ const park = (repair: Repair, project: CiProject, job: FailedJob, excerpt: JobEx
     };
     // The clock must not keep a stopping backend alive; a restart hands the run over from the forge's own word instead.
     batch.timer.unref?.();
-    batch.jobs.set(job.jobId, { job, excerpt });
+    batch.jobs.set(job.jobId, { job, excerpt, read });
     batches.set(key, batch);
 };
 
@@ -624,7 +658,7 @@ export const jobFailed = async (repair: Repair, project: CiProject, heardJob: Fa
             }
             return "code";
         }
-        park(repair, project, job, excerpt);
+        park(repair, project, job, excerpt, named !== undefined);
         return "code";
     });
 };

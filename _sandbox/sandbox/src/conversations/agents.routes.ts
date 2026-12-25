@@ -254,6 +254,12 @@ export const createAgentsRoutes = (services: Services) => {
             await services.agents.setProceed(entry.id, input.proceed);
             return framed(context, services.agents.get(entry.id));
         }),
+        // Legal on any conversation, mid-turn too: it is read as each turn is placed (access/avoided-accounts.ts).
+        avoidAccount: i.avoidAccount.handler(async ({ input, context }) => {
+            const entry = entryFor(input.id, context);
+            await services.agents.setAvoidAccount(entry.id, input.account, input.avoid);
+            return framed(context, services.agents.get(entry.id));
+        }),
         // Legal on any conversation between turns; a refusal says why nothing can be kept, in words the press can show.
         keepWarm: i.keepWarm.handler(async ({ input, context }) => {
             const entry = entryFor(input.id, context);

@@ -4,7 +4,7 @@ import { agentFootprints, createAgentEnvelope, envelopeOf, type FootprintRow, ME
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const minute = (index: number): number => index * 60_000;
-const measured = (mibs: readonly number[]) => mibs.map((mib) => ({ mib, at: 0 }));
+const measured = (mibs: readonly number[]) => mibs.map((mib) => ({ mib, at: 0, own: true as const }));
 
 // One child's minute as the scan saw it: its runtime, a script it ran outside the queue, a build the queue let in.
 const childMinute = (owner: string, scriptMib: number): FootprintRow[] => [
@@ -13,13 +13,15 @@ const childMinute = (owner: string, scriptMib: number): FootprintRow[] => [
     { owner, role: "toolchain", queued: true, rssBytes: 4 * GIB, swapBytes: 0 },
 ];
 
-test("an agent's footprint is what its conversation holds but what the queue covers, for conversations whose runtime runs here", () => {
+test("an agent's footprint is what its conversation holds but what the queue covers and its browsers, for conversations whose runtime runs here", () => {
     const rows: FootprintRow[] = [
         { owner: "sub-pond", role: "agentRuntime", rssBytes: 250 * MIB, swapBytes: 10 * MIB },
         { owner: "sub-pond", role: "other", rssBytes: 3 * GIB, swapBytes: 0 },
         { owner: "sub-pond", role: "toolchain", queued: true, rssBytes: 4 * GIB, swapBytes: 0 },
         // A compiler the queue never judged is the agent's own to answer for.
         { owner: "sub-pond", role: "toolchain", rssBytes: GIB, swapBytes: 0 },
+        { owner: "sub-pond", role: "browser", rssBytes: 3 * GIB, swapBytes: 0 },
+        { owner: "sub-pond", role: "container", rssBytes: 6 * GIB, swapBytes: 0 },
         // On a runner: its commands' leftovers here are no agent turn of this sandbox's.
         { owner: "sub-omen", role: "other", rssBytes: GIB, swapBytes: 0 },
         { owner: "daemon", role: "agentRuntime", rssBytes: GIB, swapBytes: 0 },
@@ -38,7 +40,7 @@ test("the envelope is the class's price until enough agents were measured, then 
 });
 
 test("an agent is measured over the minutes its turn was live here, and is one of the measured once it has gone", async () => {
-    const written: (readonly { mib: number; at: number }[])[] = [];
+    const written: (readonly { mib: number; at: number; own?: true | undefined }[])[] = [];
     const envelope = createAgentEnvelope({ read: async () => [], write: async (agents) => void written.push(agents) });
     const live = new Set(["sub-frog"]);
     for (let index = 0; index < 10; index += 1) {
@@ -50,7 +52,7 @@ test("an agent is measured over the minutes its turn was live here, and is one o
     await envelope.observe(childMinute("sub-frog", 100), new Set(), minute(12));
     expect(written).toEqual([]);
     await envelope.observe([], new Set(), minute(15));
-    expect(written).toEqual([[{ mib: 2_200, at: minute(15) }]]);
+    expect(written).toEqual([[{ mib: 2_200, at: minute(15), own: true }]]);
 });
 
 test("a turn too short to have grown teaches nothing, and the measured agents kept on disk count after a restart", async () => {
@@ -63,4 +65,11 @@ test("a turn too short to have grown teaches nothing, and the measured agents ke
     await envelope.observe(childMinute("sub-tea", 100), new Set(["sub-tea"]), minute(1));
     await envelope.observe([], new Set(), minute(10));
     expect(writes).toEqual([]);
+});
+
+test("an agent measured with its browsers in its footprint, before they were left out, is forgotten", async () => {
+    const before = Array.from({ length: 20 }, () => ({ mib: 3_800, at: 0 }));
+    const envelope = createAgentEnvelope({ read: async () => before, write: async () => undefined });
+    await realYield();
+    expect(envelope.envelope()).toEqual({ bytes: 768 * MIB, learnedFrom: 0 });
 });

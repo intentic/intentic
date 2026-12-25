@@ -28,8 +28,11 @@ const learnFromTurns = (services: Pick<Services, "events" | "burnRates" | "conve
         taught.set(conversationId, pulse.turnId);
         const spend = turnSpend(conversationId, pulse.turnId);
         // Interrupted work still measures spend. Its time to interruption says nothing about time to completion.
-        const completedChild = failure === undefined && !stopped && isSpawnedChild(services.conversations, conversationId);
-        const learned = spend === undefined ? Promise.resolve() : services.burnRates.turnEnded({ ...spend, endedAt: pulse.endedAt, child: completedChild });
+        const child = isSpawnedChild(services.conversations, conversationId);
+        const learned =
+            spend === undefined
+                ? Promise.resolve()
+                : services.burnRates.turnEnded({ ...spend, endedAt: pulse.endedAt, child: child && failure === undefined && !stopped, opening: child && pulse.opening === true });
         // Whatever it was, what it spent no longer runs: a child the budget held on its provider may fit now.
         void learned.then(() => FAN_OUT.reconsider(pulse.provider));
     });

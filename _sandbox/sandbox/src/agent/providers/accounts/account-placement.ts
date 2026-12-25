@@ -157,6 +157,7 @@ export const offSpentAccount = async (deps: PlaceDeps, turn: Pick<ColdTurn, "pro
         provider,
         model,
         rows.filter((row) => row.id !== remembered),
+        "spent",
     );
     if (to === undefined) {
         return { kind: "keep" };

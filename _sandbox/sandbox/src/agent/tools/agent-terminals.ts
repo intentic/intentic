@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
@@ -27,13 +27,14 @@ import {
     fileOverrunCommand,
     jobCommandLine,
     jobOutputPath,
+    makeJobDir,
     openBackgroundJob,
     stopBackgroundJob,
 } from "./jobs/background-jobs.js";
 import { followRun } from "./jobs/input-wait-follow.js";
 import { endedHint, endsAtPersonPrompt, stillRunningHint, type TerminalHandoff, terminalHandoff } from "../../terminal/terminal-handoff.js";
 import { writeAgentFile } from "./pane/command-file.js";
-import { writeRunFile, writeRunFiles } from "./jobs/run-files.js";
+import { makeRunDir, writeRunFiles } from "./jobs/run-files.js";
 import { opt } from "../../opt.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { TurnHooks, TurnTools } from "../providers/agent-request.js";
@@ -133,16 +134,24 @@ const noteJob = (seed: BackgroundJobSeed, job: BackgroundJob, command: string): 
         backgroundJob: { id: job.id, label: job.label, command: jobCommandLine(command), startedAt: job.startedAt },
     });
 
-const startJob = (
+const startJob = async (
     seed: BackgroundJobSeed,
     call: { readonly command: string; readonly session: string; readonly description: unknown; readonly toolUseId: string },
-): BackgroundJob | undefined => {
-    const job = openBackgroundJob(seed, {
-        command: call.command,
-        session: call.session,
-        ...(typeof call.description === "string" ? { description: call.description } : {}),
-        toolUseId: call.toolUseId,
-    });
+): Promise<BackgroundJob | undefined> => {
+    const place = await makeJobDir(seed);
+    if (place === undefined) {
+        return undefined;
+    }
+    const job = openBackgroundJob(
+        seed,
+        {
+            command: call.command,
+            session: call.session,
+            ...(typeof call.description === "string" ? { description: call.description } : {}),
+            toolUseId: call.toolUseId,
+        },
+        place,
+    );
     if (job !== undefined) {
         noteJob(seed, job, call.command);
     }
@@ -453,7 +462,7 @@ const heavyPrefixes = async (line: HeavyLine, from: HeavySources): Promise<strin
     const signature = learnedSignatureOf(line.command, line.cwd);
     try {
         if (signature !== undefined) {
-            writeRunFile(line.dir, SIGNATURE_FILE, JSON.stringify(signature));
+            await writeRunFiles(line.dir, [{ name: SIGNATURE_FILE, content: JSON.stringify(signature) }]);
         }
     } catch {
         // allow(silent-catch): a line whose signature cannot be written is not measured; it still runs, and may still queue
@@ -543,17 +552,14 @@ export const bashTmuxHooks = ({
                         const job =
                             jobs === undefined || tool.run_in_background !== true
                                 ? undefined
-                                : startJob(jobSeedFor(jobs, isolation), { command, session, description: tool.description, toolUseId: input.tool_use_id });
+                                : await startJob(jobSeedFor(jobs, isolation), { command, session, description: tool.description, toolUseId: input.tool_use_id });
                         // THE COMMAND TRAVELS BY FILE. `pkill -f` and `pgrep -f` match every process's whole command
                         // line, so a pattern that sat in any wrapper's argv (the CLI's shell, tmux-run, the pane's
                         // shell) killed the agent's own call. Written to files, it is in no argv at all: the CLI runs
                         // `tmux-run -f <dir>/line <session>`, the pane runs `bash <dir>/agent`, and the window name and
                         // the words the output filter reads sit beside them.
-                        const dir = job?.dir ?? mkdtempSync(join(runRootFor(isolation), "intentic-run-"));
-                        if (job !== undefined) {
-                            mkdirSync(dir, { recursive: true, mode: 0o700 });
-                        }
-                        const agentFile = writeAgentFile(dir, executed, command);
+                        const dir = job?.dir ?? (await makeRunDir(runRootFor(isolation)));
+                        const agentFile = await writeAgentFile(dir, executed, command);
                         const heavyLine = await heavyPrefixes({ command, executed, cwd: input.cwd, dir, background: job !== undefined }, heavySources);
                         // gpu-run in front only where the owner gave every agent command the GPU (settings gpu.shells);
                         // PULSE_SERVER only while the sandbox's audio server offers the owner's computers' sound.
@@ -581,7 +587,7 @@ export const bashTmuxHooks = ({
                                   )
                                 : undefined;
                         // Through run-files.ts in one directory open: for a fenced turn this dir is in the turn's own temp dir.
-                        writeRunFiles(dir, runFiles);
+                        await writeRunFiles(dir, runFiles);
                         const jobFlag = job === undefined ? "" : `-b ${shellQuote(job.dir)} `;
                         return {
                             hookSpecificOutput: {

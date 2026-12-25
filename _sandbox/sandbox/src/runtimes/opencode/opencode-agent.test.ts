@@ -410,6 +410,7 @@ test("a build turn resumes the session on the xai provider, passes the model, an
     expect(calls.map(turnAsHanded)).toEqual([
         {
             gated: true,
+            limits: { conversationId: "chat-1" },
             relayed: true,
             shelled: true,
             asks: true,
@@ -464,6 +465,7 @@ test("a sealed request runs as one build message carrying its own system prompt,
             commands: false,
             mounts: openCodeMounts("chat-1", []),
             system: "Answer exactly.",
+            limits: { conversationId: "chat-1" },
             sealed: true,
             signal: request.signal,
         },

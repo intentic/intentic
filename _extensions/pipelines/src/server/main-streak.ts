@@ -114,6 +114,50 @@ export const withHeard = (current: CiFailure, jobs: readonly Pick<FailedJob, "ru
     heard: [...new Set([...current.heard, ...jobs.map(heardOf)])].slice(-HEARD_KEPT),
 });
 
+// A failed job with what its log said, as far as telling a repeat needs it: what main-words.ts parks.
+interface ToldJob {
+    readonly job: Pick<FailedJob, "runId" | "jobId" | "name" | "workflow">;
+    readonly excerpt: Pick<JobExcerpt, "errors" | "ends">;
+    readonly read: boolean;
+}
+
+// What a job's log named, whole: every error and how its tasks ended, each by digest, so a repeat is told from a failure
+// with one line more. None when the forge would not serve the log.
+const namedBy = ({ excerpt, read }: ToldJob): string[] => (read ? [...excerpt.errors, ...excerpt.ends].map(fnvDigest) : []);
+
+// Errors one job remembers its agent was told of, the newest told kept: five failures of the most a digest names.
+const TOLD_KEPT = 260;
+
+// The streak once its fix agent was told of these jobs: heard, and each with the errors it was told and when.
+export const withTold = (current: CiFailure, told: readonly ToldJob[], at: number): CiFailure => {
+    const named = new Map(told.map((each) => [findingOf(workflowOf(each.job.workflow), each.job.name).id, namedBy(each)]));
+    return {
+        ...withHeard(current, told.map(({ job }) => job)),
+        findings: current.findings.map((finding) => {
+            const errors = named.get(finding.id) ?? [];
+            if (errors.length === 0) {
+                return finding;
+            }
+            const fresh = Object.fromEntries(errors.map((error) => [error, at]));
+            const before = Object.entries(finding.told ?? {}).filter(([error]) => fresh[error] === undefined);
+            return { ...finding, told: Object.fromEntries([...before, ...Object.entries(fresh)].slice(-TOLD_KEPT)) };
+        }),
+    };
+};
+
+// When the fix agent had last been told everything this job failed with: undefined for a job whose log names nothing, or
+// one thing it was never told. A run of a commit older than a fix it made since fails on nothing new.
+export const toldAllAt = (streak: CiFailure, parked: ToldJob): number | undefined => {
+    const { told = {} } = streak.findings.find(({ id }) => id === findingOf(workflowOf(parked.job.workflow), parked.job.name).id) ?? {};
+    const times = namedBy(parked).map((error) => told[error]);
+    return times.length === 0 || times.includes(undefined) ? undefined : Math.max(...times.filter((at) => at !== undefined));
+};
+
+// The conversations that have been this streak's fix agent, in the order they took it.
+export const fixersOf = (streak: CiFailure): string[] => [
+    ...new Set(streak.decisions.flatMap((decision) => (decision.kind === "fix-up" && decision.conversationId !== undefined ? [decision.conversationId] : []))),
+];
+
 // A successful manual start puts the agent it started on the streak, a person's stop lifted with it, ends any retry
 // waiting (the press is the turn it would have started), and acknowledges only the evidence its prompt received.
 export const withFixPressed = (
@@ -179,7 +223,9 @@ export const withJob = (current: CiFailure | undefined, job: FailedJob, now: num
     // What it last failed with replaces what was kept, unless an older run's news of it arrives after a newer run's; a
     // second hearing of the same run whose log could not be read again keeps the errors the first read.
     const updated = (owed: CiFinding): CiFinding =>
-        (owed.runId ?? 0) > job.runId ? owed : { ...finding, ...opt("errors", errors ?? (owed.runId === job.runId ? owed.errors : undefined)) };
+        (owed.runId ?? 0) > job.runId
+            ? owed
+            : { ...finding, ...opt("errors", errors ?? (owed.runId === job.runId ? owed.errors : undefined)), ...opt("told", owed.told) };
     const span = streak.spans[workflow];
     // A workflow kept before workflows were timed apart was failing already, at most since the streak began.
     const since = span?.since ?? (newest === undefined ? now : streak.since);

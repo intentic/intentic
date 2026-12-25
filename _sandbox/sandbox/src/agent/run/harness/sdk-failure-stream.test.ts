@@ -190,3 +190,18 @@ test("suppressing a repeated exit still accounts for the last requests", async (
     // Said as it is counted, then owed at the end, under the stream's one id.
     expect(await collect(query([metered], repeated))).toEqual([{ kind: "session", sessionId: "session" }, { kind: "spend", ...counted }, failure, { kind: "usage", ...counted }]);
 });
+
+// All 72 stopped turns of ten days were filed at no tokens (2026-12-25): the CLI throws once it is aborted, and what its
+// requests had spent went with the throw.
+test("a stream that throws, as a stopped one does, says what its requests spent before the throw goes on", async () => {
+    // SAFETY: Partial assistant with every field the accounting fold reads.
+    const metered = {
+        type: "assistant",
+        session_id: "session",
+        message: { id: "message", content: [{ type: "text", text: "on it" }], usage: { input_tokens: 12, output_tokens: 3 } },
+    } as SDKMessage;
+    const stopped = new Error("Claude Code process aborted by user");
+    const frames: AgentEvent[] = [];
+    await expect(collect(query([metered], stopped), frames)).rejects.toThrow(stopped);
+    expect(frames.at(-1)).toEqual({ kind: "usage", inputTokens: 12, outputTokens: 3, cacheReadTokens: 0, cacheCreationTokens: 0, stream: expect.any(String) });
+});

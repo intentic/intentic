@@ -146,6 +146,40 @@ test("a command the daemon asks back comes back at once as still running, and it
     expect((await calls()).some((call) => call.startsWith("tmux kill-window -t %7"))).toBe(false);
 });
 
+// (2026-12-25) A saturated disk made ordinary calls outrun the soft timeout three times as often as a free one.
+test("time the sandbox stood still on its disk is left out of the soft timeout, up to twice itself, but not of a timeout the call named", async () => {
+    const { dir } = await stubs();
+    const { INTENTIC_TMUX_NS: _inherited, ...base } = process.env;
+    const pressure = join(dir, "io.pressure");
+    let total = 5_000_000;
+    const write = (): Promise<void> => writeFile(pressure, `some avg10=90.00 avg60=80.00 avg300=70.00 total=${String(total * 2)}\nfull avg10=90.00 avg60=80.00 avg300=70.00 total=${String(total)}\n`);
+    await write();
+    const cameBackAfter = async (args: readonly string[] = ["agent-stall", "true", "probe"]): Promise<number> => {
+        const started = Date.now();
+        const { stdout } = await execFileAsync("bash", [TMUX_RUN, ...args], {
+            env: { ...base, PATH: `${dir}:${process.env["PATH"] ?? ""}`, INTENTIC_RUN_FILTER: "0", INTENTIC_RUN_SOFT_TIMEOUT_S: "1", INTENTIC_IO_PRESSURE: pressure, PANE_ALIVE: "1" },
+        });
+        expect(stdout).toContain("command still running in tmux window");
+        return Date.now() - started;
+    };
+    // Written before the run, the count is only where it starts.
+    const free = await cameBackAfter();
+    // Every moment of it stalled: the 1 s timeout and twice as long again, no more.
+    const stalling = setInterval(() => {
+        total += 100_000;
+        void write();
+    }, 100);
+    const stalled = await cameBackAfter();
+    // The Bash hook's call: its line in a file, the timeout the call named in `soft` beside it.
+    await writeFile(join(dir, "line"), "true");
+    await writeFile(join(dir, "soft"), "1\n");
+    const named = await cameBackAfter(["-f", join(dir, "line"), "agent-stall"]);
+    clearInterval(stalling);
+    expect(free).toBeLessThan(2_500);
+    expect(stalled).toBeGreaterThanOrEqual(2_900);
+    expect(named).toBeLessThan(2_500);
+});
+
 // 2026-10-16..10-26: 244 reads of the pane log this line used to name, many answered "No such file or directory": the
 // pane log is first written when the pane prints, and the hourly prune keeps only the newest 200 under terminals/. The
 // line names the run's own capture, which tee opens before the command starts and which lives on with the run's dir.

@@ -50,8 +50,8 @@ const HOLDER_CHECK_MS = 1_000;
 export const WAIT_DEADLINE_MS = 10 * 60_000;
 
 /* AN AGENT TURN ANSWERS TO THE MACHINE UNDER THE SANDBOX ONLY DOWN TO ITS FLOOR (2026-11-19). Work nobody waits on waits
-   while starting it would take the host below its reserve line (memory-room.mjs `hostShortOf`): a tenth of its memory,
-   3.2 GiB on a 32 GB laptop. That line is for heavy work (a cargo build is priced at 7 GiB); an agent turn's own runtime
+   while starting it would take the host below its reserve line (memory-room.mjs `hostShortOf`): a tenth of its memory up
+   to 4 GiB, 3.2 GiB on a 32 GB laptop (hosts.ts hostWorkReserveBytes). That line is for heavy work (a cargo build is priced at 7 GiB); an agent turn's own runtime
    is a few hundred megabytes, and its heavy commands each queue for the host on their own (the room socket). Held to the
    reserve, the shinobi-society sandbox's subagents waited ten minutes and failed, again and again, while the laptop's
    other sandboxes left 1.5 to 3.7 GiB of its 31.4 GiB, which no waiting in here could change. So an agent turn nobody
@@ -59,6 +59,41 @@ export const WAIT_DEADLINE_MS = 10 * 60_000;
    floor, the 1.5 GiB under which Windows thrashed (hosts.ts hostMemoryLowBytes), after the turn's own cost and what was
    admitted just before it: two turns at most start into a host with 3.5 GiB available. Heavy work keeps the reserve. */
 const AGENT_HOST_FLOOR_BYTES = 1.5 * 1024 ** 3;
+
+/* THE DISK HOLDS WORK FOR A MINUTE AND A HALF, NOT FOR AS LONG AS IT IS BUSY (2026-12-25, the overnight audit). The formula
+   holds work nobody waits on while the sandbox's disk is saturated. With twenty agents at once it was, in 29% of a day's
+   minutes and up to 26 of them running, and none of that was memory: a median 16.8 GiB was free meanwhile. Half of what
+   the disk held was let go within 48 s for a command and 112 s for an agent turn; the longest waited 18 and 48 minutes,
+   and 21 of the 32 hours it held work came after the first minute and a half. A burst passes in that time; a disk busy for longer
+   is these agents' own work, which one more start slows and no wait ends. So past this, from the first look that the
+   disk alone held it, a request is judged on memory and the host as always, and on the disk no more. */
+export const DISK_HOLD_MS = 90_000;
+// How long a request the disk held may go unasked before its next ask is a new one.
+const DISK_HOLD_FORGOTTEN_MS = 5 * 60_000;
+
+// How long the disk has held each request, over every ask made for it: a heavy command asks a minute at a time, by its
+// process, and an agent turn again after each deadline, by its conversation.
+const diskPatience = (): { readonly over: (request: AdmitRequest, at: number) => boolean; readonly done: (request: AdmitRequest) => void } => {
+    const held = new Map<unknown, { readonly since: number; seen: number }>();
+    const keyOf = (request: AdmitRequest): unknown => request.pid ?? (request.owner === undefined ? request : `${request.workload} ${request.owner}`);
+    return {
+        over: (request, at) => {
+            for (const [key, entry] of held) {
+                if (at - entry.seen > DISK_HOLD_FORGOTTEN_MS) {
+                    held.delete(key);
+                }
+            }
+            const key = keyOf(request);
+            const entry = held.get(key) ?? { since: at, seen: at };
+            entry.seen = at;
+            held.set(key, entry);
+            return at - entry.since >= DISK_HOLD_MS;
+        },
+        done: (request) => {
+            held.delete(keyOf(request));
+        },
+    };
+};
 
 type Asked = Parameters<typeof judge>[1] & { readonly reservedBytes: number };
 
@@ -360,6 +395,7 @@ export const createResourceBudget = ({
 } = {}): ResourceBudget => {
     const reservations = new Map<string, Reservation>();
     const running = runningWork(alive);
+    const disk = diskPatience();
     let nextId = 0;
     const { recent, take: reading } = createReadings(read, now);
     // Who has been warned this spell; a spell ends at the first reading with room for a person's turn.
@@ -427,8 +463,14 @@ export const createResourceBudget = ({
         const judgedOn = leasedTurn(request) ? steadyHostOf(taken, recent) : taken.reading;
         // A turn due at a moment, past its grace: priced at its envelope, but the other turns' leases no longer hold it.
         const overdue = lease !== undefined && request.dueAt !== undefined && taken.at >= request.dueAt + ON_TIME_LEASE_GRACE_MS;
-        const judged = verdictOf(request, judgedOn, localHeld(taken, request.owner), overdue ? { ...lease, heldBytes: 0 } : lease);
+        const held = overdue ? { ...lease, heldBytes: 0 } : lease;
+        const reserved = localHeld(taken, request.owner);
+        let judged = verdictOf(request, judgedOn, reserved, held);
+        if (judged.disk === true && disk.over(request, taken.at)) {
+            judged = verdictOf(request, { ...judgedOn, ioStallPercent: 0, ioStallSustainedPercent: 0 }, reserved, held);
+        }
         if (judged.verdict === "run") {
+            disk.done(request);
             claim(request, taken, lease?.costBytes);
         }
         return judged;

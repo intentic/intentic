@@ -253,14 +253,22 @@ export const DevicePingSchema = z.object({
 const GIB = 1024 ** 3;
 
 /* WHEN A HOST COUNTS AS SHORT OF MEMORY: under 1.5 GiB available or under a tenth of its memory, whichever is more.
-   One line both sides keep: below it the Windows side's agent gives the WSL VM's file cache back to Windows
+   One line both sides read: below it the Windows side's agent gives the WSL VM's file cache back to Windows
    (environments/wsl-cache-drop.ts in @intentic/machine), and the sandbox holds back heavy work that would take the host
-   below it. Windows' memory manager trims working sets and pages hard well before it reaches zero: rog froze with 1.1 GB
+   below it, or below 4 GiB on a machine where a tenth is more (hostWorkReserveBytes). Windows' memory manager trims working sets and pages hard well before it reaches zero: rog froze with 1.1 GB
    left, so the floor sits above that. A tenth scales it with the machine, where one browser or a game can take a few
    gigabytes in a second and 1.5 GiB of a 64 GiB machine is no margin at all. */
 export const HOST_LOW_FLOOR_BYTES = 1.5 * GIB;
 const HOST_LOW_SHARE = 0.1;
 export const hostMemoryLowBytes = (totalBytes: number): number => Math.max(HOST_LOW_FLOOR_BYTES, HOST_LOW_SHARE * totalBytes);
+
+/* WHAT HEAVY WORK LEAVES THE HOST: the low line, never more than 4 GiB (2026-12-25, the overnight audit). On rog, 63.4 GiB,
+   a tenth is 6.3, and Windows had a median 6.8 available while heavy work waited: 6,400 of those waits, 99.5 hours in four
+   days, more than all its other reasons together. Replayed on those records, a 4 GiB line ends 51 of the 99.5 hours. It
+   leaves over three times the 1.1 GB at which rog froze, and the agent still gives the VM's cache back from the low line
+   above it, so on a big machine Windows gets memory back before any work has to wait. */
+const HOST_WORK_RESERVE_MAX_BYTES = 4 * GIB;
+export const hostWorkReserveBytes = (totalBytes: number): number => Math.min(HOST_WORK_RESERVE_MAX_BYTES, hostMemoryLowBytes(totalBytes));
 
 // Optional device capabilities gate calls to older agents: never send an operation unless its advertised feature permits it.
 // set-shape, rollback-to, background-prepare and sleep depend on ic support; keyring also requires a local installation.

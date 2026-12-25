@@ -12,6 +12,7 @@ import type { Upstream } from "./land-target.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import { assertLinked } from "../worktrees/checkout-link.js";
 import type { BranchLines } from "./branch/branch-land.js";
+import { clearOfTurn } from "./clear-of-turn.js";
 import { ignoredUnderFolders, isIgnoreFile, settleWorktreeUnhidden } from "./unhidden/unhidden.js";
 
 // Rebase only this worktree onto main (or the parent's checkpointed checkout) before turns/land, without a repo lock.
@@ -32,14 +33,14 @@ export interface RepoSync {
     readonly overlap: readonly string[];
     // The rebase did not apply and was rolled back; the branch is still on its old base.
     readonly blocked?: true;
-    // Not tried: a `clear` sync found the main line moved a path this branch changed, committed or not (`overlap`).
+    // Not tried: what the main line moved is not clear of this branch's own changes (`overlap`, clear-of-turn.ts).
     readonly held?: true;
 }
 
 // How far a sync may go. `always` rebases whatever moved, as every sync before a turn, after a card and before a land.
-// `clear` is the mid-turn catch-up's (agent/run/main-catch-up.ts): main-line repos only, and only where nothing the
-// main line moved is a file this branch changed, so the rebase cannot conflict and rewrites no line the agent wrote. It runs
-// between two tool calls, so what the agent had not committed is left uncommitted (`reopenRemainder`).
+// `clear` is the mid-turn catch-up's (agent/run/main-catch-up.ts): main-line repos only, and only where what the main
+// line moved merges clean with what this branch changed, open edits included, in files the turn is not working on now
+// (clear-of-turn.ts). It runs between two tool calls, so what the agent had not committed is left uncommitted (`reopenRemainder`).
 export type SyncGate = "always" | "clear";
 
 // Whether a sync moved the branch: neither refused by git nor held back by the gate.
@@ -269,7 +270,7 @@ const syncOne = async (
     const floor = base === undefined || merged === "" ? merged : await mainLineUnder(worktree, merged, base, tip, git);
     const since = floor === merged ? undefined : floor;
     const { behind, touched } = await readBehind(repo, worktree, tip, head, since, git);
-    if (gate === "clear" && behind.overlap.length > 0) {
+    if (gate === "clear" && !(await clearOfTurn(worktree, { anchor: since ?? merged, head, tip, overlap: behind.overlap }, git))) {
         return { ...behind, held: true };
     }
     const replay = async (): Promise<boolean> => {

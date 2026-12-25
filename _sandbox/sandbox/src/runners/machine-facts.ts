@@ -112,7 +112,7 @@ const cachedGpus = (): Promise<GpuFacts> => {
    four hours while the intentic and shinobi-society runners there (22 GiB caps each, in a 26 GiB VM) both read as
    roomy; the parents kept placing sessions and subagents on them until the machine froze (its agent's event loop stalled
    185 s), and Docker's engine died at 23:19 with five turns on it. So a machine's free memory is never more than what its
-   host has above the line under which it thrashes (hosts.ts hostMemoryLowBytes, the reserve heavy work already keeps),
+   host has above the reserve heavy work keeps on it (hosts.ts hostWorkReserveBytes),
    less what was admitted and does not show yet. The host part comes from that machine's agent (host-room.ts): for this
    sandbox the budget's own reading carries it, and for a runner the parent joins it from the heartbeat of the device the
    runner runs on (fleet-advice.ts readRunners). Absent, it constrains nothing. */

@@ -79,7 +79,7 @@ export type TurnPlan =
 // the allowance was used up (2026-11-12).
 const movedNotice = (move: AccountMove): AccountMoved => {
     if (move.reach === true || move.cold === true) {
-        return { why: move.reach === true ? "reach" : "cold", from: move.labels.from, to: move.labels.to };
+        return { why: move.avoided === true ? "avoided" : move.reach === true ? "reach" : "cold", from: move.labels.from, to: move.labels.to };
     }
     return { why: move.spent === true ? "spent" : "refused", from: move.labels.from, to: move.labels.to, said: move.reason };
 };

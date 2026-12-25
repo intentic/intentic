@@ -52,6 +52,8 @@ import { openRunLog, readRunLog, unrecordedRuns } from "../../../../sessions/run
 import { conversationUnit } from "../../../../store/conversation-units.js";
 import { parkedCards } from "../../../../conversations/actor/parked-cards.js";
 import { restartResume } from "../recovery/restart-resume-policy.js";
+import { logsRoot } from "../../../../logs/log-files.js";
+import { recordPromptCache } from "../../../../logs/prompt-cache-log.js";
 import { memoryBlocks } from "../../../../blocks/blocks-slice.testing.js";
 
 // SAFETY: a matcher standing in for a row's id, which the run or the record mints; compared only by toEqual.
@@ -502,6 +504,41 @@ test("a stranded turn resumes once the provider's wait elapses, under a note say
     expect(heldTurn(services, "c1")).toBeUndefined();
 });
 
+test.each([
+    ["ran", true, RESUME_NOTES.outage],
+    ["was not answered", false, RESUME_NOTES.refused],
+])("an outage's re-run of a turn once refused that then %s says which it was", async (_case, ran, note) => {
+    const services = await outageServices();
+    const { retryAt } = recordProviderFailure("out-refused", OUT_NOW);
+    const stranded = outage("c1", "out-refused");
+    const prompt = withResumeNote("finish the report", RESUME_NOTES.refused);
+    hold(services, { ...stranded, ran, input: { ...stranded.input, prompt, resume: "refused" } }, OUT_NOW);
+    const { turns, tick } = passing(services, "c1");
+    await tick(retryAt);
+    expect(turns.map((turn) => turn.prompt)).toEqual([withResumeNote("finish the report", note)]);
+});
+
+// A press onto another provider, or a wake's ladder (wake-fallback.ts), goes now; one that names the model it is waiting
+// for leaves the provider's own wait to bring it back.
+test.each([
+    ["ran", true, RESUME_NOTES.stopped],
+    ["was not answered", false, RESUME_NOTES.door],
+])("an outage's hold that %s goes on a provider somebody names instead, in a fresh session, and waits for its own", async (_case, ran, note) => {
+    const services = await outageServices();
+    recordProviderFailure("gemini", OUT_NOW);
+    hold(services, { ...outage("c1", "gemini"), ran, sessionId: "s-gemini" }, OUT_NOW);
+    const { turns, driven } = driving(services);
+    expect(await fireHeldResume(driven, "c1")).toBeUndefined();
+    expect(await fireHeldResume(driven, "c1", { agent: "gemini", harness: "native" })).toBeUndefined();
+    expect(turns).toEqual([]);
+
+    await fireHeldResume(driven, "c1", { agent: "codex", harness: "native", model: "gpt-6.1-sol" });
+    await settle(services, "c1");
+    expect(turns).toMatchObject([{ agent: "codex", model: "gpt-6.1-sol", prompt: withResumeNote("finish the report", note) }]);
+    expect(turns[0]?.sessionId).toBeUndefined();
+    recordProviderSuccess("gemini");
+});
+
 test("an outage costs ONE turn per window however many conversations are stranded on it, and gates no other provider's", async () => {
     const services = await outageServices();
     const { retryAt } = recordProviderFailure("out-herd", OUT_NOW);
@@ -704,6 +741,51 @@ test("an interrupted turn is re-run on its session, told what the restart cost, 
         run: "run-cut",
         sessionId: "s-partial",
     });
+});
+
+// The daemon counting the turn died with it, but the requests it had made are in the log: 34 cut turns of four days had
+// been filed at no tokens (2026-12-25).
+test("a cut turn's ledger row carries what its own requests were charged up to the restart", async () => {
+    const root = freshRoot();
+    const line = { conversationId: "c1", lane: "main", model: "claude-opus-5-6", class: "extends", blocks: 4, shared: 3, status: 200, read: 1_000, written: 50, input: 2 } as const;
+    const at = await bootOver([journalled("c1", { sessionId: "s-partial", run: { id: "run-cut" } })], { root, resumes: false });
+    const logs = logsRoot(at.services.config.historyRoot);
+    for (const each of [
+        { ...line, at: STARTED_AT - 1_000 },
+        { ...line, at: STARTED_AT + 1_000 },
+        { ...line, at: STARTED_AT + 1_500, conversationId: "c12" },
+        { ...line, at: STARTED_AT + 2_000, status: 529 },
+        { ...line, at: STARTED_AT + 3_000, lane: "side", model: "claude-haiku-4-5", read: 0, written: 0, input: 40 },
+        { ...line, at: BOOT_AT + 1 },
+    ]) {
+        await recordPromptCache(logs, each);
+    }
+    await at.boot(BOOT_AT, restartResume({ ownerAsked: false, storm: false, autoResumeOnRestart: false }));
+    await waitFor(() => expect(at.ledger).toHaveLength(1), SETTLES);
+    expect(at.ledger[0]).toMatchObject({
+        model: "claude-opus-5-6",
+        turns: 1,
+        inputTokens: 42,
+        cacheReadTokens: 1_000,
+        cacheCreationTokens: 50,
+        outputTokens: 0,
+        costUsd: 0,
+        costKnown: false,
+    });
+});
+
+// A turn refused once, then sent and cut an hour into its work, came back still told that nothing had been done.
+test.each<[string, Partial<JournalledTurn>, keyof typeof RESUME_NOTES]>([
+    ["ran", { sessionId: "s-partial" }, "restart"],
+    ["never reached a session", {}, "refused"],
+])("a cut re-run of a refused turn that %s is told so", async (_case, extra, note) => {
+    const { turn } = journalled("c1");
+    const at = await bootOver([journalled("c1", { turn: { ...turn, prompt: withResumeNote(turn.prompt, RESUME_NOTES.refused), resume: "refused" }, ...extra })]);
+    await at.boot(BOOT_AT, { resume: true, asked: false });
+    const [rerun] = await at.ran(1);
+    expect(rerun?.resume).toBe(note);
+    expect(rerun?.prompt).toStartWith(RESUME_NOTES[note]);
+    expect(withoutResumeNote(rerun?.prompt ?? "")).toBe("finish the report");
 });
 
 // The composer's Start fresh is spent once its turn has a session of its own: asked again by the re-run, it would leave

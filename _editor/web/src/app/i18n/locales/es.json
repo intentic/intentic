@@ -426,6 +426,8 @@
             "proceedingHint": "Ahora sigue sin preguntar, y aun así se detiene antes de algo destructivo o hacia fuera",
             "proceedLabel": "Si pregunta antes",
             "proceedFailed": "No se pudo cambiar si pregunta antes",
+            "accountsLabel": "Cuentas que puede usar",
+            "accountsFailed": "No se pudieron cambiar las cuentas que puede usar",
             "notifyLabel": "Avisarme",
             "notifyAll": "De todo",
             "notifyAllHint": "Cada turno terminado y cada tarjeta que espera por ti",
@@ -4067,6 +4069,7 @@
                 "refused": "Se ejecutó en {to}: el plan u organización de {from} no lo permite.",
                 "spent": "Se ejecutó en {to}: {from} parece agotada; elígela en el cuadro de texto para forzarla.",
                 "reach": "Se ejecutó en {to}: las personas de esta conversación no pueden usar {from}.",
+                "avoided": "Se ejecutó en {to}: esta conversación evita {from}.",
                 "cold": "Se pasó de {from} a {to}: más margen, y la caché había caducado."
             },
             "workspaceRepaired": "La copia del espacio de trabajo no arrancó, así que se reconstruyó.",

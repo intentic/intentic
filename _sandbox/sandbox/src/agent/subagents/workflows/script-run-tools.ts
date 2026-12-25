@@ -27,7 +27,7 @@ const MAX_WAIT_S = 1800;
 const FANOUT_WORDS =
     "Run a fan-out: a script that coordinates subagents, so many of them cost one call. It opens with `export const meta = " +
     '{ name: "…", description: "…", phases: [{ title: "…" }] }`; the rest is an async function body: `await agent(prompt, ' +
-    "{ label, provider, model, schema, paths })` starts a subagent and resolves to its report, or to its value matching " +
+    "{ label, provider, model, schema, paths, avoidAccounts })` starts a subagent and resolves to its report, or to its value matching " +
     "`schema`; `parallel([() => agent(…), …])` waits for all, a failed one as null; `pipeline(items, item => agent(…), " +
     "found => agent(…))` takes each item through every stage in turn; `phase(title)` and `log(…)` mark progress; `args` is " +
     "what you pass, and what the body returns is the result. It answers a run id at once, and the run's ending wakes this " +

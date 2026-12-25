@@ -15,6 +15,7 @@ import { draftFreshSession } from "../freshSession";
 import { useAgents } from "../useAgents";
 import { type AgentMenuActions, type AgentMenuFacts, copySessionName, type MenuRoute, pressAutoApprove } from "./agentMenu";
 import { pressStopFamily } from "./familyStop";
+import { menuAccounts } from "./menuAccounts";
 
 // What every surface drawing an agent's menu (agentMenu.ts) reads and does alike: the reader's reach, whose the
 // sandbox is, the guardrails' own answer to asking first, and the presses that only write through the fleet store. A
@@ -29,17 +30,18 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
     const { user } = useAuth();
     const { sharedAccess } = useSandboxSharedAccess();
     const guardrails = useGuardrails();
-    const { stopWatching, restore, archive, setAutoApprove, setProceed } = useAgents();
+    const { stopWatching, restore, archive, setAutoApprove, setAvoidAccount, setProceed } = useAgents();
 
     // An action stays out until the reader's access is known (useAccess), as every other offer of one does.
     const may = (route: MenuRoute): boolean => supportsRoute(route) && can(route);
     const facts = computed(
-        (): Pick<AgentMenuFacts, `canShip` | `may` | `me` | `shared` | `proceedsByDefault` | `computer`> => ({
+        (): Pick<AgentMenuFacts, `canShip` | `may` | `me` | `shared` | `proceedsByDefault` | `computer` | `accounts`> => ({
             canShip: canShip.value,
             may,
             me: user.value?.email,
             shared: sharedAccess.value,
             computer: computerAgents.value,
+            accounts: menuAccounts,
             proceedsByDefault: guardrails.decide(`agents.questions`)?.rule === `allow`,
         }),
     );
@@ -87,6 +89,14 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
                 quiet: true,
                 failed: t(`agents.agentSessionMenu.proceedFailed`),
                 task: () => setProceed(agent.id, answer),
+            }),
+        avoidAccount: (agent, account, avoid) =>
+            void startOperation(`${agentWork(agent.id)}/accounts`, {
+                what: t(`agents.agentSessionMenu.accountsLabel`),
+                // The check moving is the answer; only a refusal says anything.
+                quiet: true,
+                failed: t(`agents.agentSessionMenu.accountsFailed`),
+                task: () => setAvoidAccount(agent.id, account, avoid),
             }),
         setAutoApprove: (ids, on) => pressAutoApprove(setAutoApprove, ids, on),
         restore: (ids) => void restore(ids),

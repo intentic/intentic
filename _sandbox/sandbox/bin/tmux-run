@@ -425,6 +425,27 @@ case "${callwall:-}" in '' | *[!0-9]*) ;; *) wall=$((10#$callwall)) ;; esac
 # so every second held is wasted, and a prompt behind a `| tail` never showed the agent its own question. The daemon
 # writes `input-wait` beside the capture once a process of this pane has sat blocked reading the terminal with nothing
 # moving (src/agent/tools/jobs/input-wait.ts); its line names the process, and the hook turns the line into the advice.
+# TIME THE WHOLE SANDBOX STOOD STILL ON ITS DISK IS NOT THE COMMAND'S (2026-12-25, the overnight audit). Over three days of
+# parallel agents, 3.8% of 36,000 calls made while the disk was free outran the soft timeout, and 11.6% of those made
+# while it was saturated, a `cat` or a `git diff` among them: each one a job to file and a model step to collect it. The
+# kernel counts that time (io.pressure `full … total`, microseconds in which nothing here could run for waiting on the
+# disk), so the soft timeout leaves it out as it does a queue's, up to twice itself; never for a call that named its own
+# timeout, which is waited on as it asked, and never while the command queues, whose clock stands still already.
+pressure="${INTENTIC_IO_PRESSURE:-/sys/fs/cgroup/io.pressure}"
+stalled_us=0
+stall_seen=""
+stall_clock() {
+    [ -z "${callsoft:-}" ] && [ "$soft" -ge 1 ] && [ -r "$pressure" ] || return 0
+    local kind rest total=""
+    while read -r kind rest; do
+        [ "$kind" = full ] && total="${rest##*total=}"
+    done <"$pressure" 2>/dev/null
+    [[ "$total" =~ ^[0-9]+$ ]] || return 0
+    [ -n "$stall_seen" ] && [ -z "$queue_note" ] && [ "$total" -gt "$stall_seen" ] && stalled_us=$((stalled_us + total - stall_seen))
+    stall_seen=$total
+    [ "$stalled_us" -gt "$((soft * 2000000))" ] && stalled_us=$((soft * 2000000))
+    return 0
+}
 # Monotonic intervals from queue-run, merged so two concurrent waiters pause the clock once. Completed records
 # keep even a wait between reads visible. A killed waiter is closed on first observation of its death.
 declare -A queue_ended=()
@@ -476,7 +497,7 @@ queue_clock() {
 }
 # allow(product-polling): the runner's byte on the FIFO ends the wait the moment the status is published; the quarter-second read is the clock for the soft and wall limits and the look at the pane's life and the daemon's input-wait and release files, only while the command runs.
 while [ ! -f "$d/status" ]; do
-    [ -z "$jobdir" ] && queue_clock
+    [ -z "$jobdir" ] && queue_clock && stall_clock
     if [ -z "$jobdir" ] && [ -f "$d/input-wait" ]; then
         shown
         emit running
@@ -488,7 +509,7 @@ while [ ! -f "$d/status" ]; do
     # `release` beside the capture is the daemon asking for the call back now, the command running on: an OpenCode turn
     # that stops waiting on a background shell hands its pane command to the sandbox as a job instead of letting the
     # shell's removal TERM this wrapper, whose trap would take the pane down (src/runtimes/opencode/shell/opencode-shell.ts).
-    if { [ "$soft" -ge 1 ] && [ "$((elapsed_cs - queued_cs))" -ge "$((soft * 100))" ]; } ||
+    if { [ "$soft" -ge 1 ] && [ "$((elapsed_cs - queued_cs - stalled_us / 10000))" -ge "$((soft * 100))" ]; } ||
         { [ "$wall" -ge 1 ] && [ "$elapsed_cs" -ge "$((wall * 100))" ]; } ||
         { [ -z "$jobdir" ] && [ -f "$d/release" ]; }; then
         shown

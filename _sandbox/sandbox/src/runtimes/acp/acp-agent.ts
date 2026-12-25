@@ -348,7 +348,7 @@ export const createAcpAgent = (connections: AcpConnections, timeouts: AcpTimeout
                 // Ends with the turn, settling any form or approval card an agent that moved on left open.
                 const ended = new AbortController();
                 const phase = {
-                    timeouts: withTurnCap(timeouts, request.spec.turnCapMs),
+                    timeouts: withTurnCap(timeouts, request.spec),
                     gate,
                     taint,
                     sink,

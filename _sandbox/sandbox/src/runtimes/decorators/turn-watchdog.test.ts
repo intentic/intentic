@@ -1,6 +1,7 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { CAP_WHILE_ACTIVE } from "../../agent/run/frames/cap-words.js";
 import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
+import { noteTurnWait, turnWaitsSince } from "../../seams/turn-time/turn-waits.js";
 import { DEFAULT_TURN_TIMEOUTS, EXPIRED, expiredFrame, idleWait, SETTLED, type TurnTimeouts, turnLimitsOf, turnTimeoutsFor, turnWatchdog, watchedPull, whenDue } from "./turn-watchdog.js";
 
 // The clock's arithmetic at its edges, and the waits it drives, all under held time.
@@ -42,6 +43,28 @@ test("the hard cap wins over activity and ignores the silence window", () => {
     expect(clock.remaining()).toBe(30);
     clock.extendPast(START + 5_000);
     expect(clock.capRemaining()).toBe(30);
+});
+
+// (2026-12-25) galaxy-32ud ended at its 30-minute cap three times running, 13 to 14 of them spent waiting for memory.
+test("what the memory gate held the turn's commands is no part of its cap, counted once however it overlaps", () => {
+    const clock = turnWatchdog(turnTimeoutsFor({ inactivityMs: 100, maxTurnMs: 1_000 }, { conversationId: "galaxy" }));
+    const other = turnWatchdog(turnTimeoutsFor({ inactivityMs: 100, maxTurnMs: 1_000 }, { conversationId: "comb" }));
+    // Two commands waiting beside each other over 100..400 and 200..500, then one of which only 100 ms fall outside a hold.
+    noteTurnWait("galaxy", "memory", 300, START + 400);
+    noteTurnWait("galaxy", "memory", 300, START + 500);
+    // Not the gate's: a hook's time is the turn's own.
+    noteTurnWait("galaxy", "callHooks", 300, START + 500);
+    at(600);
+    const release = clock.hold();
+    at(800);
+    release();
+    noteTurnWait("galaxy", "memory", 300, START + 800);
+    expect([clock.capRemaining(), other.capRemaining()]).toEqual([900, 200]);
+    // One from before the turn is no part of it.
+    noteTurnWait("comb", "memory", 500, START + 100);
+    expect(other.capRemaining()).toBe(300);
+    turnWaitsSince("galaxy", HELD);
+    turnWaitsSince("comb", HELD);
 });
 
 test("a held clock runs neither deadline until its last hold is released, once each; the silence restarts and the cap moves out by the time held", () => {

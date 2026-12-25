@@ -18,6 +18,8 @@ import {
     CiRunResponseSchema,
     CiRunsResponseSchema,
     CiRunWorkflowResponseSchema,
+    CiUntestedParamSchema,
+    CiUntestedResponseSchema,
 } from "../schemas/ci.js";
 import { OkSchema } from "../schemas/shared.js";
 
@@ -120,6 +122,16 @@ export const ciContract = {
         .route({ method: "POST", path: "/ci/jobs/annotations", summary: "One job's annotations", description: "What the job's check run annotations say, where the forge has them." })
         .input(CiJobParamSchema)
         .output(CiJobAnnotationsResponseSchema),
+    // (2026-12-25) Read from the clone, never the forge (ci/untested-fixes.ts).
+    untested: procedure
+        .route({
+            method: "POST",
+            path: "/ci/runs/untested",
+            summary: "The commits a run did not test",
+            description: "Which of these conversations' commits on the main line the run's commit does not contain, read from the workspace's clone.",
+        })
+        .input(CiUntestedParamSchema)
+        .output(CiUntestedResponseSchema),
     mainLines: procedure
         .route({
             method: "GET",

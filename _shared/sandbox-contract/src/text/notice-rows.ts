@@ -55,6 +55,7 @@ const MOVED_LINES = {
     // Says how to overrule it: the records can be wrong (a limit reset, a plan upgraded), and a pick of the account wins.
     spent: ({ from, to }) => `Ran on ${to}: ${from} looks used up; pick it in the composer to override.`,
     reach: ({ from, to }) => `Ran on ${to}: this conversation's people may not use ${from}.`,
+    avoided: ({ from, to }) => `Ran on ${to}: this conversation avoids ${from}.`,
     cold: ({ from, to }) => `Moved from ${from} to ${to}: more room, and the cache had expired.`,
 } as const satisfies Readonly<Record<AccountMoved["why"], (move: AccountMoved) => string>>;
 

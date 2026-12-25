@@ -7,7 +7,7 @@ import { opt } from "../../../opt.js";
 import { poolName, poolRunOut, type RunOut, type RunOuts } from "../../../usage/run-outs.js";
 import type { JudgedAccount } from "../../../usage/serviceability/serviceability.js";
 import { runningOn, type TurnPulse, turnPulseOf } from "../turn/turn-pulse.js";
-import { type BudgetAccount, type BudgetWindow, capacity, type ChildCost, choose, leastShort, type Projection } from "./budget.js";
+import { type BudgetAccount, type BudgetWindow, capacity, type ChildCost, choose, leastShort, project, type Projection } from "./budget.js";
 import { POOL_ACCOUNT } from "./burn-rates.js";
 import { turnRate } from "./token-meter.js";
 import { SUBAGENT_RESERVE_PERCENT } from "../../subagents/starting/limits.js";
@@ -71,6 +71,9 @@ const CLOCK_SLACK_MS = 1_000;
 // How long a probe holds its account's other children back with no reading having taught a figure: past this, what it
 // spent moved the window too little to read (whole-percent readings, MIN_POINTS), and one more child may go to probe.
 export const PROBE_PATIENCE_MS = 20 * 60_000;
+// How long an account must last, with everything on it and the turn moved there, for a turn whose own account reopens to
+// move onto it (cutShort): under this the move buys little more than the cache it writes again.
+const MOVE_LASTS_HOURS = 0.25;
 // How soon a child held behind a probe asks again by itself; a reading landing asks sooner (burn-wiring.ts).
 const PROBE_RECHECK_MS = 5 * 60_000;
 
@@ -155,12 +158,15 @@ const serialized = <T>(provider: string, run: () => Promise<T>): Promise<T> => {
     return next;
 };
 
-/** What a child of this model is expected to spend an hour, and for how long. */
-export const childCostOf = (deps: Partial<Pick<PlannerDeps, "burnRates">>, provider: string, model: string | undefined): ChildCost => {
+/**
+ * What a child of this model is expected to spend an hour, and for how long: on the turn it opens with, the one a new
+ * child is placed for, unless `opening` is false (burn-rates.ts learns the two apart).
+ */
+export const childCostOf = (deps: Partial<Pick<PlannerDeps, "burnRates">>, provider: string, model: string | undefined, opening = true): ChildCost => {
     const pace = model === undefined ? undefined : deps.burnRates?.modelPace(provider, model);
-    const hours = pace?.childHours ?? PRIOR_CHILD_HOURS;
+    const hours = (opening ? pace?.opening?.hours : pace?.childHours) ?? PRIOR_CHILD_HOURS;
     return {
-        tokensPerHour: pace?.tokensPerHour ?? PRIOR_TOKENS_PER_AGENT_HOUR * modelShare(model),
+        tokensPerHour: (opening ? pace?.opening?.tokensPerHour : undefined) ?? pace?.tokensPerHour ?? PRIOR_TOKENS_PER_AGENT_HOUR * modelShare(model),
         hours: Math.min(CHILD_HOURS_BOUNDS.most, Math.max(CHILD_HOURS_BOUNDS.least, hours)),
     };
 };
@@ -197,7 +203,7 @@ const loadByAccount = (deps: Pick<PlannerDeps, "burnRates">, provider: string, n
     const { running, placed } = turnsOn(provider, now);
     for (const pulse of running) {
         const measured = turnRate(pulse.conversationId, now);
-        const estimate = childCostOf(deps, provider, pulse.model);
+        const estimate = childCostOf(deps, provider, pulse.model, pulse.opening === true);
         const elapsed = Math.max(0, now - pulse.startedAt) / 3_600_000;
         add(pulse.account, {
             tokensPerHour: measured !== undefined && measured.observedMs >= MEASURED_AFTER_MS ? measured.tokensPerHour : estimate.tokensPerHour,
@@ -462,6 +468,31 @@ export const pickAccount = async (deps: PlannerDeps, input: PlanInput): Promise<
         return undefined;
     }
     return (choose(plan.accounts, plan.child, plan.reserve) ?? leastShort(plan.accounts, plan.child, plan.reserve))?.account.id;
+};
+
+/* ROOM IS NOT TIME. The same few points left are minutes on one account and hours on another, by which window they are of
+   and what runs there. On 2026-12-25 a turn moved onto the last 3% of a five-hour window three others were spending was
+   refused again three minutes later, its whole context written to a second cache for nothing; three moved the same night
+   onto another account's last 2%, all of it weekly, ran for up to three hours each, and that account lasted eight. A
+   floor in points would have kept those three waiting, so what is asked is how long the points last. */
+
+/**
+ * The accounts among `accounts` that would run out within MOVE_LASTS_HOURS of one more turn of the model going on them,
+ * before any window that short of room resets: no place for a turn whose own account reopens by itself. Empty where the
+ * planner places no turn of the provider.
+ */
+export const cutShort = async (deps: PlannerDeps, input: PlanInput, now: number = Date.now()): Promise<ReadonlySet<string>> => {
+    const plan = await planAccounts(deps, input, now);
+    if (!plan.placed) {
+        return new Set();
+    }
+    // Without the reserve: it is what children leave for the owner's own conversations, and these are those too.
+    const short = plan.accounts.filter((account) =>
+        project(account, plan.child, 0).windows.some(
+            ({ window, lastsHours }) => lastsHours !== undefined && lastsHours < Math.min(MOVE_LASTS_HOURS, window.resetsInHours ?? Number.POSITIVE_INFINITY),
+        ),
+    );
+    return new Set(short.map((account) => account.id));
 };
 
 /** Every claim forgotten: a suite's clean slate. */

@@ -6,7 +6,9 @@ import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { failingStreak } from "../../agent/models/role-model-health.js";
 import { spentRung } from "../../agent/models/role-model-quota.js";
+import type { HeldReason } from "../../agent/run/turn/holds/held-turn.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
+import { providerWaiting } from "../../usage/serviceability/provider-health.js";
 
 /* A WAKE NOBODY WATCHES ANSWERS ITS OWN SPENT ALLOWANCE. An automation's model ladder was walked once, when it fired
    (scheduler.ts wakeModel): a rung refused after that left an ordinary held turn under the sandbox-wide answer, which
@@ -22,7 +24,13 @@ import type { TurnInput } from "../../seams/turn-starter.js";
    account whose weekly quota was spent and went down its ladder to Claude Haiku, on an account with 8% of its week left,
    while ten Devin accounts beside it had served nothing. So a wake on an account nobody named opens answering a spent
    allowance with `move` (limit-booking.ts): the held turn goes at once onto an account of the provider with room, and
-   where none has any, the refusal stays the ladder's to answer, as before. */
+   where none has any, the refusal stays the ladder's to answer, as before.
+
+   AND AN OUTAGE IS THE LADDER'S TOO, AT ONCE. It reaches here only once the runtime's own retries were spent, and what
+   answered it was the wait for the provider to come back: on 2026-12-25 one X reply wake, sent for the first fifteen
+   minutes of a post, went back to the same Gemini model for an hour and was refused twelve times ("No capacity available
+   for model gemini-helium-xhigh"). A rung on a provider that is itself being waited out goes last;
+   with none open, the provider's own wait still brings the turn back. */
 
 // A booked resend this close is waited for rather than moved off: the rung the automation put first is still its pick.
 export const WAIT_FOR_RESEND_MS = 15 * 60_000;
@@ -31,14 +39,16 @@ export const WAIT_FOR_RESEND_MS = 15 * 60_000;
 // conversation applies it a beat later, telling its observers the moment it does (it was looked for every 200 ms).
 const HOLD_SETTLE_MS = 2_000;
 
-/** True once the conversation holds its turn on a limit: at once if it already does, false after HOLD_SETTLE_MS. */
-const untilLimitHeld = async (conversations: Pick<Services["conversations"], "observe" | "state">, conversationId: string): Promise<boolean> => {
-    if (conversations.state(conversationId)?.resume.held?.reason === "limit") {
+type LadderHold = Extract<HeldReason, "limit" | "outage">;
+
+/** True once the conversation holds its turn on that wall: at once if it already does, false after HOLD_SETTLE_MS. */
+const untilHeld = async (conversations: Pick<Services["conversations"], "observe" | "state">, conversationId: string, reason: LadderHold): Promise<boolean> => {
+    if (conversations.state(conversationId)?.resume.held?.reason === reason) {
         return true;
     }
     const { promise, resolve } = Promise.withResolvers<boolean>();
     const unobserve = conversations.observe((id, _event, _before, after) => {
-        if (id === conversationId && after.resume.held?.reason === "limit") {
+        if (id === conversationId && after.resume.held?.reason === reason) {
             resolve(true);
         }
     });
@@ -79,13 +89,16 @@ export const wakePostures = (sandboxLimit: LimitPolicy, accountNamed: boolean): 
 };
 
 /**
- * Whether a refusal is one the ladder answers: a spent allowance with no move onto another account booked, and no resend
- * booked, or one booked far off.
+ * The hold of a refusal the ladder answers, undefined for any other: an outage, or a spent allowance with no move onto
+ * another account booked, and no resend booked, or one booked far off.
  */
-export const movesOnward = (refusal: WakeRefusal | undefined, now: number): boolean =>
-    refusal?.code === "rate_limit" &&
-    refusal.moving === undefined &&
-    (refusal.autoResume !== "scheduled" || (refusal.nextAt !== undefined && refusal.nextAt * 1000 - now > WAIT_FOR_RESEND_MS));
+export const movesOnward = (refusal: WakeRefusal | undefined, now: number): LadderHold | undefined => {
+    if (refusal?.code === "provider-outage") {
+        return "outage";
+    }
+    const waits = refusal?.autoResume === "scheduled" && (refusal.nextAt === undefined || refusal.nextAt * 1000 - now <= WAIT_FOR_RESEND_MS);
+    return refusal?.code === "rate_limit" && refusal.moving === undefined && !waits ? "limit" : undefined;
+};
 
 const samePin = (a: ModelPin, b: ModelPin): boolean =>
     a.provider === b.provider && a.model === b.model && (a.harness ?? "native") === (b.harness ?? "native") && pinnedAccount(a) === pinnedAccount(b);
@@ -97,10 +110,11 @@ export const laterRungs = (ladder: readonly ModelPin[], ran: ModelPin): readonly
 };
 
 // The first of them this sandbox can start now: its provider connected, its pool not recorded spent, and not dying turn
-// after turn. Unlike a fire's walk, none at all is an answer: every rung behind is spent, so the hold stays as it is.
+// after turn; one whose provider is being waited out only where no other is. Unlike a fire's walk, none at all is an
+// answer: every rung behind is spent, so the hold stays as it is.
 const openRung = async (services: Services, rungs: readonly ModelPin[]): Promise<ModelPin | undefined> => {
     const ready: Readonly<Record<string, boolean>> = await services.providerReadiness();
-    for (const rung of rungs) {
+    for (const rung of rungs.toSorted((a, b) => Number(providerWaiting(a.provider)) - Number(providerWaiting(b.provider)))) {
         // An endpoint provider is not in the native table; its rung is tried, and its own refusal says the rest.
         if (ready[rung.provider] === false) {
             continue;
@@ -129,14 +143,15 @@ export const moveWakeOnward = async (
     refusal: WakeRefusal | undefined,
     now: number = Date.now(),
 ): Promise<WakeMove | undefined> => {
-    if (!movesOnward(refusal, now)) {
+    const hold = movesOnward(refusal, now);
+    if (hold === undefined) {
         return undefined;
     }
     const rung = await openRung(services, laterRungs(wake.ladder, wake.ran));
     if (rung === undefined) {
         return undefined;
     }
-    if (!(await untilLimitHeld(services.conversations, wake.conversationId))) {
+    if (!(await untilHeld(services.conversations, wake.conversationId, hold))) {
         services.logger.warn({ conversationId: wake.conversationId }, "automation wake: refused, but no hold was filed to move onward");
         return undefined;
     }
@@ -188,7 +203,8 @@ export const wakeEnding = async (
         return { run: { outcome: "carried", detail: `${failure} Goes again now on another ${wake.ran.provider} account, still on ${wake.ran.model}.` }, failed: false };
     }
     if (refusal?.autoResume === "scheduled") {
-        const when = refusal.nextAt === undefined ? "once the allowance reopens" : `at ${clock(refusal.nextAt)} UTC`;
+        const reopens = refusal.code === "provider-outage" ? "once the provider is back" : "once the allowance reopens";
+        const when = refusal.nextAt === undefined ? reopens : `at ${clock(refusal.nextAt)} UTC`;
         return { run: { outcome: "carried", detail: `${failure} Goes again ${when}.` }, failed: false };
     }
     return { run: { outcome: "error", detail: failure }, failed: true };

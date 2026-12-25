@@ -214,8 +214,21 @@ describe("a move off an account that cannot serve", () => {
             expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent", harness: "native" })).toBe("quiet");
             expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent", harness: "native", allows: (id) => id !== "quiet" })).toBe("crowded");
             const others = (await judgedAccounts(services, "claude", { id: OPUS })).filter((row) => row.id !== "spent");
-            expect((await moveTarget(services, "claude", OPUS, others))?.id).toBe("quiet");
+            expect((await moveTarget(services, "claude", OPUS, others, "spent"))?.id).toBe("quiet");
         });
+    });
+
+    // 2026-12-25: a turn moved onto the last 3% of a five-hour window was refused again three minutes later, and three moved
+    // onto another account's last 2%, all of it weekly, ran for hours.
+    it("lands on a few points of a weekly window but not of a five-hour one, unless the account it leaves is no use at all", async () => {
+        const fleet = (left: AccountUsage) => deps({ claude: [account("spent"), account("low")], usage: { spent: fiveHour(100), low: left }, planner: true });
+        expect(await moveDestinationFor(fleet(weekly(98, 72)), "claude", OPUS, { from: "spent", harness: "native" })).toBe("low");
+        expect(await moveDestinationFor(fleet(fiveHour(99)), "claude", OPUS, { from: "spent", harness: "native" })).toBeUndefined();
+        const others = (await judgedAccounts(fleet(fiveHour(99)), "claude", { id: OPUS })).filter((row) => row.id !== "spent");
+        expect((await moveTarget(fleet(fiveHour(99)), "claude", OPUS, others, "unservable"))?.id).toBe("low");
+        // What a rival with time in it has is where it goes.
+        const both = deps({ claude: [account("spent"), account("low"), account("half")], usage: { spent: fiveHour(100), low: fiveHour(99), half: fiveHour(50) }, planner: true });
+        expect(await moveDestinationFor(both, "claude", OPUS, { from: "spent", harness: "native" })).toBe("half");
     });
 
     // 2026-10-29: a Grok Build or Kimi CLI turn refused for a spent sign-in was never moved, because Grok and Kimi Code are

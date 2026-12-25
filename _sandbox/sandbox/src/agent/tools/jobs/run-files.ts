@@ -1,4 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readSync, renameSync, writeSync } from "node:fs";
+import { mkdtemp, open } from "node:fs/promises";
+import { join } from "node:path";
 
 // The daemon's own reads and writes in a run's capture dir. For a fenced turn that dir is in the turn's own temp dir
 // (conversations/worktrees/turn-sandbox.ts), and the sandbox's user owns whatever root owns there: any name in it may be
@@ -34,16 +36,29 @@ const writeWith = (dir: string, name: string, content: string, flags: number): v
 /** Writes `name` in `dir`, replacing what it held; never through a link. */
 export const writeRunFile = (dir: string, name: string, content: string): void => writeWith(dir, name, content, constants.O_TRUNC);
 
+/* A COMMAND'S FILES ARE MADE OFF THE EVENT LOOP. Every shell command an agent runs makes a directory and four to six files
+   here, and a new file waits for the disk's journal: while a build kept the disk full, the daemon's one thread sat in
+   that `mkdir` for up to 1.4 s at a time, over half of all it spent blocked in ten minutes of 2026-12-25, with every
+   other agent's stream and every open window waiting behind it. */
+
+/** A fresh private dir for one run under `root`. */
+export const makeRunDir = (root: string): Promise<string> => mkdtemp(join(root, "intentic-run-"));
+
 /** Writes several files in `dir` under one O_DIRECTORY|O_NOFOLLOW open, replacing what each held; never through a link. */
-export const writeRunFiles = (dir: string, files: readonly { readonly name: string; readonly content: string }[]): void => {
-    if (files.length === 0) {
-        return;
-    }
-    withDir(dir, (at) => {
-        for (const file of files) {
-            writeInDir(at, file.name, file.content, constants.O_TRUNC);
+export const writeRunFiles = async (dir: string, files: readonly { readonly name: string; readonly content: string }[]): Promise<void> => {
+    const opened = await open(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+        for (const { name, content } of files) {
+            const file = await open(`/proc/self/fd/${String(opened.fd)}/${name}`, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_TRUNC, 0o600);
+            try {
+                await file.writeFile(content);
+            } finally {
+                await file.close();
+            }
         }
-    });
+    } finally {
+        await opened.close();
+    }
 };
 
 /** Appends to `name` in `dir`, creating it; never through a link. */

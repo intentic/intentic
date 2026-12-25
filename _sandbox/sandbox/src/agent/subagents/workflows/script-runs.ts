@@ -7,7 +7,7 @@ import { DisposableStore } from "@intentic/base/lifecycle";
 import { errorMessage } from "@intentic/base/errors";
 import type { Services } from "../../../composition.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
-import { expectTurn } from "../../../conversations/actor/conversation-holdings.js";
+import { expectTurn, type Holding } from "../../../conversations/actor/conversation-holdings.js";
 import { WORDS_SAID, wordsSaid } from "../waiting/work-wait.js";
 import { wakeParent } from "../../../conversations/land/child-lands.js";
 import { opt } from "../../../opt.js";
@@ -318,6 +318,16 @@ const scriptRunStatus = async (services: Services, parent: string, run: string):
 
 type WaitOutcome = NonNullable<ScriptRunStatus["waitOutcome"]>;
 
+// A parent parked under `waitSeconds`, as `subagents.wait` parks one (subagent-waits.ts waitingParentIds): it runs nothing
+// until its run ends.
+const RUN_WAITERS: Holding<true> = { name: "fan-out waits" };
+
+/** Every parent conversation currently parked in a fan-out's `waitSeconds`. */
+export const parentsAwaitingRuns = (actors: Pick<ConversationActors, "holdings">): ReadonlySet<string> => {
+    const waiters = actors.holdings(RUN_WAITERS);
+    return new Set(waiters.entries().flatMap(([id]) => waiters.holder(id) ?? []));
+};
+
 // The park under `waitSeconds`: the run ending, the timeout, the turn's stop, or words said into the turn (as the wait
 // tool does, so an owner's message or a watch's wake is not left unread for up to half an hour) (2026-10-20). Every
 // listener goes with the park, the turn's abort listener included.
@@ -341,6 +351,10 @@ const parkOnRun = (ended: Promise<unknown>, ms: number, signal: AbortSignal, hea
         held.push(whenAborted(signal, () => finish("aborted")));
         void ended.then(() => finish("ended"));
         if (heard !== undefined) {
+            const waiters = heard.actors.holdings(RUN_WAITERS);
+            const waiter = randomUUID();
+            waiters.hold(heard.parent, waiter, true);
+            held.push(() => waiters.drop(waiter));
             // Its own signal ends with the park, so the steer listener does not outlive it to the turn's end.
             void wordsSaid(heard.actors, heard.parent, done.signal).then((said) => {
                 if (said.outcome === "message") {

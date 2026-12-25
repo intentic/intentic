@@ -74,8 +74,9 @@ export interface BeginTurn {
     readonly title?: string;
     // `model` when the title is a name an agent chose rather than a head cut from a prompt (seams/turn-starter.ts).
     readonly titleSource?: "model";
-    // A child's answer to a spent allowance and whether finished work lands by itself, latched at opening.
-    readonly postures?: { readonly limit?: LimitPolicy; readonly autoLand?: boolean };
+    // A child's answer to a spent allowance, whether finished work lands by itself and the AI accounts it keeps off,
+    // latched at opening.
+    readonly postures?: { readonly limit?: LimitPolicy; readonly autoLand?: boolean; readonly avoidAccounts?: string[] };
     readonly origin?: AgentOrigin;
     readonly extension?: PersistedAgent["identity"]["extension"]; // The extension whose backend opened it, as the door verified its token.
     readonly startIn?: string;

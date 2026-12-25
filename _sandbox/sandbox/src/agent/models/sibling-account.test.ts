@@ -51,7 +51,7 @@ test("never moves a held turn onto an idle account whose organisation refused it
     });
     expect(
         await bookLimitMove(onlySeatless, { conversationId: "c", provider: "claude", harness: "native", model: undefined, refused: "spent", ran: true, contextTokens: 1 }),
-    ).toBeUndefined();
+    ).toEqual({ carry: true });
 });
 
 test("books a move only under the policy, and carries only under the line", async () => {

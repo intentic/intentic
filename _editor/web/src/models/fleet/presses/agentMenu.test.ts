@@ -22,6 +22,7 @@ const actions = () => ({
     stopAll: jest.fn(),
     stopWatching: jest.fn(),
     setProceed: jest.fn(),
+    avoidAccount: jest.fn(),
     setAutoApprove: jest.fn(),
     restore: jest.fn(),
     archive: jest.fn(),
@@ -109,6 +110,19 @@ it(`offers claiming only where it changes whose the session is`, () => {
     expect(offered({}, true)).toEqual([claim]);
     expect(offered({ owner: { email: `ola@acme.dev`, since: 1 } }, true)).toEqual([takeOver]);
     expect(offered({ owner: { email: ME, since: 1 } }, true)).toEqual([]);
+});
+
+it(`checks each account the agent may use, and turns one off or on, only where there is a choice`, () => {
+    const act = actions();
+    const accounts = [{ key: `claude:main`, label: `main` }, { key: `claude:spare`, label: `spare` }];
+    const label = t(`agents.agentSessionMenu.accountsLabel`);
+    const listed = (over: Partial<FleetAgent>, given = accounts) => find(agentMenuItems(card(over), facts({ accounts: () => given }), act), label)?.items;
+    const rowsOf = listed({ avoidAccounts: [`claude:spare`] }) ?? [];
+    expect(rowsOf.map((row) => [row.label, row[`checked`]])).toEqual([[`main`, true], [`spare`, false]]);
+    rowsOf.forEach(press);
+    expect(act.avoidAccount.mock.calls.map(([, account, avoid]) => [account, avoid])).toEqual([[`claude:main`, true], [`claude:spare`, false]]);
+    expect(listed({}, accounts.slice(0, 1))).toBeUndefined();
+    expect(listed({ avoidAccounts: [`claude:main`] }, accounts.slice(0, 1))).toHaveLength(1);
 });
 
 // Its own answer flips the sandbox's; choosing the sandbox's again clears its own rather than freezing a copy.

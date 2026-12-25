@@ -219,6 +219,9 @@ const PosturesSchema = z.object({
     // Added 2026-11-19, optional: whether its turns proceed without asking for a go-ahead (agent/run/decide/proceed.ts);
     // absent follows the conversation that started it, else the guardrails' `agents.questions`.
     proceed: z.boolean().optional(),
+    // Added 2026-12-25, optional: the AI accounts its turns and its subagents' keep off (access/avoided-accounts.ts),
+    // never empty; absent, none of its own.
+    avoidAccounts: z.array(z.string()).optional(),
 });
 export type Postures = z.infer<typeof PosturesSchema>;
 

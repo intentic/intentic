@@ -64,10 +64,17 @@ export interface AccountPick {
     readonly carry: boolean;
 }
 
+// A move the owner's answer booked: the account it goes onto first, none where no account could take it at the refusal.
+// The answer stands either way, so the resume pass goes on looking (held-verdict.ts moveTo).
+export interface BookedMove {
+    readonly account?: string | undefined;
+    readonly carry: boolean;
+}
+
 // Where a spent allowance's held turn goes next, if not back to the account that refused it: never both at once.
 type LimitNext =
     // Where the owner's policy decided to move this turn, decided once at the failure; the pass only performs it.
-    | { readonly move?: AccountPick | undefined; readonly onto?: undefined }
+    | { readonly move?: BookedMove | undefined; readonly onto?: undefined }
     // Where a person's pick in the picker re-pointed it (switchAccount without `run`): not a move, since a pick is never
     // a press, but the account the booked re-run goes on when it fires, at that account's reopen instead. Undoes a move.
     | { readonly onto: AccountPick; readonly move?: undefined };

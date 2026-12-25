@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import type { BackgroundJobSeed } from "../../../agent/tools/jobs/background-job
 import { maskDeep, maskTargets, withheld } from "../../../agent/tools/agent-redaction.js";
 import { writeAgentFile } from "../../../agent/tools/pane/command-file.js";
 import { STATUS_FILE } from "../../../agent/tools/jobs/job-files.js";
-import { writeRunFile } from "../../../agent/tools/jobs/run-files.js";
+import { makeRunDir, writeRunFile, writeRunFiles } from "../../../agent/tools/jobs/run-files.js";
 import { resolveCommandSecrets, type SecretAccess } from "../../../secrets/secret-access.js";
 import { opt } from "../../../opt.js";
 import { WORKLOAD_ENV } from "../../../seams/workload-stamp.js";
@@ -107,13 +107,15 @@ const windowOf = (command: string): string => {
 const forwardFlags = (names: readonly string[]): string[] => names.flatMap((name) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? ["-e", name] : []));
 
 // The pane's run, by file as the Claude loop's hook writes it, so no command rides an argv a `pkill -f` could match.
-const paneArgv = (pane: ShellPane, said: string, executed: string, runRoot: string) => {
-    const dir = mkdtempSync(join(runRoot, "intentic-run-"));
-    const agent = writeAgentFile(dir, executed, said);
+const paneArgv = async (pane: ShellPane, said: string, executed: string, runRoot: string) => {
+    const dir = await makeRunDir(runRoot);
+    const agent = await writeAgentFile(dir, executed, said);
     const owner = pane.owner !== undefined && /^[A-Za-z0-9_-]+$/u.test(pane.owner) ? `${WORKLOAD_ENV}=${pane.owner} ` : "";
-    writeRunFile(dir, "line", `${AGENT_SESSION_ENV}=${shellQuote(pane.agentSession)} ${owner}${POLITE}${NO_PROMPTS}${agentScript(agent)}\n`);
-    writeRunFile(dir, "said", said);
-    writeRunFile(dir, "name", windowOf(said));
+    await writeRunFiles(dir, [
+        { name: "line", content: `${AGENT_SESSION_ENV}=${shellQuote(pane.agentSession)} ${owner}${POLITE}${NO_PROMPTS}${agentScript(agent)}\n` },
+        { name: "said", content: said },
+        { name: "name", content: windowOf(said) },
+    ]);
     return { argv: [TMUX_RUN_BIN, ...forwardFlags(pane.forward), "-f", join(dir, "line"), pane.session], dir };
 };
 
@@ -148,7 +150,7 @@ export const shellRouteOf = (options: ShellRouteOptions): ShellRoute => {
             if (options.pane === undefined) {
                 return { argv: [REAL_BASH, "-c", resolved.command], masked };
             }
-            const { argv, dir } = paneArgv(options.pane, command, resolved.command, options.runRoot ?? tmpdir());
+            const { argv, dir } = await paneArgv(options.pane, command, resolved.command, options.runRoot ?? tmpdir());
             options.surfaced?.();
             // Followed for a prompt from the start, as a Claude Code turn's foreground call is, where a job could be filed.
             const pane =

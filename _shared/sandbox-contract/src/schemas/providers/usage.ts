@@ -232,13 +232,14 @@ export const UsageTurnSchema = z.object({
     compactions: z.number().optional(),
     contextTokens: z.number().optional(),
     contextWindow: z.number().optional(),
-    // Absent is a turn; `keep-warm` is a cache refresh sent while the conversation sat idle, billed but not a turn, and
-    // `request` one the sandbox sent a provider itself for sound or a picture (2026-12-24), with no agent and no tokens.
+    // Absent is a turn; `keep-warm` is a cache refresh sent while the conversation sat idle or its turn waited, billed
+    // but not a turn, and `request` one the sandbox sent a provider itself for sound or a picture (2026-12-24), with no
+    // agent and no tokens.
     purpose: z
         .enum(["keep-warm", "request"])
         .optional()
         .describe(
-            "What the row is when it is not a turn: `keep-warm` is a cache refresh sent while the conversation sat idle, `request` one the sandbox sent a provider itself to speak, write down speech or draw.",
+            "What the row is when it is not a turn: `keep-warm` is a cache refresh sent while the conversation sat idle or its turn waited, `request` one the sandbox sent a provider itself to speak, write down speech or draw.",
         ),
     // The first request alone: a warm resume reads nearly the whole context here, a cold one writes it.
     openingCacheReadTokens: z.number().optional().describe("Tokens the turn's first request read from the provider's cache."),

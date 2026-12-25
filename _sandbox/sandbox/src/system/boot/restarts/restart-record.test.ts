@@ -1,6 +1,6 @@
 import type { HostCrashEvent } from "@intentic/sandbox-contract/schemas/hosts";
 import { BOOT_AT, STARTED_AT } from "./memory-incident.testing.js";
-import { CRASH_REPORTED_WITHIN_MS, crashesDuring, describePreviousRun, previousRunOf } from "./restart-record.js";
+import { CRASH_REPORTED_WITHIN_MS, crashesDuring, describePreviousRun, previousRunOf, restartCost } from "./restart-record.js";
 
 const BOOT = "2026-11-02T19:36:45.094Z";
 const crash = (at: string, kind: HostCrashEvent["kind"], code: string): HostCrashEvent => ({ id: `${code}@${at}`, at, kind, code });
@@ -24,3 +24,9 @@ test("a named ending refines only a kill, and without its post-mortem still says
     expect(describePreviousRun({ ended: "oom-victim", graceful: false })).toBe("was killed by the kernel's OOM killer, which chose the daemon itself");
 });
 
+test("a cut turn is told what became of /tmp: kept, gone, or gone but for the entries put back", () => {
+    const rebuilt = { ended: "stopped", graceful: true, containerRestarted: true, tmpCleared: true } as const;
+    expect(restartCost(rebuilt)).toContain("/tmp was emptied, so anything written there is gone.");
+    expect(restartCost(rebuilt, 12)).toContain("/tmp was emptied; entries put back: 12. One that is not there now is gone.");
+    expect(restartCost({ ...rebuilt, tmpCleared: false })).toContain("/tmp was kept.");
+});

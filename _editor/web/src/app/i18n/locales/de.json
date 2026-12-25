@@ -426,6 +426,8 @@
             "proceedingHint": "Es macht jetzt ohne Rückfrage weiter und hält vor allem Zerstörerischen oder nach außen Gerichteten weiterhin an",
             "proceedLabel": "Ob es vorher fragt",
             "proceedFailed": "Konnte nicht ändern, ob es vorher fragt",
+            "accountsLabel": "Erlaubte Konten",
+            "accountsFailed": "Konnte die erlaubten Konten nicht ändern",
             "notifyLabel": "Benachrichtigen",
             "notifyAll": "Über alles",
             "notifyAllHint": "Jeder beendete Zug und jede Karte, die auf dich wartet",
@@ -4067,6 +4069,7 @@
                 "refused": "Lief auf {to}: Tarif oder Organisation von {from} lassen es nicht zu.",
                 "spent": "Lief auf {to}: {from} scheint aufgebraucht; im Eingabefeld wählen, um es zu erzwingen.",
                 "reach": "Lief auf {to}: die Personen dieser Unterhaltung dürfen {from} nicht nutzen.",
+                "avoided": "Lief auf {to}: diese Unterhaltung meidet {from}.",
                 "cold": "Von {from} zu {to} gewechselt: mehr Spielraum, und der Cache war abgelaufen."
             },
             "workspaceRepaired": "Die Workspace-Kopie dieser Unterhaltung startete nicht und wurde neu aufgebaut.",

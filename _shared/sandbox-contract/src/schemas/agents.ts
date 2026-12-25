@@ -15,6 +15,7 @@ import { KeepWarmSchema, PromptCacheSchema } from "./keep-warm.js";
 import { FreshPaysSchema } from "./providers/handoff.js";
 import { proceedOverride } from "./proceed-without-asking.js";
 import { autoApproveMark } from "./auto-approve.js";
+import { avoidAccountsOverride } from "./avoid-accounts.js";
 import { AgentNeedSchema } from "./needs.js";
 import { AgentJobsSchema, AgentScriptRunsSchema, AgentWatchesSchema } from "./agent-background.js";
 import { StrandedCloneSchema } from "./stranded-clone.js";
@@ -401,6 +402,7 @@ export const AgentSummarySchema = z.object({
         "This conversation's own answer to a turn the sandbox killed because it ran out of memory: `resume` sends it again by itself once memory has stayed free, `wait` holds it for a press. Absent means it follows the sandbox-wide setting.",
     ),
     proceedWithoutAsking: proceedOverride,
+    avoidAccounts: avoidAccountsOverride,
     // Not a posture: kept with the conversation's other yeses (schemas/auto-approve.ts), projected so the card can wear it.
     autoApprove: autoApproveMark,
     // A collaborator's ask to land (collaborators can't merge themselves); cleared by whichever merge or discard

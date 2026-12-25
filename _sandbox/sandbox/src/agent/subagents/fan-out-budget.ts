@@ -4,6 +4,7 @@ import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../composition.js";
 import { sendableAt } from "../../conversations/actor/limit-booking.js";
 import { opt } from "../../opt.js";
+import { ACCOUNTS_ALL, type AccountReach, accountReachAllows, keepingOff } from "../../secrets/credential-reach.js";
 import type { ConversationTurn } from "../../seams/turn-starter.js";
 import { judgedAccounts } from "../../usage/serviceability/serviceability.js";
 import { routedTurn } from "../run/frames/limits/limit-cause.js";
@@ -26,26 +27,51 @@ import { noteSpawnedChild } from "./subagents.js";
 const CLAIM_READING_MAX_AGE_MS = 5 * 60_000;
 const CLAIM_READING_WAIT_MS = 3_000;
 
-type Route = Pick<ChildSpawnSpec, "provider" | "model" | "account">;
+type Route = Pick<ChildSpawnSpec, "provider" | "model" | "account" | "avoidAccounts">;
 interface Spent {
     readonly spent: string;
     readonly reopensAt: number | undefined;
 }
 
+// The accounts a child may be placed on, by the one rule its turn is then held to (agent/run/decide/account-reach.ts):
+// planned over every account, a child was named one its turn would refuse. Read off its parent until it has a
+// conversation of its own, with what its spawn keeps it off added. A reach that could not be read narrows nothing here:
+// the turn itself refuses, saying so.
+const reachOfChild = async (services: Services, childId: string, spec: Route, parent: string | undefined): Promise<AccountReach> => {
+    const opened = services.agents.entry(childId) !== undefined;
+    const reach = await services.accountReach(opened ? childId : parent);
+    if (reach.kind === "some" && reach.unreadable !== undefined) {
+        return ACCOUNTS_ALL;
+    }
+    const held = reach.kind === "some" ? (reach.avoided ?? []) : [];
+    return opened ? reach : keepingOff(reach, new Set([...held, ...(spec.avoidAccounts ?? [])]));
+};
+
 // A claim on the provider's accounts, each judged for the child's model with every other (serviceability.ts), on readings
 // no older than CLAIM_READING_MAX_AGE_MS where the provider answers in time: a reading days old said nothing of now, and a
 // child held behind a probe is planned from the reading taken after the probe spent (budget-planner.ts). A child its
-// spec already names an account for is placed on that account alone, and kept there. A provider whose accounts read no
-// figure goes as it always did; so does a claim that fails, since a budget is advice.
-const claimFor = async (services: Services, childId: string, spec: Route, laneCounted = true): Promise<BudgetClaim | Spent> => {
+// spec already names an account for is placed on that account alone, and kept there, unless it now keeps off it. A
+// provider whose accounts read no figure goes as it always did; so does a claim that fails, since a budget is advice.
+const claimFor = async (
+    services: Services,
+    childId: string,
+    spec: Route,
+    // `parent`: who spawns it, which its record says only once it is let start.
+    { laneCounted = true, parent = parentOf(services.conversations, childId) }: { readonly laneCounted?: boolean; readonly parent?: string | undefined } = {},
+): Promise<BudgetClaim | Spent> => {
     try {
         await services.headroom.refresh({ scope: { providers: [spec.provider] }, maxAgeMs: CLAIM_READING_MAX_AGE_MS, withinMs: CLAIM_READING_WAIT_MS });
     } catch (error) {
         services.logger.warn({ err: error, childId, provider: spec.provider }, "subagents: could not refresh the allowance, checking the readings on file");
     }
     try {
-        const all = await judgedAccounts(services, spec.provider, { id: spec.model });
-        const accounts = spec.account === undefined ? all : all.filter((account) => account.id === spec.account);
+        const [every, reach] = await Promise.all([judgedAccounts(services, spec.provider, { id: spec.model }), reachOfChild(services, childId, spec, parent)]);
+        const all = every.filter((account) => accountReachAllows(reach, spec.provider, account.id));
+        if (all.length === 0 && every.length > 0) {
+            return { spent: `${spec.provider}/${spec.model} has no account this child may run on: ${every.map((account) => `"${account.label}"`).join(", ")} ${every.length === 1 ? "is" : "are"} kept off or not given`, reopensAt: undefined };
+        }
+        const named = all.filter((account) => account.id === spec.account);
+        const accounts = named.length === 0 && (spec.account === undefined || every.some((account) => account.id === spec.account)) ? all : named;
         if (accounts.length === 0) {
             return { go: true };
         }
@@ -83,8 +109,8 @@ interface Refused {
 }
 
 // The budget's answer for a child its lane let through; one it holds no longer counts as running on its provider.
-const budgetGate = async (services: Services, childId: string, spec: ChildSpawnSpec): Promise<Placed | BudgetHeld | Refused> => {
-    const claim = await claimFor(services, childId, spec);
+const budgetGate = async (services: Services, childId: string, spec: ChildSpawnSpec, parent?: string): Promise<Placed | BudgetHeld | Refused> => {
+    const claim = await claimFor(services, childId, spec, { parent });
     if ("spent" in claim) {
         FAN_OUT.retract(childId);
         const horizon = childRerunHorizonMs(services.conversations, childId);
@@ -98,14 +124,14 @@ const budgetGate = async (services: Services, childId: string, spec: ChildSpawnS
         FAN_OUT.retract(childId);
         return { held: budgetHeldWords(claim, spec), waits: budgetWait(claim), retryAt: claim.retryAt };
     }
-    const placed = claim.account === undefined || spec.account !== undefined ? spec : { ...spec, account: claim.account };
+    const placed = claim.account === undefined ? spec : { ...spec, account: claim.account };
     return { spec: placed, note: budgetPlacedWords(claim) };
 };
 
 /** A start as it is first asked: by its lane (a canary still unanswered holds it), then by the budget. */
-export const startGate = async (services: Services, childId: string, spec: ChildSpawnSpec, lane: Lane): Promise<Placed | BudgetHeld | Refused> => {
+export const startGate = async (services: Services, parent: string, childId: string, spec: ChildSpawnSpec, lane: Lane): Promise<Placed | BudgetHeld | Refused> => {
     const admission = FAN_OUT.admit(childId, lane);
-    return admission.go ? budgetGate(services, childId, spec) : { held: admission.reason, waits: { on: "siblings", ids: [admission.behind] }, retryAt: undefined };
+    return admission.go ? budgetGate(services, childId, spec, parent) : { held: admission.reason, waits: { on: "siblings", ids: [admission.behind] }, retryAt: undefined };
 };
 
 // A long memory wait can outlive both a claim and the allowance it reserved. Replace the old
@@ -183,7 +209,7 @@ export const claimChildResume = async (
     const account = routedTurn(provider, harness) ? undefined
         : turn.account ?? (provider === runs.provider ? services.agents.entry(id)?.profile.account ?? runs.account : undefined);
     const route = { provider, model: turn.model || runs.model, ...opt("account", account) };
-    const claim = await claimFor(services, id, route, false);
+    const claim = await claimFor(services, id, route, { laneCounted: false });
     if ("spent" in claim || !claim.go) {
         return { go: false };
     }

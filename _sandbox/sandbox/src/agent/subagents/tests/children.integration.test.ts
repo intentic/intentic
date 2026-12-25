@@ -32,6 +32,7 @@ import { noteRemoteRequest } from "../../../runners/runner-requests.js";
 import { createDomainEvents, type DomainEventMap } from "../../../seams/domain-events.js";
 import { logsRoot } from "../../../seams/logs-root.js";
 import { readKinds, RESUMES } from "../../../seams/restart/in-flight.testing.js";
+import { ACCOUNTS_ALL, keepingOff } from "../../../secrets/credential-reach.js";
 import type { RoutedTurn, TurnInput, TurnStarter } from "../../../seams/turn-starter.js";
 import { drivenBy, fakeTurns } from "../../../seams/turn-starter.testing.js";
 import { MEMORY_KILLS_FILE, type MemoryKill } from "../../../system/resources/memory-records.js";
@@ -1344,6 +1345,7 @@ describe("the fan-out budget", () => {
             runOuts: { read: async () => ({}), record: async () => {} },
             burnRates: { ready: async () => {}, tokensPerPoint: () => undefined, modelPace: () => undefined, reading: async () => {}, turnEnded: async () => {} },
             headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => {} }),
+            accountReach: async () => ACCOUNTS_ALL,
             ...over,
         });
     };
@@ -1407,6 +1409,29 @@ describe("the fan-out budget", () => {
         await settled(id);
         expect(prompts(turns)).toEqual(["original brief"]);
         expect(seats()).toEqual({ live: 0, total: 1 });
+    });
+
+    // 2026-12-25: with one account run out, four children were moved onto the one their parent had been told to leave alone.
+    it("starts a child on an account it may run on: neither one its spawn keeps it off, nor one its parent's reach leaves out", async () => {
+        const startedOn = async (spec: Partial<ChildSpawnSpec>, accountReach: Services["accountReach"] = async () => ACCOUNTS_ALL) => {
+            const turns: TurnInput[] = [];
+            const services = budgeted(runtime(turns), () => false, { accountReach });
+            await settled(await spawned(services, { prompt: "go", ...OPUS, ...spec }));
+            return turns.map((turn) => [turn.account, turn.postures?.avoidAccounts]);
+        };
+        expect(await startedOn({ avoidAccounts: ["Radarsu@example.com"] })).toEqual([["artur", ["claude:radarsu"]]]);
+        expect(await startedOn({ avoidAccounts: ["artur"] })).toEqual([["radarsu", ["claude:artur"]]]);
+        const parentKeepsOff = async (id: string | undefined) => (id === parent.conversationId ? keepingOff(ACCOUNTS_ALL, new Set(["claude:radarsu"])) : ACCOUNTS_ALL);
+        expect(await startedOn({}, parentKeepsOff)).toEqual([["artur", undefined]]);
+    });
+
+    it("refuses a child kept off an account nobody connected, or off every one it could run on", async () => {
+        const turns: TurnInput[] = [];
+        const services = budgeted(runtime(turns));
+        const start = (avoidAccounts: readonly string[]) => spawnChild(services, parent, { prompt: "go", ...OPUS, avoidAccounts });
+        expect(await start(["mian"])).toMatchObject({ ok: false, message: expect.stringMatching(/"mian".*"radarsu@example.com" \(Claude Code\), "artur@example.com" \(Claude Code\)/u) });
+        expect(await start(["radarsu", "artur"])).toMatchObject({ ok: false, message: expect.stringContaining("no account this child may run on") });
+        expect(turns).toEqual([]);
     });
 
     // 2026-12-14: a parent moved four children off a spent Gemini onto Kimi in five seconds, and a move never asked the

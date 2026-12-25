@@ -42,7 +42,14 @@ const PREFIXES = new Map([
     ["nohup", new Set()],
     ["command", new Set()],
     ["exec", new Set()],
+    ["setpriv", new Set()],
 ]);
+// A command entered into a turn's namespaces (`nsenter --mount=/proc/<pid>/ns/mnt --wdns=/work -- tsc …`, the daemon's own
+// checks of a turn's edits). (2026-12-25) Its own `--` cut the words off before the command, so every such check, of any
+// package, was one record named by its anchor's pid: priced by the largest check that anchor had run, up to 11.5 GiB for
+// one that takes 0.3, and by its rule alone under the next anchor. It is named by the command entered, after this word,
+// which keeps the daemon's checks apart from an agent's own run of the same one (_tools/scripts/ledger/run.mjs).
+const NAMESPACE_ENTRY = "nsenter";
 
 // One piece of a line: whitespace, a quoted run (its quotes dropped), a control operator, a lone `&`, or plain text.
 const PIECE = /(\s+)|'([^']*)'?|"([^"]*)"?|(\|\||&&|\|&|[|;])|(&)|([^\s'"|;&]+)/gu;
@@ -214,6 +221,10 @@ export const commandWords = (argv, root) => {
         return undefined;
     }
     const program = basename(words[0]);
+    if (program === NAMESPACE_ENTRY && words.includes("--")) {
+        const entered = commandWords(words.slice(words.indexOf("--") + 1), root);
+        return entered === undefined ? undefined : `${NAMESPACE_ENTRY} ${entered}`.slice(0, MAX_CHARS);
+    }
     const args = words.slice(1);
     if (program === "cargo") {
         return cargoWords(args).slice(0, MAX_CHARS);

@@ -119,7 +119,7 @@ export const routeWarnings = (route: ReachedRoute | undefined, input: AgentTurn)
             fields,
             message:
                 route.reach === true
-                    ? "account: the people this conversation works for may not use its account, moving the conversation to one they may"
+                    ? "account: not one this conversation may run on, moving the conversation to one it may"
                     : route.cold === true
                       ? "account: the conversation's cache is cold, moving it to the account with clearly more room"
                       : "account: the conversation's account cannot serve, moving the conversation to one that can",

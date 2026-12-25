@@ -45,7 +45,8 @@ const causeOfExit = (exitCode: number): StopCause | undefined =>
 
 /**
  * Logs the stop that is starting, with its signal, its initiator (this daemon's own cause, else a restart intent written
- * since this process started), uptime and build, and notes it for the exit marker. Never throws.
+ * since this process started), uptime and build, and notes it for the exit marker. Answers that initiator's intent, for
+ * what the stop does differently when the container goes too (carried-scratch.ts). Never throws.
  */
 export const announceStop = (
     logger: Pick<Logger, "info" | "warn">,
@@ -53,7 +54,7 @@ export const announceStop = (
     exitCode: number,
     cause: StopCause | undefined,
     now: number = Date.now(),
-): void => {
+): ReadIntent | undefined => {
     const effective = cause ?? causeOfExit(exitCode);
     const startedAt = now - Math.round(process.uptime() * 1000);
     let intent: ReadIntent | undefined;
@@ -85,4 +86,5 @@ export const announceStop = (
         },
         `shutting down intentic sandbox daemon… (${why}; up ${spanOf(Math.round(process.uptime()))}, ${buildText(build)})`,
     );
+    return intent;
 };

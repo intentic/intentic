@@ -28,6 +28,7 @@ import type { ConversationActors } from "../../conversations/actor/conversation-
 import { type TurnStanding, turnStandingOf } from "../../conversations/actor/turn-standing.js";
 import type { Services } from "../../composition.js";
 import { markConversationTaint, RUNTIME_SOURCE } from "../../guard/turn-taint.js";
+import { avoidedKeys } from "./starting/avoid-names.js";
 import { delegationLimits } from "./starting/limits.js";
 import { type KillCause, killNote, runtimeKilled, witnessedKillCause } from "./child-death.js";
 import { ownKillOf, recentMemoryKills } from "../run/turn/holds/memory-kill.js";
@@ -120,6 +121,9 @@ export interface ChildSpawnSpec {
     // child keeps (childRerunHorizonMs). It moves in
     // its own worktree onto the next one the records do not call spent, and its parent is told.
     readonly fallbacks?: readonly ChildRehome[];
+    // The accounts it keeps off: names as its parent gave them, the keys of its conversation's list once the spawn has
+    // read them (avoid-names.ts). What its parent's own list holds needs no naming here (access/avoided-accounts.ts).
+    readonly avoidAccounts?: readonly string[];
     // The JSON Schema its result must match (child-result.ts): it gets a `result` tool taking that shape, and a wait
     // hands the value over as `result`.
     readonly result?: { readonly schema: ResultSchema };
@@ -919,7 +923,7 @@ const governedStart = async (services: Services, parent: ChildParent, start: Gov
     if (own?.model !== undefined && liveRunOf(services.conversations, parent.conversationId) !== undefined && sameLane(lane, { provider: own.provider, model: own.model })) {
         FAN_OUT.served(lane);
     }
-    const gate = await startGate(services, start.id, start.spec, lane);
+    const gate = await startGate(services, parent.conversationId, start.id, start.spec, lane);
     if ("refused" in gate) {
         seat.release();
         return { ok: false, message: gate.refused };
@@ -1246,9 +1250,13 @@ export const spawnChild = async (services: Services, parent: ChildParent, spec: 
 };
 
 // A spawn once its place in a retry chain is settled.
-const spawnLinked = async (services: Services, parent: ChildParent, { after: named, ...ask }: ChildSpawnSpec): Promise<ChildSpawnResult> => {
+const spawnLinked = async (services: Services, parent: ChildParent, { after: named, avoidAccounts, ...ask }: ChildSpawnSpec): Promise<ChildSpawnResult> => {
     const outside = parentTaint(parent.conversationId);
-    const asked = await withChildEffort(services, wearingParent(services.conversations, parent, ask));
+    const avoided = avoidAccounts === undefined || avoidAccounts.length === 0 ? undefined : await avoidedKeys(services, avoidAccounts);
+    if (avoided !== undefined && "refused" in avoided) {
+        return { ok: false, message: avoided.refused };
+    }
+    const asked = await withChildEffort(services, wearingParent(services.conversations, parent, { ...ask, ...opt("avoidAccounts", avoided?.keys) }));
     const after = named === undefined || named.length === 0 ? undefined : [...new Set(named)];
     const unwaitable = afterRefusal(services.conversations, parent.conversationId, after);
     if (unwaitable !== undefined) {

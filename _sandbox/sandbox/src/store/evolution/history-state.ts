@@ -116,6 +116,9 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     { path: "offload/", portability: "derived" },
     // The rust-cache pack's SCCACHE_DIR (image-packs/rust-cache.Dockerfile): compiler output, rebuilt on demand.
     { path: "cache/sccache/", portability: "derived" },
+    // The agents' small, recent files in /tmp, copied here by the stop before a replaced container and put back by the next
+    // boot, which removes them (system/boot/restarts/carried-scratch.ts). About this container's turns.
+    { path: "cache/carried-scratch/", portability: "derived" },
 
     /* ---- the unprivileged agent's execution domain (the daemon's workload/domain/agent-domain-view.ts) ---- */
 

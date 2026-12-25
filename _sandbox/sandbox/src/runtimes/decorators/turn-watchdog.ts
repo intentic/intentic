@@ -4,6 +4,7 @@
 
 import { opt } from "../../opt.js";
 import { loopDeafMs } from "../../system/resources/loop/loop-deaf.js";
+import { coveredMs, memoryHeldSince, type Span } from "../../seams/turn-time/turn-waits.js";
 import { CAP_WHILE_ACTIVE } from "../../agent/run/frames/cap-words.js";
 import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
 import type { TurnSpec } from "../../agent/providers/agent-request.js";
@@ -15,33 +16,41 @@ export interface TurnTimeouts {
     // A model server on the owner's own hardware (TurnSpec.timeouts), whose silence is more often a model still reading
     // its prompt than an outage: the silence window is a local one, and what passes it is not coded an outage.
     readonly local?: boolean;
+    // The conversation whose turn it is: what the sandbox's memory gate held its commands is no part of its cap.
+    readonly conversationId?: string;
 }
 
 // Two minutes of silence is a stuck turn; half an hour is the backstop even for one that keeps dribbling events.
 export const DEFAULT_TURN_TIMEOUTS: TurnTimeouts = { inactivityMs: 120_000, maxTurnMs: 30 * 60_000 };
 
-/** The loop's timeouts with the turn's own cap (TurnSpec.turnCapMs) in place of the default. */
-export const withTurnCap = (timeouts: TurnTimeouts, capMs: number | undefined): TurnTimeouts =>
-    capMs === undefined || capMs <= 0 ? timeouts : { ...timeouts, maxTurnMs: capMs };
+/** The loop's timeouts with the turn's own cap (TurnSpec.turnCapMs) in place of the default, for the turn's conversation. */
+export const withTurnCap = (timeouts: TurnTimeouts, { turnCapMs, conversationId }: TurnLimits): TurnTimeouts => ({
+    ...timeouts,
+    ...(turnCapMs === undefined || turnCapMs <= 0 ? {} : { maxTurnMs: turnCapMs }),
+    ...opt("conversationId", conversationId),
+});
 
 /**
  * The loop's timeouts for one turn: the turn's own cap (withTurnCap), and on local timeouts a silence window of at least
  * LOCAL_SILENCE_MS (decide/turn-timeouts.ts), long enough for a server that takes minutes to read a prompt.
  */
 export const turnTimeoutsFor = (timeouts: TurnTimeouts, spec: TurnLimits): TurnTimeouts => {
-    const capped = withTurnCap(timeouts, spec.turnCapMs);
+    const capped = withTurnCap(timeouts, spec);
     return spec.timeouts === "local" ? { ...capped, inactivityMs: Math.max(capped.inactivityMs, LOCAL_SILENCE_MS), local: true } : capped;
 };
 
-/** What of a turn's spec its watchdog reads: its own cap and whether it runs on local timeouts. */
+/** What of a turn's spec its watchdog reads: its own cap, whether it runs on local timeouts, and whose turn it is. */
 export interface TurnLimits {
     readonly turnCapMs?: TurnSpec["turnCapMs"] | undefined;
     readonly timeouts?: TurnSpec["timeouts"] | undefined;
+    readonly conversationId?: TurnSpec["conversationId"] | undefined;
 }
 
-/** A turn's limits for a loop that carries them on its own turn object; undefined where the spec sets neither. */
+/** A turn's limits for a loop that carries them on its own turn object; undefined where the spec sets none. */
 export const turnLimitsOf = (spec: TurnLimits): TurnLimits | undefined =>
-    spec.turnCapMs === undefined && spec.timeouts === undefined ? undefined : { ...opt("turnCapMs", spec.turnCapMs), ...opt("timeouts", spec.timeouts) };
+    spec.turnCapMs === undefined && spec.timeouts === undefined && spec.conversationId === undefined
+        ? undefined
+        : { ...opt("turnCapMs", spec.turnCapMs), ...opt("timeouts", spec.timeouts), ...opt("conversationId", spec.conversationId) };
 
 // What a pull answers once the loop should stop waiting: the source finished, or a deadline passed first.
 export const SETTLED: unique symbol = Symbol("turn-settled");
@@ -84,9 +93,17 @@ const duration = (ms: number): string => {
 
 // Both deadlines start now: the hard cap moves only by time held, the inactivity one with every touch, and by whatever of
 // its window this process stood still and could not have heard anything (loop-deaf.ts).
+//
+// Time held is what `hold` held, and what the memory gate did (2026-12-25): a turn's command waiting for the sandbox's
+// memory is the sandbox's time, not the model's, and one night three turns in a row of one conversation ended at the
+// 30-minute cap with 13 to 14 of those minutes spent held there (galaxy-32ud).
 export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
     const startedAt = Date.now();
-    let turnDeadline = startedAt + timeouts.maxTurnMs;
+    const heldSpans: Span[] = [];
+    const turnDeadline = (): number =>
+        startedAt +
+        timeouts.maxTurnMs +
+        coveredMs(timeouts.conversationId === undefined ? heldSpans : [...heldSpans, ...memoryHeldSince(timeouts.conversationId, startedAt)]);
     let inactivityDeadline = startedAt + timeouts.inactivityMs;
     // What the process had stood still for when that deadline was set.
     let deafBefore = loopDeafMs();
@@ -117,7 +134,7 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
             setSilence(lastActivity + timeouts.inactivityMs);
             // Sooner only after an announced wait pushed the window out (a foreground shell, a retry): every other touch
             // moves it later, so the frames a turn streams tell nobody.
-            if (holds === 0 && inactivityDeadline < before && inactivityDeadline < turnDeadline) {
+            if (holds === 0 && inactivityDeadline < before && inactivityDeadline < turnDeadline()) {
                 sooner();
             }
         },
@@ -140,13 +157,13 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
                     return;
                 }
                 const now = Date.now();
-                turnDeadline += now - heldSince;
+                heldSpans.push({ from: heldSince, to: now });
                 lastActivity = now;
                 setSilence(Math.max(silentUntil(), now + timeouts.inactivityMs));
                 sooner();
             };
         },
-        remaining: (until = Number.POSITIVE_INFINITY) => (holds > 0 ? until : Math.min(silentUntil(), turnDeadline, until)) - Date.now(),
+        remaining: (until = Number.POSITIVE_INFINITY) => (holds > 0 ? until : Math.min(silentUntil(), turnDeadline(), until)) - Date.now(),
         onSooner: (listener) => {
             // Wrapped, so the same function subscribed twice is two subscriptions, each with its own unsubscribe.
             const entry = (): void => listener();
@@ -155,13 +172,13 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
                 listeners.delete(entry);
             };
         },
-        capRemaining: () => (holds > 0 ? Number.POSITIVE_INFINITY : turnDeadline - Date.now()),
+        capRemaining: () => (holds > 0 ? Number.POSITIVE_INFINITY : turnDeadline() - Date.now()),
         expiry: () => {
             const now = Date.now();
             const silent = `the last event came ${duration(now - lastActivity)} ago`;
             // A cap is not silence: a turn still sending events when its time ran out says so, and one that had also gone
             // quiet says for how long, so neither reads as the other.
-            if (now >= turnDeadline) {
+            if (now >= turnDeadline()) {
                 const quiet = now - lastActivity;
                 // Said as how long the quiet lasted, never as when the turn ended: "cap after 1m 47s with nothing from
                 // the loop" read as a turn that died at 1m 47s (2026-10-17).

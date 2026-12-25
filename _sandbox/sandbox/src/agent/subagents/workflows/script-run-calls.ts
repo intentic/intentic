@@ -28,6 +28,7 @@ const AgentOptionsSchema = z.object({
     effort: z.string().optional(),
     schema: ResultSchemaSchema.optional(),
     fallbacks: z.array(RehomeSchema).max(4).optional(),
+    avoidAccounts: z.array(z.string().min(1)).max(8).optional(),
     paths: workspacePaths,
 });
 type AgentOptions = z.infer<typeof AgentOptionsSchema>;
@@ -193,6 +194,7 @@ const workCall = async (context: RunContext, call: ScriptCall, prompt: string, o
             ...opt("harness", route.harness),
             ...opt("effort", route.effort),
             ...opt("fallbacks", options.fallbacks),
+            ...opt("avoidAccounts", options.avoidAccounts),
             ...opt("paths", options.paths),
             ...opt("result", schema === undefined ? undefined : { schema }),
             run: { id: live.id },

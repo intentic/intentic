@@ -14,6 +14,8 @@ import type { CiProject } from "./repair.js";
 export interface Parked {
     readonly job: FailedJob;
     readonly excerpt: JobExcerpt;
+    // Whether the forge served its log: one it would not serve says nothing of what failed.
+    readonly read: boolean;
 }
 
 // Why a run's failures are handed over now: the run finished, or it is still going and these are what failed so far.

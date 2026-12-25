@@ -80,8 +80,9 @@ export const StoredLimitHoldSchema = z.object({
     contextTokens: z.number().optional(),
     handoffTokens: z.number().optional(),
     // The owner's move as booked at the failure: whether it carries the session, and the account it was booked onto,
-    // which the resume pass re-picks among those with room once that one is spent (held-verdict.ts).
-    move: RoutingPickSchema.optional(),
+    // which the resume pass re-picks among those with room once that one is spent (held-verdict.ts); none where no account
+    // could take it then.
+    move: RoutingPickSchema.partial({ account: true }).optional(),
     // A person's pick of where it goes: the hold waits on that account's wall as the records read it then.
     onto: RoutingPickSchema.optional(),
     carryRefused: z.boolean().optional(),

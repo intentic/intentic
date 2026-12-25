@@ -5,6 +5,7 @@ import { opt } from "../opt.js";
 import { capLines } from "./diagnostics-shape.js";
 import { MAX_ANSWER_CHARS, reachText, type Window, windowText } from "./diagnostics-render.js";
 import { logPaths, LOG_BUDGET_BYTES } from "./diagnostics.js";
+import { REFRESH_LANE } from "../privacy/gateway/cache-watch.js";
 import { PROMPT_CACHE_FILE } from "./log-files.js";
 import { parseRecord, type ScanCoverage, scanNewestFirst } from "./log-read.js";
 
@@ -150,6 +151,44 @@ const readLines = async (historyRoot: string, query: CacheQuery): Promise<{ read
         }
     });
     return { lines, coverage };
+};
+
+/** What a stretch of a conversation's requests was charged, off this log: no output tokens, which it does not keep. */
+export interface RequestSpend {
+    /** The model its newest main-loop request named; undefined when only side requests answered. */
+    readonly model: string | undefined;
+    readonly requests: number;
+    readonly input: number;
+    readonly read: number;
+    readonly written: number;
+}
+
+/** The answered requests of one conversation between two moments, summed; undefined when the log holds none of them. A
+ *  cache refresh the gateway sent is left out, being on the ledger as its own row. */
+export const requestSpend = async (
+    historyRoot: string,
+    { conversationId, from, until }: { readonly conversationId: string; readonly from: number; readonly until: number },
+): Promise<RequestSpend | undefined> => {
+    let spend: RequestSpend | undefined;
+    // Only the conversation's own lines are parsed: a night's log is some 4 MB, nearly all of it other conversations'.
+    const named = `"conversationId":${JSON.stringify(conversationId)}`;
+    await scanNewestFirst(await logPaths(historyRoot, PROMPT_CACHE_FILE), { sinceMs: from, budgetBytes: LOG_BUDGET_BYTES }, (raw, at) => {
+        if (at === undefined || at > until || !raw.includes(named)) {
+            return;
+        }
+        const { data: line } = PromptCacheLineSchema.safeParse(parseRecord(raw));
+        if (line === undefined || line.status !== 200 || line.lane === REFRESH_LANE) {
+            return;
+        }
+        spend = {
+            model: spend?.model ?? (line.lane === "main" ? line.model : undefined),
+            requests: (spend?.requests ?? 0) + 1,
+            input: (spend?.input ?? 0) + (line.input ?? 0),
+            read: (spend?.read ?? 0) + (line.read ?? 0),
+            written: (spend?.written ?? 0) + (line.written ?? 0),
+        };
+    });
+    return spend;
 };
 
 const DEFAULT_ROWS = 20;

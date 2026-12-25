@@ -4,7 +4,7 @@ import { opt } from "../../opt.js";
 import type { ConversationState, HeldRecord } from "../actor/conversation-state.js";
 import { heldReopen } from "../actor/limit-booking.js";
 import { type Ending, type PersistedAgent, profileOn } from "./agents-store.js";
-import { pickOnceMoved } from "./pick/pick-entries.js";
+import { pickOnceMoved, posturesOnceMoved } from "./pick/pick-entries.js";
 
 // A spent allowance's ending as the card states it: its failure fields and the hold the actor keeps. Whether and when
 // the hold goes again is not stated here: the card's `next` derives it from the hold (conversation-next.ts). Read by the
@@ -62,7 +62,12 @@ export const switchedEntry = (
     pin?: { readonly at: number },
 ): PersistedAgent => {
     const { pick: _before, ...rest } = entry;
-    const moved = { ...rest, profile: profileOn(entry.profile, account, pin), ...opt("pick", pickOnceMoved(entry, account, pin)) };
+    const moved = {
+        ...rest,
+        profile: profileOn(entry.profile, account, pin),
+        postures: posturesOnceMoved(entry, account, pin),
+        ...opt("pick", pickOnceMoved(entry, account, pin)),
+    };
     if (limit === undefined || entry.ending.kind !== "limited") {
         return moved;
     }

@@ -168,7 +168,10 @@ describe("the verdict", () => {
         [{ ioStallPercent: 25, ioStallSustainedPercent: 21 }, "wait", "run"],
         [{ ioStallPercent: 29, ioStallSustainedPercent: 19 }, "run", "run"],
     ])("with room and a stall of %j", (stall, held, attended) => {
-        expect([judge(free(9, stall), build).verdict, judge(free(9, stall), turn).verdict]).toEqual([held, attended]);
+        const judged = judge(free(9, stall), build);
+        expect([judged.verdict, judge(free(9, stall), turn).verdict]).toEqual([held, attended]);
+        // Named apart from memory: the daemon lets the disk hold work only so long.
+        expect(judged.disk).toBe(held === "wait" && stall.stallPercent === undefined ? true : undefined);
     });
 
     // (2026-11-02) The sandbox's VM had room while Windows under it had 1.1 GB left and froze. (2026-11-26) Charged its whole

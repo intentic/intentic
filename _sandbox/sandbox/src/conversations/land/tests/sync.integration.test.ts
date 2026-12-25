@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { isolatedAgent } from "../../registry/agents-store.testing.js";
 import type { AgentWorktrees } from "../../worktrees/worktrees.js";
@@ -16,6 +16,8 @@ const sync = (worktrees: AgentWorktrees, landedTip?: string, base?: string): Ret
 // The mid-turn catch-up's sync (agent/run/main-catch-up.ts).
 const clearSync = (worktrees: AgentWorktrees, upstream: Parameters<typeof syncConversation>[4] = { kind: "main" }): ReturnType<typeof syncConversation> =>
     syncConversation(worktrees, "c1", [{ repo: "root" }], "fix the thing", upstream, undefined, "clear");
+// A file the turn wrote a while ago, rather than the one it is on now.
+const leftAlone = (cwd: string, path: string): Promise<void> => utimes(join(cwd, path), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
 const status = (dir: string): Promise<string> => sh(dir, "status", "--porcelain", "--untracked-files=all");
 // What the branch adds on top of the main line as it stands.
 const ahead = async (cwd: string, work: string): Promise<string> => sh(cwd, "log", "--format=%s", `${await headOf(work)}..HEAD`);
@@ -192,6 +194,45 @@ test("a mid-turn catch-up holds back, touching nothing, when the main line moved
 
     expect(await clearSync(worktrees)).toMatchObject([{ held: true, overlap: ["app.ts"] }]);
     expect([await headOf(cwd), await status(cwd)]).toEqual([base, "M app.ts"]);
+});
+
+// A quarter of main's commits touch the message catalogs, so holding a turn back for any file in common held every
+// interface turn until its Stop (2026-12-25).
+test("a mid-turn catch-up takes in a file both changed once the turn has left it alone and the two merge clean", async () => {
+    const { work, worktrees, cwd, base } = await setup();
+    await write(cwd, { "app.ts": lines({ 12: "AGENT" }) });
+    await leftAlone(cwd, "app.ts");
+    await commitFiles(work, { "app.ts": lines({ 1: "USER" }), "other.ts": "moved\n" });
+    const stashes = await sh(work, "stash", "list");
+
+    expect(await clearSync(worktrees)).toEqual([{ repo: "root", onto: await headOf(work), commits: 1, moved: ["app.ts", "other.ts"], overlap: ["app.ts"] }]);
+    expect(await read(cwd, "app.ts")).toBe(lines({ 1: "USER", 12: "AGENT" }));
+    // Still open, as the turn left it, and nothing of the asking is kept.
+    expect([await status(cwd), await sh(work, "stash", "list")]).toEqual(["M app.ts", stashes]);
+    expect(await headOf(cwd)).not.toBe(base);
+});
+
+test("a mid-turn catch-up holds back from a file left alone too, where the two clash, git does not track the turn's, or its merge keeps one side", async () => {
+    const clash = await setup();
+    await write(clash.cwd, { "app.ts": lines({ 12: "AGENT" }) });
+    await leftAlone(clash.cwd, "app.ts");
+    await commitFiles(clash.work, { "app.ts": lines({ 12: "USER" }) });
+    expect(await clearSync(clash.worktrees)).toMatchObject([{ held: true, overlap: ["app.ts"] }]);
+    expect([await headOf(clash.cwd), await status(clash.cwd)]).toEqual([clash.base, "M app.ts"]);
+
+    const untracked = await setup();
+    await write(untracked.cwd, { "new.ts": "the turn's\n" });
+    await leftAlone(untracked.cwd, "new.ts");
+    await commitFiles(untracked.work, { "new.ts": "main's\n" });
+    expect(await clearSync(untracked.worktrees)).toMatchObject([{ held: true, overlap: ["new.ts"] }]);
+
+    const derived = await landConversation({ ".gitattributes": "lock.json merge=derived\n", "lock.json": lines() });
+    await sh(derived.work, "config", "merge.derived.driver", "true");
+    await write(derived.cwd, { "lock.json": lines({ 12: "AGENT" }) });
+    await leftAlone(derived.cwd, "lock.json");
+    await commitFiles(derived.work, { "lock.json": lines({ 1: "USER" }) });
+    expect(await clearSync(derived.worktrees)).toMatchObject([{ held: true, overlap: ["lock.json"] }]);
+    expect(await read(derived.cwd, "lock.json")).toBe(lines({ 12: "AGENT" }));
 });
 
 // A long turn leaves time for main to move again before the land, so the land's `apply --check` sees a patch whose

@@ -3,6 +3,7 @@ import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { recordProviderFailure, recordProviderSuccess } from "../../usage/serviceability/provider-health.js";
 import { WAIT_FOR_RESEND_MS, laterRungs, moveWakeOnward, movesOnward, wakeEnding, wakePostures } from "./wake-fallback.js";
 
 // A wake nobody watches answers its own spent allowance: it goes again at a near reset, and moves onto the next open
@@ -29,15 +30,16 @@ test("a wake on an account the sandbox picked moves a spent allowance onto anoth
     expect(wakePostures("move", false)).toEqual({ stopped: "retry" });
 });
 
-test("the ladder answers a spent allowance with no resend booked, or one booked far off, and nothing else", () => {
-    expect(movesOnward({ code: "rate_limit" }, NOW)).toBe(true);
-    expect(movesOnward({ code: "rate_limit", autoResume: "available" }, NOW)).toBe(true);
-    expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", nextAt: (NOW + 3 * 60_000) / 1000 }, NOW)).toBe(false);
-    expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", nextAt: (NOW + WAIT_FOR_RESEND_MS + 60_000) / 1000 }, NOW)).toBe(true);
-    expect(movesOnward({ code: "agent-busy" }, NOW)).toBe(false);
-    expect(movesOnward(undefined, NOW)).toBe(false);
+test("the ladder answers an outage, and a spent allowance with no resend booked or one booked far off, and nothing else", () => {
+    expect(movesOnward({ code: "provider-outage", autoResume: "scheduled", nextAt: (NOW + 30_000) / 1000 }, NOW)).toBe("outage");
+    expect(movesOnward({ code: "rate_limit" }, NOW)).toBe("limit");
+    expect(movesOnward({ code: "rate_limit", autoResume: "available" }, NOW)).toBe("limit");
+    expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", nextAt: (NOW + 3 * 60_000) / 1000 }, NOW)).toBeUndefined();
+    expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", nextAt: (NOW + WAIT_FOR_RESEND_MS + 60_000) / 1000 }, NOW)).toBe("limit");
+    expect(movesOnward({ code: "agent-busy" }, NOW)).toBeUndefined();
+    expect(movesOnward(undefined, NOW)).toBeUndefined();
     // A move onto another account of the same rung is booked: the ladder waits for it.
-    expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", moving: "sibling" }, NOW)).toBe(false);
+    expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", moving: "sibling" }, NOW)).toBeUndefined();
 });
 
 test("only the rungs after the one that ran are candidates, in the ladder's order", () => {
@@ -50,12 +52,13 @@ test("only the rungs after the one that ran are candidates, in the ladder's orde
 type Readiness = Awaited<ReturnType<Services["providerReadiness"]>>;
 const NONE_READY: Readiness = { claude: false, codex: false, cursor: false, devin: false, gemini: false, grok: false, kimi: false, meta: false, zai: false };
 
-const heldWake = async (ready: Partial<Readiness>) => {
+const heldWake = async (ready: Partial<Readiness>, reason: "limit" | "outage" = "limit") => {
+    const input = { conversationId: "wake", prompt: "run the x-engage job", agent: "cursor", harness: "native" as const, model: "claude-opus-4-8" };
     const fleet = memoryFleet();
     await fleet.agents.init();
     fleet.conversations.send("wake", {
         kind: "turn-held",
-        held: { input: { conversationId: "wake", prompt: "run the x-engage job", agent: "cursor", harness: "native", model: "claude-opus-4-8" }, reason: "limit", ran: false },
+        held: reason === "limit" ? { input, reason, ran: false } : { input, reason, ran: false },
     }, 1);
     const pressed: ResumeRouting[] = [];
     const services = unstubbed<Services>("services", {
@@ -86,6 +89,32 @@ test("a refusal with no reset moves the held turn onto the next open rung, with 
     const { services: open, pressed: toSol } = await heldWake({ claude: true, cursor: true, codex: true });
     await moveWakeOnward(open, { conversationId: "wake", ladder: LADDER, ran: OPUS_48 }, { code: "rate_limit" }, NOW);
     expect(toSol).toEqual([{ agent: "codex", harness: "native", model: "gpt-6.1-sol", effort: "medium" }]);
+});
+
+// 2026-12-25: an X reply wake went back to a Gemini model with no capacity for an hour, refused twelve times.
+test("an outage moves the held turn onto the next open rung, one on a provider being waited out only where no other is", async () => {
+    recordProviderFailure("cursor");
+    recordProviderFailure("codex");
+    const outage = { code: "provider-outage", autoResume: "scheduled", nextAt: (NOW + 30_000) / 1000 } as const;
+    const wake = { conversationId: "wake", ladder: [OPUS_48, SOL, SONNET, CURSOR_OPUS], ran: OPUS_48 };
+    try {
+        const { services, pressed } = await heldWake({ claude: true, cursor: true, codex: true }, "outage");
+        expect(await moveWakeOnward(services, wake, outage, NOW)).toEqual({ rung: SONNET, run: "run-moved" });
+        expect(pressed).toEqual([{ agent: "claude", harness: "native", model: "claude-sonnet-5-5" }]);
+
+        const { services: waiting } = await heldWake({ claude: false, cursor: true, codex: true }, "outage");
+        expect((await moveWakeOnward(waiting, wake, outage, NOW))?.rung).toEqual(SOL);
+
+        // Nothing open behind it: the provider's own wait still brings the turn back, and the run says so.
+        const { services: alone } = await heldWake({}, "outage");
+        expect(await wakeEnding(alone, wake, "No capacity.", { code: "provider-outage", autoResume: "scheduled" })).toEqual({
+            failed: false,
+            run: { outcome: "carried", detail: "No capacity. Goes again once the provider is back." },
+        });
+    } finally {
+        recordProviderSuccess("cursor");
+        recordProviderSuccess("codex");
+    }
 });
 
 test("a move waits for the refused turn's hold, and goes the moment the conversation files it", async () => {

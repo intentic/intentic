@@ -108,10 +108,14 @@ export const generationVerdict = (
 // this is the backstop for one whose daemon died or whose kill missed.
 export const DEADLINE_SLACK_MS = 30_000;
 
-/** The detached children past their own deadline, whichever daemon run started them. */
-export const overdueDetached = (scanned: readonly Pick<ScannedProcess, "pid" | "stamps">[], now: number): number[] =>
+/**
+ * The detached children past their own deadline, whichever daemon run started them. One already dead that its parent has
+ * not collected (a zombie) is over: no signal ends it, though the kernel takes one as sent. 2026-12-23: the sweep "ended"
+ * the same five of them 4,195 times in two hours, each a warning in the daemon's log.
+ */
+export const overdueDetached = (scanned: readonly Pick<ScannedProcess, "pid" | "stamps" | "zombie">[], now: number): number[] =>
     scanned
-        .filter(({ stamps }) => stamps?.deadlineAt !== undefined && stamps.detached !== undefined && stamps.deadlineAt + DEADLINE_SLACK_MS < now)
+        .filter(({ stamps, zombie }) => zombie !== true && stamps?.deadlineAt !== undefined && stamps.detached !== undefined && stamps.deadlineAt + DEADLINE_SLACK_MS < now)
         .map(({ pid }) => pid);
 
 const TERM_GRACE_MS = 3_000;

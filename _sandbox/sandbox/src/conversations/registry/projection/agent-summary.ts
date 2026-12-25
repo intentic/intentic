@@ -99,7 +99,7 @@ const cardReadings = (state: ConversationState | undefined): Partial<Pick<Conver
 // menu and the chat's control read them together.
 export const postures = (
     held: Postures,
-): Partial<Pick<AgentSummary, "autoLand" | "limitPolicy" | "outagePolicy" | "stopPolicy" | "memoryPolicy" | "memoryKillPolicy" | "proceedWithoutAsking">> => ({
+): Partial<Pick<AgentSummary, "autoLand" | "limitPolicy" | "outagePolicy" | "stopPolicy" | "memoryPolicy" | "memoryKillPolicy" | "proceedWithoutAsking" | "avoidAccounts">> => ({
     ...opt("autoLand", held.autoLand),
     ...opt("limitPolicy", held.limit),
     ...opt("outagePolicy", held.outage),
@@ -107,6 +107,7 @@ export const postures = (
     ...opt("memoryPolicy", held.memory),
     ...opt("memoryKillPolicy", held.memoryKill),
     ...opt("proceedWithoutAsking", held.proceed),
+    ...opt("avoidAccounts", held.avoidAccounts),
 });
 
 // Flat presses grouped into the card's chips. Both orders come straight off press order — the emoji by whoever used it

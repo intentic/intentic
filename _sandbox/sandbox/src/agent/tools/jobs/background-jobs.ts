@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Dirent, existsSync, mkdirSync, readdirSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { oneLine } from "@intentic/base/one-line";
@@ -371,16 +371,44 @@ const persist = (record: JobRecord): void => {
     }
 };
 
-/** Undefined when the dir cannot be made, leaving the command an ordinary one; `toolUseId` pairs it with its shell id later. */
+// A job's id and its capture dir.
+interface JobPlace {
+    readonly id: string;
+    readonly dir: string;
+}
+
+const newJobPlace = (seed: BackgroundJobSeed): JobPlace => {
+    const id = randomUUID();
+    return { id, dir: join(seed.tmp ?? tmpdir(), `${JOB_DIR_PREFIX}${id}`) };
+};
+
+/** A new job's dir made off the event loop, for openBackgroundJob to file it in; undefined when it cannot be made. */
+export const makeJobDir = async (seed: BackgroundJobSeed): Promise<JobPlace | undefined> => {
+    const place = newJobPlace(seed);
+    try {
+        await mkdir(place.dir, { recursive: true, mode: 0o700 });
+        return place;
+    } catch {
+        // allow(silent-catch): a dir that cannot be made leaves the command an ordinary one, as openBackgroundJob promises; it still runs.
+        return undefined;
+    }
+};
+
+/**
+ * Undefined when the dir cannot be made, leaving the command an ordinary one; `toolUseId` pairs it with its shell id later.
+ * `place` is a dir already made for it (makeJobDir).
+ */
 export const openBackgroundJob = (
     seed: BackgroundJobSeed,
     spec: { readonly command: string; readonly session: string; readonly description?: string; readonly toolUseId?: string },
+    place?: JobPlace,
 ): BackgroundJob | undefined => {
-    const id = randomUUID();
-    const dir = join(seed.tmp ?? tmpdir(), `${JOB_DIR_PREFIX}${id}`);
+    const { id, dir } = place ?? newJobPlace(seed);
     try {
         // Made before the pane, since a watch on a dir that does not exist yet reads as broken.
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        if (place === undefined) {
+            mkdirSync(dir, { recursive: true, mode: 0o700 });
+        }
     } catch {
         // allow(silent-catch): a dir that cannot be made leaves the command an ordinary one, as the doc above promises; it still runs.
         return undefined;

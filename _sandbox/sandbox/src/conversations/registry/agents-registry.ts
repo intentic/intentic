@@ -385,6 +385,9 @@ export interface AgentsRegistry {
     // Same grammar again, for whether its turns proceed without asking (agent/run/decide/proceed.ts): read as each turn
     // is planned, so a flip mid-turn holds from the next one, for its subagents too where they have no answer of their own.
     readonly setProceed: (id: string, proceed: boolean | null) => Promise<AgentSummary | undefined>;
+    // Puts an AI account (`provider:account`) on the list its turns and its subagents' keep off, or takes it off
+    // (access/avoided-accounts.ts): read as each turn is placed, so it holds from the next one.
+    readonly setAvoidAccount: (id: string, account: string, avoid: boolean) => Promise<AgentSummary | undefined>;
     // Points the conversation at another account of the provider it runs on: the one write that moves who pays
     // (switchAccount). The session goes with the caller's say, separately (`session-cleared`). Leaves `updatedAt` alone.
     // `limit` re-times a spent-allowance ending to the new account's reopen (absent: it reads unspent), so the card states
@@ -540,6 +543,13 @@ const landAsked = (entry: PersistedAgent, by: { email: string; name?: string | u
 const withPosture = (entry: PersistedAgent, key: keyof Postures, value: Postures[keyof Postures] | null): PersistedAgent => {
     const { [key]: _cleared, ...held } = entry.postures;
     return { ...entry, postures: (value === null ? held : { ...held, [key]: value }) as Postures };
+};
+
+// The entry with one AI account on the list it keeps off, or taken off it; an emptied list is no answer at all.
+const avoidingEntry = (entry: PersistedAgent, account: string, avoid: boolean): PersistedAgent => {
+    const others = (entry.postures.avoidAccounts ?? []).filter((key) => key !== account);
+    const next = avoid ? [...others, account] : others;
+    return withPosture(entry, "avoidAccounts", next.length === 0 ? null : next);
 };
 
 // The entry with a land that broke on it, or undefined where nothing is to be kept. A land's own failure outranks a
@@ -1180,6 +1190,7 @@ export const createFleet = (
             return amend(id, (entry) => withPosture(entry, ending, policy));
         },
         setProceed: (id, proceed) => amend(id, (entry) => withPosture(entry, "proceed", proceed)),
+        setAvoidAccount: (id, account, avoid) => amend(id, (entry) => avoidingEntry(entry, account, avoid)),
         switchAccount: (id, account, limit, pin) => amend(id, (entry) => switchedEntry(entry, account, limit, pin)),
         pick: (id, pick, now) => amend(id, (entry) => pickedEntry(entry, pick, now)),
         wearRole: (id, role) => amend(id, (entry) => ({ ...entry, profile: { ...entry.profile, actsAs: role } })),

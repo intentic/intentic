@@ -36,6 +36,10 @@ export type Job = Awaited<ReturnType<Rpc["settings"]["modelRoles"]>>["roles"][nu
 // its jobs, or, with none named, off every rung.
 export type OwnJobPlacement = Parameters<Rpc["settings"]["ownJob"]>[0];
 
+// What a run is asked of its fix agent's commits (POST /ci/runs/untested), and the commits it did not test.
+export type UntestedParam = Parameters<Rpc["ci"]["untested"]>[0];
+export type UntestedFixes = Awaited<ReturnType<Rpc["ci"]["untested"]>>["commits"];
+
 // What the workflow file of a run says, for its job graph (workflow-graph.ts): the file and those it calls, by key.
 export interface WorkflowFiles {
     readonly root?: string | undefined;
@@ -55,6 +59,8 @@ export interface PipelinesDaemon {
     readonly jobLog: (repo: string, jobId: number) => Promise<string>;
     readonly annotations: (repo: string, jobId: number) => Promise<readonly string[]>;
     readonly rerunFailed: (repo: string, runId: number) => Promise<void>;
+    // (2026-12-25) Which of these conversations' commits on the main line the run's commit does not contain.
+    readonly untested: (run: UntestedParam) => Promise<UntestedFixes>;
     readonly localMain: () => Promise<{ readonly local: readonly CiLocalMain[]; readonly text: string }>;
     // Main lines' failures taken (or let go of) for this extension's fix agent, and main's repair handed over once.
     readonly claimMainLines: (claimed: boolean) => Promise<void>;
@@ -97,6 +103,7 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): PipelinesDaemon =
         rerunFailed: async (repo, runId) => {
             await rpc.ci.rerunFailed({ repo, runId });
         },
+        untested: async (run) => (await rpc.ci.untested(run)).commits,
         localMain: () => rpc.ci.localMain(),
         claimMainLines: async (claimed) => {
             await rpc.ci.claimMainLines({ claimed });

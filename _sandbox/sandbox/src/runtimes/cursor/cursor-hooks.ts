@@ -194,7 +194,7 @@ interface CursorHandlers {
     readonly instructionsFor: (payload: TurnScopedRequest) => HookAnswer;
     readonly readVerdictFor: (payload: ReadRequest) => Promise<HookAnswer>;
     readonly toolVerdictFor: (payload: ToolRequest) => Promise<HookAnswer>;
-    readonly shellCommandFor: (payload: ShellCommandRequest) => HookAnswer;
+    readonly shellCommandFor: (payload: ShellCommandRequest) => Promise<HookAnswer>;
     readonly shellOutputFor: (payload: ShellOutputRequest) => Promise<HookAnswer>;
     readonly editedFor: (payload: EditedRequest) => HookAnswer;
 }
@@ -560,7 +560,7 @@ const toolHandler =
 // it in the panel where the turn has one, with its secrets resolved where the gate let it run.
 const shellCommandHandler =
     (registry: TurnRegistry) =>
-    (payload: ShellCommandRequest): { command: string; cwd?: string; aimed?: true } | { refused: string } => {
+    async (payload: ShellCommandRequest): Promise<{ command: string; cwd?: string; aimed?: true } | { refused: string }> => {
         const id = asString(payload.id);
         const command = id === undefined ? undefined : registry.held.get(id);
         const turn = command === undefined ? undefined : registry.turns.get(command.turn);
@@ -575,7 +575,7 @@ const shellCommandHandler =
             turn.push({ kind: "terminal", session: terminal.session });
         }
         return {
-            command: terminal === undefined ? resolved : paneCommand(terminal, resolved, command.said),
+            command: terminal === undefined ? resolved : await paneCommand(terminal, resolved, command.said),
             ...opt("cwd", command.cwd),
             ...opt("aimed", turn.secrets?.aimed(command.said) === true ? (true as const) : undefined),
         };

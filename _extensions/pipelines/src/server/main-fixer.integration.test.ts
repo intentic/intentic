@@ -7,7 +7,7 @@ import { type CiFailedStep, type CiMainLine, MAIN_FAILURE_STALE_MS, type Pipelin
 import { planFixAttempt } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { FixJob } from "./ci-fix.js";
-import type { AgentRun, CiFleet, PipelinesDaemon } from "./daemon.js";
+import type { AgentRun, CiFleet, PipelinesDaemon, UntestedFixes, UntestedParam } from "./daemon.js";
 import { ciLogsRoot, jobLogPath } from "./job-logs.js";
 import {
     fixerSettled,
@@ -91,6 +91,9 @@ interface Forge {
     runs: Record<number, PipelineRun>;
     // The token may not re-run: every re-run is refused.
     refuseRerun: boolean;
+    // The fix agent's commits on main a run at each commit did not test, and what each was asked with.
+    untested: Record<string, UntestedFixes>;
+    asked: UntestedParam[];
 }
 
 const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) => {
@@ -107,7 +110,7 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
     const sentences: string[] = [];
     const logged: string[] = [];
     const reruns: string[] = [];
-    const forge: Forge = { steps: {}, passed: {}, log: "FAIL src/a.test.ts > adds", annotations: {}, runs: {}, refuseRerun: false };
+    const forge: Forge = { steps: {}, passed: {}, log: "FAIL src/a.test.ts > adds", annotations: {}, runs: {}, refuseRerun: false, untested: {}, asked: [] };
     const devices = new Map<string, { readonly distro?: string; readonly fleet: CiFleet }>();
     // The owner's two switches: whether the Main CI repair job is on a rung of the model ladder, and the `pushFixes`
     // setting. `refuseStarts`: the sandbox starts no agent now (no model can serve, it is full).
@@ -137,6 +140,10 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
             if (forge.refuseRerun) {
                 throw refusal(502, "Resource not accessible by integration");
             }
+        },
+        untested: async (ask) => {
+            forge.asked.push(ask);
+            return forge.untested[ask.sha] ?? [];
         },
         localMain: async () => ({ local: [], text: "" }),
         claimMainLines: async () => {},
@@ -355,6 +362,50 @@ test("each later run's failures go to the same agent as one message: into its li
     // The jobs failing now are the newest finished run's word: lint passed in run 43.
     expect((await failure())?.findings.map(({ text }) => text)).toEqual(["verify-core"]);
     expect([...agents.values()].map(({ id }) => id)).toEqual([FIXER]);
+});
+
+// (2026-12-25) A run of main takes long enough that several started before a fix are still failing after it landed.
+test("a run older than the fix agent's own fix, failing as it was told already, is heard and told to nobody", async () => {
+    const { running, said, forge, logged, failure, failRun } = await harness();
+    await failRun(41);
+    running.delete(FIXER);
+    forge.untested["sha42"] = [{ sha: "f1x", at: Date.now() + 60_000 }];
+
+    await failRun(42);
+    expect(said).toEqual([]);
+    expect(forge.asked).toEqual([{ repo: "web", sha: "sha42", conversations: [FIXER] }]);
+    expect(logged).toContain("ci repair: a run older than the fix failed as before, so nobody is told");
+    // Main still fails, by its newest run, and the job is not judged a second time.
+    expect(await failure()).toMatchObject({ runId: 42, count: 2, turns: 1, heard: ["41/410", "42/420"] });
+
+    // The next run has the fix in it and fails the same: that is news.
+    await failRun(43);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.turn.prompt).toContain(`run 43 failed 1 job: "verify-core"`);
+});
+
+test("a run older than the fix is still told of what the fix was not made for: a new error, another job, a fix from before it was told", async () => {
+    const { running, said, forge, failRun } = await harness();
+    await failRun(41);
+    running.delete(FIXER);
+    const later = Date.now() + 60_000;
+
+    // Another job beside the repeat: that one alone is told.
+    forge.untested["sha42"] = [{ sha: "f1x", at: later }];
+    await failRun(42, ["verify-core", "lint"]);
+    expect(said.at(-1)!.turn.prompt).toContain(`run 42 failed 1 job: "lint"`);
+
+    // The same job, with one error more than it was told.
+    forge.untested["sha43"] = [{ sha: "f1x", at: later }];
+    forge.log = "FAIL src/a.test.ts > adds\nFAIL src/b.test.ts > subtracts";
+    await failRun(43);
+    expect(said.at(-1)!.turn.prompt).toContain(`run 43 failed 1 job: "verify-core"`);
+
+    // Both told now, and the only fix the run lacks is older than that.
+    forge.untested["sha44"] = [{ sha: "0ld", at: 1 }];
+    await failRun(44);
+    expect(said.at(-1)!.turn.prompt).toContain(`run 44 failed 1 job: "verify-core"`);
+    expect(said).toHaveLength(3);
 });
 
 test("a job heard twice, by its own webhook and by its finished run, is handed over once", async () => {

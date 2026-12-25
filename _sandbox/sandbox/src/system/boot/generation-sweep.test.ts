@@ -115,6 +115,8 @@ test("a watch check or an edit rule past its own deadline is overdue, whichever 
         // A deadline without a kind is nobody's.
         { pid: 4, stamps: { deadlineAt: 1 } },
         { pid: 5 },
+        // Dead already, its pid not yet collected: no signal ends it again.
+        { pid: 6, zombie: true as const, stamps: { detached: "watch-check" as const, deadlineAt: 10_000 } },
     ];
     expect(overdueDetached(scanned, 45_000)).toEqual([1]);
     expect(overdueDetached(scanned, 100_000)).toEqual([1, 2]);

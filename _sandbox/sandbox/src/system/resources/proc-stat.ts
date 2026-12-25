@@ -6,6 +6,8 @@ import type { ReadText } from "./cgroup.js";
 export interface ParsedProcStat {
     // The kernel's comm: the executable's basename, at most 15 characters, and free to contain spaces and parentheses.
     readonly comm: string;
+    // It has exited and its parent has not collected it (state Z): it holds a pid and nothing else.
+    readonly zombie?: true;
     readonly ppid: number;
     readonly pgrp: number;
     // The session it belongs to: a tmux pane's root process leads one, and whatever it starts keeps it, reparented or not.
@@ -46,6 +48,7 @@ export const parseProcStat = (stat: string): ParsedProcStat | undefined => {
     }
     return {
         comm: stat.slice(stat.indexOf("(") + 1, close),
+        ...(fields[0] === "Z" ? { zombie: true as const } : {}),
         ppid,
         pgrp,
         ...(nonnegativeInteger(session) ? { session } : {}),

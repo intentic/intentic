@@ -53,6 +53,14 @@ export const setBreakPolicy = (id: string, ending: TurnBreak, policy: TurnBreakP
 export const setProceed = (id: string, proceed: boolean | null): Promise<void> =>
     optimistic(id, { proceedWithoutAsking: proceed ?? undefined }, () => sandboxRpc.agents.proceed({ id, proceed }));
 
+// Keeps this conversation, and what it starts, off one AI account (`provider:account`), or lets it back on; read as each
+// turn is placed, so it holds from the next one.
+export const setAvoidAccount = (id: string, account: string, avoid: boolean): Promise<void> => {
+    const others = (agentById(id)?.avoidAccounts ?? []).filter((key) => key !== account);
+    const avoidAccounts = avoid ? [...others, account] : others;
+    return optimistic(id, { avoidAccounts: avoidAccounts.length === 0 ? undefined : avoidAccounts }, () => sandboxRpc.agents.avoidAccount({ id, account, avoid }));
+};
+
 // Sets aside what a turn's closing said it left undone (AgentSummary.leftOpen): the named items, or all of them. Drawn
 // without them at once; the daemon's answer brings the card's lane with it.
 export const setAsideLeftOpen = (id: string, held: LeftOpen, items: readonly string[] | undefined): Promise<void> => {

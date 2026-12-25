@@ -322,7 +322,7 @@ export const judge = (reading, { workload, attended, reservedBytes = 0, size, co
     }
     const disk = attended ? undefined : diskStalled(reading);
     if (disk !== undefined) {
-        return shortOf(disk);
+        return { ...shortOf(disk), disk: true };
     }
     if (freeBytes >= need) {
         return { verdict: "run", needBytes: need, freeBytes, reservedBytes };

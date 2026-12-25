@@ -54,7 +54,7 @@ const deps = (): PlannerDeps => ({
     burnRates: {
         ready: async () => {},
         tokensPerPoint: (_provider, _account, id) => (id === "plan:5h" ? 1.1 * M : 9.3 * M),
-        modelPace: () => ({ tokensPerHour: 9 * M, childHours: 1.5 }),
+        modelPace: () => ({ tokensPerHour: 9 * M, childHours: 1.5, opening: { hours: 1.5 } }),
         reading: async () => {},
         turnEnded: async () => {},
     },
@@ -123,13 +123,13 @@ describe("the fan-out planner", () => {
     it("keeps even a lone child back for a near reset that a measured allowance cannot reach", async () => {
         const input = { provider: "claude", model: OPUS, accounts: judged([claude("solo", 84, 34 / 60, 10)]), childId: "solo", childrenRunning: 0 } as const;
         const planner = deps();
-        const burnRates = { ...planner.burnRates, tokensPerPoint: () => 161_810, modelPace: () => ({ tokensPerHour: 5.4 * M, childHours: 1 }) };
+        const burnRates = { ...planner.burnRates, tokensPerPoint: () => 161_810, modelPace: () => ({ tokensPerHour: 5.4 * M, childHours: 1, opening: { hours: 1 } }) };
         expect(await claimBudget({ ...planner, burnRates }, input, () => NOW)).toMatchObject({ go: false, retryAt: NOW + 35 * 60_000 });
     });
 
     it("keeps the cost of a long Opus assignment when estimating a short Sonnet assignment", async () => {
         const planner = deps();
-        const burnRates = { ...planner.burnRates, modelPace: (_: string, model: string) => ({ tokensPerHour: 9 * M, childHours: model === OPUS ? 1.5 : 0.25 }) };
+        const burnRates = { ...planner.burnRates, modelPace: (_: string, model: string) => ({ tokensPerHour: 9 * M, childHours: model === OPUS ? 1.5 : 0.25, opening: { hours: model === OPUS ? 1.5 : 0.25 } }) };
         // After the owner reserve, 1.5 weekly points fit the Opus turn by itself or several Sonnet turns on their own.
         const target = { provider: "claude", accounts: judged([claude("mix", 10, 4, 88.5)]) } as const;
         const plan = { ...planner, burnRates };
@@ -148,7 +148,7 @@ describe("the fan-out planner", () => {
         const last = { at: NOW - 4 * 3_600_000, account: "hit", reopensAt: S - 240, kind: "plan:5h", models: { opus: 2, sonnet: 1 } };
         const plan = {
             ...planner,
-            burnRates: { ...planner.burnRates, modelPace: () => ({ tokensPerHour: 5.4 * M, childHours: 0.25 }) },
+            burnRates: { ...planner.burnRates, modelPace: () => ({ tokensPerHour: 5.4 * M, childHours: 0.25, opening: { hours: 0.25 } }) },
             runOuts: { ...planner.runOuts, read: async () => ({ "claude:plan:5h": last }) },
         };
         const target = { provider: "claude", accounts: judged([claude("hit", 5, 5, 10)]), model: "sonnet" } as const;
@@ -255,7 +255,7 @@ describe("measured before multiplied", () => {
             ...deps().burnRates,
             tokensPerPoint: (provider, account, id) =>
                 learned && provider === "kimi" && account === POOL_ACCOUNT ? (id === "plan:5h" ? 470_000 : 1_200_000) : undefined,
-            modelPace: () => ({ tokensPerHour: 18.8 * M, childHours: 0.5 }),
+            modelPace: () => ({ tokensPerHour: 18.8 * M, childHours: 0.5, opening: { hours: 0.5 } }),
         },
     });
     const claimKimi = (dependencies: PlannerDeps, facts: ServiceFacts, childId: string, childrenRunning: number, at: number = NOW) =>

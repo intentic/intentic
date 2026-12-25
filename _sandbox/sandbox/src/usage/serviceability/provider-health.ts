@@ -69,6 +69,12 @@ export const recordProviderSuccess = (provider: string): void => {
 // The provider's standing outage, for the client frame and the scheduler's gate; absent means healthy.
 export const providerOutage = (provider: string): OutageState | undefined => outages.get(provider);
 
+/** Whether the provider is inside a wait it was given for an outage or a throttle: nothing is worth sending it until then. */
+export const providerWaiting = (provider: string, now: number = Date.now()): boolean => {
+    const outage = outages.get(provider);
+    return outage !== undefined && now < outage.retryAt;
+};
+
 // Whether a resume may go out now: false during an active wait, and false forever once attempts are spent.
 export const outageRetryDue = (provider: string, now: number = Date.now()): boolean => {
     const outage = outages.get(provider);

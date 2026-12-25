@@ -1,5 +1,5 @@
 import { followHeardPicks } from "./presses/heardPicks";
-import { open, rename, resumeHeldTurn, setAsideLeftOpen, setAutoApprove, setAutoLand, setBreakPolicy, setKeepWarm, setProceed, stopJob, stopWatching } from "./useAgents-actions";
+import { open, rename, resumeHeldTurn, setAsideLeftOpen, setAutoApprove, setAutoLand, setAvoidAccount, setBreakPolicy, setKeepWarm, setProceed, stopJob, stopWatching } from "./useAgents-actions";
 import { archive, archivedFlash, busyIds, dismissNotice, notice, purgeArchived, restore, undoable, undoArchive } from "./useAgents-archive";
 import { agentById, attention, blocking, fleet, forgetFleet, lanes, unread } from "./useAgents-fleet";
 import { archived, archiveFailure, archiveLoading, desyncRegistry, heldWakes, loadArchived, markAllSeen, markSeen, refresh, releaseHeld, rosterKnown } from "./useAgents-registry";
@@ -46,6 +46,7 @@ export function useAgents() {
         setAutoLand,
         setBreakPolicy,
         setKeepWarm,
+        setAvoidAccount,
         setProceed,
         setAutoApprove,
         resumeHeldTurn,

@@ -521,6 +521,24 @@ export const CiMainLineSchema = z.object({
 });
 export type CiMainLine = z.infer<typeof CiMainLineSchema>;
 export const CiMainLinesResponseSchema = z.object({ lines: z.array(CiMainLineSchema) });
+// Which of a fix agent's commits a run did not test (POST /ci/runs/untested, 2026-12-25): on one night 11 of the 40
+// failures sent to main's fix agent came from runs at commits older than a fix it had already landed.
+export const CiUntestedParamSchema = z.object({
+    repo: z.string().describe("Which workspace repository."),
+    sha: z
+        .string()
+        .regex(/^[0-9a-f]{7,64}$/)
+        .describe("The commit the run tested."),
+    conversations: z.array(z.string()).min(1).describe("The conversations whose commits are asked for."),
+    pushed: z.string().optional().describe("A commit one of them said it pushed, which may carry no trailer naming it."),
+});
+export const CiUntestedResponseSchema = z.object({
+    commits: z
+        .array(z.object({ sha: z.string().describe("The commit, in full."), at: z.number().describe("When it was written, in milliseconds.") }))
+        .describe(
+            "The conversations' commits on the workspace's own line, or on the remote's as last fetched, that the run's commit does not contain, newest first. Empty when it contains them all, and when the clone does not have the run's commit.",
+        ),
+});
 // An extension taking main lines' failures for itself (POST /ci/main-lines/claim): while a claim of an enabled extension
 // stands, a main line's failure reaches no `ci` automation listening on every branch (ci/events.ts), so the extension's
 // one fix agent is the only agent on it. Kept across restarts; an extension switched off holds none.
@@ -550,6 +568,9 @@ export const CiFindingSchema = z.object({
     sha: z.string().optional(),
     readAt: z.number().optional(),
     errors: z.array(z.string()).optional(),
+    // Each error of the job its fix agent was told, by digest, and when it was last told it (2026-12-25): what says a
+    // later run fails on nothing new.
+    told: z.record(z.string(), z.number()).optional(),
 });
 export type CiFinding = z.infer<typeof CiFindingSchema>;
 // Main's CI failing on one branch, as its one fix agent's streak keeps it.

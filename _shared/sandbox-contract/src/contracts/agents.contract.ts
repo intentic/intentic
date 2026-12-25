@@ -13,6 +13,7 @@ import { OkSchema } from "../schemas/shared.js";
 import { AgentPlacedSchema, AgentPlaceSchema } from "../schemas/agent-place.js";
 import { ComposerDraftsSchema, DraftClearSchema, DraftReactionsSchema, DraftWriteSchema, DraftWrittenSchema } from "../schemas/composer-drafts.js";
 import { AgentKeepWarmSchema } from "../schemas/keep-warm.js";
+import { AgentAvoidAccountSchema } from "../schemas/avoid-accounts.js";
 import { AgentProceedSchema } from "../schemas/proceed-without-asking.js";
 import { AgentAutoApproveSchema } from "../schemas/auto-approve.js";
 import { ConversationPromptSchema } from "../schemas/system-prompt.js";
@@ -237,6 +238,18 @@ export const agentsContract = {
         // could otherwise turn Secure's questions off for the conversation working in it.
         .meta({ floor: "collaborator", panel: false, extension: false })
         .input(AgentProceedSchema)
+        .output(AgentSummarySchema),
+    // Legal mid-turn, like `proceed`: the running turn finishes on the account it holds.
+    avoidAccount: procedure
+        .route({
+            method: "POST",
+            path: "/agents/{id}/avoid-account",
+            summary: "Keep a conversation off one AI account",
+            description:
+                "Puts an account on the list this conversation keeps off, or takes it off. From the next turn, its own turns and those of everything it starts are placed on another account of the provider, and a spent allowance never moves them onto one listed here. Picking a listed account by hand runs on it and takes it off this conversation's list.",
+        })
+        .meta({ floor: "collaborator" })
+        .input(AgentAvoidAccountSchema)
         .output(AgentSummarySchema),
     // Never a program's, a panel's or a remote control's: a mark an agent could put on its own conversation would let it
     // answer every card it raises, the owner's hard rules included. Legal mid-turn; it answers the cards already waiting.

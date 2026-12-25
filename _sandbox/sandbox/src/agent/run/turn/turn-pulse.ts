@@ -31,6 +31,8 @@ export interface TurnPulse {
     readonly harness: string;
     readonly model?: string;
     readonly account?: string;
+    // The turn opened its session rather than resuming one: a spawned child's first run at its brief, say.
+    readonly opening?: true;
     readonly startedAt: number;
     // When the runtime last sent a frame, and what kind it was.
     readonly lastEventAt: number;

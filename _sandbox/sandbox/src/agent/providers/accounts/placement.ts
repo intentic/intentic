@@ -8,7 +8,7 @@ import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contr
 import type { Services } from "../../../composition.js";
 import type { PlacementNarrowing } from "../../../usage/serviceability/capacity-feed.js";
 import { type JudgedAccount, judgedAccounts, serviceabilities, type ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
-import { notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, type PlannerDeps, turnsByAccount } from "../../run/spend/budget-planner.js";
+import { cutShort, notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, type PlannerDeps, turnsByAccount } from "../../run/spend/budget-planner.js";
 
 /* WHICH ACCOUNT A TURN RUNS ON, decided here and nowhere else, for every question that asks it. Whether an account CAN
    serve is serviceability.ts's (the verdicts); which of the ones that can a turn goes on is this module's, over those
@@ -24,7 +24,7 @@ import { notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, type Plann
      move off a blocked account (blocked-account.ts) and off one the records call spent (account-placement.ts
      offSpentAccount). Only proven room, or where the provider publishes no allowance an account nothing has refused
      (account-moves.ts moveDestination), the planner's pick first where it carries the provider, fewer turns first
-     between alike;
+     between alike, and off an account that reopens by itself none that would run out within minutes (cutShort);
    - a cold conversation's re-placement (coldTarget): proven room only, by the same order, which account-placement.ts
      then weighs against staying;
    - a routed request's pin order (pinOrder): the gateway (translator-gateway.ts) asks every account that can serve the
@@ -83,18 +83,27 @@ const modelRef = (model: string | undefined): ModelRef | undefined => (model ===
 // (another provider, no model to price, nothing ready with room, a record it could not read), which leaves the verdicts'
 // own order to answer.
 const planned = async <R extends PlanAccount>(services: PlaceDeps, provider: AgentProvider, model: string | undefined, rows: readonly R[]): Promise<R | undefined> => {
+    const picked = await askPlanner(services, provider, model, rows, pickAccount);
+    return rows.find((row) => row.id === picked);
+};
+
+// One question put to the planner; undefined where it has nothing to say (above).
+const askPlanner = async <T>(
+    services: PlaceDeps,
+    provider: AgentProvider,
+    model: string | undefined,
+    accounts: readonly PlanAccount[],
+    ask: (deps: PlannerDeps, input: { readonly provider: AgentProvider; readonly model: string; readonly accounts: readonly PlanAccount[] }) => Promise<T>,
+): Promise<T | undefined> => {
     const { burnRates, runOuts } = services;
-    if (!PLANNED_PLACEMENT.has(provider) || model === undefined || model === "" || rows.length === 0) {
+    if (!PLANNED_PLACEMENT.has(provider) || model === undefined || model === "" || accounts.length === 0) {
         return undefined;
     }
     if (burnRates === undefined || runOuts === undefined) {
         return undefined;
     }
-    const picked = await pickAccount({ burnRates, runOuts }, { provider, model, accounts: rows }).catch(
-        // allow(silent-catch): the planner is advice on which ready account a turn goes on; the verdicts' order still answers.
-        () => undefined,
-    );
-    return rows.find((row) => row.id === picked);
+    // allow(silent-catch): the planner is advice on which ready account a turn goes on; the verdicts' order still answers.
+    return ask({ burnRates, runOuts }, { provider, model, accounts }).catch(() => undefined);
 };
 
 /* ---- a turn naming no account ------------------------------------------------------------------------------- */
@@ -264,13 +273,25 @@ export const placementFor = async (services: PlacementDeps, provider: AgentProvi
  * Where a turn goes off an account that cannot serve it, among `others` (judged for its model, the account it leaves
  * left out): the planner's pick where it carries the provider, else the move rule's (account-moves.ts moveDestination:
  * proven room, else, where the provider publishes no allowance or every account with a reading is refused, an account
- * nothing has refused), fewer turns first between alike. Undefined: nowhere to go.
+ * nothing has refused), fewer turns first between alike. Off a `spent` account, which reopens by itself, never onto one
+ * the turn would empty within minutes (budget-planner.ts cutShort); off any other, onto whatever room there is.
+ * Undefined: nowhere to go.
  */
-export const moveTarget = async <R extends JudgedAccount>(services: PlaceDeps, provider: AgentProvider, model: string | undefined, others: readonly R[]): Promise<R | undefined> =>
-    (await planned(services, provider, model, others)) ?? moveDestination(leastBusyFirst(provider, others), reportsPlanLimits(provider));
+export const moveTarget = async <R extends JudgedAccount>(
+    services: PlaceDeps,
+    provider: AgentProvider,
+    model: string | undefined,
+    others: readonly R[],
+    leaving: "spent" | "unservable",
+): Promise<R | undefined> => {
+    const short = leaving === "spent" ? await askPlanner(services, provider, model, others, cutShort) : undefined;
+    const lasting = short === undefined ? others : others.filter((row) => !short.has(row.id));
+    const target = (await planned(services, provider, model, lasting)) ?? moveDestination(leastBusyFirst(provider, others), reportsPlanLimits(provider));
+    return target !== undefined && short?.has(target.id) === true ? undefined : target;
+};
 
 /**
- * Where a turn on `narrow.harness` moves off `from` (moveTarget), reading the verdicts itself, among the accounts serving
+ * Where a turn on `narrow.harness` moves off a spent `from` (moveTarget), reading the verdicts itself, among the accounts serving
  * its loop (judgedOnLoop) that `allows` admits. A loop whose requests the gateway pins answers nothing: it already tried
  * every account before a refusal reached the turn.
  */
@@ -283,7 +304,7 @@ export const moveDestinationFor = async (
     const allows = narrow.allows ?? (() => true);
     // allow(silent-catch): verdicts that cannot be read move nothing; the turn stays held where it was refused.
     const rows = await judgedOnLoop(services, provider, narrow.harness, model).catch((): readonly JudgedAccount[] => []);
-    return rows === undefined ? undefined : (await moveTarget(services, provider, model, rows.filter((row) => row.id !== narrow.from && allows(row.id))))?.id;
+    return rows === undefined ? undefined : (await moveTarget(services, provider, model, rows.filter((row) => row.id !== narrow.from && allows(row.id)), "spent"))?.id;
 };
 
 /* ---- a cold conversation's re-placement ------------------------------------------------------------------------- */

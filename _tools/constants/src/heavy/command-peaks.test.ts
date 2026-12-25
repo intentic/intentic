@@ -26,6 +26,11 @@ test.each([
     ["pnpm --filter @intentic/sandbox test src/room-socket -- --bail", "pnpm --filter @intentic/sandbox test src/room-socket"],
     ["bun test /work/intentic/_tools/a.test.ts 2>/dev/null", "bun test _tools/a.test.ts"],
     ["vue-tsc -p .cache/tsconfig.lsp-changed.1868932.json", "vue-tsc -p .cache/tsconfig.lsp-changed.json"],
+    [
+        "queue-run --slots 2 lsp-diag -- nsenter --mount=/proc/1521362/ns/mnt --wdns=/work -- env -u PWD -u OLDPWD tsc --noEmit -p /work/intentic/_sandbox/sandbox/tsconfig.test.json",
+        "nsenter tsc --noEmit -p _sandbox/sandbox/tsconfig.test.json",
+    ],
+    ["nsenter --target=77 --user --mount --setuid=1500 --wdns=/work -- setpriv --no-new-privs env -u PWD cargo test -p x some_filter", "nsenter cargo test -p x"],
     ["FOO=1 >/dev/null", undefined],
 ])("%s", (line, words) => {
     expect(commandWords(lineWords(line), "/work/intentic")).toBe(words);

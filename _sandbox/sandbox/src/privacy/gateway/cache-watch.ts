@@ -1,5 +1,5 @@
 import { opt } from "../../opt.js";
-import type { CacheBreakTracker, PrefixReading, StreamHints } from "./cache-breaks.js";
+import { type CacheBreakTracker, laneOf, type PrefixReading, type StreamHints } from "./cache-breaks.js";
 import { type CacheUsage, usageTap } from "./response-usage.js";
 
 /* THE GATEWAY'S SIDE OF THE PROMPT-CACHE WATCH (cache-breaks.ts reads the requests): which requests are watched, the
@@ -94,6 +94,21 @@ export const cacheWatchOf = (
     }
     return { watch, bytes: body, hints: streamHintsOf(headers, conversationId), at, conversationId };
 };
+
+/** Whether it is a request of a conversation's main loop, not an in-process helper's or a side request the harness names. */
+export const isMainLoop = ({ hints }: WatchedRequest): boolean => laneOf(hints).lane === "main";
+
+// The lane a refresh the gateway sent by itself is kept under, whose spend is on the ledger as its own row.
+export const REFRESH_LANE = "keep-warm";
+
+/** The watch for a refresh of a watched request's cache: compared in the same stream, so the turn's next request is read
+ *  against it, and kept under a lane of its own. */
+export const refreshWatch = (watched: WatchedRequest, bytes: Uint8Array, at: number): WatchedRequest => ({
+    ...watched,
+    bytes,
+    at,
+    watch: { ...watched.watch, record: (entry) => watched.watch.record({ ...entry, reading: { ...entry.reading, lane: REFRESH_LANE } }) },
+});
 
 /** The request sent upstream; a watched one is read once it is on its way, and recorded with what its answer was charged. */
 export const watchedSend = async (send: typeof fetch, url: string, init: RequestInit, watched: WatchedRequest | undefined): Promise<Response> => {

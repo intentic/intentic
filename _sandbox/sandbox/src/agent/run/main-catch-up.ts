@@ -8,14 +8,14 @@ import { withGitCallerPart } from "@intentic/base/git";
 // A turn is rebased onto the main line as it opens and once more before its land. Between the two, it works on the main
 // line as it was. Whatever lands meanwhile meets this turn's work at its own land, and every clash there used to become a
 // separate Resolve turn: a cold cache, the agent re-reading what it already had. Two moments close most of that:
-// - mid-turn, after a tool call, a main line that moved is taken in at once, but only where nothing it moved is a file
-//   this turn changed (sync.ts `clear`). That rebase cannot conflict. It is not announced to the model: an earlier note
-//   about a routine rebase sent it re-verifying builds unprompted (turn-preamble.ts). Claude Code says what it needs by
-//   itself: a file the model read and the rebase changed comes back as a short "changed on disk since you last read it"
-//   with the diff, and its Edit refuses a file changed since it was read.
+// - mid-turn, after a tool call, a main line that moved is taken in at once, but only where it merges clean with what
+//   this turn changed, in files the turn is not working on now (land/clear-of-turn.ts). It is not announced to the
+//   model: an earlier note about a routine rebase sent it re-verifying builds unprompted (turn-preamble.ts). Claude Code
+//   says what it needs by itself: a file the model read and the rebase changed comes back as a short "changed on disk
+//   since you last read it" with the diff, and its Edit refuses a file changed since it was read.
 // - at the first Stop, the land's own pre-sync runs early. Where it cannot rebase, the land would refuse, so the model is
 //   asked to resolve it now, in the turn that still holds the context, once. Asked a second time it could become a gate.
-// A turn that changed a file the main line also moved simply carries on. That clash, if it is one, is the Stop's to find.
+// Where the two clash, the turn simply carries on, and the clash is the Stop's to find.
 
 // One repo whose branch would not rebase onto the main line: the sha it was tried onto and the paths both sides changed.
 export interface StopConflict {

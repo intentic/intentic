@@ -69,9 +69,15 @@ export type TurnInput = AgentTurn & {
     // description of the child it spawns), which the naming pass keeps. Read only by the turn that opens the conversation.
     readonly titleSource?: "model";
     // The conversation's own answers to the sandbox-wide defaults it opens with: a spawned child's to a spent allowance,
-    // a maintainer's to whether finished work lands by itself (`conversationAutoLand`). Read only by the turn that opens
-    // the conversation, so no later turn overwrites an answer its owner gave since.
-    readonly postures?: { readonly limit?: LimitPolicy; readonly stopped?: RetryPolicy; readonly autoLand?: boolean };
+    // a maintainer's to whether finished work lands by itself (`conversationAutoLand`), and the AI accounts a parent kept
+    // its child off (access/avoided-accounts.ts). Read only by the turn that opens the conversation, so no later turn
+    // overwrites an answer its owner gave since.
+    readonly postures?: {
+        readonly limit?: LimitPolicy;
+        readonly stopped?: RetryPolicy;
+        readonly autoLand?: boolean;
+        readonly avoidAccounts?: string[];
+    };
     // A turn due at a moment, set by an automation's fire alone (run-fire.ts): when it fell due, and until when it waits for
     // memory at the door before it is turned away, in place of the door's ten minutes (resource-budget.ts dueAt).
     readonly due?: { readonly at: number; readonly latestAt: number };

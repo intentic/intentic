@@ -3,7 +3,7 @@ import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import { activityCell } from "../seams/gates/activity.js";
 import { ON_TIME_LEASE_GRACE_MS } from "./leases/agent-leases.js";
 import { HOST_HELD_MAX_AGE_MS, hostAwareReading, readMemoryReading } from "./readings/room-readings.js";
-import { type Admission, type AdmitRequest, createResourceBudget, heldOff, type ResourceBudget, WORKLOAD_COST_BYTES } from "./resource-budget.js";
+import { type Admission, type AdmitRequest, createResourceBudget, DISK_HOLD_MS, heldOff, type ResourceBudget, WORKLOAD_COST_BYTES } from "./resource-budget.js";
 
 const GIB = 1024 ** 3;
 
@@ -286,6 +286,33 @@ test("held work asked to give up once waiting cannot help ends early and says so
     const waited = await asked(false);
     expect(waited).toMatchObject({ verdict: "refuse", stuck: true });
     expect(waited.waitedMs).toBeGreaterThanOrEqual(600_000);
+});
+
+// (2026-12-25) The disk stayed saturated for up to 26 minutes of an overnight fan-out, with 16.8 GiB free, and held agent
+// turns for 48 of them: it holds a request for DISK_HOLD_MS over all its asks, then memory alone does.
+test("a saturated disk holds work for a minute and a half over every ask for it, and short memory for as long as it is short", async () => {
+    let at = 0;
+    let used = 4;
+    const budget = budgetOf(() => ({ ...box(16, used), ioStallPercent: 80, ioStallSustainedPercent: 60 }), () => at);
+    const child = background("sub-pond");
+    const build: AdmitRequest = { workload: "toolchain", attended: false, pid: process.pid };
+    expect(message(await budget.admit(child))).toContain("The sandbox's disk is saturated");
+    expect((await budget.admit(build)).verdict).toBe("wait");
+    at = DISK_HOLD_MS - 1;
+    expect((await budget.admit(child)).verdict).toBe("wait");
+    at = DISK_HOLD_MS + 1_000;
+    // One asked for only now starts a wait of its own.
+    expect((await budget.admit(background("sub-late"))).verdict).toBe("wait");
+    used = 15.5;
+    at += 2_000;
+    expect(message(await budget.admit(child))).toContain("Sandbox memory is low");
+    used = 4;
+    at += 2_000;
+    expect((await budget.admit(child)).verdict).toBe("run");
+    expect((await budget.admit(build)).verdict).toBe("run");
+    // Admitted once, its next turn is a new request.
+    budget.release("sub-pond");
+    expect((await budget.admit(child)).verdict).toBe("wait");
 });
 
 // (2026-11-02) rog: the sandbox's VM had room while Windows under it had 1.1 GB left.

@@ -3,6 +3,7 @@ import {
     createConversationAccountReach,
     createConversationCeiling,
     createConversationReach,
+    accountGranted,
     accountReachAllows,
     outOfReachNote,
     peopleOf,
@@ -235,4 +236,16 @@ describe("the AI accounts a person connected themselves", () => {
         expect(accountReachAllows(reach, "claude", "a")).toBe(true);
         expect(accountReachAllows(reach, "claude", "b")).toBe(false);
     });
+});
+
+test("an account the conversation keeps off is outside its reach, whoever it works for", async () => {
+    const reachOf = createConversationAccountReach({
+        members: { list: async () => [] },
+        ownerEmail: async () => OWNER,
+        entry: (id) => (id === "lead" ? { postures: { avoidAccounts: ["claude:main"] }, identity: { people: [OWNER] }, social: {} } : undefined),
+    });
+    const reach = await reachOf("sub-new", [OWNER], [], undefined, { startedBy: "agent:lead" });
+    expect([accountReachAllows(reach, "claude", "main"), accountReachAllows(reach, "claude", "spare")]).toEqual([false, true]);
+    expect(accountGranted(reach, "claude", "main")).toBe(true);
+    expect(await reachOf("other", [OWNER])).toEqual({ kind: "all" });
 });

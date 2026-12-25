@@ -181,13 +181,15 @@ const ownRoute = async (services: HeldReadDeps, conversationId: string, held: Li
 // Where a booked move goes now: the account it was booked onto while that one can serve, else another with room among
 // those the conversation's people may use; undefined where none has, and the hold waits on its own route. 2026-11-19: a
 // move's account was judged once at the failure, and a restart or a slow pass that found it spent since waited behind it.
+// A move no account could take at the refusal is looked for the same way, so a turn refused while every account is out goes
+// onto the first to reopen, not only its own.
 const moveTo = async (services: HeldReadDeps, conversationId: string, held: LimitHold, now: number): Promise<string | undefined> => {
-    const booked = held.move?.account;
-    if (booked === undefined) {
+    if (held.move === undefined) {
         return undefined;
     }
+    const booked = held.move.account;
     const route = routeOf(services, conversationId, held);
-    return (await bookedServes(services, route, booked, now))
+    return booked !== undefined && (await bookedServes(services, route, booked, now))
         ? booked
         : moveDestinationOf(services, { conversationId, provider: route.provider, harness: route.harness, model: route.model, refused: route.account });
 };

@@ -70,7 +70,7 @@ export const announceRuntime = (services: Pick<Services, "logger">, turn: Announ
         ...opt("model", turn.request.spec.model),
         ...opt("account", turn.account),
     };
-    beginPulse({ ...said, startedAt });
+    beginPulse({ ...said, ...(turn.request.spec.sessionId === undefined ? { opening: true } : {}), startedAt });
     services.logger.info(
         {
             ...said,

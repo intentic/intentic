@@ -86,6 +86,9 @@ export interface RoomJudgement {
     // The machine under the sandbox is what holds it (`hostShortOf`), not the sandbox's own room. That machine's figure
     // reaches the daemon a heartbeat at a time, so work held on it is judged on one asked for now (resource-budget.ts).
     readonly host?: true;
+    // The disk is what holds it, memory being free for it or not: the daemon lets that hold work only so long
+    // (resource-budget.ts DISK_HOLD_MS).
+    readonly disk?: true;
 }
 
 export interface RoomAnswer extends RoomJudgement {

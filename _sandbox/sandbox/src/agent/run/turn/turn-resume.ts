@@ -36,6 +36,7 @@ import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { spentRung } from "../../models/role-model-quota.js";
 import { recordInterrupted } from "./recovery/interrupted-ledger.js";
 import { previousRun } from "../../../system/boot/restarts/boot-marker.js";
+import { scratchPutBack } from "../../../system/boot/restarts/carried-scratch.js";
 import { restartCost } from "../../../system/boot/restarts/restart-record.js";
 import { notResumedReason, type RestartResume } from "./recovery/restart-resume-policy.js";
 import { spentUntil } from "./holds/allowance-gate.js";
@@ -106,6 +107,13 @@ interface RerunNote {
     readonly tail?: string | undefined;
 }
 
+// The notes that say nothing has been done towards the request, true only of the attempt they were written for.
+const UNBEGUN: ReadonlySet<ResumeReason | undefined> = new Set<ResumeReason>(["refused", "door"]);
+
+// Replaces such a note once the attempt carrying it ran: a turn refused once, then cut an hour into its work by an outage
+// or a restart, was sent again still told that nothing had been done towards it (2026-12-25).
+const retiredNote = (input: ConversationTurn, ran: boolean): Pick<RerunNote, "restate"> => (ran && UNBEGUN.has(input.resume) ? { restate: true } : {});
+
 const handoffNote = (held: HeldTurn, routing: ResumeRouting | undefined, mode: HandoffMode): RerunNote => {
     switch (mode) {
         case "carry":
@@ -139,9 +147,15 @@ const doorNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNote
 
 const rerunNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNote => {
     switch (held.reason) {
-        case "auth":
         case "outage":
-            return { reason: held.reason };
+            // Moved off the provider that was down, by a press or a wake's ladder: a fresh session there, and nothing said
+            // of the provider having come back.
+            if (retiresSession(held.input, routing)) {
+                return { reason: held.ran ? "stopped" : "door", fresh: true, restate: true };
+            }
+            return { reason: "outage", ...retiredNote(held.input, held.ran) };
+        case "auth":
+            return { reason: "auth", ...retiredNote(held.input, held.ran) };
         // Its own session never saw it, and stays unless the press moved runtimes; so for a spent allowance's door.
         case "door":
             return doorNote(held, routing);
@@ -190,8 +204,17 @@ const rerunOf = (
     return held.run === undefined ? counted : { ...counted, unseenRuns: [...(held.input.unseenRuns ?? []), held.run] };
 };
 
-// Undefined when nothing a press answers for is held (an outage or a refused credential is the pass's), a turn runs, or
-// the conversation is archived (a person's press reopens it at its route first).
+// Whether a press may send this hold: a refused credential is the pass's alone, and so is an outage, unless the press
+// names another provider or model than the one it is waiting for.
+const pressable = (held: HeldTurn, routing: ResumeRouting | undefined): boolean => {
+    if (held.reason !== "outage") {
+        return held.reason !== "auth";
+    }
+    return routing !== undefined && (routing.agent !== withRuntimeDefaults(held.input).agent || (routing.model !== undefined && routing.model !== held.input.model));
+};
+
+// Undefined when nothing a press answers for is held (`pressable`), a turn runs, or the conversation is archived (a
+// person's press reopens it at its route first).
 export const fireHeldResume = async (
     services: Pick<Services, "agents" | "conversations" | "turns">,
     conversationId: string,
@@ -199,7 +222,7 @@ export const fireHeldResume = async (
     byPerson?: true,
 ): Promise<StartedRun | undefined> => {
     const held = services.conversations.state(conversationId)?.resume.held;
-    if (held === undefined || held.reason === "auth" || held.reason === "outage") {
+    if (held === undefined || !pressable(held, routing)) {
         return undefined;
     }
     const started = await services.turns.start({ ...rerunOf(services, held, routing), ...opt("pressed", byPerson) });
@@ -976,10 +999,14 @@ const restartCutTurn = async (
 
 // Uses resumedTurn's own rules for the prompt and session; the journal just renames the fields a failure record uses.
 const restartTurnOf = (entry: JournalledTurn, tail: string): ConversationTurn =>
-    resumedTurn({ input: entry.turn, sessionId: entry.sessionId }, { reason: "restart", tail: tail === "" ? undefined : tail });
+    resumedTurn(
+        { input: entry.turn, sessionId: entry.sessionId },
+        // The journal's session is the one this run reported, so a runtime took the request in.
+        { reason: "restart", tail: tail === "" ? undefined : tail, ...retiredNote(entry.turn, entry.sessionId !== undefined) },
+    );
 
 // What the restart this boot follows cost, once the boot marker has said how the previous run ended; undefined before.
 export const restartCostNow = (): string | undefined => {
     const run = previousRun();
-    return run === undefined ? undefined : restartCost(run);
+    return run === undefined ? undefined : restartCost(run, scratchPutBack());
 };

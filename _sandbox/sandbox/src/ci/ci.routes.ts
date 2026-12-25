@@ -21,6 +21,7 @@ import { ciProjects, type CiProject } from "./projects.js";
 import { reportDeployment } from "../forge/forge-deployments.js";
 import { noteAudit } from "../audit/audit-http.js";
 import type { RunsCache } from "./runs-cache.js";
+import { untestedFixes } from "./untested-fixes.js";
 
 // CI ingestion's routes: what the forges report, read from the webhook-freshened cache and backfilled from the vendor's
 // REST API when stale, the vendor's actions passed along, and (2026-11-26) the forge reads the pipelines extension's
@@ -180,6 +181,10 @@ export const createCiRoutes = (services: Services, fetchFn: FetchFn = fetch) => 
         jobAnnotations: i.jobAnnotations.handler(async ({ input }) => ({
             annotations: [...(await onProject(input.repo, (client, project) => client.annotations(project, input.jobId)))],
         })),
+        untested: i.untested.handler(async ({ input }) => {
+            const { branches } = await mainLinesOf(services, await resolve(input.repo));
+            return { commits: await untestedFixes(services.workspace.root, { ...input, branches }) };
+        }),
         mainLines: i.mainLines.handler(async () => ({
             lines: await Promise.all(
                 (await ciProjects(services)).map(async (project) => {

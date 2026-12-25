@@ -426,6 +426,8 @@
             "proceedingHint": "Il continue désormais sans demander, et s'arrête toujours avant toute action destructrice ou tournée vers l'extérieur",
             "proceedLabel": "S'il demande d'abord",
             "proceedFailed": "Impossible de changer s'il demande d'abord",
+            "accountsLabel": "Comptes autorisés",
+            "accountsFailed": "Impossible de changer les comptes autorisés",
             "notifyLabel": "Me prévenir",
             "notifyAll": "De tout",
             "notifyAllHint": "Chaque tour terminé et chaque carte qui vous attend",
@@ -4067,6 +4069,7 @@
                 "refused": "Exécuté sur {to} : l'offre ou l'organisation de {from} ne le permet pas.",
                 "spent": "Exécuté sur {to} : {from} semble épuisé ; choisissez-le dans la zone de saisie pour forcer.",
                 "reach": "Exécuté sur {to} : les personnes de cette conversation ne peuvent pas utiliser {from}.",
+                "avoided": "Exécuté sur {to} : cette conversation évite {from}.",
                 "cold": "Passé de {from} à {to} : plus de marge, et le cache avait expiré."
             },
             "workspaceRepaired": "La copie de l'espace de travail n'a pas démarré, elle a donc été reconstruite.",

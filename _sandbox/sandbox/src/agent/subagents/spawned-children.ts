@@ -35,6 +35,8 @@ const ChildSpecSchema = z.object({
     account: z.string().optional(),
     on: z.string().optional(),
     fallbacks: z.array(RehomeSchema).optional(),
+    // Added 2026-12-25, optional: the AI accounts it keeps off, as keys (child-spec.ts childOpening).
+    avoidAccounts: z.array(z.string()).optional(),
     paths: z.array(z.string().min(1)).max(50).optional(),
     // The JSON Schema its result must match (child-result.ts), where the parent asked for one.
     result: z.object({ schema: z.record(z.string(), z.json()) }).optional(),
@@ -119,6 +121,7 @@ export const specOnFile = (spec: ChildSpawnSpec): ChildSpecOnFile => ({
         retryOf: spec.retryOf,
         taskId: spec.taskId,
         fallbacks: spec.fallbacks?.map((fallback) => ({ ...fallback })),
+        avoidAccounts: spec.avoidAccounts === undefined ? undefined : [...spec.avoidAccounts],
         paths: spec.paths === undefined ? undefined : [...spec.paths],
     }),
 });

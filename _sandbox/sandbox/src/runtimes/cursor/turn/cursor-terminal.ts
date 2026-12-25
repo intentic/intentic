@@ -1,11 +1,10 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import type { TurnPlacement } from "../../../conversations/worktrees/isolation.js";
 import { agentScript, envKeyFlags, NO_PROMPTS, paneHop, POLITE_PREFIX, runRootFor, tmuxRunEnabled } from "../../../agent/tools/agent-terminals.js";
 import { writeAgentFile } from "../../../agent/tools/pane/command-file.js";
-import { writeRunFile } from "../../../agent/tools/jobs/run-files.js";
+import { makeRunDir, writeRunFiles } from "../../../agent/tools/jobs/run-files.js";
 import { AGENT_SESSION_ENV } from "../../../system/boot/container-owner.js";
 import { TURN_PROOF_ENV, turnProof, WORKLOAD_ENV } from "../../../seams/workload-stamp.js";
 import { TMUX_RUN_BIN } from "../../../terminal/terminal-run.js";
@@ -41,14 +40,15 @@ export const cursorTerminalOf = (
  * Writes one command's run files and answers the line that runs it in the pane: `command` with its values, `said` as
  * the model wrote it (what the output filter reads, and what the pane's window is named for).
  */
-export const paneCommand = (terminal: CursorTerminal, command: string, said: string): string => {
-    const dir = mkdtempSync(join(runRootFor(terminal.isolation), "intentic-run-"));
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const agentFile = writeAgentFile(dir, command, said);
+export const paneCommand = async (terminal: CursorTerminal, command: string, said: string): Promise<string> => {
+    const dir = await makeRunDir(runRootFor(terminal.isolation));
+    const agentFile = await writeAgentFile(dir, command, said);
     const owner = terminal.owner !== undefined && /^[A-Za-z0-9_-]+$/u.test(terminal.owner) ? `${WORKLOAD_ENV}=${terminal.owner} ${TURN_PROOF_ENV}=${turnProof(terminal.owner)} ` : "";
     const stamp = `${AGENT_SESSION_ENV}=${shellQuote(terminal.sessionId)} ${owner}`;
-    writeRunFile(dir, "line", `${stamp}${paneHop(terminal.isolation)}${POLITE_PREFIX}${NO_PROMPTS}${agentScript(agentFile)}\n`);
-    writeRunFile(dir, "said", said);
-    writeRunFile(dir, "name", "cursor");
+    await writeRunFiles(dir, [
+        { name: "line", content: `${stamp}${paneHop(terminal.isolation)}${POLITE_PREFIX}${NO_PROMPTS}${agentScript(agentFile)}\n` },
+        { name: "said", content: said },
+        { name: "name", content: "cursor" },
+    ]);
     return `${TMUX_RUN_BIN} ${envKeyFlags(terminal.envKeys)}-f ${shellQuote(join(dir, "line"))} ${terminal.session}`;
 };

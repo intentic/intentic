@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendRunFile, readRunFile, renameRunFile, writeRunFile, writeRunFiles } from "./run-files.js";
+import { appendRunFile, makeRunDir, readRunFile, renameRunFile, writeRunFile, writeRunFiles } from "./run-files.js";
 
 // A fenced turn owns its capture dirs as root owns them, so whatever the daemon writes or reads there must not follow a
 // link the turn planted, at the file's own name or in place of the dir.
@@ -51,9 +51,9 @@ test("a run dir that is itself a link is refused", () => {
     expect(readFileSync(join(elsewhere, "out"), "utf8")).toBe("a hidden file\n");
 });
 
-test("writeRunFiles writes several files under one directory open and refuses a planted link", () => {
+test("writeRunFiles writes several files under one directory open and refuses a planted link", async () => {
     const run = scratch();
-    writeRunFiles(run, [
+    await writeRunFiles(run, [
         { name: "line", content: "echo hi\n" },
         { name: "said", content: "echo hi" },
         { name: "wall", content: "120\n" },
@@ -65,6 +65,15 @@ test("writeRunFiles writes several files under one directory open and refuses a 
     const kept = join(scratch(), "secret");
     writeFileSync(kept, "untouched\n");
     symlinkSync(kept, join(run, "caller"));
-    expect(() => writeRunFiles(run, [{ name: "caller", content: "evil" }])).toThrow();
+    await expect(writeRunFiles(run, [{ name: "caller", content: "evil" }])).rejects.toThrow();
     expect(readFileSync(kept, "utf8")).toBe("untouched\n");
+
+    const planted = join(scratch(), "intentic-run-x");
+    symlinkSync(run, planted);
+    await expect(writeRunFiles(planted, [{ name: "agent", content: "evil" }])).rejects.toThrow();
+});
+
+test("a run's dir is its owner's alone", async () => {
+    const run = await makeRunDir(scratch());
+    expect(statSync(run).mode & 0o777).toBe(0o700);
 });

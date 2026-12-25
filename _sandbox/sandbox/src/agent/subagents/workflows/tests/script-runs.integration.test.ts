@@ -17,7 +17,7 @@ import { cancelChild } from "../../family/child-cancel.js";
 import { stopFamily } from "../../family/family-stop.js";
 import { childResultDoor, isWorker } from "../../child-records.js";
 import { resetSubagents, waitForSubagent } from "../../subagents.js";
-import { awaitScriptRun, resetScriptRunsForTest, type ScriptRunStatus, scriptRunsInFlight, startScriptRun, stopScriptRun } from "../script-runs.js";
+import { awaitScriptRun, resetScriptRunsForTest, type ScriptRunStatus, scriptRunsInFlight, startScriptRun, stopScriptRun, parentsAwaitingRuns } from "../script-runs.js";
 import { recoverKinds } from "../../../../seams/restart/in-flight.testing.js";
 import { callKey } from "../script-run-calls.js";
 import { HEARD_GRACE_MS } from "../../waiting/work-wait.js";
@@ -396,12 +396,15 @@ describe("waiting on a run", () => {
         const turn = new AbortController();
         const waiting = awaitScriptRun(services, parent.conversationId, run, 600_000, turn.signal, actors);
         await waitFor(() => expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(1), SETTLES);
+        // Parked, it runs nothing: it holds no room its workers could start in (bootstrap/daemon-metrics.ts).
+        expect([...parentsAwaitingRuns(actors)]).toEqual([parent.conversationId]);
         jest.useFakeTimers();
         expect(actors.steer(parent.conversationId, "Stop after this phase.")).toBe(true);
         jest.advanceTimersByTime(HEARD_GRACE_MS);
         jest.useRealTimers();
         expect(await waiting).toMatchObject({ state: "running", waitOutcome: "message" });
         expect(actors.holdings(STEER_HEARD).of(parent.conversationId)).toHaveLength(0);
+        expect(parentsAwaitingRuns(actors).size).toBe(0);
         stopScriptRun(parent.conversationId, run);
         expect(await finished(services, run)).toMatchObject({ state: "stopped", waitOutcome: "ended" });
     });

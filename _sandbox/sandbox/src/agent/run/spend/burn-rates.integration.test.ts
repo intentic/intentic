@@ -34,9 +34,9 @@ describe("what the sandbox learns of how fast its agents spend", () => {
         expect(rates.tokensPerPoint("claude", "radarsu", "plan:7d")).toBeCloseTo(93_000_000 / 9);
         expect(rates.tokensPerPoint("claude", "artur", "plan:5h")).toBeUndefined();
 
-        await rates.turnEnded({ provider: "claude", model: "claude-opus-5-5", startedAt: T0, endedAt: T0 + 60 * MIN, weighted: 9_000_000, child: true });
+        await rates.turnEnded({ provider: "claude", model: "claude-opus-5-5", startedAt: T0, endedAt: T0 + 60 * MIN, weighted: 9_000_000, child: true, opening: true });
         // A short turn says how long a child ran, not a pace.
-        await rates.turnEnded({ provider: "claude", model: "claude-opus-5-5", startedAt: T0, endedAt: T0 + 2 * MIN, weighted: 9_000_000, child: true });
+        await rates.turnEnded({ provider: "claude", model: "claude-opus-5-5", startedAt: T0, endedAt: T0 + 2 * MIN, weighted: 9_000_000, child: true, opening: false });
         expect(rates.modelPace("claude", "claude-opus-5-5")?.tokensPerHour).toBeCloseTo(9_000_000);
 
         const again = createBurnRates({ path, metered });
@@ -44,6 +44,8 @@ describe("what the sandbox learns of how fast its agents spend", () => {
         expect(again.tokensPerPoint("claude", "radarsu", "plan:5h")).toBeCloseTo(93_000_000 / 84);
         // An hour, then two minutes: 1 × 0.7 + (2 / 60) × 0.3.
         expect(again.modelPace("claude", "claude-opus-5-5")?.childHours).toBeCloseTo(0.71, 2);
+        // The turn that opened on the brief is a figure of its own, which the follow-up left alone.
+        expect(again.modelPace("claude", "claude-opus-5-5")?.opening).toEqual({ tokensPerHour: 9_000_000, hours: 1 });
     });
 
     it("resolves pre-group pool keys from an existing burn-rates.json without rewriting it", async () => {

@@ -80,6 +80,7 @@ import { recordQueries } from "./frames/failure-queries.js";
 import { throttleAsOutage } from "./frames/limits/limit-cause.js";
 import { createTurnFrames, type TurnFrames } from "./frames/frame-reducers.js";
 import { dropIfStopped, endedAfterStop } from "./frames/stop-grace.js";
+import { withOwedSpend } from "./settle/owed-spend.js";
 import { performSettlement } from "./settle/settle-turn.js";
 import { plannedOf, settleProvenTurn } from "./settle/turn-settlement.js";
 import {
@@ -903,12 +904,13 @@ async function* runPreparedTurn(
     let fingerprint: PromptFingerprint | undefined;
     try {
         // A stopped runtime that never winds down is walked away from, so the stop frees the conversation.
-        const runtime = endedAfterStop(runtimeFrames(services, input, plan.run(request.spec), request.spec.timeouts), signal, () =>
+        const stoppable = endedAfterStop(runtimeFrames(services, input, plan.run(request.spec), request.spec.timeouts), signal, () =>
             services.logger.warn(
                 { conversationId: input.conversationId, provider, harness: input.harness, turnId },
                 "turn stopped: the runtime did not wind down within its grace, so the turn ended without it",
             ),
         );
+        const runtime = withOwedSpend(stoppable);
         for await (const raw of withSilentEnding(withDocuments(services, { worktree, effectiveCwd }, runtime), silent)) {
             pulseFrame(services.logger, input.conversationId, raw);
             // An abort is not a failure, said once here: every adapter reports it like a real death.

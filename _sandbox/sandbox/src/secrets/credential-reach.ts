@@ -4,6 +4,7 @@ import type { CredentialGateKind } from "@intentic/sandbox-contract/schemas/secr
 import { aiAccountAllowed, REACHABLE_CREDENTIAL_KINDS } from "@intentic/sandbox-contract/schemas/members";
 import { intersectCeilings, type ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import type { Member } from "../auth/auth.js";
+import { type AvoidEntry, type AvoidOpening, avoidedAccountsOf, avoids } from "../access/avoided-accounts.js";
 import {
     type ChainAlso,
     type ChainEntry,
@@ -138,6 +139,8 @@ export type AccountReach =
           readonly kind: "some";
           readonly lists: readonly ReadonlySet<string>[];
           readonly who: readonly string[];
+          // The accounts the conversation keeps off (access/avoided-accounts.ts), where it keeps off any.
+          readonly avoided?: ReadonlySet<string>;
           readonly unreadable?: string;
       };
 
@@ -171,22 +174,34 @@ const accountReachOfChain = (chain: PrincipalChain): AccountReach => {
     return accountReachOfLimits(chain.limits);
 };
 
+/** Whether the people a conversation works for may use one account of a provider, whatever it keeps off. */
+export const accountGranted = (reach: AccountReach, provider: string, account: string | undefined): boolean =>
+    reach.kind === "all" || (reach.unreadable === undefined && reach.lists.every((list) => aiAccountAllowed(list, provider, account)));
+
 /** Whether a reach lets a turn run on one account of a provider; `account` undefined asks about the provider as a whole. */
 export const accountReachAllows = (reach: AccountReach, provider: string, account: string | undefined): boolean =>
-    reach.kind === "all" || (reach.unreadable === undefined && reach.lists.every((list) => aiAccountAllowed(list, provider, account)));
+    accountGranted(reach, provider, account) && (reach.kind === "all" || reach.avoided === undefined || !avoids(reach.avoided, provider, account));
+
+/** A reach with the accounts a conversation keeps off taken out of it. */
+export const keepingOff = (reach: AccountReach, avoided: ReadonlySet<string>): AccountReach =>
+    avoided.size === 0 ? reach : reach.kind === "all" ? { kind: "some", lists: [], who: [], avoided } : { ...reach, avoided };
 
 export type ConversationAccountReachOf = (
     conversationId: string | undefined,
     also?: readonly string[],
     services?: readonly string[],
     role?: ChainAlso["role"],
+    opening?: AvoidOpening,
 ) => Promise<AccountReach>;
 
-// No conversation and nobody limited both answer `all`; a file that cannot be read answers no account, never every one.
-export const createConversationAccountReach = (deps: CredentialReachDeps): ConversationAccountReachOf => {
+// No conversation, and nobody limited with no account kept off, both answer `all`; a file that cannot be read answers no
+// account, never every one.
+export const createConversationAccountReach = (
+    deps: Omit<CredentialReachDeps, "entry"> & { readonly entry: (id: string) => (ChainEntry & AvoidEntry) | undefined },
+): ConversationAccountReachOf => {
     const chain = createPrincipalChain(deps);
-    return async (conversationId, also = [], services = [], role = undefined) =>
-        accountReachOfChain(await chain(conversationId, { people: also, services, role }));
+    return async (conversationId, also = [], services = [], role = undefined, opening = undefined) =>
+        keepingOff(accountReachOfChain(await chain(conversationId, { people: also, services, role })), avoidedAccountsOf(deps.entry, conversationId, opening));
 };
 
 // THE MOST A CONVERSATION'S TOOLS MAY BE, from the same chain: every limit's ceiling held together. Undefined is no

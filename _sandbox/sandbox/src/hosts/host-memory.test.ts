@@ -66,6 +66,13 @@ test("the WSL VM's share and its unused part ride along where the agent read the
     expect(stopped).toEqual({ name: "rog", ...memory, reserveBytes: 3.2 * GIB });
 });
 
+// (2026-12-25) A tenth of rog's 63.4 GiB held heavy work 99 hours in four days, with a median 6.8 GiB available.
+test("heavy work keeps a tenth of the host's memory free, and never more than 4 GiB", () => {
+    const reserveOf = (totalGib: number) =>
+        hostRoomFrom("rog", beats({ rog: { at: NOW, answer: { ok: true, memory: { ...memory, totalBytes: totalGib * GIB } } } }), NOW)?.reserveBytes;
+    expect([8, 32, 63.4, 128].map(reserveOf)).toEqual([1.5 * GIB, 3.2 * GIB, 4 * GIB, 4 * GIB]);
+});
+
 // A hub holding one machine's last heartbeat, whose agent answers a ping with what Windows has at that moment.
 const hubOf = (door: string, state: { beat: { at: number; answer: unknown } | undefined; availableGib: number; pings: number; answers: boolean }) => ({
     state: (id: string) => (id === door && state.beat !== undefined ? { online: true, pinged: state.beat } : { online: id === door }),

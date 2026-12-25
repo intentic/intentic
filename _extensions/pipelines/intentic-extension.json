@@ -37,6 +37,7 @@
             "POST /ci/runs/workflow",
             "POST /ci/runs/failed-steps",
             "POST /ci/runs/passed-jobs",
+            "POST /ci/runs/untested",
             "POST /ci/runs/rerun-failed",
             "POST /ci/jobs/log",
             "POST /ci/jobs/annotations",

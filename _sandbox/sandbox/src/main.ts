@@ -44,6 +44,7 @@ import { type BootAttempt, clearBootFailure, failBoot } from "./system/boot/boot
 import { reportRolledBack } from "./system/boot/restarts/rolled-back.js";
 import { bootFacts } from "./system/boot/restarts/boot-history.js";
 import { claimContainer } from "./system/boot/container-owner.js";
+import { carryScratch, putScratchBack } from "./system/boot/restarts/carried-scratch.js";
 import { announceStop, type StopCause, tearDown } from "./system/boot/restarts/daemon-stop.js";
 import { standbyForBoot } from "./system/standby/standby.js";
 import { opt } from "./opt.js";
@@ -151,8 +152,12 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     const stop = (exitCode = 0, cause?: StopCause): void => {
         stopping ??= (async () => {
             // Says why (the signal, who asked, or what the daemon stops for), and notes it for the exit marker.
-            announceStop(logger, config.historyRoot === "" ? undefined : logsRoot(config.historyRoot), exitCode, cause);
-            const unstopped = await tearDown(shutdown);
+            const intent = announceStop(logger, config.historyRoot === "" ? undefined : logsRoot(config.historyRoot), exitCode, cause);
+            const [unstopped] = await Promise.all([
+                tearDown(shutdown),
+                // Only the container's own daemon speaks for its /tmp.
+                attempt.role?.container === true ? carryScratch(config.historyRoot, intent?.action, logger) : undefined,
+            ]);
             if (unstopped !== undefined) {
                 logger.error({ detail: unstopped }, "shutdown: one or more subsystems did not stop cleanly");
             }
@@ -236,6 +241,8 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     services.audit.start((changed) => onSettingsFileChange(services.sandboxSettings, changed));
     shutdown.push(services.audit.stop);
     const sshAgentUp = startSshAgent(services, shutdown, logger);
+    // Beside the steps up to the gate, and waited for before it opens: a cut turn resumes past it, on the files it left.
+    const scratchBack = role.container ? putScratchBack(config.historyRoot, logger) : undefined;
     // The speech and voice processes each hold a model's memory; they would exit with the daemon's IPC anyway, this just
     // says so first.
     shutdown.push(() => {
@@ -279,6 +286,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     attempt.stage = "Running the boot chain";
     await sshAgentUp;
     await runBootSteps(phase, runnerEnv);
+    await scratchBack;
     wireDependencyCoordinator(services);
     // What a restart cut is read while the gate is still shut (bootstrap/restart/in-flight-kinds.ts); converged state then opens it.
     const left = await readInFlight(phase);

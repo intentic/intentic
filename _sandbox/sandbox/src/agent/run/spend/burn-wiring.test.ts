@@ -20,10 +20,10 @@ it("learns spend from interrupted children but only completed ones teach the tim
         headroom: unstubbed<Services["headroom"]>("headroom", { onChange: () => () => {} }),
     });
     try {
-        for (const id of ["refused", "cancelled", "finished"]) {
+        for (const id of ["refused", "cancelled", "finished", "followed-up"]) {
             const kid = childRecordOf({ prompt: "work", provider: "claude", model: "opus" }, 1);
             conversations.holdings(CHILDREN).hold("parent", id, kid, id);
-            beginPulse({ conversationId: id, turnId: id, provider: "claude", harness: "native", model: "opus", startedAt: 0 });
+            beginPulse({ conversationId: id, turnId: id, provider: "claude", harness: "native", model: "opus", ...(id === "followed-up" ? {} : { opening: true }), startedAt: 0 });
             meterTokens(turnPulseOf(id), { output: 1000 }, 600_000);
             endPulse(id, id, 700_000);
             events.publish("run.settled", {
@@ -31,7 +31,8 @@ it("learns spend from interrupted children but only completed ones teach the tim
                 failure: id === "refused" ? "rate_limit" : undefined, ...(id === "cancelled" ? { stopped: true } : {}),
             });
         }
-        expect(observed.map((turn) => turn.child)).toEqual([false, false, true]);
+        expect(observed.map((turn) => turn.child)).toEqual([false, false, true, true]);
+        expect(observed.map((turn) => turn.opening)).toEqual([true, true, true, false]);
         expect(observed.every((turn) => turn.weighted > 0)).toBe(true);
     } finally {
         stop();

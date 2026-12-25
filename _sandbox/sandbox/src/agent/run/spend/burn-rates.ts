@@ -12,7 +12,13 @@ import { opt } from "../../../opt.js";
    since each figure takes a window's worth of readings to settle:
    - per account and window: what one point of the window costs in the meter's unit (burn-learning.ts); for a routed
      provider, whose turns no account is filed under, the same for its pool as a whole, under POOL_ACCOUNT;
-   - per provider and model: what a turn on it spends an hour, and how long a child's turn on it runs.
+   - per provider and model: what a turn on it spends an hour, how long a child's turn on it runs, and both again for the
+     turn a child opens with.
+
+   A CHILD'S OPENING TURN IS LEARNED APART. It carries the whole brief; the turns after it answer one message. Averaged
+   together, a new Opus child was planned at 0.44 hours and 2.7M units an hour on 2026-12-25, when the 119 opening turns
+   that completed from the 21st on ran 1.54 hours at 4.7M, and six children placed on a window past 60% emptied it within
+   the hour.
    The fan-out planner (fan-out-budget.ts) projects from these, and from its priors where nothing was learned yet. */
 
 const AverageSchema = z.object({ value: z.number(), samples: z.number().int().nonnegative(), at: z.number() });
@@ -22,6 +28,8 @@ const ModelPaceSchema = z.object({
     tokensPerHour: AverageSchema.optional(),
     // Hours a child's turn on it ran, start to end.
     childHours: AverageSchema.optional(),
+    // The same two over the turns children opened with.
+    opening: z.object({ tokensPerHour: AverageSchema.optional(), hours: AverageSchema.optional() }).optional(),
 });
 
 export const BurnRatesSchema = z.object({
@@ -49,11 +57,14 @@ export interface EndedTurn {
     readonly weighted: number;
     // Only a completed child turn teaches duration. Every metered turn can still teach pace.
     readonly child: boolean;
+    // The turn a child opened with, completed or not.
+    readonly opening: boolean;
 }
 
 export interface ModelPace {
     readonly tokensPerHour?: number;
     readonly childHours?: number;
+    readonly opening?: { readonly tokensPerHour?: number; readonly hours?: number };
 }
 
 export interface BurnRates {
@@ -143,7 +154,13 @@ export const createBurnRates = ({ path, metered = accountTokensBetween, provider
         tokensPerPoint: (provider, account, windowId) => learnedPoint(value.points[pointsKey(provider, account)], windowId),
         modelPace: (provider, model) => {
             const pace = value.models[modelKey(provider, model)];
-            return pace === undefined ? undefined : { ...opt("tokensPerHour", pace.tokensPerHour?.value), ...opt("childHours", pace.childHours?.value) };
+            return pace === undefined
+                ? undefined
+                : {
+                      ...opt("tokensPerHour", pace.tokensPerHour?.value),
+                      ...opt("childHours", pace.childHours?.value),
+                      ...opt("opening", pace.opening && { ...opt("tokensPerHour", pace.opening.tokensPerHour?.value), ...opt("hours", pace.opening.hours?.value) }),
+                  };
         },
         reading: async (provider, account, usage) => {
             await loading;
@@ -186,10 +203,13 @@ export const createBurnRates = ({ path, metered = accountTokensBetween, provider
             if (!paced && !turn.child) {
                 return;
             }
+            const pace = (known: z.infer<typeof AverageSchema> | undefined) => (paced ? averaged(known, (turn.weighted / lasted) * 3_600_000, turn.endedAt) : known);
+            const ran = (known: z.infer<typeof AverageSchema> | undefined) => (turn.child ? averaged(known, lasted / 3_600_000, turn.endedAt) : known);
             const next = {
                 ...before,
-                ...opt("tokensPerHour", paced ? averaged(before.tokensPerHour, (turn.weighted / lasted) * 3_600_000, turn.endedAt) : before.tokensPerHour),
-                ...opt("childHours", turn.child ? averaged(before.childHours, lasted / 3_600_000, turn.endedAt) : before.childHours),
+                ...opt("tokensPerHour", pace(before.tokensPerHour)),
+                ...opt("childHours", ran(before.childHours)),
+                ...opt("opening", turn.opening ? { ...opt("tokensPerHour", pace(before.opening?.tokensPerHour)), ...opt("hours", ran(before.opening?.hours)) } : before.opening),
             };
             value = { ...value, models: { ...value.models, [key]: next } };
             await save();

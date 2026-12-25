@@ -3,7 +3,7 @@ import { open, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { COMMAND_FILE, STATUS_FILE } from "../jobs/job-files.js";
-import { writeRunFile } from "../jobs/run-files.js";
+import { writeRunFiles } from "../jobs/run-files.js";
 
 // The file a pane's shell runs an agent's command from, written the same way by every runtime whose commands run in one
 // (agent-terminals.ts for the Claude Code loop and those that borrow its hook, cursor-terminal.ts, opencode-shell.ts).
@@ -43,10 +43,10 @@ export const removeUnread = async (dir: string): Promise<void> => {
 };
 
 /** Writes what the pane runs into the run's `dir` and answers its path: `executed`, where `said` is the agent's own text. */
-export const writeAgentFile = (dir: string, executed: string, said: string): string => {
+export const writeAgentFile = async (dir: string, executed: string, said: string): Promise<string> => {
     const file = join(dir, AGENT_FILE);
     const resolved = executed !== said;
-    writeRunFile(dir, AGENT_FILE, `${resolved ? `rm -f -- ${shellQuote(file)}; ` : ""}${PIPESTATUS_TRAP}${executed}\n`);
+    await writeRunFiles(dir, [{ name: AGENT_FILE, content: `${resolved ? `rm -f -- ${shellQuote(file)}; ` : ""}${PIPESTATUS_TRAP}${executed}\n` }]);
     if (resolved) {
         setTimeout(() => void removeUnread(dir), UNREAD_TTL_MS).unref();
     }

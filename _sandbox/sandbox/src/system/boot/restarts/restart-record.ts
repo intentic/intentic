@@ -297,16 +297,24 @@ export const describePreviousRun = (run: PreviousRun, crashes: readonly HostCras
 /**
  * What the restart this boot follows cost a turn it cut, for the note a resumed turn reads: what still runs, whether /tmp
  * survived, and why it happened. A daemon-only restart spares the terminals' tmux sessions (generation-sweep.ts), a
- * container restart spares nothing, and only a recreated container empties /tmp.
+ * container restart spares nothing, and only a recreated container empties /tmp. `putBack`: how many of its entries this
+ * boot had carried over and put back (carried-scratch.ts).
  */
-export const restartCost = (run: PreviousRun): string => {
+export const restartCost = (run: PreviousRun, putBack = 0): string => {
     const processes =
         run.containerRestarted === true
             ? "The whole container restarted, so every process in it ended: background commands, terminal sessions and dev servers started before it are gone, and must be started again if still needed."
             : run.containerRestarted === false
               ? "Only the daemon restarted, inside a running container: what it ran for the turn ended, while terminal (tmux) sessions may have survived, so check before starting one again."
               : "Assume any background command, job or dev server started before it has ended, and check before relying on one.";
-    const tmp = run.tmpCleared === true ? " /tmp was emptied, so anything written there is gone." : run.tmpCleared === false ? " /tmp was kept." : "";
+    const tmp =
+        putBack > 0
+            ? ` /tmp was emptied; entries put back: ${putBack}. One that is not there now is gone.`
+            : run.tmpCleared === true
+              ? " /tmp was emptied, so anything written there is gone."
+              : run.tmpCleared === false
+                ? " /tmp was kept."
+                : "";
     // What it cost is said above; the ending alone says why.
     const { containerRestarted: _restarted, tmpCleared: _cleared, ...ending } = run;
     const why = run.intent !== undefined ? ` Why: ${initiatorText(run.intent)}.` : run.ended === "unknown" ? "" : ` The run before it ${describePreviousRun(ending)}.`;

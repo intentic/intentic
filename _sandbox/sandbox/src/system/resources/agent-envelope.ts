@@ -43,8 +43,15 @@ const ENVELOPE_FLOOR_BYTES = 256 * MIB;
 const ENVELOPE_CEILING_BYTES = 4 * GIB;
 // Owners that are not a conversation: the daemon's own work and what nobody stamped.
 const NOT_AGENTS = new Set(["daemon", "one-shot", "unstamped"]);
+// What an agent starts beside itself that is no part of its footprint (above).
+const NOT_FOOTPRINT: ReadonlySet<ProcessRole | undefined> = new Set<ProcessRole>(["browser", "container"]);
 
-const AgentSchema = z.object({ mib: z.number().int().nonnegative(), at: z.number().int().nonnegative() });
+const AgentSchema = z.object({
+    mib: z.number().int().nonnegative(),
+    at: z.number().int().nonnegative(),
+    // Measured without its browsers and containers. One kept from before that says nothing about a turn, and is forgotten.
+    own: z.literal(true).optional(),
+});
 const FileSchema = z.object({ agents: z.array(AgentSchema).default([]) });
 type MeasuredAgent = z.infer<typeof AgentSchema>;
 
@@ -99,12 +106,12 @@ export const envelopeOf = (agents: readonly Pick<MeasuredAgent, "mib">[]): Envel
         : { bytes: Math.min(ENVELOPE_CEILING_BYTES, Math.max(ENVELOPE_FLOOR_BYTES, learned)), learnedFrom: agents.length };
 };
 
-/** Each conversation's footprint in one scan: its processes but the queued ones, for those with a runtime among them. */
+/** Each conversation's footprint in one scan: its processes but the queued ones, its browsers and containers, for those with a runtime among them. */
 export const agentFootprints = (rows: readonly FootprintRow[]): Map<string, number> => {
     const runtimes = new Set(rows.flatMap((row) => (row.role === "agentRuntime" && row.owner !== undefined ? [row.owner] : [])));
     const footprints = new Map<string, number>();
     for (const row of rows) {
-        if (row.owner === undefined || !runtimes.has(row.owner) || NOT_AGENTS.has(row.owner) || row.queued === true) {
+        if (row.owner === undefined || !runtimes.has(row.owner) || NOT_AGENTS.has(row.owner) || row.queued === true || NOT_FOOTPRINT.has(row.role)) {
             continue;
         }
         footprints.set(row.owner, (footprints.get(row.owner) ?? 0) + row.rssBytes + row.swapBytes);
@@ -127,7 +134,7 @@ export const createAgentEnvelope = (store?: {
     let measured: MeasuredAgent[] = [];
     // allow(silent-catch): measured agents that cannot be read are relearned; until then the envelope is the class's price
     const loaded = (store?.read() ?? Promise.resolve([])).then((agents) => {
-        measured = [...agents, ...measured].slice(-AGENTS_KEPT);
+        measured = [...agents.filter((agent) => agent.own === true), ...measured].slice(-AGENTS_KEPT);
     }, () => undefined);
 
     const settle = async (at: number): Promise<void> => {
@@ -139,7 +146,7 @@ export const createAgentEnvelope = (store?: {
             watched.delete(owner);
             const heavy = agent.samples.length >= MIN_SAMPLES ? quantileOf(agent.samples, AGENT_QUANTILE) : undefined;
             if (heavy !== undefined) {
-                ended.push({ mib: Math.round(heavy / MIB), at });
+                ended.push({ mib: Math.round(heavy / MIB), at, own: true });
             }
         }
         if (ended.length === 0) {

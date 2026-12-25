@@ -426,6 +426,8 @@
             "proceedingHint": "It proceeds without asking now, and still stops before anything destructive or outward-facing",
             "proceedLabel": "Whether it asks first",
             "proceedFailed": "Couldn't change whether it asks first",
+            "accountsLabel": "Accounts it may use",
+            "accountsFailed": "Couldn't change which accounts it may use",
             "notifyLabel": "Notify me",
             "notifyAll": "About everything",
             "notifyAllHint": "Every finished turn and every card it waits on",
@@ -4067,6 +4069,7 @@
                 "refused": "Ran on {to}: {from}'s plan or organization doesn't allow it.",
                 "spent": "Ran on {to}: {from} looks used up; pick it in the composer to override.",
                 "reach": "Ran on {to}: this conversation's people may not use {from}.",
+                "avoided": "Ran on {to}: this conversation avoids {from}.",
                 "cold": "Moved from {from} to {to}: more room, and the cache had expired."
             },
             "workspaceRepaired": "This conversation's workspace copy failed to start, so it was rebuilt.",

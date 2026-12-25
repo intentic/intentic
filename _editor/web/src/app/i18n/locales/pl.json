@@ -426,6 +426,8 @@
             "proceedingHint": "Teraz działa bez pytania i nadal zatrzymuje się przed czymś niszczącym lub skierowanym na zewnątrz",
             "proceedLabel": "Czy pyta najpierw",
             "proceedFailed": "Nie udało się zmienić, czy pyta najpierw",
+            "accountsLabel": "Konta, których może używać",
+            "accountsFailed": "Nie udało się zmienić kont, których może używać",
             "notifyLabel": "Powiadamiaj mnie",
             "notifyAll": "O wszystkim",
             "notifyAllHint": "Każda zakończona tura i każda karta, która na ciebie czeka",
@@ -4067,6 +4069,7 @@
                 "refused": "Uruchomiono na {to}: plan lub organizacja {from} na to nie pozwala.",
                 "spent": "Uruchomiono na {to}: {from} wygląda na wyczerpane; wybierz je w polu wpisywania, by wymusić.",
                 "reach": "Uruchomiono na {to}: ludzie tej rozmowy nie mogą używać {from}.",
+                "avoided": "Uruchomiono na {to}: ta rozmowa omija {from}.",
                 "cold": "Przeniesiono z {from} na {to}: więcej miejsca, a pamięć podręczna wygasła."
             },
             "workspaceRepaired": "Kopia przestrzeni roboczej tej rozmowy nie ruszyła, więc ją odbudowano.",

@@ -22,12 +22,12 @@ afterEach(() => {
 });
 const run = (dir: string, file: string) => spawnSync("bash", [file], { encoding: "utf8", env: { ...process.env, INTENTIC_PIPESTATUS_FILE: join(dir, "pipestatus") } });
 
-test("a resolved command's file is gone before the command's own words run, and the shell still runs all of it", () => {
+test("a resolved command's file is gone before the command's own words run, and the shell still runs all of it", async () => {
     const dir = runDir();
     // Longer than any one read a shell makes of its script, so the end is read after the file is removed.
     const filler = Array.from({ length: 4_000 }, (_, index) => `: line ${String(index)} of a long command`).join("\n");
     const said = `ls ${dir}; TOKEN=${REFERENCE}\n${filler}\necho token=$TOKEN; false | true; exit 3`;
-    const file = writeAgentFile(dir, said.replace(REFERENCE, VALUE), said);
+    const file = await writeAgentFile(dir, said.replace(REFERENCE, VALUE), said);
     expect(readFileSync(file, "utf8")).toContain(VALUE);
 
     const ran = run(dir, file);
@@ -36,9 +36,9 @@ test("a resolved command's file is gone before the command's own words run, and 
     expect(readdirSync(dir)).toEqual(["pipestatus"]);
 });
 
-test("a command that resolved nothing keeps its file, as the agent wrote it", () => {
+test("a command that resolved nothing keeps its file, as the agent wrote it", async () => {
     const dir = runDir();
-    const file = writeAgentFile(dir, "echo hi", "echo hi");
+    const file = await writeAgentFile(dir, "echo hi", "echo hi");
 
     expect(run(dir, file).stdout).toBe("hi\n");
     expect(readFileSync(file, "utf8")).toMatch(/^trap .*echo hi\n$/u);
@@ -48,7 +48,7 @@ test("a resolved command no shell opened is removed once its time is up, unless 
     const refused = runDir();
     const queued = runDir();
     const unparsed = runDir();
-    const files = [refused, queued, unparsed].map((dir) => writeAgentFile(dir, `echo ${VALUE}`, `echo ${REFERENCE}`));
+    const files = await Promise.all([refused, queued, unparsed].map((dir) => writeAgentFile(dir, `echo ${VALUE}`, `echo ${REFERENCE}`)));
     // What bin/tmux-run writes as it takes a run, and as the run ends.
     writeFileSync(join(queued, "cmd"), "");
     writeFileSync(join(unparsed, "cmd"), "");

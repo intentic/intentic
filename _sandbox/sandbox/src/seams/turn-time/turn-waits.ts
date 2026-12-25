@@ -42,6 +42,30 @@ export const noteTurnWait = (conversationId: string, kind: TurnWaitKind, ms: num
     noted.set(conversationId, list);
 };
 
+/** A stretch of time, epoch ms. */
+export interface Span {
+    readonly from: number;
+    readonly to: number;
+}
+
+/** When the memory gate held the conversation's commands, from `since` on. A wait still going on is not among them: the
+ *  gate notes one as it answers, a minute at a time at most. */
+export const memoryHeldSince = (conversationId: string, since: number): Span[] =>
+    (noted.get(conversationId) ?? [])
+        .filter((entry) => entry.kind === "memory" && entry.at > since)
+        .map((entry) => ({ from: Math.max(since, entry.at - entry.ms), to: entry.at }));
+
+/** How long `spans` cover together, stretches they share counted once. */
+export const coveredMs = (spans: readonly Span[]): number => {
+    let covered = 0;
+    let until = Number.NEGATIVE_INFINITY;
+    for (const { from, to } of spans.toSorted((left, right) => left.from - right.from)) {
+        covered += Math.max(0, to - Math.max(from, until));
+        until = Math.max(until, to);
+    }
+    return covered;
+};
+
 /** What was noted for the conversation since `since`, by kind; everything older is forgotten, since no turn still running
  *  started before the one asking. */
 export const turnWaitsSince = (conversationId: string, since: number): TurnWaits => {

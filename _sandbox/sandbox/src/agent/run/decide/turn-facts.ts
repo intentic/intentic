@@ -13,7 +13,7 @@ import type { ServiceabilityDeps } from "../../../usage/serviceability/serviceab
 import { declaredChecks, repoCheckRules } from "../../../rules/repo-checks.js";
 import { standing } from "../../../rules/rules.js";
 import { createCredentialGrants, type CredentialGrants } from "../../../secrets/credential-grants.js";
-import type { ConversationReach } from "../../../secrets/credential-reach.js";
+import type { AccountReach, ConversationReach } from "../../../secrets/credential-reach.js";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import { LANDING_CHECKS_NOTE } from "../../prompt/checks-note.js";
 import { resolveWithin } from "../../../workspace/files/workspace-files-paths.js";
@@ -305,7 +305,7 @@ const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry:
 // Who a turn acts for before its conversation has recorded it: the person asking, the service it runs as. Begin records
 // both, and planning must not lean on its order.
 // `withRole` false asks what the people and services alone allow, whatever role the turn wears.
-export const principalsOfTurn = (
+const principalsOfTurn = (
     input: RoutedTurn,
     withRole = true,
 ): [string | undefined, readonly string[], readonly string[], { readonly id: string | undefined }] => [
@@ -314,6 +314,17 @@ export const principalsOfTurn = (
     input.runAs === undefined ? [] : [input.runAs],
     { id: withRole ? input.actsAs : undefined },
 ];
+
+/** The AI accounts a turn may run on, its conversation's own list and its starters' read off the turn that opens it. */
+export const accountReachOfTurn = async (services: Pick<Services, "accountReach">, input: RoutedTurn): Promise<AccountReach> => {
+    const reach = await services.accountReach(...principalsOfTurn(input), { startedBy: input.actor, avoid: input.postures?.avoidAccounts });
+    // A person's own pick for this turn is their newer word than an account they kept the conversation off.
+    if (reach.kind === "all" || reach.avoided === undefined || !handPicked(input)) {
+        return reach;
+    }
+    const { avoided: _overruled, ...granted } = reach;
+    return granted;
+};
 
 // The route a turn takes once the people it works for have their say over the account (account-reach.ts): asked after
 // the blocked-account route, which it can only narrow. Unreadable verdicts route as before, as above: the account the
@@ -326,7 +337,7 @@ const reachedRouteOf = async (
 ): Promise<ReachedRoute> => {
     const [route, reach] = await Promise.all([
         accountRouteOf(services, input, entry),
-        services.accountReach(...principalsOfTurn(input)),
+        accountReachOfTurn(services, input),
     ]);
     if (reach.kind === "all") {
         return route;

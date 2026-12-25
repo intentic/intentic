@@ -1139,6 +1139,25 @@ describe("agents registry", () => {
         expect([await registry.setAutoLand("nope", true), await registry.setProceed("nope", true)]).toEqual([undefined, undefined]);
     });
 
+    it("lists the accounts a conversation keeps off until each is let back on, by its own row or by a person's pick of it", async () => {
+        const { store, registry, conversations } = await begunFleet();
+        await registry.setAvoidAccount("c1", "claude:main", true);
+        await registry.setAvoidAccount("c1", "claude:spare", true);
+        expect((await registry.setAvoidAccount("c1", "claude:main", true))?.avoidAccounts).toEqual(["claude:spare", "claude:main"]);
+        await settle(conversations, 2_000);
+        const { agents: reloaded } = createFleet(store, standings(), presences());
+        await reloaded.init();
+        expect(reloaded.get("c1")?.avoidAccounts).toEqual(["claude:spare", "claude:main"]);
+
+        // The sandbox's own move says nothing of the list; an account merged into another keeps its place on it.
+        expect((await registry.switchAccount("c1", "main", undefined))?.avoidAccounts).toEqual(["claude:spare", "claude:main"]);
+        await registry.repointAccount("main", "merged");
+        expect(registry.entry("c1")?.postures.avoidAccounts).toEqual(["claude:spare", "claude:merged"]);
+        expect((await registry.pick("c1", { agent: "claude", harness: "native", account: "merged" }, 5_000))?.avoidAccounts).toEqual(["claude:spare"]);
+        expect((await registry.setAvoidAccount("c1", "claude:spare", false))?.avoidAccounts).toBeUndefined();
+        expect(registry.entry("c1")?.postures).not.toHaveProperty("avoidAccounts");
+    });
+
     it("adds up usage, turns and tool uses across turns, live while one runs, and never for a land", async () => {
         const { store, registry, conversations } = await begunFleet();
         const used = (id: string): AgentEvent => ({ kind: "tool_call", id, name: "Edit", category: "edit", status: "in_progress" });

@@ -85,7 +85,7 @@ interface Lane {
     readonly key: string;
 }
 
-const laneOf = ({ agentId, requestClass }: StreamHints): Lane => {
+export const laneOf = ({ agentId, requestClass }: StreamHints): Lane => {
     if (agentId !== undefined && agentId !== "") {
         return { lane: "subagent", key: `agent:${agentId}` };
     }

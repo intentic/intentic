@@ -24,6 +24,8 @@ const TMP_SWEEPS: readonly { readonly prefix: string; readonly maxAgeMs: number 
     // A Devin sign-in's home (runtimes/devin/accounts/devin-login.ts), which holds the key once a code is redeemed: removed
     // as the sign-in ends, fifteen minutes at most, unless the daemon stopped first.
     { prefix: "intentic-devin-login-", maxAgeMs: 24 * 3_600_000 },
+    // What a boot was putting back in /tmp when it died (restarts/carried-scratch.ts); the next one starts a new one.
+    { prefix: ".intentic-carried-", maxAgeMs: 24 * 3_600_000 },
     // What an app started on the owner's screen (desktop/screen-apps.ts) or on the sandbox's desktop
     // (native-apps/debian/open.ts) printed, a directory per start. A week after its last line; an app still running
     // keeps writing to the file it holds open.

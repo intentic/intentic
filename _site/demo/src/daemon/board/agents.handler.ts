@@ -97,6 +97,14 @@ export const agentsDoors = {
     // the guardrails again; Guardrails lists each one as an exception to the posture.
     proceed: ({ id, proceed }) =>
         agentAnswer(amendAgent(id, ({ proceedWithoutAsking: _held, ...card }) => (proceed === null ? card : { ...card, proceedWithoutAsking: proceed }))),
+    avoidAccount: ({ id, account, avoid }) =>
+        agentAnswer(
+            amendAgent(id, ({ avoidAccounts = [], ...card }) => {
+                const others = avoidAccounts.filter((key) => key !== account);
+                const next = avoid ? [...others, account] : others;
+                return next.length === 0 ? card : { ...card, avoidAccounts: next };
+            }),
+        ),
     breakPolicy: setBreakPolicy,
     keepWarm: keepWarmAgent,
     stopJob,

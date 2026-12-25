@@ -371,6 +371,35 @@ describe("a conversation working for someone held to some AI accounts", () => {
     });
 });
 
+// An account a conversation keeps off (access/avoided-accounts.ts) is a preference: its turns go elsewhere, a person who
+// picks it by hand runs on it, and with nothing else left the turn says so rather than spend it.
+describe("a conversation that keeps off an account", () => {
+    const keepingOffOnes = (remembered: string | undefined, ...avoided: readonly string[]) =>
+        conversationOn(remembered, ["owners", "team"], { accountReach: async () => ({ kind: "some", lists: [], who: [], avoided: new Set(avoided.map((id) => `claude:${id}`)) }) });
+
+    test.each([
+        ["remembers it", "owners", {}, ["team"]],
+        ["was handed it by the sandbox", "team", { account: "owners" }, ["team"]],
+        ["names no account", undefined, {}, []],
+    ] as const)("runs elsewhere where it %s", async (_name, remembered, input, moves) => {
+        const at = keepingOffOnes(remembered, "owners");
+        await at.plan(input);
+        expect([credentialAccount(), at.moves]).toEqual(["team", [...moves]]);
+        expect(at.notes.map((row) => row.noticeCode)).toEqual(moves.map(() => expect.objectContaining({ params: expect.objectContaining({ why: "avoided" }) })));
+    });
+
+    test("runs on it where a person picked it for this turn", async () => {
+        const at = keepingOffOnes("team", "owners");
+        await at.plan({ account: "owners", accountPicked: true, speaker: { kind: "person", email: "owner@example.com" } });
+        expect([credentialAccount(), at.moves]).toEqual(["owners", []]);
+    });
+
+    test("refuses, naming them, where it keeps off every one", async () => {
+        const at = keepingOffOnes("owners", "owners", "team");
+        expect(await at.plan()).toMatchObject({ ok: false, code: "account-not-allowed", message: expect.stringMatching(/keeps off every Claude Code account.*owners@example.com.*team@example.com/u) });
+    });
+});
+
 /* WHAT THE RUNTIME'S DECLARED RECORD TAKES OFF THE REQUEST. */
 
 // The route already folds the turn's posture into the request before an arm is picked, so this edits context, not the

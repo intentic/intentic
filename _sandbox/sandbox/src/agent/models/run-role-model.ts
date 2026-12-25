@@ -7,6 +7,7 @@ import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { roleCardLadder } from "@intentic/sandbox-contract/schemas/roles";
 import type { Services } from "../../composition.js";
 import { declaredSuggestion } from "../../capabilities/extension-inventory/declared-roles.js";
+import { providerWaiting } from "../../usage/serviceability/provider-health.js";
 import { failingStreak } from "./role-model-health.js";
 import { ladderPinsNow, pinsNow, textPins } from "./role-model.js";
 import { rungCapacity, withNamedAccounts } from "./role-model-quota.js";
@@ -78,15 +79,16 @@ export const roleRunModel = async (services: Services, actsAs: string | undefine
 };
 
 // The rung the run opens on (the contract's openingRung, which the editor names on the job's button too): the first
-// neither the capacity on file calls spent nor the turn ledger shows dying in a row, else the head. A rung naming its
-// account is judged on that account alone, both ways (rungCapacity, failingStreak).
+// neither the capacity on file calls spent nor the turn ledger shows dying in a row, nor whose provider is being waited out
+// after an outage (provider-health.ts), else the head. A rung naming its account is judged on that account alone, both
+// ways (rungCapacity, failingStreak).
 const headOf = async (services: Services, chain: readonly ModelPin[]): Promise<ModelPin | undefined> => {
     const now = Date.now();
     const read = await Promise.all(
         chain.map(async (choice) => ({ capacity: await rungCapacity(services, choice, now), streak: await failingStreak(services.usage, choice) })),
     );
     const of = (choice: ModelPin): (typeof read)[number] | undefined => read[chain.indexOf(choice)];
-    const head = openingRung(chain, (choice) => of(choice)?.capacity, (choice) => of(choice)?.streak !== undefined);
+    const head = openingRung(chain, (choice) => of(choice)?.capacity, (choice) => of(choice)?.streak !== undefined || providerWaiting(choice.provider, now));
     for (const choice of chain.slice(0, head === undefined ? 0 : chain.indexOf(head))) {
         const streak = of(choice)?.streak;
         if (streak !== undefined) {

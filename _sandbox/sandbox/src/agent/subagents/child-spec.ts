@@ -267,7 +267,11 @@ export const taskLine = (spec: Pick<ChildSpawnSpec, "prompt" | "description">): 
 export const childOpening = (spec: ChildSpawnSpec, sandboxLimit: LimitPolicy): Pick<TurnInput, "title" | "titleSource" | "postures" | "freshOf" | "checkoutPaths"> => ({
     title: taskLine(spec).slice(0, 80),
     ...opt("titleSource", spec.description === undefined ? undefined : ("model" as const)),
-    postures: { ...opt("limit", sandboxLimit === "move" ? undefined : ("move" as const)), stopped: "retry" },
+    postures: {
+        ...opt("limit", sandboxLimit === "move" ? undefined : ("move" as const)),
+        stopped: "retry",
+        ...opt("avoidAccounts", spec.avoidAccounts === undefined ? undefined : [...spec.avoidAccounts]),
+    },
     // A review or test of a subagent's work opens on that work (agent/context/fresh-session.ts), reporting to this parent.
     ...opt("freshOf", spec.freshOf),
     ...opt("checkoutPaths", spec.paths),

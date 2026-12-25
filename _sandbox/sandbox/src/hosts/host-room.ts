@@ -1,5 +1,5 @@
 import type { HostRoom } from "@intentic/constants/memory-room";
-import { DevicePingSchema, HOST_NATIVE_ENVIRONMENT, hostConnectionKey, type HostMemory, hostMemoryLowBytes, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
+import { DevicePingSchema, HOST_NATIVE_ENVIRONMENT, hostConnectionKey, type HostMemory, hostWorkReserveBytes, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { opt } from "../opt.js";
 import type { Pinged } from "../peers/peer-hub.js";
 
@@ -65,7 +65,7 @@ const roomOf = (name: string, memory: HostMemory): HostRoom => ({
     name,
     availableBytes: memory.availableBytes,
     totalBytes: memory.totalBytes,
-    reserveBytes: hostMemoryLowBytes(memory.totalBytes),
+    reserveBytes: hostWorkReserveBytes(memory.totalBytes),
     ...opt("vmBytes", memory.vm === undefined || memory.vm.workingSetBytes === 0 ? undefined : memory.vm.workingSetBytes),
     ...opt("vmUnusedBytes", memory.guestFree?.strandedBytes),
     ...opt("vmReportableBytes", memory.guestFree?.reportableBytes),
