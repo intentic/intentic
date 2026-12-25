@@ -127,14 +127,18 @@ export const boardLayout = (narrow: boolean, underThree: boolean, quiet: QuietLa
 };
 
 // Where each lane sits in the paired shape: Finished spans both rows of the second column, so the first column's rows
-// size to Attention and Active alone (`grid-rows-[auto_1fr]`: the second row takes whatever Finished needs past them).
-// That needs the rows sized by what they hold: held to the board's height (`h-full`) with the lanes allowed to shrink
-// (`min-h-0`), as three columns in one row can be, a long Attention lane left Active a 0px row and drew it over its cards;
-// so the paired grid only starts at the board's height (`min-h-full`) and its lanes keep their own. The tucked and ledger
-// layouts are the same grid with other cells.
+// size to Attention and Active alone. The two split the board's height by what they hold (`SHARED`): each row grows from
+// nothing toward its lane's own height, both at one pace, so a short lane is whole and the long one beside it scrolls in
+// the rest, and neither title ever leaves. The lane spanning both reaches into a third row, which takes what they leave: a
+// lane that spans only rows sized by content would stretch them to its own. Its gap over that row is given back (`-mb-*`).
+// The tucked and ledger layouts are the same grid with other cells.
 const PLACE = {
-    paired: { attention: `col-start-1 row-start-1`, active: `col-start-1 row-start-2`, finished: `col-start-2 row-span-2 row-start-1` },
-    tucked: { attention: `col-start-1 row-span-2 row-start-1`, active: `col-start-2 row-start-1`, finished: `col-start-2 row-start-2` },
+    paired: {
+        attention: `col-start-1 row-start-1`,
+        active: `col-start-1 row-start-2 -mb-4 lg:-mb-6`,
+        finished: `col-start-2 row-span-3 row-start-1`,
+    },
+    tucked: { attention: `col-start-1 row-span-3 row-start-1`, active: `col-start-2 row-start-1`, finished: `col-start-2 row-start-2` },
 } satisfies Record<string, Record<FleetLane, string>>;
 
 // The ledger by its wide lane: the other two on the first row in reading order, the wide one spanning the second.
@@ -144,12 +148,14 @@ const LEDGER_PLACE = {
     finished: { attention: `col-start-1 row-start-1`, active: `col-start-2 row-start-1`, finished: `col-span-2 row-start-2` },
 } satisfies Record<FleetLane, Record<FleetLane, string>>;
 
+const SHARED = `grid-rows-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)]`;
+// Beside each other the lanes are as tall as the board, each scrolling in its own box (laneBox.ts).
 const GRID = {
     stacked: `content-start`,
-    three: `grid-cols-3 items-start lg:gap-6 lg:p-6`,
-    paired: `grid-cols-2 grid-rows-[auto_1fr] items-start lg:gap-6 lg:p-6`,
-    tucked: `grid-cols-2 grid-rows-[auto_1fr] items-start lg:gap-6 lg:p-6`,
-    ledger: `grid-cols-2 grid-rows-[auto_1fr] items-start gap-y-2 lg:gap-x-6 lg:p-6`,
+    three: `grid-cols-3 grid-rows-[minmax(0,1fr)] lg:gap-6 lg:p-6`,
+    paired: `grid-cols-2 ${SHARED} lg:gap-6 lg:p-6`,
+    tucked: `grid-cols-2 grid-rows-[minmax(0,max-content)_auto_minmax(0,1fr)] lg:gap-6 lg:p-6`,
+    ledger: `grid-cols-2 grid-rows-[auto_minmax(0,1fr)] gap-y-2 lg:gap-x-6 lg:p-6`,
 } satisfies Record<BoardLayout, string>;
 
 export interface BoardGridHost {
@@ -200,7 +206,7 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
     );
     const layout = computed(() => boardLayout(narrow.value, underThree.value, anchored.value ? LOUD : judged.value, !underRoomy.value));
     const kind = computed(() => layout.value.kind);
-    // The paired grid starts at the board's height rather than being held to it (PLACE), and so do the layouts built on it.
+    // The layouts that place their lanes by hand.
     const placed = computed(() => kind.value !== `stacked` && kind.value !== `three`);
     const laneGrid = computed(() => GRID[kind.value]);
     // A lane's cell, in the layouts that place lanes by hand.
@@ -226,8 +232,9 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
     // An empty lane in a layout that gave its column away says so on its header's line, not on a line of its own; while a
     // card is in hand it keeps the full line, so the lane stays a target worth aiming at.
     const sayInHeader = (lane: FleetLane): boolean => placed.value && !dragging.value && !first.value && saysEmpty(lane);
-    // Folding Finished shrinks the board under the reader, and from its tail that drops them far below the lane; its header
-    // is brought back to the top instead, so the fold lands where the lane starts.
+    // Folding Finished shrinks a stacked board under the reader, and from its tail that drops them far below the lane; its
+    // header is brought back to the top instead, so the fold lands where the lane starts. In a column of its own the title
+    // never left, and the lane's box starts over.
     const toggleFinished = async (): Promise<void> => {
         const folding = view.value.all;
         move({ kind: `expand` });
@@ -236,8 +243,10 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
         }
         await nextTick();
         const lane = board.value?.querySelector<HTMLElement>(`[data-lane="finished"]`);
-        const scroller = lane?.closest<HTMLElement>(`.overflow-auto`);
-        if (lane && scroller && lane.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+        lane?.querySelector(`[data-lane-box]`)?.scrollTo({ top: 0 });
+        // What scrolls is the page under the bar, or on a phone the board, bar and all, whose page runs off its top.
+        const tops = [lane?.closest(`[data-board-page]`), board.value].map((port) => port?.getBoundingClientRect().top ?? 0);
+        if (lane && lane.getBoundingClientRect().top < Math.max(...tops)) {
             lane.scrollIntoView({ block: `start` });
         }
     };

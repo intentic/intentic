@@ -598,7 +598,7 @@
             "everyone": "Tout le monde",
             "explainCodebase": "Explique cette base de code",
             "explainCodebaseWhatDoes": "Explique cette base de code, ce qu'elle fait, où sont les points d'entrée et quels fichiers je devrais lire en premier.",
-            "filterAgentsByMessages": "Filtrer les agents par vos messages ou un id",
+            "filterAgentsByMessages": "Rechercher dans toutes les sessions, archivées comprises, par mots ou par id",
             "findSomethingToImprove": "Trouve quelque chose à améliorer",
             "foundById": "{title} a cet id. Appuyez sur Entrée pour l'ouvrir.",
             "finishedAgentsLandWork": "Les agents terminés intègrent leur travail dans votre espace de travail.",
@@ -1043,7 +1043,7 @@
             "landAgain": "Intégrer à nouveau",
             "link": "Lien",
             "stopWatching": "Ne plus suivre",
-            "filterByMessages": "Filtrer par vos messages ou un id…",
+            "filterByMessages": "Rechercher dans toutes les sessions…",
             "openIn": "Ouvrir dans",
             "undoable": "Annulable",
             "waitAgentTurnTo": "Attendre la fin du tour de l'agent",
@@ -1250,6 +1250,7 @@
             "ownNote": "Il travaille dans sa propre copie ; sa correction arrive sous forme de changements que vous relisez."
         },
         "beyondResults": {
+            "apart": "Tous les mots, mais pas ensemble",
             "earlierChat": "Chat antérieur",
             "showMore": "Afficher {count} de plus · {hidden} non affichés"
         },

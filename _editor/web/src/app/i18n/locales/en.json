@@ -598,7 +598,7 @@
             "everyone": "Everyone",
             "explainCodebase": "Explain this codebase",
             "explainCodebaseWhatDoes": "Explain this codebase, what it does, where the entry points are, and which files I should read first.",
-            "filterAgentsByMessages": "Filter agents by your messages or id",
+            "filterAgentsByMessages": "Search all sessions, archived ones too, by words or id",
             "findSomethingToImprove": "Find something to improve",
             "foundById": "{title} has that id. Press Enter to open it.",
             "finishedAgentsLandWork": "Finished agents land their work in your workspace.",
@@ -1043,7 +1043,7 @@
             "landAgain": "Land again",
             "link": "Link",
             "stopWatching": "Stop watching",
-            "filterByMessages": "Filter by your messages or id…",
+            "filterByMessages": "Search all sessions…",
             "openIn": "Open in",
             "undoable": "Can be undone",
             "waitAgentTurnTo": "Wait for the agent turn to finish",
@@ -1250,6 +1250,7 @@
             "ownNote": "It works in a copy of its own; its fix lands as changes you review."
         },
         "beyondResults": {
+            "apart": "All the words, not together",
             "earlierChat": "Earlier chat",
             "showMore": "Show {count} more · {hidden} not shown"
         },

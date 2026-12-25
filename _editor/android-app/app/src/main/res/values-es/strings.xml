@@ -210,8 +210,8 @@
         <item quantity="many">Archivar %1$s agentes</item>
         <item quantity="other">Archivar %1$s agentes</item>
     </plurals>
-    <string name="agents_words_filter_by_messages">Filtrar por tus mensajes o id…</string>
-    <string name="agents_agents_view_filter_agents_by_messages">Filtrar agentes por tus mensajes o id</string>
+    <string name="agents_words_filter_by_messages">Buscar en todas las sesiones…</string>
+    <string name="agents_agents_view_filter_agents_by_messages">Buscar en todas las sesiones, también las archivadas, por palabras o id</string>
     <string name="agents_agents_view_no_agent_yours_mentions">Ningún agente tuyo menciona «%1$s». Esto busca en los títulos y en lo que dijo cada parte en el chat.</string>
     <string name="agents_agents_view_no_agent_mentions">Ningún agente menciona «</string>
     <string name="agents_agents_view_those_exact_capitals">» con esas mayúsculas exactas.</string>

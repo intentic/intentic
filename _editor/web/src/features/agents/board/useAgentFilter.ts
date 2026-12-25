@@ -1,4 +1,4 @@
-import { indexOfTerm, type MatchSnippet, quoteOf, type Speaker, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { matchOf, type MatchSnippet, quoteOf, type Speaker, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useQuery } from "@tanstack/vue-query";
 import { useSettled } from "@intentic/ui/async";
 import { computed, type Ref, ref } from "vue";
@@ -21,22 +21,19 @@ import { keepWithinSandbox, rpcKey } from "../../../lib/queryKeys";
 
 // Filters the fleet by what was said, as a factory (not a singleton) so each surface owns its own query. Matches in two
 // tiers, local per keystroke over open transcripts and titles, debounced daemon for the rest, merged as a union so
-// refining a query never empties the board. Match case is shared across every surface since it's a reading habit, not a
+// refining a query never empties the board: until the daemon answers, what is left of its last answer is what still holds
+// the words as they now read. Match case is shared across every surface since it's a reading habit, not a
 // per-search setting; minimum two characters besides spaces, matching the daemon's own floor. Spaces are never trimmed:
 // " ui " asks for the word, and the tiers read it by one rule (agent-search.ts).
 
-// What an open conversation said, matchable without asking the daemon: both user and assistant text, folded (whitespace
-// collapsed, lowercased unless case-sensitive) once here rather than per test, since the board asks about a card
-// roughly seven times per render.
+// What an open conversation said, matchable without asking the daemon: both user and assistant text, whitespace collapsed
+// once here rather than per test, since the board asks about a card roughly seven times per render.
 interface SpokenLine {
-    // The line as a snippet quotes it: whitespace collapsed, trimmed.
     readonly text: string;
-    // As the substring test reads it; the same string as `text` when the case rule is on.
-    readonly folded: string;
     readonly speaker: Speaker;
 }
 
-const linesOf = (conversation: Conversation, caseSensitive: boolean): readonly SpokenLine[] =>
+const linesOf = (conversation: Conversation): readonly SpokenLine[] =>
     conversation.transcript.messages.value.flatMap((message) => {
         const asked = askedWords(message);
         if (asked === undefined && message.role !== `assistant`) {
@@ -46,18 +43,38 @@ const linesOf = (conversation: Conversation, caseSensitive: boolean): readonly S
         return [
             {
                 text,
-                folded: caseSensitive ? text : text.toLowerCase(),
                 speaker: asked === undefined ? (`agent` as const) : (`user` as const),
             },
         ];
     });
 
 // The user's own words win when both sides match, as the daemon's index does it: a query is typed from memory of one's
-// own phrasing. Counted with the rest, so a card tells a conversation about the words from one that names them once.
+// own phrasing. Counted with the rest, so a card tells a conversation about the words from one that names them once. Lines
+// with the words apart answer only where none has them together.
 const snippetFor = (lines: readonly SpokenLine[], needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
-    const hits = lines.filter((spoken) => indexOfTerm(spoken.folded, needle) !== -1);
+    const { together, apart = [] } = Object.groupBy(lines, (spoken) => matchOf(spoken.text, needle, caseSensitive) ?? `none`);
+    const hits = together ?? apart;
     const quoted = hits.find((spoken) => spoken.speaker === `user`) ?? hits[0];
-    return quoted === undefined ? undefined : { text: quoteOf(quoted.text, needle, caseSensitive), speaker: quoted.speaker, messages: hits.length };
+    return quoted === undefined
+        ? undefined
+        : {
+              text: quoteOf(quoted.text, needle, caseSensitive),
+              speaker: quoted.speaker,
+              messages: hits.length,
+              ...(together === undefined ? { apart: true as const } : {}),
+          };
+};
+
+// What this browser saw said and what the daemon found said, as one: the words together beat them apart, then this
+// browser's line. An open chat may hold only its last page, so the count is the fuller of the two.
+const saidBy = (local: MatchSnippet | undefined, answered: MatchSnippet | undefined): MatchSnippet | undefined => {
+    if (local === undefined || answered === undefined) {
+        return local ?? answered;
+    }
+    if (local.apart !== answered.apart) {
+        return local.apart === true ? answered : local;
+    }
+    return { ...local, messages: Math.max(local.messages ?? 0, answered.messages ?? 0) };
 };
 
 // A match and its evidence; neither is present when the hit was the title, which the card already shows. `id` is set
@@ -74,7 +91,12 @@ interface AgentHit {
 // Whether two answers for one card say the same thing, so the first object can keep standing for both.
 const sameSnippet = (left: MatchSnippet | undefined, right: MatchSnippet | undefined): boolean =>
     left === right ||
-    (left !== undefined && right !== undefined && left.text === right.text && left.speaker === right.speaker && left.messages === right.messages);
+    (left !== undefined &&
+        right !== undefined &&
+        left.text === right.text &&
+        left.speaker === right.speaker &&
+        left.messages === right.messages &&
+        left.apart === right.apart);
 const sameId = (left: IdMatch | undefined, right: IdMatch | undefined): boolean =>
     left === right ||
     (left !== undefined && right !== undefined && left.text === right.text && left.mark === right.mark && left.exact === right.exact);
@@ -92,7 +114,7 @@ const modelNamesOf = (agent: FleetAgent): readonly string[] =>
 
 const modelMatchOf = (agent: FleetAgent, term: string, caseSensitive: boolean): IdMatch | undefined => {
     const name = modelNamesOf(agent).find((candidate) => holdsTerm(candidate, term, caseSensitive));
-    return name === undefined ? undefined : { text: name, mark: term.trim().toLowerCase(), exact: false, words: true };
+    return name === undefined ? undefined : { text: name, mark: term, exact: false, words: true };
 };
 
 // What one evaluation of the filter knows, read once per reactive change rather than per card.
@@ -121,13 +143,12 @@ const hitFor = (agent: FleetAgent, inputs: HitInputs): AgentHit | undefined => {
     if (names(agent.title) && !echo) {
         return {};
     }
-    const local = snippetFor(inputs.lines, term, caseSensitive);
-    if (local !== undefined) {
-        // An open chat may hold only its last page, so the count is the fuller of the two.
-        return { snippet: { ...local, messages: Math.max(local.messages ?? 0, answered?.snippet?.messages ?? 0) } };
+    const snippet = saidBy(snippetFor(inputs.lines, term, caseSensitive), answered?.snippet);
+    if (snippet !== undefined) {
+        return { snippet };
     }
     if (echo) {
-        return answered?.snippet === undefined ? { echo } : answered;
+        return { echo };
     }
     if (answered !== undefined) {
         return answered;
@@ -173,15 +194,28 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
         placeholderData: keepWithinSandbox(sessionKey),
     });
 
-    // The daemon's answer by agent id; empty while the query is too short or the answer is for an older one.
-    const remote = computed<ReadonlyMap<string, AgentHit>>(() => {
-        if (!enabled.value || settled.value !== needle.value) {
-            return new Map();
+    // THE ANSWER ON HAND MAY BE TO THE WORDS BEFORE THESE: of an older one, only what holds the words as typed now stands
+    // until the new one is in. Shown whole, "ic" stayed on the board as the answer to " ic " for as long as that took, and
+    // the spaces read as ignored (2026-12-25).
+    const current = (older: boolean): boolean => settled.value === needle.value && !older;
+    const holds = (text: string | undefined): boolean => text !== undefined && matchOf(text, needle.value, matchCase.value) !== undefined;
+    const answers = <T>(rows: readonly T[] | undefined, older: boolean, says: (row: T) => boolean): readonly T[] => {
+        if (rows === undefined || !searchable(needle.value)) {
+            return [];
         }
-        return new Map(
-            (fleetSearch.data.value?.matches ?? []).map((match) => [match.id, match.snippet === undefined ? {} : { snippet: match.snippet }]),
-        );
-    });
+        return current(older) ? rows : rows.filter(says);
+    };
+
+    // The daemon's answer by agent id; one found by its title alone is this browser's to find again.
+    const remote = computed<ReadonlyMap<string, AgentHit>>(
+        () =>
+            new Map(
+                answers(fleetSearch.data.value?.matches, fleetSearch.isPlaceholderData.value, ({ snippet }) => holds(snippet?.text)).map((match) => [
+                    match.id,
+                    match.snippet === undefined ? {} : { snippet: match.snippet },
+                ]),
+            ),
+    );
 
     // Whether the local+daemon merge is complete, distinct from whether a request is in flight: partial while the
     // daemon hasn't answered for the current query, or has answered but says its own index is still filling.
@@ -195,14 +229,19 @@ const useDaemonTier = (needle: Readonly<Ref<string>>) => {
         return fleetSearch.data.value?.indexing === true;
     });
 
-    // The never-carded sessions it found, only while the answer is for the words as typed.
-    const sessions = computed<readonly ChatSession[]>(() => (settled.value === needle.value ? (sessionSearch.data.value?.sessions ?? []) : []));
+    const sessions = computed<readonly ChatSession[]>(() =>
+        answers(
+            sessionSearch.data.value?.sessions,
+            sessionSearch.isPlaceholderData.value,
+            ({ title, snippet }) => holds(title) || holds(snippet?.text),
+        ),
+    );
     return { remote, sessions, partial };
 };
 
 // `jobLabel`: what an extension's job is called (extensionRuns.useJobLabel), which names the stack its runs are drawn as.
 export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
-    const { archived } = useAgents();
+    const { archived, archiveLoading } = useAgents();
 
     const query = ref(``);
     // Folded once to whatever case rule is in force, so every tier runs a substring test against a haystack folded the
@@ -210,7 +249,9 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     const needle = computed(() => (matchCase.value ? searchTermOf(query.value) : searchTermOf(query.value).toLowerCase()));
     const active = computed(() => searchable(needle.value));
 
-    const { remote, sessions, partial } = useDaemonTier(needle);
+    const { remote, sessions, partial: asking } = useDaemonTier(needle);
+    // An archived hit has a card to be shown by only once the archive has been read.
+    const partial = computed(() => asking.value || (active.value && archiveLoading.value));
 
     // What this browser can match, indexed once per change rather than re-read per card. Gated on `active` so an empty
     // box costs nothing and a streaming turn doesn't rebuild the index every frame.
@@ -218,10 +259,7 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
         if (!active.value) {
             return new Map();
         }
-        const caseSensitive = matchCase.value;
-        return new Map(
-            useChat().conversations.value.map((conversation) => [conversation.conversationId, linesOf(conversation, caseSensitive)]),
-        );
+        return new Map(useChat().conversations.value.map((conversation) => [conversation.conversationId, linesOf(conversation)]));
     });
 
     // A hit's identity held across evaluations, since `snippetOf` feeds `v-memo`: a same-content object avoids
@@ -284,6 +322,13 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
         return hit !== undefined && hit.id === undefined && hit.snippet === undefined;
     };
 
+    // Said in it, its words together, and said in it but apart: the weakest match there is, listed after every other.
+    const mentions = (agent: FleetAgent): boolean => {
+        const hit = hitOf(agent);
+        return hit?.snippet !== undefined && hit.snippet.apart !== true;
+    };
+    const apart = (agent: FleetAgent): boolean => hitOf(agent)?.snippet?.apart === true;
+
     // The query is in the name a stack's card goes by (extensionRuns.stackTitleOf), which is on no run's title: asked of the
     // card alone, or every earlier run in its tray would answer for the name above them.
     const wears = (card: FleetAgent): boolean => {
@@ -323,6 +368,8 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
         idMatchOf: idOf,
         exact,
         titled,
+        mentions,
+        apart,
         wears,
         archivedMatches,
         sessionMatches,

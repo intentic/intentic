@@ -218,8 +218,8 @@
         <item quantity="many">Zarchiwizuj %1$s agentów</item>
         <item quantity="other">Zarchiwizuj %1$s agentów</item>
     </plurals>
-    <string name="agents_words_filter_by_messages">Filtruj po swoich wiadomościach lub id…</string>
-    <string name="agents_agents_view_filter_agents_by_messages">Filtruj agenty po swoich wiadomościach lub id</string>
+    <string name="agents_words_filter_by_messages">Szukaj we wszystkich sesjach…</string>
+    <string name="agents_agents_view_filter_agents_by_messages">Szukaj we wszystkich sesjach, także zarchiwizowanych, po słowach lub id</string>
     <string name="agents_agents_view_no_agent_yours_mentions">Żaden Twój agent nie wspomina „%1$s”. To przeszukuje tytuły i to, co obie strony powiedziały na czacie.</string>
     <string name="agents_agents_view_no_agent_mentions">Żaden agent nie wspomina „</string>
     <string name="agents_agents_view_those_exact_capitals">” dokładnie z taką wielkością liter.</string>

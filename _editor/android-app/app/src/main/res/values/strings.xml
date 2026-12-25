@@ -202,8 +202,8 @@
         <item quantity="one">Archive %1$s agent</item>
         <item quantity="other">Archive %1$s agents</item>
     </plurals>
-    <string name="agents_words_filter_by_messages">Filter by your messages or id…</string>
-    <string name="agents_agents_view_filter_agents_by_messages">Filter agents by your messages or id</string>
+    <string name="agents_words_filter_by_messages">Search all sessions…</string>
+    <string name="agents_agents_view_filter_agents_by_messages">Search all sessions, archived ones too, by words or id</string>
     <string name="agents_agents_view_no_agent_yours_mentions">No agent of yours mentions \"%1$s\". This searches the titles and what either side said in the chat.</string>
     <string name="agents_agents_view_no_agent_mentions">No agent mentions \"</string>
     <string name="agents_agents_view_those_exact_capitals">\" with those exact capitals.</string>

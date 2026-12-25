@@ -18,6 +18,7 @@ export interface FoundHost {
     readonly filter: {
         readonly needle: Readonly<Ref<string>>;
         readonly exact: (agent: FleetAgent) => boolean;
+        readonly apart: (agent: FleetAgent) => boolean;
     };
     readonly lanes: {
         // Every card and child row the lanes draw, in drawing order.
@@ -67,7 +68,11 @@ export const useFoundCard = (host: FoundHost) => {
     );
     // The walk: the match it stands on, none until the first step of a query, so the first Enter opens the first match and
     // not the one after whatever chat happens to be on screen.
-    const walked = computed(() => (lanes.beyondVisible.value && host.unfolded.value ? [...lanes.hits.value, ...filedOrder(lanes.archivedHits.value)] : lanes.hits.value));
+    const walked = computed(() =>
+        lanes.beyondVisible.value && host.unfolded.value
+            ? [...lanes.hits.value, ...filedOrder(lanes.archivedHits.value, filter.apart)]
+            : lanes.hits.value,
+    );
     const standing = ref<string | undefined>(undefined);
     watch(filter.needle, () => {
         standing.value = undefined;

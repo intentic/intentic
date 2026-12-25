@@ -13,6 +13,7 @@ import { ROSTER } from "../actor/subagent-roster.js";
 import { stoppedUnlanded } from "./fleet-left-off.js";
 import { type FleetDriftRow, type FleetOverlap, type FleetRefusedBy, fleetDriftRow, fleetOverlapOf, fleetRefusedBy, TOUCHING_SHOWN } from "./fleet-overlap.js";
 import { type Ending, endingStatus, isIsolated, type PersistedAgent, reposOf } from "../registry/agents-store.js";
+import { matchOf, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { oneLine } from "@intentic/base/one-line";
 import { present } from "../../opt.js";
 
@@ -251,11 +252,22 @@ export const fleetRoster = (deps: FleetRecallDeps, options: RosterOptions = {}):
 // Searches the fleet's phrase index once rather than per conversation, deeds included: what an agent hunts for is as
 // often a command or a path it ran as a sentence. A title match counts too, with no snippet: the title is already on
 // the row.
-export const fleetSearchPage = async (deps: FleetRecallDeps, query: string, options: RosterOptions = {}, keeps: Keeps = keepsAll): Promise<FleetPage> => {
-    const needle = foldOf(query);
-    const said = await deps.saidIndex.search(query, "conversation", false, true);
-    const matched = scopedEntries(deps, options).filter((entry) => keeps(entry.id) && (titled(entry, needle) || said.has(entry.id)));
-    const rows = matched.slice(0, options.limit ?? ROSTER_LIMIT).map((entry) => rowOf(deps, entry, titled(entry, needle) ? undefined : said.get(entry.id)));
+export const fleetSearchPage = async (
+    deps: FleetRecallDeps,
+    query: string,
+    options: RosterOptions = {},
+    keeps: Keeps = keepsAll,
+): Promise<FleetPage> => {
+    const term = searchTermOf(query);
+    const said = await deps.saidIndex.search(term, "conversation", false, true);
+    const named = (entry: PersistedAgent): boolean => entry.social.title !== undefined && matchOf(entry.social.title.text, term, false) !== undefined;
+    // The words together first, then the conversations that hold them all but apart; newest first within each.
+    const { together = [], apart = [] } = Object.groupBy(
+        scopedEntries(deps, options).filter((entry) => keeps(entry.id) && (named(entry) || said.has(entry.id))),
+        (entry) => (!named(entry) && said.get(entry.id)?.apart === true ? "apart" : "together"),
+    );
+    const matched = [...together, ...apart];
+    const rows = matched.slice(0, options.limit ?? ROSTER_LIMIT).map((entry) => rowOf(deps, entry, named(entry) ? undefined : said.get(entry.id)));
     return { rows, total: matched.length };
 };
 

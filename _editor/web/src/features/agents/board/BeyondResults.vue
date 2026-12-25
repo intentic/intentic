@@ -2,7 +2,7 @@
 import { Button, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useAuth } from "../../../client/auth/useAuth";
 import { presenceOthers } from "../../../workbench/presence/usePresence";
@@ -15,14 +15,16 @@ import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import type { ChatSession } from "../../../models/conversations/run/useChat-sessions";
 import type { IdMatch } from "./idMatch";
-import { byDay, filedAt, newestFirst } from "./beyondDays";
+import { byDay, filedAt, newestFirst, togetherFirst } from "./beyondDays";
 
 // What the board's filter found OFF the board, docked under the lanes: the archive's hits and conversations no agent
-// carries. A search result list, not a second board, read as an agenda: one column, newest first, each calendar day
+// carries. Open from the first letters, since that is where a search is nearly always headed. A search result list, not a
+// second board, read as an agenda: one column, newest first, each calendar day
 // named once beside its rows (beyondDays.ts), so the order reads top to bottom and no row repeats a date. A row is what
 // to recognise a hit by (its standing, its title, whose) and the line saying why it matched. Model, branch, diff and
 // parent are what the agent's page is for; on every row of a hundred hits they buried the one fact the reader came for.
-// Archived agents and earlier chats share the timeline, told apart by their glyph: the reader is after a conversation
+// Conversations that hold the query's words only apart from each other follow the ones that say them together, under a
+// line that says so. Archived agents and earlier chats share the timeline, told apart by their glyph: the reader is after a conversation
 // they remember, not after which store kept it. Opaque, so it reads over any wallpaper.
 
 const props = defineProps<{
@@ -31,8 +33,11 @@ const props = defineProps<{
     // The counts, as one line: the header the panel folds under.
     label: string;
     open: boolean;
-    // Nothing on the board matched: the list may take most of the height and stays open, with nothing to fold.
+    // Nothing on the board matched: the list stands in the lanes' place, right under the search, with nothing to fold.
     fill: boolean;
+    // Part of the page (a phone's), which scrolls it, rather than docked at the board's foot in a scroller of its own. Its bar
+    // is held at the foot of the screen until the list is reached, or a dozen matching cards hid that there was one.
+    flow: boolean;
     // Each day in a gutter beside its rows where the board is wide enough, as a heading over them on a narrow board.
     narrow: boolean;
     needle: string;
@@ -73,11 +78,20 @@ watch(
 // Both kinds on one clock, newest first: what is sorted is only an id, a time and the item, so a query with a thousand
 // hits sorts cheaply and only the page on screen is read for its facts.
 const found = computed(() =>
-    newestFirst([
-        ...props.agents.map((agent) => ({ kind: `agent` as const, at: filedAt(agent), agent })),
-        ...props.sessions.map((session) => ({ kind: `session` as const, at: session.updatedAt, session })),
-    ]),
+    togetherFirst(
+        newestFirst([
+            ...props.agents.map((agent) => ({ kind: `agent` as const, at: filedAt(agent), apart: props.snippetOf(agent)?.apart === true, agent })),
+            ...props.sessions.map((session) => ({
+                kind: `session` as const,
+                at: session.updatedAt,
+                apart: session.snippet?.apart === true,
+                session,
+            })),
+        ]),
+        (hit) => hit.apart,
+    ),
 );
+const apartCount = computed(() => found.value.filter((hit) => hit.apart).length);
 // Every fact a row draws, read once per row rather than once per binding, and only for the rows on screen.
 const rows = computed(() =>
     found.value.slice(0, shown.value).map((hit) => {
@@ -101,7 +115,15 @@ const rows = computed(() =>
         };
     }),
 );
-const days = computed(() => byDay(rows.value, sandboxNow(now.value)));
+const sections = computed(() =>
+    [false, true].flatMap((apart) => {
+        const days = byDay(
+            rows.value.filter((row) => row.apart === apart),
+            sandboxNow(now.value),
+        );
+        return days.length === 0 ? [] : [{ apart, days }];
+    }),
+);
 const hidden = computed(() => Math.max(0, found.value.length - shown.value));
 const restoreLabel = computed(() => t(`agents.agentCard.restoreAgent`));
 const earlierChat = computed(() => t(`agents.beyondResults.earlierChat`));
@@ -120,103 +142,165 @@ const HEADING = `sticky top-0 z-10 flex items-baseline gap-1.5 bg-card px-2.5 pb
 const ROW = `ui-row-select group relative flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-1`;
 // The title is the row's press, stretched over the whole row; the row's own presses sit above it (`relative`).
 const PRESS = `min-w-0 truncate rounded-sm text-left text-xs font-medium text-content outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-primary-500/60`;
+// The line over the conversations that hold the words apart.
+const APART = `flex items-baseline gap-1.5 border-t border-line px-2.5 pb-1 pt-3 text-2xs text-subtle first:border-t-0`;
+// In the page, the bar held at the foot of the screen is the way down to the list: pressed there it goes to it, opening it
+// first if it was folded. Standing over the list, it folds it.
+const list = ref<HTMLElement | null>(null);
+const toList = (): void => list.value?.scrollIntoView({ block: `start` });
+const pressBar = async (event: MouseEvent): Promise<void> => {
+    const bar = event.currentTarget instanceof HTMLElement ? event.currentTarget.getBoundingClientRect().bottom : 0;
+    if (props.flow && list.value !== null && list.value.getBoundingClientRect().top > bar + 1) {
+        toList();
+        return;
+    }
+    const opens = props.flow && !props.open;
+    emit(`toggle`);
+    if (opens) {
+        await nextTick();
+        toList();
+    }
+};
 // The bar the panel folds into: one slim line under the lanes.
 const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs`;
 </script>
 
 <template>
     <div
-        class="flex shrink-0 flex-col border-t border-line bg-card shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]"
-        :class="fill ? 'max-h-[75%]' : 'max-h-[50%]'"
+        :class="
+            flow
+                ? 'contents'
+                : [
+                      'flex flex-col border-t border-line bg-card',
+                      fill ? 'min-h-0 flex-1' : 'max-h-[60%] shrink-0 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.35)]',
+                  ]
+        "
         data-beyond
     >
-        <div v-if="fill" :class="BAR">
+        <div v-if="fill" :class="[BAR, flow ? 'border-t border-line bg-card' : '']">
             <Icon name="search" class="shrink-0 text-subtle" />
             <span class="min-w-0 flex-1 truncate font-medium text-content">{{ label }}</span>
         </div>
-        <button v-else type="button" :class="[BAR, 'transition-colors hover:bg-overlay']" :aria-expanded="open" @click="emit(`toggle`)">
+        <button
+            v-else
+            type="button"
+            :class="[BAR, flow ? 'sticky bottom-0 z-20 min-h-11 border-t border-line bg-card' : 'transition-colors hover:bg-overlay']"
+            :aria-expanded="open"
+            @click="pressBar"
+        >
             <Icon name="search" class="shrink-0 text-subtle" />
             <span class="min-w-0 flex-1 truncate font-medium text-content">{{ label }}</span>
             <Icon :name="open ? 'chevron-down' : 'chevron-up'" class="shrink-0 text-subtle" />
         </button>
-        <div v-if="open" class="flex min-h-0 flex-col overflow-auto border-t border-line px-2 pb-2" :class="narrow ? '' : 'lg:px-3'">
-            <section v-for="day in days" :key="day.key" :class="narrow ? 'flex min-w-0 shrink-0 flex-col' : DAY" data-day>
-                <h3 :class="narrow ? HEADING : GUTTER">
-                    <span class="text-xs font-medium text-content">{{ day.head }}</span>
-                    <span class="text-2xs tabular-nums text-subtle">{{ day.date }}</span>
-                </h3>
-                <ul class="flex min-w-0 flex-col gap-0.5">
-                    <template v-for="row in day.rows" :key="row.key">
-                        <li
-                            v-if="row.kind === `agent`"
-                            :class="[ROW, row.ringed ? 'ui-row-select-on' : '', row.busy ? 'opacity-60' : '']"
-                            @contextmenu.prevent="(event) => emit(`menu`, row.agent, event)"
-                            @pointerenter="live = row.key"
-                            @focusin="live = row.key"
-                        >
-                            <span class="flex h-6 shrink-0 items-center">
-                                <Icon
-                                    :name="row.standing.icon"
-                                    v-tooltip.top="row.standing.label"
-                                    :aria-label="row.standing.label"
-                                    role="img"
-                                    class="relative text-sm"
-                                    :class="row.standing.class"
-                                />
-                            </span>
-                            <div class="flex min-w-0 flex-1 flex-col">
-                                <div class="flex h-6 min-w-0 items-center gap-2">
-                                    <button
-                                        type="button"
-                                        v-tooltip.top.overflow="row.title"
-                                        :class="PRESS"
-                                        @click="(event) => emit(`open`, row.agent, event)"
-                                        @dblclick="emit(`changes`, row.agent)"
-                                    >
-                                        <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
-                                        <span data-select-title
-                                            ><MarkedText :text="row.title" :needle="needle" :match-case="matchCase" /></span
+        <div
+            v-if="open"
+            ref="list"
+            class="flex flex-col border-t border-line px-2 pb-2"
+            :class="[narrow ? '' : 'lg:px-3', flow ? 'flex-auto scroll-mt-11 bg-card' : 'min-h-0 overflow-auto']"
+        >
+            <template v-for="{ apart, days } in sections" :key="String(apart)">
+                <p v-if="apart" :class="APART" data-apart>
+                    <span class="font-medium text-content">{{ t(`agents.beyondResults.apart`) }}</span>
+                    <span class="tabular-nums">{{ apartCount }}</span>
+                </p>
+                <section v-for="day in days" :key="day.key" :class="narrow ? 'flex min-w-0 shrink-0 flex-col' : DAY" data-day>
+                    <h3 :class="narrow ? HEADING : GUTTER">
+                        <span class="text-xs font-medium text-content">{{ day.head }}</span>
+                        <span class="text-2xs tabular-nums text-subtle">{{ day.date }}</span>
+                    </h3>
+                    <ul class="flex min-w-0 flex-col gap-0.5">
+                        <template v-for="row in day.rows" :key="row.key">
+                            <li
+                                v-if="row.kind === `agent`"
+                                :class="[ROW, row.ringed ? 'ui-row-select-on' : '', row.busy ? 'opacity-60' : '']"
+                                @contextmenu.prevent="(event) => emit(`menu`, row.agent, event)"
+                                @pointerenter="live = row.key"
+                                @focusin="live = row.key"
+                            >
+                                <span class="flex h-6 shrink-0 items-center">
+                                    <Icon
+                                        :name="row.standing.icon"
+                                        v-tooltip.top="row.standing.label"
+                                        :aria-label="row.standing.label"
+                                        role="img"
+                                        class="relative text-sm"
+                                        :class="row.standing.class"
+                                    />
+                                </span>
+                                <div class="flex min-w-0 flex-1 flex-col">
+                                    <div class="flex h-6 min-w-0 items-center gap-2">
+                                        <button
+                                            type="button"
+                                            v-tooltip.top.overflow="row.title"
+                                            :class="PRESS"
+                                            @click="(event) => emit(`open`, row.agent, event)"
+                                            @dblclick="emit(`changes`, row.agent)"
                                         >
-                                    </button>
-                                    <OwnerMark v-if="row.owner !== undefined" :mark="row.owner" class="relative ml-auto shrink-0 text-2xs text-subtle" />
+                                            <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
+                                            <span data-select-title><MarkedText :text="row.title" :needle="needle" :match-case="matchCase" /></span>
+                                        </button>
+                                        <OwnerMark
+                                            v-if="row.owner !== undefined"
+                                            :mark="row.owner"
+                                            class="relative ml-auto shrink-0 text-2xs text-subtle"
+                                        />
+                                    </div>
+                                    <MatchEvidence
+                                        :id-match="row.idMatch"
+                                        :snippet="row.snippet"
+                                        :needle="needle"
+                                        :match-case="matchCase"
+                                        :lines="1"
+                                        class="pb-0.5"
+                                    />
                                 </div>
-                                <MatchEvidence :id-match="row.idMatch" :snippet="row.snippet" :needle="needle" :match-case="matchCase" :lines="1" class="pb-0.5" />
-                            </div>
-                            <!-- Repeated down every row, so quiet, and only under the pointer where there is one. -->
-                            <span class="relative flex size-6 shrink-0 items-center justify-center">
-                                <Button
-                                    v-if="pressable(row.key)"
-                                    tier="quiet"
-                                    size="small"
-                                    :disabled="row.busy"
-                                    :aria-label="restoreLabel"
-                                    v-tooltip.top="restoreLabel"
-                                    class="absolute"
-                                    @click.stop="emit(`restore`, row.agent)"
-                                >
-                                    <template #icon><Icon name="undo" /></template>
-                                </Button>
-                            </span>
-                        </li>
-                        <!-- Conversations no agent entry owns: no card to draw, so they open as tabs, the act the History menu performs. -->
-                        <li v-else :class="ROW">
-                            <span class="flex h-6 shrink-0 items-center">
-                                <Icon name="history" v-tooltip.top="earlierChat" :aria-label="earlierChat" role="img" class="relative text-sm text-faint" />
-                            </span>
-                            <div class="flex min-w-0 flex-1 flex-col">
-                                <div class="flex h-6 min-w-0 items-center">
-                                    <button type="button" v-tooltip.top.overflow="row.title" :class="PRESS" @click="emit(`openSession`, row.session.id)">
-                                        <MarkedText :text="row.title" :needle="needle" :match-case="matchCase" />
-                                    </button>
+                                <!-- Repeated down every row, so quiet, and only under the pointer where there is one. -->
+                                <span class="relative flex size-6 shrink-0 items-center justify-center">
+                                    <Button
+                                        v-if="pressable(row.key)"
+                                        tier="quiet"
+                                        size="small"
+                                        :disabled="row.busy"
+                                        :aria-label="restoreLabel"
+                                        v-tooltip.top="restoreLabel"
+                                        class="absolute"
+                                        @click.stop="emit(`restore`, row.agent)"
+                                    >
+                                        <template #icon><Icon name="undo" /></template>
+                                    </Button>
+                                </span>
+                            </li>
+                            <!-- Conversations no agent entry owns: no card to draw, so they open as tabs, the act the History menu performs. -->
+                            <li v-else :class="ROW">
+                                <span class="flex h-6 shrink-0 items-center">
+                                    <Icon
+                                        name="history"
+                                        v-tooltip.top="earlierChat"
+                                        :aria-label="earlierChat"
+                                        role="img"
+                                        class="relative text-sm text-faint"
+                                    />
+                                </span>
+                                <div class="flex min-w-0 flex-1 flex-col">
+                                    <div class="flex h-6 min-w-0 items-center">
+                                        <button
+                                            type="button"
+                                            v-tooltip.top.overflow="row.title"
+                                            :class="PRESS"
+                                            @click="emit(`openSession`, row.session.id)"
+                                        >
+                                            <MarkedText :text="row.title" :needle="needle" :match-case="matchCase" />
+                                        </button>
+                                    </div>
+                                    <MatchEvidence :snippet="row.snippet" :needle="needle" :match-case="matchCase" :lines="1" class="pb-0.5" />
                                 </div>
-                                <MatchEvidence :snippet="row.snippet" :needle="needle" :match-case="matchCase" :lines="1" class="pb-0.5" />
-                            </div>
-                            <!-- The restore press's seat, so every row's right edge holds. -->
-                            <span class="size-6 shrink-0" aria-hidden="true"></span>
-                        </li>
-                    </template>
-                </ul>
-            </section>
+                                <!-- The restore press's seat, so every row's right edge holds. -->
+                                <span class="size-6 shrink-0" aria-hidden="true"></span>
+                            </li>
+                        </template>
+                    </ul>
+                </section>
+            </template>
             <!-- One-way, as the archive's own tail is: folding back would lose the reader's place mid-search. -->
             <Button v-if="hidden > 0" tier="quiet" size="small" class="mt-1 shrink-0 self-center" @click="shown += PAGE">
                 <Icon name="chevron-down" />{{ t(`agents.beyondResults.showMore`, { count: Math.min(PAGE, hidden), hidden }) }}

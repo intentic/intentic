@@ -1,5 +1,5 @@
 import { sdk } from "../../engines/claude-sdk.js";
-import { indexOfTerm, type MatchSnippet, quoteOf, type Speaker } from "@intentic/sandbox-contract/schemas/agent-search";
+import { matchOf, type MatchSnippet, quoteOf, type Speaker } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { oneLine } from "@intentic/base/one-line";
 import { parsePromptEnvelope } from "../vocabulary/prompt-envelope.js";
@@ -197,17 +197,29 @@ export const readSessionLines = async (dir: string, sessionId: string): Promise<
 export const sessionOverlay = routed.linesOf;
 
 // Evidence for a filtered card, from the write-lag overlay alone, not the durable index, by the index's own rule: the
-// user's own words win over the agent's when both match, the oldest first, with how many of the lines matched.
+// user's own words win over the agent's when both match, the oldest first, with how many of the lines matched; lines with
+// the words apart answer only where none has them together.
 export const matchLines = (lines: readonly SpokenLine[], needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
     // Already collapsed by `spoken` at construction; nothing to normalize here.
-    const hits = lines.filter((line) => indexOfTerm(caseSensitive ? line.text : line.text.toLowerCase(), needle) !== -1);
+    const { together, apart = [] } = Object.groupBy(lines, (line) => matchOf(line.text, needle, caseSensitive) ?? "none");
+    const hits = together ?? apart;
     const quoted = hits.find((line) => line.speaker === "user") ?? hits[0];
-    return quoted === undefined ? undefined : { text: quoteOf(quoted.text, needle, caseSensitive), speaker: quoted.speaker, messages: hits.length };
+    return quoted === undefined
+        ? undefined
+        : {
+              text: quoteOf(quoted.text, needle, caseSensitive),
+              speaker: quoted.speaker,
+              messages: hits.length,
+              ...(together === undefined ? { apart: true as const } : {}),
+          };
 };
 
-// The evidence a hit is shown by, of what the index holds and what the overlay does: a recorded user line beats a prompt
-// just sent, which beats the agent's. Counted as the fuller of the two, since the index catches the overlay up.
+// The evidence a hit is shown by, of what the index holds and what the overlay does: the words together beat them apart,
+// then a recorded user line beats a prompt just sent, which beats the agent's. Counted as the fuller of the two, since the index catches the overlay up.
 export const evidenceOf = (indexed: MatchSnippet | undefined, pending: MatchSnippet | undefined): MatchSnippet | undefined => {
+    if (indexed !== undefined && pending !== undefined && indexed.apart !== pending.apart) {
+        return indexed.apart === true ? pending : indexed;
+    }
     const quoted = indexed?.speaker !== "user" && pending?.speaker === "user" ? pending : (indexed ?? pending);
     return quoted === undefined ? undefined : { ...quoted, messages: Math.max(indexed?.messages ?? 0, pending?.messages ?? 0) };
 };

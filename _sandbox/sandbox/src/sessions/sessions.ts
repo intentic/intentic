@@ -2,7 +2,7 @@ import { cachedAsync } from "@intentic/base/held";
 import { sdk } from "../engines/claude-sdk.js";
 import { AskQuestionSchema, type TodoItem } from "@intentic/sandbox-contract/events/requests";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { indexOfTerm, type MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
+import { matchOf, type MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { TranscriptQuestion, TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { resumeNoticeRow } from "@intentic/sandbox-contract/events/resume";
 import { unspokenPromptRow } from "@intentic/sandbox-contract/events/agent-words";
@@ -151,16 +151,15 @@ export const searchWorkspaceSessions = async (
     caseSensitive: boolean,
     said: SaidLookup,
 ): Promise<SessionSummary[]> => {
-    const needle = caseSensitive ? query : query.toLowerCase();
     const sessions = await recent();
     const hits = await said(query, "session", caseSensitive);
     // Copies, never the cached objects: writing a snippet onto one would leak into the next query.
     return sessions.flatMap(({ snippet: _stale, ...session }): SessionSummary[] => {
-        if (indexOfTerm(caseSensitive ? session.title : session.title.toLowerCase(), needle) !== -1) {
+        if (matchOf(session.title, query, caseSensitive) !== undefined) {
             return [session];
         }
         // The write-lag overlay: a prompt sent since boot with no settled turn yet, so it isn't in the index.
-        const snippet = evidenceOf(hits.get(session.id), matchLines(sessionOverlay(session.id), needle, caseSensitive));
+        const snippet = evidenceOf(hits.get(session.id), matchLines(sessionOverlay(session.id), query, caseSensitive));
         return snippet === undefined ? [] : [{ ...session, snippet }];
     });
 };

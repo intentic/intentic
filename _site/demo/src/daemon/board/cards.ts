@@ -1,5 +1,5 @@
 import type { AgentStopAnswer, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { type AgentSearchResult, indexOfTerm, type MatchSnippet, quoteOf, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { type AgentSearchResult, matchOf, type MatchSnippet, quoteOf, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { isTurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
@@ -264,21 +264,33 @@ export const stopFamily = ({ id, run }: SandboxHandlerInput<`agents`, `stopFamil
     return { turn, runs: runs.length, agents: run === undefined ? working.length : runs.reduce((sum, stopped) => sum + stopped.working, 0) };
 };
 
-// Honors the search field's case-sensitivity switch, matching the browser's own tier.
-const folded = (text: string, caseSensitive: boolean): string => (caseSensitive ? text : text.toLowerCase());
-
 // What a conversation's record says of the words, quoted as the daemon quotes it (sessions/search/search-store.ts): the
 // person's own message where one has them, else the agent's, and how many messages do.
 const quoted = (id: string, sandbox: HomeSandbox, needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
     const said = editedTranscript(id, sandbox)
-        .messages.map((row) => ({ speaker: row.role === `user` ? (`user` as const) : (`agent` as const), text: row.text.replace(/\s+/gu, ` `).trim() }))
-        .filter(({ text }) => indexOfTerm(folded(text, caseSensitive), needle) !== -1);
-    const best = said.find(({ speaker }) => speaker === `user`) ?? said[0];
-    return best === undefined ? undefined : { text: quoteOf(best.text, needle, caseSensitive), speaker: best.speaker, messages: said.length };
+        .messages.map((row) => ({
+            speaker: row.role === `user` ? (`user` as const) : (`agent` as const),
+            text: row.text.replace(/\s+/gu, ` `).trim(),
+        }))
+        .flatMap((row) => {
+            const how = matchOf(row.text, needle, caseSensitive);
+            return how === undefined ? [] : [{ ...row, how }];
+        });
+    const together = said.filter(({ how }) => how === `together`);
+    const hits = together.length > 0 ? together : said;
+    const best = hits.find(({ speaker }) => speaker === `user`) ?? hits[0];
+    return best === undefined
+        ? undefined
+        : {
+              text: quoteOf(best.text, needle, caseSensitive),
+              speaker: best.speaker,
+              messages: hits.length,
+              ...(best.how === `apart` ? { apart: true as const } : {}),
+          };
 };
 
 export const searchAgents = (query: string, caseSensitive: boolean, sandbox: HomeSandbox): AgentSearchResult => {
-    const needle = folded(searchTermOf(query), caseSensitive);
+    const needle = searchTermOf(query);
     const matches =
         needle.trim() === ``
             ? []
@@ -287,7 +299,7 @@ export const searchAgents = (query: string, caseSensitive: boolean, sandbox: Hom
                   .filter((agent) => !sealedFromCaller(agent.id))
                   .flatMap((agent) => {
                       const snippet = quoted(agent.id, sandbox, needle, caseSensitive);
-                      const titled = indexOfTerm(folded(agent.title ?? ``, caseSensitive), needle) !== -1;
+                      const titled = matchOf(agent.title ?? ``, needle, caseSensitive) !== undefined;
                       return snippet === undefined ? (titled ? [{ id: agent.id }] : []) : [{ id: agent.id, snippet }];
                   });
     // No phrase index behind this; nothing is ever still being indexed. The archive is searched with the live board.
@@ -296,6 +308,6 @@ export const searchAgents = (query: string, caseSensitive: boolean, sandbox: Hom
 
 export const searchSessions = (query: string, caseSensitive: boolean): ReturnType<typeof sessions> => {
     const all = sessions(Date.now());
-    const needle = folded(searchTermOf(query), caseSensitive);
-    return needle.trim() === `` ? all : all.filter((session) => indexOfTerm(folded(session.title, caseSensitive), needle) !== -1);
+    const needle = searchTermOf(query);
+    return needle.trim() === `` ? all : all.filter((session) => matchOf(session.title, needle, caseSensitive) !== undefined);
 };

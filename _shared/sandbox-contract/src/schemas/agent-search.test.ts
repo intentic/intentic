@@ -1,4 +1,4 @@
-import { indexOfTerm, quoteOf, searchable, searchTermOf, SNIPPET_CHARS } from "./agent-search.js";
+import { indexedLine, matchOf, quoteOf, searchable, searchTermOf, SNIPPET_CHARS, termHits } from "./agent-search.js";
 
 // Spaces are part of what was asked for: trimmed away, " ui " could only ever mean "ui", inside "build" and "quit" too.
 test("a term keeps its spaces at the ends and folds a run of them to one", () => {
@@ -12,13 +12,46 @@ test("spaces never count toward the floor", () => {
     expect(searchable("   ")).toBe(false);
 });
 
-// A line's own ends read as spaces, so asking for the word still finds it where a line opens or closes with it.
-test("a spaced term finds the whole word, the line's own ends counting as spaces", () => {
-    expect(indexOfTerm("rebuild the ui panel", " ui ")).toBe(11);
-    expect(indexOfTerm("rebuild the quiet panel", " ui ")).toBe(-1);
-    expect(indexOfTerm("ui first", " ui ")).toBe(0);
-    expect(indexOfTerm("make a ui", " ui ")).toBe(6);
-    expect(indexOfTerm("build", "ui")).toBe(1);
+const together = (term: string, ...lines: string[]): string[] => lines.filter((line) => matchOf(line, term, false) === "together");
+
+test("a space at either end asks for the edge of a word, whatever stands beyond it", () => {
+    const lines = ["ic first", "make an ic", "the IC, then", "(ic)", "`ic`", "an icon", "public", "topic "];
+    expect(together(" ic ", ...lines)).toEqual(lines.slice(0, 5));
+    expect(together(" ic", ...lines)).toEqual(lines.slice(0, 6));
+    // Two letters start a word anyway, so a space after them leaves only the word; longer, it is any word's end.
+    expect(together("ic ", ...lines)).toEqual(lines.slice(0, 5));
+    expect(together("lic ", ...lines)).toEqual(["public"]);
+});
+
+test("two letters start a word, three stand anywhere, and two characters of Chinese are a word wherever they are", () => {
+    expect(together("ui", "ui kit", "rebuild", "a quiet one")).toEqual(["ui kit"]);
+    expect(together("uil", "ui kit", "rebuild")).toEqual(["rebuild"]);
+    expect(together("搜索", "全文搜索功能")).toEqual(["全文搜索功能"]);
+});
+
+test("a space between words is any gap, and punctuation is as typed", () => {
+    expect(together("sign in", "sign in", "the sign-in page", "sign **in**", "signing")).toEqual(["sign in", "the sign-in page", "sign **in**"]);
+    expect(together("front.sock", "/run/front.sock", "front sock")).toEqual(["/run/front.sock"]);
+    expect(together("c++ (a|b)", "in C++ (a|b)", "in c")).toEqual(["in C++ (a|b)"]);
+});
+
+test("words apart in one line are a weaker match, each where a word starts", () => {
+    expect(matchOf("the chat beside a sidebar of any width", "sidebar width chat", false)).toBe("apart");
+    expect(matchOf("the sidebar width chat", "sidebar width chat", false)).toBe("together");
+    expect(matchOf("a sidebar of any width", "sidebar width chat", false)).toBeUndefined();
+    expect(matchOf("width of the rebar", "bar width", false)).toBeUndefined();
+    expect(matchOf("Width of the Bar", "bar width", true)).toBeUndefined();
+});
+
+test("the marks are what was found: the words together, else each of them once", () => {
+    const marked = (text: string, term: string): string[] => termHits(text, term, false).map(({ start, end }) => text.slice(start, end));
+    expect(marked("the ui, and quiet UI", " ui ")).toEqual(["ui", "UI"]);
+    expect(marked("sidebar and side by width", "side sidebar width")).toEqual(["sidebar", "side", "width"]);
+    expect(marked("anything", " ")).toEqual([]);
+});
+
+test("an indexed line is its words one space apart, a space at either end", () => {
+    expect(indexedLine("Fix `front.sock`, (Żółty) — now!")).toBe(" fix front sock żółty now ");
 });
 
 const filler = (words: number): string => "filler ".repeat(words).trim();

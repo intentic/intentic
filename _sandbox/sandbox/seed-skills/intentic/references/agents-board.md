@@ -36,8 +36,9 @@ A chat tab's right-click menu offers what the board card does (**Review changes*
 Agents have no tags, labels, colors or stars, and roles have no icon or color. What exists instead:
 
 - **Rename** with a convention (a project or ticket prefix): the board's search matches titles.
-- The board's filters: **Everyone** / **Mine** / one chip per person, the project chip, and **Filter by your messages
-  or id…**, which matches titles and both sides' messages, archived agents included. No filter by status, provider,
+- The board's filters: **Everyone** / **Mine** / one chip per person, the project chip, and **Search all
+  sessions…**, which matches titles and both sides' messages, archived agents included. A space before or after a word
+  asks for the whole word; several words also match when a message holds them all apart, listed last. No filter by status, provider,
   model, role or reaction. The lanes are fixed: **Attention**, **Active**, **Finished**.
 - The board covers this sandbox. **Home** shows which of the owner's other sandboxes have agents that need them.
 - The chat list holds every open chat in the same lanes, not grouped by role: a role is shown and changed on the

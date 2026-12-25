@@ -598,7 +598,7 @@
             "everyone": "Alle",
             "explainCodebase": "Diese Codebasis erklären",
             "explainCodebaseWhatDoes": "Erkläre diese Codebasis, was sie tut, wo die Einstiegspunkte sind und welche Dateien ich zuerst lesen sollte.",
-            "filterAgentsByMessages": "Agenten nach Ihren Nachrichten oder ID filtern",
+            "filterAgentsByMessages": "Alle Sitzungen, auch archivierte, nach Wörtern oder ID durchsuchen",
             "findSomethingToImprove": "Etwas finden, das sich verbessern lässt",
             "foundById": "{title} hat diese ID. Drücken Sie die Eingabetaste, um ihn zu öffnen.",
             "finishedAgentsLandWork": "Fertige Agenten landen ihre Arbeit in Ihrem Workspace.",
@@ -1043,7 +1043,7 @@
             "landAgain": "Erneut landen",
             "link": "Link",
             "stopWatching": "Nicht mehr beobachten",
-            "filterByMessages": "Nach Ihren Nachrichten oder ID filtern…",
+            "filterByMessages": "Alle Sitzungen durchsuchen…",
             "openIn": "Öffnen in",
             "undoable": "Rückgängig machbar",
             "waitAgentTurnTo": "Warten, bis der Agentenzug fertig ist",
@@ -1250,6 +1250,7 @@
             "ownNote": "Er arbeitet in einer eigenen Kopie; seine Korrektur kommt als Änderungen an, die du prüfst."
         },
         "beyondResults": {
+            "apart": "Alle Wörter, aber nicht zusammen",
             "earlierChat": "Früherer Chat",
             "showMore": "{count} weitere zeigen · {hidden} nicht angezeigt"
         },

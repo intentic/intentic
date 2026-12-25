@@ -1,7 +1,7 @@
 import { effectScope, nextTick, ref } from "vue";
 import { ARCHIVE_PAGE, useBoardView, VIEW_START, windowedIn } from "../boardView";
 
-it(`opens the archive at one page, folds what a new query made stale, and keeps the lane's expand through a visit`, async () => {
+it(`opens the archive at one page, reads a new query's list from its first page, and keeps the lane's expand through a visit`, async () => {
     const needle = ref(``);
     const scope = effectScope();
     const { view, move } = scope.run(() => useBoardView(needle))!;
@@ -10,7 +10,7 @@ it(`opens the archive at one page, folds what a new query made stale, and keeps 
     move({ kind: `more` });
     move({ kind: `beyond` });
     move({ kind: `purged` });
-    expect(view.value).toEqual({ archive: true, all: true, shown: 2 * ARCHIVE_PAGE, beyond: true, purged: true });
+    expect(view.value).toEqual({ archive: true, all: true, shown: 2 * ARCHIVE_PAGE, beyond: false, purged: true });
 
     needle.value = `login`;
     await nextTick();

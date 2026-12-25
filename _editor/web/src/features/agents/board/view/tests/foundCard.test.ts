@@ -26,7 +26,7 @@ const boardOf = (drawn: FleetAgent[], archived: FleetAgent[] = []) => {
     running.push(effects);
     const found = effects.run(() =>
         useFoundCard({
-            filter: { needle, exact: (agent) => agent.id === needle.value },
+            filter: { needle, exact: (agent) => agent.id === needle.value, apart: () => false },
             lanes: { paneOrder, hits: paneOrder, matchTally: ref(`2 matches`), archivedHits, beyondVisible },
             unfolded,
             selected,

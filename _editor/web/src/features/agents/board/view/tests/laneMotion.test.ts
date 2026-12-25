@@ -98,6 +98,14 @@ describe(`cards on their own`, () => {
         ]);
     });
 
+    it(`flies nothing in from nowhere: a card that was folded away appears where it now is`, async () => {
+        const { host, cardEl } = drawn(lanesOf([], [`a1`]));
+        cardEl(`a1`).getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+        host.lanes.value = lanesOf([`a1`], []);
+        await nextTick();
+        expect(moved()).toEqual([]);
+    });
+
     it(`leaves the ranks alone under a filter, and never moves the card in the pointer's hand`, async () => {
         const { host } = drawn(lanesOf([`a1`, `a2`, `a3`], []));
         host.filtering.value = true;

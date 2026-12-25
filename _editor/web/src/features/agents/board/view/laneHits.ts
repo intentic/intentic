@@ -9,16 +9,28 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 export interface HitRanks {
     readonly exact: (agent: FleetAgent) => boolean;
     readonly titled: (agent: FleetAgent) => boolean;
+    // It says the query's words together, or says them all but apart from each other.
+    readonly mentions: (agent: FleetAgent) => boolean;
+    readonly apart: (agent: FleetAgent) => boolean;
 }
 
 // The best hits lead whatever list holds them, each with the card it rides under: a pasted id is looking for that card, a
 // title with the words is a conversation about them, and the ones that merely mention them follow (on the owner's own
-// sandbox, 2026-12-24, half of what a one-word query found said the word once). Stable otherwise, so the lanes keep their
-// order.
+// sandbox, 2026-12-24, half of what a one-word query found said the word once), the ones with the words only apart from
+// each other last. Stable otherwise, so the lanes keep their order.
 export const leadWith = (cards: FleetAgent[], ranks: HitRanks, childrenOf: (card: FleetAgent) => readonly FleetAgent[]): FleetAgent[] => {
     const holds = (card: FleetAgent, hit: (agent: FleetAgent) => boolean): boolean => hit(card) || childrenOf(card).some(hit);
-    const { exact = [], titled = [], rest = [] } = Object.groupBy(cards, (card) => (holds(card, ranks.exact) ? `exact` : holds(card, ranks.titled) ? `titled` : `rest`));
-    return [...exact, ...titled, ...rest];
+    const rankOf = (card: FleetAgent): `exact` | `titled` | `rest` | `apart` => {
+        if (holds(card, ranks.exact)) {
+            return `exact`;
+        }
+        if (holds(card, ranks.titled)) {
+            return `titled`;
+        }
+        return holds(card, ranks.apart) && !holds(card, ranks.mentions) ? `apart` : `rest`;
+    };
+    const { exact = [], titled = [], rest = [], apart = [] } = Object.groupBy(cards, rankOf);
+    return [...exact, ...titled, ...rest, ...apart];
 };
 
 export interface LaneHitsHost {

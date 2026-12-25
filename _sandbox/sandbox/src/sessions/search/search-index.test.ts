@@ -16,23 +16,35 @@ test("finds a source by a phrase either side said, and reports whose words match
     expect((await index.search("login", "conversation", false)).get("c1")).toEqual({ text: "fix the login redirect", speaker: "user", messages: 1 });
     expect((await index.search("laneDrop", "conversation", false)).get("c1")).toEqual({ text: "landAgent lives in laneDrop.ts", speaker: "agent", messages: 1 });
     expect([...(await index.search("changelog", "conversation", false)).keys()]).toEqual(["c2"]);
-    // Trigrams, not words: a fragment and a phrase match, scattered words do not, and two letters are still a search.
+    // Trigrams, not words: a fragment and a phrase match, and two letters start a word.
     expect([...(await index.search("gin redi", "conversation", false)).keys()]).toEqual(["c1"]);
-    expect((await index.search("fix redirect", "conversation", false)).size).toBe(0);
-    expect([...(await index.search("dy", "conversation", false)).keys()]).toEqual(["c2"]);
+    expect([...(await index.search("ch", "conversation", false)).keys()]).toEqual(["c2"]);
+    expect((await index.search("dy", "conversation", false)).size).toBe(0);
 });
 
-// Spaces at the ends are asked for: " ui " is the word, and a line's own start or end stands in for the space.
-test("a space at either end of the query is matched, the line's own ends counting as one", async () => {
+test("words apart in one line are found and said to be, unless the source has them together", async () => {
+    const index = fresh();
+    await index.put("c1", "conversation", "1", said(["the chat beside a sidebar of any width", "user"]));
+    await index.put("c2", "conversation", "1", said(["a width for the sidebar", "user"], ["the sidebar width is 48rem", "agent"]));
+    await index.put("c3", "conversation", "1", said(["a sidebar", "user"], ["a width", "user"]));
+
+    const found = await index.search("sidebar width", "conversation", false);
+    expect([...found.keys()].sort()).toEqual(["c1", "c2"]);
+    expect(found.get("c1")).toEqual({ text: "the chat beside a sidebar of any width", speaker: "user", messages: 1, apart: true });
+    expect(found.get("c2")).toEqual({ text: "the sidebar width is 48rem", speaker: "agent", messages: 1 });
+});
+
+// Spaces at the ends are asked for: " ui " is the word, whatever stands beside it.
+test("a space at either end of the query asks for the edge of a word", async () => {
     const index = fresh();
     await index.put("c1", "conversation", "1", said(["rebuild the quiet panel", "user"]));
-    await index.put("c2", "conversation", "1", said(["make the ui calmer", "user"]));
+    await index.put("c2", "conversation", "1", said(["make the ui, calmer", "user"]));
     await index.put("c3", "conversation", "1", said(["UI first, then the rest", "user"]));
 
-    expect([...(await index.search("ui", "conversation", false)).keys()].sort()).toEqual(["c1", "c2", "c3"]);
+    expect([...(await index.search("ui", "conversation", false)).keys()].sort()).toEqual(["c2", "c3"]);
     expect([...(await index.search(" ui ", "conversation", false)).keys()].sort()).toEqual(["c2", "c3"]);
     expect([...(await index.search(" UI ", "conversation", true)).keys()]).toEqual(["c3"]);
-    expect((await index.search("the ui ", "conversation", false)).get("c2")).toEqual({ text: "make the ui calmer", speaker: "user", messages: 1 });
+    expect((await index.search("the ui ", "conversation", false)).get("c2")).toEqual({ text: "make the ui, calmer", speaker: "user", messages: 1 });
 });
 
 test("prefers the oldest user line, falling back to the agent's", async () => {
@@ -79,7 +91,7 @@ test("case-insensitive matching covers non-ASCII, and the Aa switch is exact", a
     expect((await index.search("landAgent", "conversation", true)).get("c2")).toEqual({ text: "landAgent as written", speaker: "user", messages: 1 });
 });
 
-// SQL LIKE's own wildcards (%, _) must be escaped, or a query containing one would silently match everything.
+// Punctuation is no part of the indexed column, so a line that passed on its words alone is read again as it was written.
 test("wildcards a user types are literal, not patterns", async () => {
     const index = fresh();
     await index.put("c1", "conversation", "1", said(["we hit 100% of it", "user"]));
@@ -88,9 +100,8 @@ test("wildcards a user types are literal, not patterns", async () => {
     expect([...(await index.search("100%", "conversation", false)).keys()]).toEqual(["c1"]);
     expect((await index.search("%", "conversation", false)).size).toBe(1);
     expect((await index.search("_", "conversation", false)).size).toBe(0);
-    // Trigrams alone admit both lines; only the literal re-check tells `_` from the character it stands in for.
     await index.put("c3", "conversation", "1", said(["rename snake_case keys", "user"]));
-    await index.put("c4", "conversation", "1", said(["rename snakeXcase keys", "user"]));
+    await index.put("c4", "conversation", "1", said(["rename snake case keys", "user"]));
     expect([...(await index.search("snake_case", "conversation", false)).keys()]).toEqual(["c3"]);
     expect([...(await index.search("snake_case", "conversation", true)).keys()]).toEqual(["c3"]);
 });

@@ -22,6 +22,7 @@ const searchOf = (over: { mobile?: boolean; named?: string } = {}) => {
                 active: ref(true),
                 matchCase: ref(false),
                 exact: (one) => one.id === over.named,
+                apart: () => false,
                 snippetOf: () => undefined,
             },
             lanes: {
@@ -37,7 +38,7 @@ const searchOf = (over: { mobile?: boolean; named?: string } = {}) => {
             move: () => {},
             reveal: async () => {},
             open: (one) => opened.push(one.id),
-            scroller: ref(undefined),
+            scrollers: () => [],
             mobile: ref(over.mobile ?? false),
         }),
     )!;

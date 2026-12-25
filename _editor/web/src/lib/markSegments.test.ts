@@ -34,16 +34,11 @@ describe(`markSegments`, () => {
         expect(markSegments(`nothing here`, ``)).toEqual([{ text: `nothing here`, hit: false }]);
     });
 
-    // A spaced query marks its spaces too, so the hit shows it was the word; a line's own start stands in for a space.
-    it(`marks a spaced term with its spaces, reading the text's ends as spaces`, () => {
+    it(`marks only the word a spaced term asks for`, () => {
         expect(markSegments(`the ui and quiet`, ` ui `)).toEqual([
-            { text: `the`, hit: false },
-            { text: ` ui `, hit: true },
-            { text: `and quiet`, hit: false },
-        ]);
-        expect(markSegments(`ui first`, ` ui `)).toEqual([
-            { text: `ui `, hit: true },
-            { text: `first`, hit: false },
+            { text: `the `, hit: false },
+            { text: `ui`, hit: true },
+            { text: ` and quiet`, hit: false },
         ]);
     });
 });

@@ -247,7 +247,7 @@ for (const look of looks) {
 
 test(`command palette names its dialog, navigates results and restores focus`, async ({ page }) => {
     await open(page, `agents`);
-    const trigger = page.getByRole(`searchbox`, { name: `Filter agents by your messages or id` });
+    const trigger = page.getByRole(`searchbox`, { name: `Search all sessions, archived ones too, by words or id` });
     await trigger.focus();
     await page.keyboard.press(`Control+Shift+p`);
     const dialog = page.getByRole(`dialog`, { name: `Jump to anything`, exact: true });

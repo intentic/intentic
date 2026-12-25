@@ -47,18 +47,51 @@ export const laneOrder = (lanes: Record<FleetLane, readonly FleetAgent[]>): stri
 
 const laneOfEl = (el: HTMLElement): FleetLane | undefined => el.closest<HTMLElement>(`section[data-lane]`)?.dataset[`lane`] as FleetLane | undefined;
 
+// A card as it is drawn, laid over the board where the card stands: nothing to press, find or read out.
+const flyingCopy = (card: HTMLElement, board: HTMLElement): HTMLElement => {
+    const copy = card.cloneNode(true) as HTMLElement;
+    const from = board.getBoundingClientRect();
+    const at = card.getBoundingClientRect();
+    copy.inert = true;
+    copy.setAttribute(`aria-hidden`, `true`);
+    Object.assign(copy.style, {
+        position: `absolute`,
+        left: `${at.left - from.left + board.scrollLeft}px`,
+        top: `${at.top - from.top + board.scrollTop}px`,
+        width: `${at.width}px`,
+        height: `${at.height}px`,
+        margin: `0`,
+        opacity: ``,
+        pointerEvents: `none`,
+    });
+    board.append(copy);
+    return copy;
+};
+
 // The flight itself is `transform` alone, so the compositor carries it through whatever the landing render costs the
 // main thread; the lift (shadow, stacking) and the landing pulse are paint, on effects of their own, and the shadow has
 // only a first keyframe, so it eases into the card's own at rest rather than snapping to none and back.
-const flyCard = (el: HTMLElement, dx: number, dy: number): void => {
+// What flies is a copy over the board, the card itself unseen until it lands: a lane's cards stand in a box that scrolls
+// (laneBox.ts), which would cut off all of the way there but its own stretch.
+const flyCard = (card: HTMLElement, dx: number, dy: number): void => {
     const timing = { duration: 260, easing: `cubic-bezier(0.2, 0, 0, 1)` };
+    const board = card.closest<HTMLElement>(`.agents-board`);
+    const el = board === null ? card : flyingCopy(card, board);
+    if (el !== card) {
+        card.animate([{ opacity: 0 }, { opacity: 0 }], timing);
+    }
     const animation = el.animate(
         [{ transform: `translate3d(${dx}px, ${dy}px, 0) scale(1.02)` }, { transform: `translate3d(0, 0, 0) scale(1)` }],
         timing,
     );
     el.animate([{ boxShadow: `0 12px 28px -4px rgba(0, 0, 0, 0.28), 0 8px 10px -4px rgba(0, 0, 0, 0.2)`, zIndex: 40 }, { zIndex: 40 }], timing);
+    if (el !== card) {
+        // Settled either way, landed or cut short: the copy is not left over the board.
+        const drop = (): void => el.remove();
+        animation.finished.then(drop, drop);
+    }
     animation.onfinish = () => {
-        el.animate(
+        card.animate(
             [
                 { outline: `2px solid color-mix(in srgb, var(--color-primary-500) 70%, transparent)`, outlineOffset: `1px` },
                 { outline: `2px solid transparent`, outlineOffset: `1px` },
@@ -221,7 +254,12 @@ export const useLaneMotion = (host: MotionHost) => {
             if (!currentLane) {
                 continue;
             }
-            before.set(id, { rect: el.getBoundingClientRect(), lane: currentLane });
+            const rect = el.getBoundingClientRect();
+            // Folded away behind "earlier", it stood nowhere to move from: it appears where it now is.
+            if (rect.width === 0) {
+                continue;
+            }
+            before.set(id, { rect, lane: currentLane });
             const block = blockOf(el);
             if (block !== undefined && !blocksBefore.has(block)) {
                 blocksBefore.set(block, block.getBoundingClientRect().top);

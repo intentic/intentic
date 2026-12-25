@@ -73,6 +73,7 @@ import { useBoardView } from "./view/boardView";
 import { barPin, CORNER_PAD, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useBoardCards } from "./view/boardOpening";
 import { useCornerFit } from "./view/cornerFit";
+import { scrollersIn, useLaneBoxes } from "./view/laneBox";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
@@ -287,9 +288,11 @@ const searchOpen = ref(false);
 const searchRow = computed(() => slim.value && (searchOpen.value || query.value !== ``));
 // Under a query the corner stands aside: the lane it is taken from is full of matches, and none of them is a usage reading.
 const cornerShown = computed(() => withCorner && !filtering.value);
-const { scroller: scrollerEl, grid: gridEl, active: cornered, attach: attachCorner, lane: cornerLane, gap: cornerGap, cards: cornerCards, bleed: cornerBleed, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => cornerShown.value, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile`, beside: () => chatStrip.value.active });
+const { scroller: scrollerEl, grid: gridEl, active: cornered, attach, lane: cornerLane, gap: cornerGap, cards: look, bleed, room, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => cornerShown.value, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile`, beside: () => chatStrip.value.active });
+// The box each lane's cards scroll in, under its title (laneBox.ts).
+const laneBoxes = useLaneBoxes({ narrow, room }, { attach, look, bleed });
 // What the field says and its keys do, what the rows that are no agent's card mark, and the scroll around a query (boardSearch.ts).
-const { tally, announcement: foundAnnouncement, marked, stepOf, onFieldStep } = useBoardSearch({ filter, lanes, move, unfolded: computed(() => view.value.beyond || beyondOnly.value), selected: highlightId, reveal: fill.reveal, open: focusAgent, scroller: scrollerEl, mobile });
+const { tally, announcement: foundAnnouncement, marked, stepOf, onFieldStep } = useBoardSearch({ filter, lanes, move, unfolded: computed(() => view.value.beyond || beyondOnly.value), selected: highlightId, reveal: fill.reveal, open: focusAgent, scrollers: () => scrollersIn(boardEl.value), mobile });
 useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${cornerShown.value}/${cornered.value}`, lanes: scope.boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
 
 // Being here is what the getting-started board moment asks for: once the reader has seen the board, it stops pointing.
@@ -315,7 +318,9 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
 <!-- Kept outside the template: a comment inside it makes this multi-root, and dev patches a multi-root subtree
      unoptimized — every slotted child, closed dialogs included, redraws on every board render. -->
 <template>
-    <div ref="boardEl" class="agents-board relative flex h-full min-h-0 flex-col overflow-x-clip">
+    <!-- A phone's board is one page, its header the top of it: the bar scrolls away with the cards rather than keeping two rows
+         of a small screen. Wider, the lanes scroll and nothing passes under the bar, which is the window's own. -->
+    <div ref="boardEl" class="agents-board relative flex h-full min-h-0 flex-col" :class="mobile ? 'overflow-y-auto overflow-x-hidden' : 'overflow-x-clip'">
         <!-- The board's segment of the window's top bar (`.view-header`), blended: the wallpaper runs up under it (wallpapers.css
              paints `.agents-board`) with no line, and it is one row, never two, so its height meets the chat's.
              Wide, three columns, the outer two of equal share, so the search sits in the middle of the board whatever stands
@@ -389,11 +394,13 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
         <span class="sr-only" aria-live="polite">{{ foundAnnouncement }}</span>
         <!-- ALWAYS THE LANES, a first run and a cleared board included (boardLanes.ts, `first`): the board a reader meets first is the
              one they keep, and the first agent's card arrives in the slot drawn where it will sit. -->
-        <!-- No padding: sticky lane headers pin to top-0. `relative`: absolute descendants (sr-only spans, a leaving card) are clipped here, not against the board, whose page then scrolled it off a black band. -->
-        <div ref="scrollerEl" class="scrollbar-stable relative min-h-0 flex-1 overflow-auto">
+        <!-- Scrolls only while the lanes are stacked; beside each other they are its height (laneBox.ts). No padding: sticky lane headers pin to top-0. `relative`: absolute descendants (sr-only spans, a leaving card) are clipped here, not against the board, whose page then scrolled it off a black band. -->
+        <!-- Three empty lanes are no answer: with every hit off the board, the list of them takes their place, right under the search. -->
+        <!-- A class and not `v-show`, which shows them only after the scroll they are given back (resultsScroll.ts). -->
+        <div ref="scrollerEl" data-board-page class="relative" :class="[beyondOnly ? 'hidden' : '', mobile ? 'shrink-0' : 'scrollbar-stable min-h-0 flex-1 overflow-auto']">
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the floating New agent. -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
-            <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], laneGrid, noMatches ? '' : placed || cornered ? 'min-h-full' : 'h-full', mobile ? 'pb-24' : '']">
+            <div ref="gridEl" class="grid overflow-x-clip" :class="[barPin(papered), GRID_PAD[fit], laneGrid, noMatches ? '' : 'h-full', mobile && !beyondVisible ? 'pb-24' : '']">
                 <section
                     v-for="lane in drawnLanes"
                     :key="lane.key"
@@ -401,10 +408,10 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     :data-reveal-column="narrow ? undefined : ``"
                     :data-drop="lane.key === 'finished' && view.archive ? undefined : lane.key"
                     class="flex min-w-0 flex-col rounded-xl transition-colors"
-                    :class="[!dragging && !narrow && !placed ? 'min-h-0' : '', placeOf(lane.key), above(lane.key).every(opening.isWhole) ? '' : 'invisible', laneDropClass(lane.key), cornered && lane.key === 'finished' ? 'sticky self-start' : '']"
+                    :class="[!dragging && !narrow ? 'min-h-0' : '', placeOf(lane.key), above(lane.key).every(opening.isWhole) ? '' : 'invisible', laneDropClass(lane.key), cornered && lane.key === 'finished' ? 'sticky self-start' : '']"
                     :style="lane.key === 'finished' ? cornerLane : undefined"
                 >
-                    <!-- Finished's header doubles as the archive's window, swapping its label and growing a way back; pinned while scrolling, unless a wallpaper shows through. -->
+                    <!-- Finished's header doubles as the archive's window, swapping its label and growing a way back; on a stacked board pinned while it scrolls, unless a wallpaper shows through. -->
                     <LaneHeader :label="lane.label" class="rounded-t-xl px-1" :class="papered ? '' : 'sticky top-0 z-10 bg-card'">
                         <template v-if="lane.key === 'finished' && view.archive" #mark>
                             <button
@@ -452,7 +459,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                             />
                         </template>
                     </LaneHeader>
-                    <div :ref="lane.key === 'finished' ? attachCorner : undefined" :class="lane.key === 'finished' ? cornerCards : 'contents'" :style="lane.key === 'finished' ? cornerBleed : undefined">
+                    <div :ref="laneBoxes[lane.key].attach" :class="laneBoxes[lane.key].look.value" :style="laneBoxes[lane.key].bleed.value" data-lane-box>
                     <AttentionElsewhere v-if="lane.key === 'attention' && !view.archive && !filtering && attentionElsewhere > 0" />
                     <!-- Held wakes lead the lane, since a hold is wholly waiting on the user, more than anything running below it; Attention lane only. -->
                     <div v-if="lane.key === 'attention' && !view.archive && held.length > 0" class="flex flex-col gap-3.5 pb-2.5">
@@ -647,6 +654,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
             :label="beyondLabel"
             :open="view.beyond || beyondOnly"
             :fill="beyondOnly"
+            :flow="mobile"
             :narrow="narrow"
             :needle="needle"
             :match-case="matchCase"
@@ -758,8 +766,11 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
             </p>
         </div>
         <!-- The board's one creating press on a phone: over the board's corner rather than in its header, where it spent a
-             thumb-high row the filters needed and sat furthest from the thumb. -->
-        <FloatingAction v-if="mobile && starts" icon="plus" labelled :label="words.newAgent" @click="startAgent()" />
+             thumb-high row the filters needed and sat furthest from the thumb. The page scrolls under it: its seat is a line of
+             no height held at the foot of what is on screen. Not under a query, whose results it would cover. -->
+        <div v-if="mobile && starts && !filtering" class="sticky bottom-0 z-20 mt-auto h-0 shrink-0">
+            <FloatingAction icon="plus" labelled :label="words.newAgent" @click="startAgent()" />
+        </div>
         <!-- One menu for every card on the board; see cardMenuItems. -->
         <ContextMenu ref="cardMenu" :model="cardMenuItems" :min-width="12" />
     </div>

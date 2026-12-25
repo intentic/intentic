@@ -17,7 +17,8 @@ export interface BoardView {
     readonly shown: number;
     // This visit emptied the archive: an empty list otherwise reads as "nothing archived yet" to whoever just did it.
     readonly purged: boolean;
-    // What a query found off the board is unfolded; folded until asked for.
+    // What a query found off the board is unfolded, unless the reader folded it: a search is nearly always for a
+    // conversation that is over, and the board's own cards are on screen without one (2026-12-25; it opened folded).
     readonly beyond: boolean;
 }
 
@@ -26,7 +27,7 @@ export type ViewEvent =
     | { readonly kind: `door` }
     | { readonly kind: `more` }
     | { readonly kind: `expand` }
-    // A new query is a new list: a deep page or unfolded matches describe a set that no longer exists.
+    // A new query is a new list: a deep page describes a set that no longer exists.
     | { readonly kind: `requery` }
     // A link uncovering its card: the archive for an archived one, the whole lane for one outside the window.
     | { readonly kind: `uncover`; readonly into: `archive` | `lane` }
@@ -35,7 +36,7 @@ export type ViewEvent =
     // The query named an archived agent whole (foundCard), so the matches off the board unfold without being asked.
     | { readonly kind: `unfold` };
 
-export const VIEW_START: BoardView = { archive: false, all: false, shown: ARCHIVE_PAGE, purged: false, beyond: false };
+export const VIEW_START: BoardView = { archive: false, all: false, shown: ARCHIVE_PAGE, purged: false, beyond: true };
 
 type Moves = { readonly [K in ViewEvent["kind"]]: (view: BoardView, event: Extract<ViewEvent, { kind: K }>) => BoardView };
 
@@ -44,7 +45,7 @@ const MOVES: Moves = {
     door: (view) => (view.archive ? { ...view, archive: false, purged: false } : { ...view, archive: true, shown: ARCHIVE_PAGE, purged: false }),
     more: (view) => ({ ...view, shown: view.shown + ARCHIVE_PAGE }),
     expand: (view) => ({ ...view, all: !view.all }),
-    requery: (view) => (view.shown === ARCHIVE_PAGE && !view.beyond ? view : { ...view, shown: ARCHIVE_PAGE, beyond: false }),
+    requery: (view) => (view.shown === ARCHIVE_PAGE ? view : { ...view, shown: ARCHIVE_PAGE }),
     uncover: (view, { into }) => {
         if (into === `archive`) {
             return view.archive ? view : { ...view, archive: true };

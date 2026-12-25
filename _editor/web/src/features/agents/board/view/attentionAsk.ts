@@ -46,6 +46,7 @@ export const useAttentionAsk = (host: AttentionAskHost): void => {
         await nextTick();
         const lane = host.board.value?.querySelector<HTMLElement>(`[data-lane="attention"]`);
         lane?.scrollIntoView({ block: `start`, behavior: `smooth` });
+        lane?.querySelector(`[data-lane-box]`)?.scrollTo({ top: 0, behavior: `smooth` });
         const first = lane?.querySelector<HTMLElement>(`[data-reveal]`);
         // A card is the unit with its children under it; the ring belongs on the card.
         const row = first?.matches(`[data-fold-unit]`) === true ? first.firstElementChild : first;

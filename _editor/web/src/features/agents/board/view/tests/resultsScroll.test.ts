@@ -6,11 +6,13 @@ import { useResultsScroll } from "../resultsScroll";
 
 it(`reads every query from the top and puts the reader back where they were once it is cleared`, async () => {
     const port = document.createElement(`div`);
+    const lane = document.createElement(`div`);
     const needle = ref(``);
     const filtering = ref(false);
     const scope = effectScope();
-    scope.run(() => useResultsScroll(ref(port), needle, filtering));
+    scope.run(() => useResultsScroll(() => [port, lane], needle, filtering));
     port.scrollTop = 420;
+    lane.scrollTop = 70;
 
     // One character is no query yet: the board has not changed, and neither does where it stands.
     needle.value = `t`;
@@ -31,6 +33,6 @@ it(`reads every query from the top and puts the reader back where they were once
     needle.value = ``;
     filtering.value = false;
     await nextTick();
-    expect(port.scrollTop).toBe(420);
+    expect([port.scrollTop, lane.scrollTop]).toEqual([420, 70]);
     scope.stop();
 });

@@ -1,3 +1,4 @@
+import { opensOnWord, wordsApart } from "@intentic/sandbox-contract/schemas/agent-search";
 import { onScopeDispose, type Ref, watch } from "vue";
 import { lookedFor, type LookedFor } from "../../../models/conversations/panel/lookedFor";
 import { type FoundWords, foundWords } from "../../../models/messages/rich/foundWords";
@@ -34,11 +35,38 @@ export const quotedMatch = (found: readonly FoundWords[], quote: string, words: 
     return found.find((match) => flat(match.root.textContent ?? ``).includes(name));
 };
 
-// The filter's own case rule, which the words on the page are found without.
-const spelled = (match: FoundWords, { words, matchCase }: LookedFor): boolean =>
-    !matchCase ||
-    match.startContainer !== match.endContainer ||
-    (match.startContainer.textContent ?? ``).slice(match.startOffset, match.endOffset) === words.trim();
+const LETTER = /[\p{L}\p{N}\p{M}]/u;
+
+// Whether a match on the page is one the board's search would have made (agent-search.ts): its case where that counts, and
+// the edge of a word where the query asks for one.
+const answers = (match: FoundWords, words: string, matchCase: boolean): boolean => {
+    const { startContainer, startOffset, endContainer, endOffset } = match;
+    if (matchCase && startContainer === endContainer && (startContainer.textContent ?? ``).slice(startOffset, endOffset) !== words.trim()) {
+        return false;
+    }
+    const before = (startContainer.textContent ?? ``).charAt(startOffset - 1);
+    const after = (endContainer.textContent ?? ``).charAt(endOffset);
+    return !(opensOnWord(words) && LETTER.test(before)) && !(/\s$/u.test(words) && LETTER.test(after));
+};
+
+const inPageOrder = (a: FoundWords, b: FoundWords): number =>
+    a.startContainer === b.startContainer
+        ? a.startOffset - b.startOffset
+        : a.startContainer.compareDocumentPosition(b.startContainer) & Node.DOCUMENT_POSITION_PRECEDING
+          ? 1
+          : -1;
+
+/** Where a query's words stand on the page: together as typed, else each of them, as the board found them. */
+export const wordsOnPage = (roots: Iterable<Element>, { words, matchCase }: Pick<LookedFor, "words" | "matchCase">): readonly FoundWords[] => {
+    const messages = [...roots];
+    const matching = (term: string): FoundWords[] => foundWords(messages, term).filter((match) => answers(match, term, matchCase));
+    const together = matching(words);
+    return together.length > 0
+        ? together
+        : wordsApart(words)
+              .flatMap((word) => matching(` ${word}`))
+              .sort(inPageOrder);
+};
 
 export interface FoundInChatHost {
     readonly scroller: Readonly<Ref<HTMLElement | null>>;
@@ -68,7 +96,7 @@ export const useFoundInChat = (host: FoundInChatHost): void => {
             }
         };
         const read = (last: boolean): void => {
-            const found = foundWords(content.querySelectorAll(WORDS), asked.words).filter((match) => spelled(match, asked));
+            const found = wordsOnPage(content.querySelectorAll(WORDS), asked);
             if (owed) {
                 const quoted = asked.quote === undefined ? undefined : quotedMatch(found, asked.quote, asked.words);
                 if (quoted !== undefined || last) {

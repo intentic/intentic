@@ -3,7 +3,7 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { effectScope, type EffectScope, nextTick, ref } from "vue";
 import { lookedFor } from "../../../../models/conversations/panel/lookedFor";
 import { foundWords } from "../../../../models/messages/rich/foundWords";
-import { quotedMatch, useFoundInChat } from "../foundInChat";
+import { quotedMatch, useFoundInChat, wordsOnPage } from "../foundInChat";
 
 // Pins where a chat opened from a search goes: to the message the board quoted, as soon as its row is drawn; to the newest
 // one with the words when the quoted one never comes; nowhere for a title's hit, for another chat, or once the reader has
@@ -94,4 +94,17 @@ it(`finds the quoted message by the words around the match, cut and spaced as th
     const found = foundWords(pane.content.querySelectorAll(`[data-message-text]`), `browser`);
     expect(quotedMatch(found, `…the browser panel, press…`, `browser`)?.root.textContent).toBe(`In the  browser panel, press Run`);
     expect(quotedMatch(found, `never said in a browser there`, `browser`)).toBeUndefined();
+});
+
+it(`finds on the page what the board's search found: a word where one is asked for, else the words apart`, () => {
+    const page = document.createElement(`div`);
+    page.innerHTML = [`an icon and an IC, public`, `a sidebar of any width`].map(row).join(``);
+    const found = (words: string, matchCase = false): string[] =>
+        wordsOnPage(page.querySelectorAll(`[data-message-text]`), { words, matchCase }).map((match) =>
+            (match.startContainer.textContent ?? ``).slice(match.startOffset, match.endOffset),
+        );
+    expect(found(` ic `)).toEqual([`IC`]);
+    expect(found(` ic `, true)).toEqual([]);
+    expect(found(`ic`)).toEqual([`ic`, `IC`]);
+    expect(found(`width sidebar`)).toEqual([`sidebar`, `width`]);
 });

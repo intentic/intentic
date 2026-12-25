@@ -202,8 +202,8 @@
         <item quantity="one">%1$s Agent archivieren</item>
         <item quantity="other">%1$s Agenten archivieren</item>
     </plurals>
-    <string name="agents_words_filter_by_messages">Nach Ihren Nachrichten oder ID filtern…</string>
-    <string name="agents_agents_view_filter_agents_by_messages">Agenten nach Ihren Nachrichten oder ID filtern</string>
+    <string name="agents_words_filter_by_messages">Alle Sitzungen durchsuchen…</string>
+    <string name="agents_agents_view_filter_agents_by_messages">Alle Sitzungen, auch archivierte, nach Wörtern oder ID durchsuchen</string>
     <string name="agents_agents_view_no_agent_yours_mentions">Keiner Ihrer Agenten erwähnt „%1$s“. Das durchsucht die Titel und was beide Seiten im Chat gesagt haben.</string>
     <string name="agents_agents_view_no_agent_mentions">Kein Agent erwähnt „</string>
     <string name="agents_agents_view_those_exact_capitals">“ mit genau dieser Groß-/Kleinschreibung.</string>

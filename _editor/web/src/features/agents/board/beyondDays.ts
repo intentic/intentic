@@ -28,9 +28,18 @@ export const newestFirst = <T extends Dated>(rows: readonly T[]): T[] => [...row
 /** When a filed card last meant something to its reader, which is where the list puts it. */
 export const filedAt = (agent: Pick<FleetAgent, "updatedAt" | "archivedAt">): number => agent.updatedAt || (agent.archivedAt ?? 0);
 
+/** Rows with the query's words together, then the ones that hold them only apart; the order within each kept. */
+export const togetherFirst = <T>(rows: readonly T[], apart: (row: T) => boolean): T[] => [
+    ...rows.filter((row) => !apart(row)),
+    ...rows.filter(apart),
+];
+
 /** The archive's matches in the order the list draws them. */
-export const filedOrder = (agents: readonly FleetAgent[]): FleetAgent[] =>
-    newestFirst(agents.map((agent) => ({ at: filedAt(agent), agent }))).map(({ agent }) => agent);
+export const filedOrder = (agents: readonly FleetAgent[], apart: (agent: FleetAgent) => boolean): FleetAgent[] =>
+    togetherFirst(
+        newestFirst(agents.map((agent) => ({ at: filedAt(agent), agent }))).map(({ agent }) => agent),
+        apart,
+    );
 
 /**
  * The two lines naming the day `at` falls on, seen at `now`. A time ahead of `now` (a clock that disagrees) is today's:

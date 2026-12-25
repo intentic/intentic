@@ -62,6 +62,8 @@ const boardOf = (
         matches: (agent: FleetAgent): boolean => !active.value || (agent.title ?? ``).includes(needle.value) || agent.id === needle.value,
         exact: (agent: FleetAgent): boolean => active.value && agent.id === needle.value,
         titled: (agent: FleetAgent): boolean => active.value && (agent.title ?? ``).startsWith(needle.value),
+        mentions: (agent: FleetAgent): boolean => active.value && !(agent.title ?? ``).endsWith(`apart`),
+        apart: (agent: FleetAgent): boolean => active.value && (agent.title ?? ``).endsWith(`apart`),
         archivedMatches: shallowRef<readonly FleetAgent[]>([]),
         sessionMatches: shallowRef<readonly unknown[]>([]),
         partial,
@@ -198,6 +200,21 @@ describe(`what the board says it holds`, () => {
         expect(lanes.noMatches.value).toBe(true);
         filter.partial.value = true;
         expect(lanes.noMatches.value).toBe(false);
+    });
+
+    it(`gives the lanes' place to what is off the board once nothing on it matches, and keeps it there while more is typed`, () => {
+        const { lanes, filter, filterBy } = boardOf(finished(3));
+        filter.sessionMatches.value = [{ id: `s1` }];
+        filter.partial.value = true;
+        filterBy(`webhook`);
+        expect(lanes.beyondOnly.value).toBe(false);
+        filter.partial.value = false;
+        expect(lanes.beyondOnly.value).toBe(true);
+        filter.partial.value = true;
+        filterBy(`webhook contract`);
+        expect(lanes.beyondOnly.value).toBe(true);
+        filterBy(`agent f`);
+        expect(lanes.beyondOnly.value).toBe(false);
     });
 
     it(`narrows the held wakes with the cards, by what they are called and what fired them`, () => {

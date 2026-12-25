@@ -34,6 +34,8 @@ jest.doMock("../../../client/sandbox/sandboxClient", () => ({
 // The daemon tier, stubbed at the useQuery seam: what's under test is the merge, which tier answers and what evidence
 // it produces, not TanStack's fetching.
 const answers = { agents: undefined as unknown, sessions: undefined as unknown };
+// Whether what it hands back answers the query before this one, held until the new answer is in.
+const older = ref(false);
 // The keys the composable asked under, kept live, since re-asking on a match-case flip is part of what's tested.
 const keys: Ref<unknown[]>[] = [];
 jest.doMock("@tanstack/vue-query", () => {
@@ -44,6 +46,7 @@ jest.doMock("@tanstack/vue-query", () => {
             return {
                 data: computed(() => (unref(options.queryKey)[0] === `agents.search` ? answers.agents : answers.sessions)),
                 isFetching: ref(false),
+                isPlaceholderData: older,
             };
         },
     };
@@ -120,15 +123,18 @@ afterEach(() => {
     scope.stop();
 });
 
-it(`matches titles once two characters are typed, keeping the spaces at the ends so " ui " is the word and not "build"`, async () => {
-    setAgents([agent(`a1`, { title: `rebuild the panel` }), agent(`a2`, { title: `ui polish` }), agent(`a3`, { title: `make the ui calmer` })], 1);
+it(`matches titles once two characters are typed, keeping the spaces at the ends so " ui " is the word and not "build it"`, async () => {
+    setAgents([agent(`a1`, { title: `rebuild the panel` }), agent(`a2`, { title: `ui polish` }), agent(`a3`, { title: `make the ui, calmer` })], 1);
     // Everything matches while inactive, so a single typed character can't empty the lanes; spaces never count.
     for (const short of [`u`, ` u `]) {
         await type(short);
         expect([filter.active.value, matching()]).toEqual([false, [`a1`, `a2`, `a3`]]);
     }
+    await type(`uil`);
+    expect(matching()).toEqual([`a1`]);
+    // Two letters start a word.
     await type(`ui`);
-    expect(matching()).toEqual([`a1`, `a2`, `a3`]);
+    expect(matching()).toEqual([`a2`, `a3`]);
     // The card already shows the title it matched on; repeating it as a snippet would be noise.
     expect(filter.snippetOf(cardOf(`a2`))).toBeUndefined();
     await type(` ui `);
@@ -210,6 +216,39 @@ it(`falls through to the daemon for an agent this browser never opened, and pref
     expect(matching()).toEqual([`a1`, `a2`]);
     expect(filter.snippetOf(cardOf(`a1`))).toEqual(snippet as never);
     expect(filter.snippetOf(cardOf(`a2`))).toEqual({ text: `the landAgent bug`, speaker: `user`, messages: 1 });
+});
+
+// "ic" then " ic ": the old answer used to stand, whole, until the new one was in, and the spaces read as ignored.
+it(`keeps of an older answer only what holds the words as they now read, until the new one is in`, async () => {
+    setAgents([agent(`a1`, { title: `one` }), agent(`a2`, { title: `two` })], 1);
+    answers.agents = {
+        matches: [
+            { id: `a1`, snippet: { text: `the icon is off`, speaker: `user` } },
+            { id: `a2`, snippet: { text: `redraw the IC, please`, speaker: `user` } },
+        ],
+    };
+    await type(`ic`);
+    await settle();
+    expect(matching()).toEqual([`a1`, `a2`]);
+    older.value = true;
+    await type(` ic `);
+    expect(matching()).toEqual([`a2`]);
+    await settle();
+    expect(matching()).toEqual([`a2`]);
+    older.value = false;
+});
+
+it(`finds words said apart in one message, and ranks them under the ones said together`, async () => {
+    setAgents([agent(`a1`, { title: `one` }), agent(`a2`, { title: `two` })], 1);
+    openTab(`a1`, { role: `user`, text: `the chat beside a sidebar of any width` });
+    answers.agents = { matches: [{ id: `a2`, snippet: { text: `the sidebar width`, speaker: `agent` } }] };
+    await type(`sidebar width`);
+    await settle();
+    expect(matching()).toEqual([`a1`, `a2`]);
+    expect([`a1`, `a2`].map((id) => [filter.mentions(cardOf(id)), filter.apart(cardOf(id))])).toEqual([
+        [false, true],
+        [true, false],
+    ]);
 });
 
 it(`separates casings under match case, and re-asks the daemon under the same rule the moment it is flipped`, async () => {

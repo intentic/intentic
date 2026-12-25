@@ -97,6 +97,8 @@ export interface LanesHost {
         readonly exact: (agent: FleetAgent) => boolean;
         // The query is in the title, and `wears`: in the name a stack's card goes by (useAgentFilter).
         readonly titled: (agent: FleetAgent) => boolean;
+        readonly mentions: (agent: FleetAgent) => boolean;
+        readonly apart: (agent: FleetAgent) => boolean;
         readonly wears?: (card: FleetAgent) => boolean;
         readonly archivedMatches: Readonly<Ref<readonly FleetAgent[]>>;
         readonly sessionMatches: Readonly<Ref<readonly unknown[]>>;
@@ -221,7 +223,12 @@ export const useBoardLanes = (host: LanesHost) => {
     const trays = useBoardTrays({ scope, archived: agents.archived, filter, roster: host.roster, selected: host.selected });
     const { archivedCards, answers } = trays;
     const wears = (card: FleetAgent): boolean => filter.wears?.(card) === true;
-    const ranks: HitRanks = { exact: filter.exact, titled: (agent) => filter.titled(agent) || wears(agent) };
+    const ranks: HitRanks = {
+        exact: filter.exact,
+        titled: (agent) => filter.titled(agent) || wears(agent),
+        mentions: filter.mentions,
+        apart: filter.apart,
+    };
     // The wakes Attention draws, which a query narrows as it does the cards under them.
     const held = computed(() =>
         filter.active.value
@@ -273,8 +280,12 @@ export const useBoardLanes = (host: LanesHost) => {
     // Not "n of 84" any more (2026-12-24): how many cards do not match is nothing a search is asked. The field's own spinner
     // says the count may still grow (`partial`), and none is said by the board itself (`noMatches`, `beyondOnly`), never by a
     // zero that the daemon's half may yet turn into forty.
-    const matchTally = computed(() => (!filter.active.value || kept.value === 0 ? `` : t(`agents.boardLanes.matches`, { count: kept.value }, kept.value)));
-    const beyondOnly = computed(() => beyondVisible.value && !filter.partial.value && kept.value === 0);
+    const matchTally = computed(() =>
+        !filter.active.value || kept.value === 0 ? `` : t(`agents.boardLanes.matches`, { count: kept.value }, kept.value),
+    );
+    // The list off the board then stands in the lanes' place. Said once an answer is whole, and kept through the next
+    // letters' partial ones, or the empty lanes came back between every two keystrokes.
+    const beyondOnly = computed<boolean>((was) => beyondVisible.value && kept.value === 0 && (was === true || !filter.partial.value));
     // The filter's own empty state (cards exist, none matched), never while its answer is still partial.
     const noMatches = computed(
         () => filter.active.value && !filter.partial.value && !view.value.archive && kept.value === 0 && beyondCount.value === 0,

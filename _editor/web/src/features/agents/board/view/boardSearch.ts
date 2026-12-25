@@ -8,7 +8,7 @@ import { type FoundHost, useFoundCard } from "./foundCard";
 import { useResultsScroll } from "./resultsScroll";
 
 // The board as a query's results: what the field says and what its keys do, what the rows that are no agent's card mark
-// and quote, and where the board stands scrolled. Which cards those results are is the lanes' (boardLanes.ts, laneHits.ts).
+// and quote, and where the board and its lanes stand scrolled. Which cards those results are is the lanes' (boardLanes.ts, laneHits.ts).
 
 export interface BoardSearchHost extends FoundHost {
     readonly filter: FoundHost[`filter`] & {
@@ -17,14 +17,15 @@ export interface BoardSearchHost extends FoundHost {
         readonly snippetOf: (agent: FleetAgent) => MatchSnippet | undefined;
     };
     readonly lanes: FoundHost[`lanes`] & { readonly foundStep: (run: WorkflowRun) => FleetAgent | undefined };
-    readonly scroller: Readonly<Ref<HTMLElement | undefined>>;
+    // What of the board can be scrolled (laneBox.scrollersIn).
+    readonly scrollers: () => readonly HTMLElement[];
     readonly mobile: Readonly<Ref<boolean>>;
 }
 
 export const useBoardSearch = (host: BoardSearchHost) => {
     const { filter, lanes, mobile } = host;
     const { found, step, tally, announcement } = useFoundCard(host);
-    useResultsScroll(host.scroller, filter.needle, filter.active);
+    useResultsScroll(host.scrollers, filter.needle, filter.active);
     return {
         tally,
         announcement,
