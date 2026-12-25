@@ -6,7 +6,6 @@ import {
     ConfirmDialog,
     Notice,
     type NoticeModel,
-    PageAction,
     Row,
     RowGroup,
     SplitView,
@@ -19,7 +18,7 @@ import { useT } from "@intentic/ui/i18n";
 import { isPeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type ComponentPublicInstance, computed, onBeforeUnmount, onMounted, ref, type VNode, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import LiveLinkRows from "./LiveLinkRows.vue";
 import { useExtensions } from "../../models/extensions/useExtensions";
 import { useRegistry } from "../extensions/useRegistry";
@@ -232,7 +231,7 @@ const description = computed(() =>
 // Its menu names what there is to add; what is connected and the Devices board are screens of their own.
 const railPinned = computed(() => (screen.value === undefined ? pinnedScopes.value : pinnedScopes.value.filter((scope) => scope.key === RECOMMENDED)));
 const railShown = computed(() => screen.value === undefined || screen.value === `catalog`);
-const openCatalog = (): void => void router.push(here(pages.capabilities(undefined, { query: { category: ALL } }), route));
+const catalogHref = computed(() => here(pages.capabilities(undefined, { query: { category: ALL } }), route));
 const view = ref<ComponentPublicInstance>();
 useScrollPlaces(
     computed(() => (view.value?.$el instanceof HTMLElement ? view.value.$el : undefined)),
@@ -425,7 +424,16 @@ onBeforeUnmount(() => {
     <SplitView ref="view" :title="screenTitle" :description="description" width="wide" :scroll="mobile ? `page` : `panes`">
         <!-- The page's one Simple | Advanced switch, in the corner every view keeps its controls in; on a phone's list, the way to the catalog. -->
         <template v-if="detailShown || screen === `list`" #actions>
-            <PageAction v-if="screen === `list`" icon="plus" :label="t(`capabilities.capabilityRail.add`)" @click="openCatalog" />
+            <Button
+                v-if="screen === `list`"
+                :as="RouterLink"
+                :to="catalogHref"
+                :label="t(`capabilities.capabilityRail.add`)"
+                size="small"
+                tier="boring"
+            >
+                <template #icon><Icon name="plus" /></template>
+            </Button>
             <DetailSwitch v-else v-model="detail.level.value" page :label="t(`shared.capabilities`)" />
         </template>
 

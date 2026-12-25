@@ -52,7 +52,8 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation("androidx.core:core:1.19.1")
-    implementation("androidx.appcompat:appcompat:1.8.0")
+    // PairActivity's public superclass, which a consumer's manifest lint must resolve.
+    api("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.activity:activity:1.13.0")
     // BiometricPrompt with a CryptoObject, to unlock the presence key for one signature per fill.
     implementation("androidx.biometric:biometric:1.1.0")
