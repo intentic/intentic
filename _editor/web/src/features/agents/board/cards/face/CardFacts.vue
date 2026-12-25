@@ -99,7 +99,7 @@ useFactFit(useTemplateRef<HTMLElement>(`line`), props.cuts);
         <CutFact v-if="model !== undefined" step="model" :cuts="cuts" class="flex shrink-0 items-center">
             <span class="inline-flex items-center gap-1.5" :class="provenance === undefined ? `` : `-ml-1.5`">
                 <span v-if="provenance !== undefined">·</span>
-                <span class="max-w-40 truncate text-muted" v-tooltip.top="model">{{ shortModelLabel(model) }}</span>
+                <span class="max-w-40 truncate" v-tooltip.top="model">{{ shortModelLabel(model) }}</span>
             </span>
             <template #short><ModelMark :provider="agent.provider" :model="agent.model" :label="model" /></template>
         </CutFact>
