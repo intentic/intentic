@@ -115,10 +115,18 @@ const keepTab = (id: string): void => {
 const movedPath = (path: string, from: string, to: string): string | undefined =>
     path === from ? to : path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : undefined;
 
+// The move the open tabs last followed.
+let lastMove: { readonly from: string; readonly to: string } | undefined;
+
+/** Whether the open file at `to` is the one that was open at `from`, moved or renamed: one place to go back from, not two. */
+export const sameFileMoved = (from: string, to: string): boolean =>
+    lastMove !== undefined && movedPath(from, lastMove.from, lastMove.to) === to && paneOf(strip.value, from) === undefined;
+
 // Follows files that moved on disk: each open tab keeps its place, its pane and its slot under the new name, and its
 // edit buffer travels with it. A tab left pointing at the old path reads a file that is no longer there, closes itself,
 // and takes any unsaved work with it — which is what a rename used to do to the file being renamed.
 export const renameOpenPaths = (from: string, to: string): void => {
+    lastMove = { from, to };
     for (const which of [`main`, `side`] as const) {
         const current = pane(which);
         const moves = new Map<string, string>();

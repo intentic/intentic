@@ -282,8 +282,7 @@ class MoreView(
             doorRows[door.path] = row to count
             sandboxGroup.addView(row)
         }
-        for (screen in PLACES) {
-            if (!SandboxSheet.atLeast(open.role, screen.floor)) continue
+        for (screen in boxPlaces(open.role)) {
             val title = activity.getString(screen.label)
             // A guest's one business in the sandbox's settings is its own card in Access.
             val path = if (screen.path == SETTINGS && open.role == "guest") "$SETTINGS/access" else screen.path
@@ -469,24 +468,9 @@ class MoreView(
         return RippleDrawable(ColorStateList.valueOf(ui.color(R.color.primary_tint)), null, mask)
     }
 
-    /** One of the open sandbox's places the bar has no tile for: its words, glyph, route, and the tier it asks for. */
-    private data class Place(val label: Int, val icon: Int, val path: String, val floor: String = "viewer")
-
     private companion object {
         const val GROUP_RADIUS = 18f
         const val VALUE_WIDTH = 200
-        const val SETTINGS = "/sandbox"
-        const val DEVICES = "/devices"
-        const val CAPABILITIES = "/capabilities"
-
-        // The legacy routes the web reads (sandbox-contract app-routes/legacy.ts), `?sandbox=` added by the shell.
-        val PLACES = listOf(
-            Place(R.string.shared_terminal, R.drawable.glyph_terminal, "/terminal"),
-            Place(R.string.sandbox_words_devices_section, R.drawable.glyph_desktop, DEVICES, floor = "maintainer"),
-            Place(R.string.shared_browsers, R.drawable.glyph_browsers, "/browsers"),
-            Place(R.string.shared_capabilities, R.drawable.glyph_plug, CAPABILITIES, floor = "maintainer"),
-            Place(R.string.sandbox_access_profiles_sandbox, R.drawable.glyph_cog, SETTINGS, floor = "guest"),
-        )
 
         /** Where a row is answered, under the name its page goes by, and the row's glyph. */
         private class Answered(val icon: Int, val path: String, val label: Int)
@@ -534,3 +518,23 @@ private class Hairline(color: Int, private val height: Float) : android.graphics
     @Deprecated("Deprecated in Java", ReplaceWith("PixelFormat.TRANSLUCENT", "android.graphics.PixelFormat"))
     override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
+
+private const val SETTINGS = "/sandbox"
+private const val DEVICES = "/devices"
+private const val CAPABILITIES = "/capabilities"
+
+/** One of the open sandbox's places the bar has no tile for: its words, glyph, route, and the tier it asks for. */
+internal data class BoxPlace(val label: Int, val icon: Int, val path: String, val floor: String)
+
+// The legacy routes the web reads (sandbox-contract app-routes/legacy.ts), `?sandbox=` added by the shell. The terminal
+// is the whole sandbox, so its page turns away anyone below a maintainer, as the web's own More leaves it out for them.
+private val BOX_PLACES = listOf(
+    BoxPlace(R.string.shared_terminal, R.drawable.glyph_terminal, "/terminal", floor = "maintainer"),
+    BoxPlace(R.string.sandbox_words_devices_section, R.drawable.glyph_desktop, DEVICES, floor = "maintainer"),
+    BoxPlace(R.string.shared_browsers, R.drawable.glyph_browsers, "/browsers", floor = "viewer"),
+    BoxPlace(R.string.shared_capabilities, R.drawable.glyph_plug, CAPABILITIES, floor = "maintainer"),
+    BoxPlace(R.string.sandbox_access_profiles_sandbox, R.drawable.glyph_cog, SETTINGS, floor = "guest"),
+)
+
+/** The places More offers someone of [role] on the open sandbox. */
+internal fun boxPlaces(role: String?): List<BoxPlace> = BOX_PLACES.filter { SandboxSheet.atLeast(role, it.floor) }

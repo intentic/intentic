@@ -13,24 +13,19 @@ import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestRegisterPushInner
-import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.AppState
 
 /**
  * Notifications through Firebase Messaging, configured from BuildConfig (the app's Firebase identifiers, in
  * build.gradle.kts), not a google-services.json; a build with the API key blanked out starts no Firebase at all. The
  * token is registered by the core on the platform's relay and on every sandbox (`RegisterPush`), once signed in and
- * again whenever the list of sandboxes changes; the core skips a sandbox it already registered under the same token.
+ * again whenever the list of sandboxes changes; the core skips a sandbox it already registered under the same token, and
+ * takes the phone off the relay as the person signs out.
  * What a notification shows and answers is `NotifyService`, `Shade` and `AnswerReceiver`.
  */
 object PushSupport {
     @Volatile private var token: String? = null
-    private var registeredFor: Pair<String, Set<String>>? = null
-    // The registration that last failed, and when (elapsedRealtime). A sandbox asleep refuses it until something wakes
-    // it, and every change of the app's state asked all of them again, through the platform and each daemon: on a phone
-    // with eight sandboxes asleep, every few seconds (2026-12-16). Asked again a minute on, or as soon as the list changes.
-    private var failedFor: Pair<String, Set<String>>? = null
-    private var failedAt = 0L
+    private val registering = Registering()
 
     val configured: Boolean get() = BuildConfig.FCM_API_KEY.isNotBlank()
 
@@ -87,34 +82,16 @@ object PushSupport {
         register()
     }
 
-    @Synchronized
     private fun register() {
-        val token = token ?: return
-        val snapshot = AppState.snapshot
-        if (snapshot.session !is SessionState.SignedIn || snapshot.sandboxes.isEmpty()) {
-            return
-        }
-        val target = token to snapshot.sandboxes.map { it.id }.toSet()
-        if (registeredFor == target) {
-            return
-        }
-        if (failedFor == target && SystemClock.elapsedRealtime() - failedAt < RETRY_MS) {
-            return
-        }
-        registeredFor = target
-        Calls.send(Request.RegisterPush(RequestRegisterPushInner(token = token))) { outcome ->
+        val target = registering.due(token, AppState.snapshot, SystemClock.elapsedRealtime()) ?: return
+        Calls.send(Request.RegisterPush(RequestRegisterPushInner(token = target.token))) { outcome ->
             if (outcome is Outcome.Failed) {
                 Log.w(TAG, "push registration: ${outcome.content.message}")
-                synchronized(this) {
-                    registeredFor = null
-                    failedFor = target
-                    failedAt = SystemClock.elapsedRealtime()
-                }
+                registering.failed(target, SystemClock.elapsedRealtime())
             }
         }
     }
 
     private const val TAG = "IntenticPush"
-    private const val RETRY_MS = 60_000L
     private const val WAKE_TOKEN_MS = 5_000L
 }

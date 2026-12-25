@@ -38,7 +38,7 @@ export const useDownloadTools = (seams: WindowToolsSeams, list: Ref<readonly Bro
                     throw new Error(`The sandbox has no address yet.`);
                 }
                 const { ticket } = await seams.browser.downloadTicket({ id: download.id });
-                seams.hand(`${base}${rawRouteUrl(`GET /browser/downloads/file`)}?${new URLSearchParams({ ticket }).toString()}`);
+                seams.hand(`${base}${rawRouteUrl(`GET /browser/downloads/file`)}?${new URLSearchParams({ ticket }).toString()}`, download.name);
             }),
         toWorkspace: (download: BrowserDownload, folder: string | undefined) =>
             pressing(download.id, async () => {

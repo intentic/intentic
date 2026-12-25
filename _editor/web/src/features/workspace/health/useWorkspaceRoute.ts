@@ -1,7 +1,7 @@
 import { useDevice } from "@intentic/ui";
 import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
+import { sameFileMoved, useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { setProjectScope, withinScope } from "../../../app/projectScope";
 import { isShared, sameScope, scopeKey, workspaceView } from "../../../app/workspaceScope";
 import { here, page } from "../../../lib/routes/links";
@@ -86,9 +86,15 @@ export function useWorkspaceRoute(tree?: RouteTree): void {
         void router.replace({ query: mountQuery });
     }
 
-    // State -> URL: an active-file change reflects into the path; guards against ping-pong with the watcher below.
-    watch(activeFilePath, (path) => {
-        if (path !== urlPath.value && !folders.absorbs(path)) {
+    // State -> URL: an active-file change reflects into the path; guards against ping-pong with the watcher below. A file
+    // renamed or moved while open takes its old address's place: pushed over it, Back spent a press on a path that is gone.
+    watch(activeFilePath, (path, was) => {
+        if (path === urlPath.value) {
+            return;
+        }
+        if (was === urlPath.value && sameFileMoved(was, path)) {
+            write(path, `replace`);
+        } else if (!folders.absorbs(path)) {
             write(path, `push`);
         }
     });

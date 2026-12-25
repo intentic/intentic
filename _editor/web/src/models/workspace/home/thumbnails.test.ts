@@ -1,4 +1,5 @@
 // Where a picture is read from and in which encoding; a final refusal is nothing to draw, never a fetch that never ends.
+import { appSaves } from "../../../testing/appSaves";
 import { nextTick, ref } from "vue";
 import { STATE_DIR } from "@intentic/constants";
 import { resetSandboxScope } from "@intentic/extension-api";
@@ -231,4 +232,9 @@ describe(`what a home tile draws`, () => {
         expect(heldArt(pictures[1]!)).toBeUndefined();
         expect(heldArt(pictures[0]!)).toMatchObject({ url: `blob:1` });
     });
+});
+
+it(`saves a picture's own file under its name, in the Android app too`, async () => {
+    const { downloadOriginal } = await load();
+    expect(await appSaves(() => downloadOriginal(SHARED_SCOPE, SHOT))).toEqual([`after.png`]);
 });

@@ -54,6 +54,8 @@ pub struct Pace {
     pub wallet_fresh: u64
     /// Out of sight this long, the phone may have slept or changed networks, and its connections are taken for dead.
     pub away: u64
+    /// How long a sign-out waits for the relay to take this phone off, in all.
+    pub leaving: u64
 }
 
 fn Pace.usual() -> Pace {
@@ -76,6 +78,7 @@ fn Pace.usual() -> Pace {
         route: 7 * SECOND
         wallet_fresh: 30 * SECOND
         away: 10 * SECOND
+        leaving: 5 * SECOND
     }
 }
 

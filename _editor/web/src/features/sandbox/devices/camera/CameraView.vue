@@ -10,6 +10,7 @@ import { noticeOf, useNow } from "@intentic/ui/async";
 import { formatElapsed, formatTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
+import { downloadAddress } from "../../../../app/environments/nativeApp";
 import { cameraApi } from "../../../../models/sandbox/camera/cameraApi";
 import { type PreviewView, useCameraPreview } from "../../../../models/sandbox/camera/cameraPreview";
 import CameraControls from "./CameraControls.vue";
@@ -122,7 +123,7 @@ const idleWords = computed(() => t(IDLE[view.value.kind]));
                     <span v-if="still" class="ml-auto flex min-w-0 items-center gap-2 text-2xs text-subtle">
                         <img v-if="live" :src="still.url" alt="" class="h-6 w-auto rounded-xs" />
                         <span class="truncate">{{ t(`sandbox.deviceCamera.snapshotAt`, { time: formatTime(still.at) }) }}</span>
-                        <Button as="a" :href="still.url" :download="still.name" size="small" tier="quiet" :label="t(`sandbox.deviceCamera.download`)">
+                        <Button as="a" :href="downloadAddress(still.url, still.name)" :download="still.name" size="small" tier="quiet" :label="t(`sandbox.deviceCamera.download`)">
                             <template #icon><Icon name="download" /></template>
                         </Button>
                     </span>

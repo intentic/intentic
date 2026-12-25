@@ -2,6 +2,7 @@ import { RAW_JSON_ROUTES } from "@intentic/sandbox-contract/protocol/raw/raw-jso
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { sandboxJsonAt } from "../../../client/sandbox/sandboxClient";
 import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { saveBlob } from "../../../lib/files/saveBlob";
 import type { AgentReach } from "../agentActions";
 
 // ONE CONVERSATION'S DEBUG BUNDLE (sandbox-contract schemas/diagnostics.ts), saved as one JSON file: its record, its
@@ -9,9 +10,6 @@ import type { AgentReach } from "../agentActions";
 // Read at the press, never cached: it is what the sandbox knows at that moment.
 
 const BUNDLE = `GET /fleet/{handle}/bundle` as const;
-
-// How long the download's object URL outlives the click that started it, in milliseconds.
-const DOWNLOAD_HOLD_MS = 10_000;
 
 /** The file it is saved as: the conversation's id, so bundles from one sandbox never share a name. */
 const bundleFileName = (id: string): string => `${id}-bundle.json`;
@@ -26,12 +24,6 @@ export const downloadBundle = async (id: string, at: AgentReach = undefined): Pr
             ? await sandboxRaw(BUNDLE, { params: { handle: id } })
             : await sandboxJsonAt(at, rawRouteUrl(BUNDLE, { handle: id }), RAW_JSON_ROUTES[BUNDLE].output);
     const name = bundleFileName(id);
-    const url = URL.createObjectURL(new Blob([`${JSON.stringify(bundle, undefined, 2)}\n`], { type: `application/json` }));
-    const link = document.createElement(`a`);
-    link.href = url;
-    link.download = name;
-    link.click();
-    // Held past the click: a browser that starts the download a beat later would otherwise find the bytes gone.
-    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_HOLD_MS);
+    saveBlob(new Blob([`${JSON.stringify(bundle, undefined, 2)}\n`], { type: `application/json` }), name);
     return name;
 };

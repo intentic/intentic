@@ -42,6 +42,23 @@ priv fn register_one(core: Core, cookie: str, sandbox: str, token: str, errand: 
     }
 }
 
+/// Takes this phone off the relay for every sandbox it is registered for, so that none notifies it for an account no longer signed in here.
+/// Asked while `cookie` still opens the platform, and best effort: a sign-out never waits long on the network. Each daemon drops its own
+/// channel at its next notification, which the relay then refuses as gone.
+fn unregister_push(core: Core, cookie: str, errand: mobile.net.Errand) needs { Means } {
+    let sandboxes: Vec<mobile.wire.SandboxSummary> = Shared.with_mutex(core.state) { mut s => s.sandboxes.clone() }
+    let until = std.sys.Clock.now() + core.pace.leaving
+    for summary in sandboxes {
+        let held = kept_json<Registered>(core, push_key(summary.id))
+        let at = std.sys.Clock.now()
+        if held is .Some(held) && at < until {
+            let what = core.platform().ask(mobile.wire.PUSH_UNREGISTER, .Some(cookie.clone()), .Some(jsonx.encode(mobile.wire.PushDeviceId { device_id: held.device_id })))
+            what.within = until - at
+            if (try mobile.net.ask(what, errand)) is .Err(why) { note("push off ${summary.id}: ${why.message()}") }
+        }
+    }
+}
+
 priv fn to_platform<T: jsonx.Json>(what: mobile.net.Ask, errand: mobile.net.Errand) -> T needs { fetch.Http } fails { mobile.session.SessionError } {
     let told = mobile.net.ask(what, errand) catch { why => fail .Http(why) }
     told.read<T>() catch { why => fail .Http(why) }

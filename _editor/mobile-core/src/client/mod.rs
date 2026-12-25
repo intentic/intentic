@@ -578,6 +578,8 @@ impl Client {
                     .clone()
                     .map(|platform| platform.cookie);
                 if let Some(cookie) = cookie {
+                    // First, while the session still opens the relay.
+                    self.unregister_push(&cookie).await;
                     // Best effort: the session is forgotten here whether or not the platform heard.
                     let _ = self.platform().sign_out(&cookie).await;
                 }

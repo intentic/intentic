@@ -1,6 +1,7 @@
 import { clamp } from "@intentic/base/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, type Ref } from "vue";
+import { saveBlob } from "../../../../lib/files/saveBlob";
 import type { ViewerPicture } from "../attachments/PictureViewer.vue";
 import { type QuickLookBox, quickLookBoxAt } from "../attachments/pictureQuickLook";
 import type { PageAsk, PagePicture, PagePictureLook } from "./pageBridge";
@@ -14,8 +15,6 @@ import type { PageAsk, PagePicture, PagePictureLook } from "./pageBridge";
 // How far from the frame's edge the pointer may last have been seen over the chat itself and still count as having
 // gone into the frame: a quick move crosses the edge between two of its events.
 const ENTRY_SLACK = 96;
-
-const DOWNLOAD_HOLD_MS = 60_000;
 
 // What a picture's data says it is, as a file's extension; the picture types a page carries, and `png` for any other.
 const EXTENSIONS: ReadonlyMap<string, string> = new Map([
@@ -140,13 +139,7 @@ const usePictureViewer = () => {
         if (shownNow === undefined) {
             return;
         }
-        const url = URL.createObjectURL(pictureBlob(shownNow.picture.src));
-        const link = document.createElement(`a`);
-        link.href = url;
-        link.download = fileName(shownNow.picture, nameOf(shownNow.picture, shownNow.index));
-        link.click();
-        // Held past the click: a browser that starts the download a beat later would otherwise find the bytes gone.
-        setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_HOLD_MS);
+        saveBlob(pictureBlob(shownNow.picture.src), fileName(shownNow.picture, nameOf(shownNow.picture, shownNow.index)));
     };
 
     return { viewing, at, pictures, drawn, open, download };

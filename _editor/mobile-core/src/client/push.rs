@@ -16,11 +16,15 @@ use crate::wire::push::{
     NOTIFICATION, PushChannel, PushChannelId, SUBSCRIBE, SentNotification, UNSUBSCRIBE,
     notification_query,
 };
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime};
 
 /// Out of sight this long, the phone may have slept or changed networks, and its connections are taken for dead.
 const AWAY: Duration = Duration::from_secs(10);
+
+/// How long a sign-out waits for the relay to hear of it, in all.
+const TO_LEAVE: Duration = Duration::from_secs(5);
 
 /// What one sandbox's relay registration is, kept so a rotated token can retire the old one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -110,20 +114,42 @@ impl Client {
             let _ = self
                 .post::<serde_json::Value>(&sandbox.id, Way::Any, UNSUBSCRIBE.path, &channel)
                 .await;
-            let _ = self
-                .http
-                .json::<serde_json::Value>(
-                    reqwest::Method::POST,
-                    &format!("{}{}", self.config.api_url, PUSH_UNREGISTER.path),
-                    Auth::Cookie(cookie),
-                    &headers,
-                    Some(&PushDeviceId {
-                        device_id: old.device_id,
-                    }),
-                )
-                .await;
+            let _ = self.off_the_relay(cookie, old.device_id).await;
         }
         Ok(())
+    }
+
+    /// Has the platform's relay forget the registration `device_id`.
+    async fn off_the_relay(&self, cookie: &str, device_id: String) -> Result<(), HttpError> {
+        self.http
+            .json::<serde_json::Value>(
+                reqwest::Method::POST,
+                &format!("{}{}", self.config.api_url, PUSH_UNREGISTER.path),
+                Auth::Cookie(cookie),
+                &[("origin", self.config.web_url.as_str())],
+                Some(&PushDeviceId { device_id }),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Takes this phone off the relay for every sandbox it is registered for, so that none notifies it for an account
+    /// no longer signed in here. Asked while `cookie` still opens the platform, and best effort: a sign-out never waits
+    /// long on the network. Each daemon drops its own channel at its next notification, which the relay then refuses
+    /// as gone.
+    pub(super) async fn unregister_push(&self, cookie: &str) {
+        let sandboxes = self.state().await.sandboxes.clone();
+        let leaving = join_all(sandboxes.iter().filter_map(|sandbox| {
+            let held: Registered = self.stored(|store| store.get_json(&push_key(&sandbox.id)))?;
+            Some(async move {
+                if let Err(error) = self.off_the_relay(cookie, held.device_id).await {
+                    log::info!("push off {}: {error}", sandbox.id);
+                }
+            })
+        }));
+        if tokio::time::timeout(TO_LEAVE, leaving).await.is_err() {
+            log::info!("push off: no answer");
+        }
     }
 
     /// What the notification `tag` from `sandbox` said. The app may have been started by the notification itself, so

@@ -21,7 +21,7 @@ import { sandboxBeside } from "../../../models/home/masterRail";
 import FindBar from "../../../components/FindBar.vue";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
 import { onScreen } from "../../../workbench/window/onScreen";
-import { backTo } from "../backTo";
+import { backTo } from "../../../lib/routes/backTo";
 import ContactInfo from "../contacts/ContactInfo.vue";
 import ChatComposer from "./ChatComposer.vue";
 import ChatMessage from "./ChatMessage.vue";

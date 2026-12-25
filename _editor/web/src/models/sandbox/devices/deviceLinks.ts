@@ -20,7 +20,13 @@ export const boardViewRoute = (view: BoardView): RouteLocationRaw => ({ path: he
 export const boardViewOf = (value: LocationQueryValue | LocationQueryValue[] | undefined): BoardView | undefined =>
     value === `placement` || value === `computers` ? value : undefined;
 
+/** The open part of a machine's page, in its address (features/sandbox/devices/map/machineMap.ts reads and writes it). */
+export const PART_QUERY = `part`;
+
 export const deviceRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key } });
+
+/** One machine's page at its remote access, where its screens are opened from. */
+export const remoteRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key, [PART_QUERY]: `remote` } });
 
 /** The Backups section's anchor on a machine's page (features/sandbox/devices/backups/DeviceBackups.vue). */
 export const BACKUPS_ANCHOR = `backups`;

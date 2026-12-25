@@ -1,12 +1,12 @@
 <!-- The Devices view's full-page screen (`?device=<machine>&screen=<connection>&monitor=<id>`, deviceLinks.ts
-     screenRoute): which computer, which of its monitors, and the way back to its page, around DeviceScreen. The monitor
-     picked is in the address, so a reload or a shared link opens the same one. From here the screen moves beside the
-     section or into a window of its own (screenPlaces.ts), and the page goes back to the computer's: one picture of a
-     computer on screen, one stream from it. -->
+     screenRoute): which computer, which of its monitors, and the way back to its remote access, around DeviceScreen.
+     The monitor picked is in the address, so a reload or a shared link opens the same one. From here the screen moves
+     beside the section or into a window of its own (screenPlaces.ts), and the page goes back the same way: one picture
+     of a computer on screen, one stream from it. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { deviceRoute, screenRoute, selectedKey } from "../../../../models/sandbox/devices/deviceLinks";
+import { remoteRoute, screenRoute, selectedKey } from "../../../../models/sandbox/devices/deviceLinks";
 import { useRemoteStatus } from "../../../../models/sandbox/devices/remote/remoteApi";
 import { primaryMonitor } from "../../../../models/sandbox/devices/remote/remoteOffers";
 import { openScreenBeside, openScreenWindow, type ScreenAt, type ScreenMoves } from "../../../../models/sandbox/devices/remote/screenPlaces";
@@ -32,14 +32,14 @@ const at = (): ScreenAt => ({ machine: machineKey.value, device: connection.valu
 const moves: ScreenMoves = {
     beside: () => {
         if (openScreenBeside(at())) {
-            void router.push(deviceRoute(machineKey.value));
+            void router.push(remoteRoute(machineKey.value));
         }
     },
     window: () => {
         const shown = monitors.value.find((each) => each.id === monitor.value) ?? primaryMonitor(monitors.value);
         const opened = openScreenWindow(at(), shown);
         if (opened) {
-            void router.push(deviceRoute(machineKey.value));
+            void router.push(remoteRoute(machineKey.value));
         }
         return opened;
     },
@@ -56,7 +56,7 @@ const moves: ScreenMoves = {
         :name="name"
         :monitors="monitors"
         :screen-reason="status.data.value?.screenReason"
-        :back="deviceRoute(machineKey)"
+        :back="remoteRoute(machineKey)"
         :moves="moves"
     />
 </template>

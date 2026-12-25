@@ -6,6 +6,7 @@ import { sandboxRawUpload } from "../../client/sandbox/sandboxRawUpload";
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
 import { elementAddress } from "../../client/endpoint/elementAddress";
+import { saveAddress } from "../../lib/files/saveBlob";
 import { useDownloadTools } from "./downloads/useDownloadTools";
 import { usePageTools } from "./devtools/usePageTools";
 import { usePermissionAsk } from "./siteInfo/usePermissionAsk";
@@ -43,7 +44,7 @@ export interface WindowToolsSeams {
     // The sandbox's own address, as the editor reaches it; undefined while it has none yet.
     readonly base: () => string | undefined;
     // Starts a download in the person's own browser from an address, without leaving the page.
-    readonly hand: (url: string) => void;
+    readonly hand: (url: string, name: string) => void;
     readonly copy: (text: string) => Promise<void>;
     // The person's own location, asked of their own browser (which asks them); undefined when it will not say.
     readonly locate: () => Promise<Geolocation | undefined>;
@@ -67,19 +68,11 @@ const locateHere = (): Promise<Geolocation | undefined> =>
         );
     });
 
-// Navigates a detached link rather than the page: an attachment answer never replaces what is on screen.
-const handLink = (url: string): void => {
-    const anchor = document.createElement(`a`);
-    anchor.href = elementAddress(url);
-    anchor.rel = `noopener`;
-    anchor.click();
-};
-
 const realWindowToolsSeams = (): WindowToolsSeams => ({
     browser: sandboxRpc.browser,
     upload: (file, id, onProgress) => sandboxRawUpload(`POST /browser/uploads`, file, { query: { id, name: file.name }, onProgress }),
     base: () => useEndpoint().daemonBase.value,
-    hand: handLink,
+    hand: (url, name) => saveAddress(elementAddress(url), name),
     copy: async (text) => {
         if (!(await writeClipboard(text))) {
             throw new Error(`The link could not be copied.`);

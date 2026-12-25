@@ -147,7 +147,10 @@ priv fn listed_again(core: Core, mut s: State, listed: Vec<mobile.wire.SandboxSu
 /// Signs out here, whether or not the platform heard.
 fn sign_out(core: Core, errand: mobile.net.Errand) needs { Means } {
     let cookie: Option<str> = Shared.with_mutex(core.state) { mut s => s.cookie() }
-    if cookie is .Some(cookie) && (try core.platform().sign_out(cookie, errand)) is .Err(why) { note("sign-out: ${why.message()}") }
+    if cookie is .Some(cookie) {
+        unregister_push(core, cookie, errand)
+        if (try core.platform().sign_out(cookie, errand)) is .Err(why) { note("sign-out: ${why.message()}") }
+    }
     forget_everything(core, errand)
 }
 

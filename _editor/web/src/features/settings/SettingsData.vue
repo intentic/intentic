@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { analyticsAvailable, analyticsChoice, chooseAnalytics } from "../../app/analyticsConsent";
 import { leaveAfterSignOut } from "../../app/environments/afterSignOut";
 import { localHost } from "../../app/environments/localHost";
+import { saveBlob } from "../../lib/files/saveBlob";
 import { apiClient } from "../../lib/useApi";
 import { page, toHome } from "../../lib/routes/links";
 import { useAccount } from "../../client/auth/useAccount";
@@ -52,12 +53,7 @@ const exportData = async (): Promise<void> => {
         done: () => t(`settings.settingsData.exportDownloaded`),
         task: async () => {
             const data = await apiClient.me.export();
-            const url = URL.createObjectURL(new Blob([JSON.stringify(data, undefined, 2)], { type: `application/json` }));
-            const link = document.createElement(`a`);
-            link.href = url;
-            link.download = `intentic-data-export.json`;
-            link.click();
-            URL.revokeObjectURL(url);
+            saveBlob(new Blob([JSON.stringify(data, undefined, 2)], { type: `application/json` }), `intentic-data-export.json`);
         },
     });
 };

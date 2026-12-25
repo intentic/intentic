@@ -84,14 +84,17 @@ export const describeRef = (ref: string, pin?: string): RefDescription => {
     ]
         .filter((part) => part !== null)
         .join(" ");
-    // Words, in English and in Polish (the owner's own UI language), each starting at a word's edge. Polish stems stay
-    // open at the end so every inflection matches (zapłać, zapłacić, zapłata). `\b` is ASCII-only even under /u, so a
-    // Polish letter would read as an edge; the edges are spelled as "no letter or digit" instead.
+    // Words, in each language the editor speaks, since a page's are its own country's: each starts at a word's edge.
+    // Polish stems stay open at the end so every inflection matches (zapłać, zapłacić, zapłata); the others end at an edge
+    // too, for the longer words that mean something else (Entfernung, a distance; borrador, a draft; Bestellungen, a list).
+    // `\b` is ASCII-only even under /u, so a Polish letter would read as an edge; the edges are spelled as "no letter or
+    // digit" instead.
     // allow(dependency-text): pages' own button wording; an unmatched one is clicked unasked, so the lists err broad.
     const edge = (words: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})`, "iu");
+    const whole = (words: string): string => `(?:${words})(?![\\p{L}\\p{N}])`;
     const money = edge(
         [
-            "(?:pay|buy|checkout|order|purchase|donate|transfer|withdraw|subscribe|send money)(?![\\p{L}\\p{N}])",
+            whole("pay|buy|checkout|order|purchase|donate|transfer|withdraw|subscribe|send money"),
             // zapłać, opłać, wpłać, wypłać, dopłać, płacę; płatność, płatny; zapłata, wpłata, wypłata.
             "(?:za|o|do|w|wy)?pła[cć]",
             "(?:za|o|do|w|wy)pla[cć]",
@@ -110,11 +113,20 @@ export const describeRef = (ref: string, pin?: string): RefDescription => {
             "pieni[ąa]dz",
             "pieni[ęe]dz",
             "do\\s+kasy",
+            // German; "Zur Kasse" and "Bestellung abschließen", never a bare Bestellung.
+            whole("(?:be)?zahlen?|(?:be)?zahlung|kaufen?|bestellen?|kostenpflichtig|spenden?|(?:über|ueber)weis(?:en?|ung)|auszahl(?:en|ung)"),
+            whole("abonnieren|geld\\s+(?:senden|abheben)|zur\\s+kasse|bestellung\\s+(?:abschließen|aufgeben|absenden)"),
+            // Spanish.
+            whole("pag(?:ar|a|o)|pague|compr(?:ar|a|e|o)|don(?:ar|a)|transfer(?:ir|encia)|suscrib(?:ir|irse|irme|irte|ete)|suscríbe(?:te|se)"),
+            whole("(?:finalizar|tramitar|realizar)\\s+(?:la\\s+|el\\s+)?(?:compra|pedido)|(?:enviar|retirar)\\s+(?:dinero|fondos)"),
+            // French.
+            whole("pay(?:er|ez)|paiement|achet(?:er|ez)|achats?|command(?:er|ez)|virements?|abonnez-vous|[sm]['’]abonner"),
+            whole("passer\\s+(?:la\\s+|ma\\s+)?commande|faire\\s+un\\s+don|(?:envoyer|retirer)\\s+de\\s+l['’]argent"),
         ].join("|"),
     );
     const destructive = edge(
         [
-            "(?:delete|remove|deactivate|close account|revoke|wipe|erase|uninstall|terminate)(?![\\p{L}\\p{N}])",
+            whole("delete|remove|deactivate|close account|revoke|wipe|erase|uninstall|terminate"),
             // usuń, usunąć, usuwam, usunięcie.
             "usu[nńw]",
             "s?kas(?:uj|ow)",
@@ -129,6 +141,13 @@ export const describeRef = (ref: string, pin?: string): RefDescription => {
             "zamk\\p{L}*\\s+kont",
             "(?:cofn|odbier|odebr)\\p{L}*\\s+dostęp",
             "(?:zakończ|anuluj|wypowi|rozwiąż)\\p{L}*\\s+(?:subskrypc|członkostw|umow|abonament|kont|plan)",
+            // German, Spanish and French, and again an ending only with what it ends.
+            whole("löschen?|entfernen?|deaktivieren?|deinstallieren?|widerrufen?|zurücksetzen|leeren"),
+            "konto\\s+(?:schließen|auflösen)|(?:abo|abonnement|mitgliedschaft|vertrag)\\s+(?:kündigen|beenden)",
+            whole("elimin(?:ar|a|e)|borr(?:ar|a|e)|quitar|suprimir|desactivar|desinstalar|revocar|vaciar"),
+            "cerrar\\s+(?:la\\s+|mi\\s+)?cuenta|(?:cancelar|anular)\\s+(?:la\\s+|mi\\s+)?(?:suscripci|membres|contrato)",
+            whole("supprim(?:er|ez)|effac(?:er|ez)|retir(?:er|ez)|enlever|désactiver|désinstaller|révoquer|vider|résilier"),
+            "(?:fermer|clôturer)\\s+(?:le\\s+|mon\\s+)?compte|annuler\\s+(?:l['’]|mon\\s+)?abonnement",
         ].join("|"),
     );
     const sensitive = scopes.some((scope) => scope !== null && holdsCredentials(scope)) || money.test(said) || destructive.test(said);

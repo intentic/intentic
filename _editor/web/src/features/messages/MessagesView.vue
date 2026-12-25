@@ -10,7 +10,7 @@ import { operationAt } from "../../workbench/operations/operations";
 import { contactWork } from "../../models/messages/contactWrites";
 import { chatList } from "../../models/messages/conversations";
 import { useContactTasks, useContacts, useThreads, useWriting } from "../../models/messages/useMessages";
-import { backTo } from "./backTo";
+import { backTo } from "../../lib/routes/backTo";
 import AddContact from "./contacts/AddContact.vue";
 import ContactRequest from "./contacts/ContactRequest.vue";
 import Conversation from "./conversation/Conversation.vue";

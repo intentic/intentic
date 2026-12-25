@@ -7,8 +7,7 @@ import SandboxDevices from "./SandboxDevices.vue";
 import DeviceScreenPage from "./remote/DeviceScreenPage.vue";
 import ListeningTranscript from "./sound/ListeningTranscript.vue";
 import WatchingSession from "./camera/WatchingSession.vue";
-import { PART_QUERY } from "./map/machineMap";
-import { selectedKey } from "../../../models/sandbox/devices/deviceLinks";
+import { PART_QUERY, selectedKey } from "../../../models/sandbox/devices/deviceLinks";
 
 // The Devices address: the Connections page with its Devices filter open (2026-12-19). A computer is one kind of
 // connection, so its board is a filter of that page, beside the accounts and services, rather than a rail view of its

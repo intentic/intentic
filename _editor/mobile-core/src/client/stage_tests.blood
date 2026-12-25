@@ -59,6 +59,7 @@ fn Pace.quick() -> Pace {
     pace.others_every = 60 * MILLI
     pace.route = 400 * MILLI
     pace.away = 50 * MILLI
+    pace.leaving = 300 * MILLI
     pace
 }
 

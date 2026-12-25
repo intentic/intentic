@@ -3,6 +3,9 @@
 use super::fake::{Reply, json, refusal};
 use super::*;
 use crate::client::SessionState;
+use crate::wire::auth::SIGN_OUT;
+use crate::wire::platform::{PUSH_REGISTER, PUSH_UNREGISTER};
+use crate::wire::push::SUBSCRIBE;
 
 fn signed_out(event: &Event) -> bool {
     matches!(
@@ -166,4 +169,58 @@ async fn with_nothing_to_open_coming_back_opens_the_sandbox_made_meanwhile() {
     stage.platform(&["sbx_1"]);
     stage.done(Request::Visible { visible: true }).await;
     stage.link(LinkState::Live).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_out_takes_this_phone_off_the_relay_while_its_session_still_opens_it() {
+    let stage = Stage::new();
+    stage.platform(&["sbx_1", "sbx_2"]);
+    for id in ["sbx_1", "sbx_2"] {
+        stage.up(id, &[]);
+        let grant = format!(
+            r#"{{"deviceId":"dev_{id}","secret":"s","url":"https://api.test/rpc/push/send"}}"#
+        );
+        stage
+            .fake
+            .holding("POST", PUSH_REGISTER.path, id, json(grant));
+        stage.fake.on(
+            "POST",
+            format!("/{id}{}", SUBSCRIBE.path),
+            json(r#"{"ok":true}"#),
+        );
+    }
+    let off = PUSH_UNREGISTER.path;
+    stage.fake.on("POST", off, json(r#"{"ok":true}"#));
+    let register = || {
+        stage.done(Request::RegisterPush {
+            token: "fcm-1".into(),
+        })
+    };
+    stage.sign_in().await;
+    register().await;
+    assert_eq!(stage.fake.count(off), 0);
+    stage.done(Request::SignOut).await;
+    let told = stage.fake.asked(off);
+    for id in ["dev_sbx_1", "dev_sbx_2"] {
+        assert!(told.iter().any(|asked| asked.body.contains(id)), "{id}");
+    }
+    assert!(told[0].head.contains(COOKIE), "{}", told[0].head);
+    // Asked first, since the platform hears nothing more from a session it has ended.
+    let order: Vec<String> = stage
+        .fake
+        .all_asked()
+        .into_iter()
+        .map(|it| it.path)
+        .collect();
+    let ended = order.iter().position(|path| path == SIGN_OUT.path);
+    let last = order.iter().rposition(|path| path == off);
+    assert!(last < ended, "{order:?}");
+
+    // Signed in again, the same token is registered anew. A platform that refuses the word does not hold the person here.
+    stage.sign_in().await;
+    register().await;
+    assert_eq!(stage.fake.count(PUSH_REGISTER.path), 4);
+    stage.fake.on("POST", off, refusal(503, "{}"));
+    stage.done(Request::SignOut).await;
+    assert_eq!(stage.fake.count(off), 4);
 }

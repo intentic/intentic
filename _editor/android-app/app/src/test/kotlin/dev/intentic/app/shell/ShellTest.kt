@@ -22,6 +22,17 @@ class ShellTest {
     }
 
     @Test
+    fun moreOffersOnlyThePlacesTheReadersTierCanOpen() {
+        fun paths(role: String?) = boxPlaces(role).map(BoxPlace::path)
+        val all = listOf("/terminal", "/devices", "/browsers", "/capabilities", "/sandbox")
+        assertEquals(all, paths("owner"))
+        assertEquals(all, paths("maintainer"))
+        assertEquals(listOf("/browsers", "/sandbox"), paths("writer"))
+        assertEquals(listOf("/browsers", "/sandbox"), paths("viewer"))
+        assertEquals(listOf("/sandbox"), paths("guest"))
+    }
+
+    @Test
     fun theDockGoesOnARunTowardTheEndAndComesBackOnOneBack() {
         val turn = ScrollTurn(far = 24)
         assertEquals(null, turn.scrolled(10, atStart = false, atEnd = false))

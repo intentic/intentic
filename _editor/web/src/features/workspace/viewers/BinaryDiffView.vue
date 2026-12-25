@@ -5,6 +5,7 @@ import { extensionOf, formatOf } from "@intentic/ui/file-format";
 import { messageOr, useLatest } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import { sandboxBlob } from "../../../client/sandbox/sandboxClient";
+import { saveBlob } from "../../../lib/files/saveBlob";
 import { useLayout } from "../../../workbench/window/useLayout";
 import { type RegisteredViewer, renderViewerForExtension, useViewerComponent } from "../../../workbench/views/viewerRegistry";
 import ImageCompareView from "./ImageCompareView.vue";
@@ -164,15 +165,11 @@ const viewerContent = (side: Side): { blob: Blob } | { text: string } | { src: s
     }
 };
 
-// Saves one side's bytes via the object URL already rendering it: no second fetch, nothing extra to revoke.
+// Saves one side's bytes, the ones already read to draw it.
 const download = (side: Side, label: string): void => {
-    if (side.url === undefined) {
-        return;
+    if (side.blob !== undefined) {
+        saveBlob(side.blob, `${label}-${filename.value}`);
     }
-    const anchor = document.createElement(`a`);
-    anchor.href = side.url;
-    anchor.download = `${label}-${filename.value}`;
-    anchor.click();
 };
 
 // How much the file grew/shrank. A delta, not a second size, since formatBytes' 2-sig-fig rounding can make two

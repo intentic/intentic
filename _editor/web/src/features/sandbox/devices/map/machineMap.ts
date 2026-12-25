@@ -14,9 +14,6 @@ import { REACH_SECTION } from "../../../../models/sandbox/devices/hostReach";
 // of it is pressed. This module is that picture's arithmetic, pure: which part is open, how big each tile is, and what
 // wants the reader first. The part is in the URL (`?part=`), so a part is a link.
 
-/** The URL's name for the open part. */
-export const PART_QUERY = `part`;
-
 /** How a concern's "Review" reaches a section the inspector holds: the page opens its part and brings it into view. */
 export const MAP_JUMP: InjectionKey<(id: string) => boolean> = Symbol(`mapJump`);
 

@@ -2,6 +2,7 @@
 // device page: leaving it before the computer answered lost what it said, and a second window offered the same Delete
 // and the same switch while the first press was still out. Each is now a ledger run under the computer
 // (`devices/<machine>/backups/daily`, `devices/<machine>/backups/delete/<slug>`), as backups and restores already were.
+import { appSaves } from "../../../../testing/appSaves";
 import type { BackupDeleted } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { nextTick, shallowRef } from "vue";
@@ -43,7 +44,13 @@ const realSandboxRpc = { ...actualSandboxRpc };
 // allow(editor-module-mock): the backup presses go to the sandbox on screen through its plain client; only the daemon stands in.
 jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
-    sandboxRpc: fakeSandboxRpc({ sandboxBackups: { deleteHere: () => deleteHere(), daily: () => daily() } }),
+    sandboxRpc: fakeSandboxRpc({
+        sandboxBackups: {
+            deleteHere: () => deleteHere(),
+            daily: () => daily(),
+            kit: async () => ({ content: `sealed`, fileName: `omen-recovery-kit.json` }),
+        },
+    }),
 }));
 const { useDeviceBackups } = await import("./useDeviceBackups");
 
@@ -131,4 +138,8 @@ it(`lets the computer's own reading speak again once it says what was pressed, h
     reading.value = saying(false);
     await nextTick();
     expect(backups.daily.value).toBe(false);
+});
+
+it(`saves the recovery kit under the name the computer gave it, in the Android app too`, async () => {
+    expect(await appSaves(() => open().saveKit(`a passphrase`))).toEqual([`omen-recovery-kit.json`]);
 });

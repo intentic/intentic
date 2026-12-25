@@ -54,7 +54,7 @@ const stand = (browser: Partial<WindowToolsSeams[`browser`]>, change: Partial<Om
             calls.push({ what: `upload`, input: { name: file.name, id } });
         },
         base: () => `https://sbx-1.intentic.dev`,
-        hand: (url) => handed.push(url),
+        hand: (url, name) => handed.push(`${url} ${name}`),
         copy: async () => undefined,
         locate: async () => ({ latitude: 52.23, longitude: 21.01, accuracy: 40 }),
         uploadId: () => `upload-${String(calls.length + 1)}`,
@@ -89,10 +89,10 @@ const heldUpload = () => {
 };
 
 describe(`downloads`, () => {
-    test(`saving to the computer hands the person's browser the file's ticketed address on the sandbox`, async () => {
+    test(`saving to the computer hands the person's browser the file's ticketed address on the sandbox, and its name`, async () => {
         const { tools, handed } = stand({ downloadTicket: async () => ({ ticket: `t k`, expiresAt: NOW }) });
         await tools.downloads.toComputer(download());
-        expect(handed).toEqual([`https://sbx-1.intentic.dev/browser/downloads/file?ticket=t+k`]);
+        expect(handed).toEqual([`https://sbx-1.intentic.dev/browser/downloads/file?ticket=t+k report.pdf`]);
     });
 
     test(`saving to the workspace goes to the folder picked, and says where it landed`, async () => {

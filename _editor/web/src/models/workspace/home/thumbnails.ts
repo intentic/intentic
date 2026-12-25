@@ -2,6 +2,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { PICTURE_EDGES, type PictureEdge, type WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { ref } from "vue";
 import { lazyByPath } from "../../../client/sandbox/lazyByPath";
+import { saveBlob } from "../../../lib/files/saveBlob";
 import type { ScopedPicture } from "../../../lib/markdown/markdownImages";
 import { sandboxBlob } from "../../../client/sandbox/sandboxClient";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
@@ -180,22 +181,12 @@ export const forgetPicture = (scope: ViewScope, path: string): void => {
     }
 };
 
-// How long a download's object URL outlives the click that started it, in milliseconds.
-const DOWNLOAD_HOLD_MS = 10_000;
-
 // Saves the original under its own name, read now rather than held: a download is one use, not something to cache.
 export const downloadOriginal = async (scope: ViewScope, path: string): Promise<void> => {
     const blob = await pictureBlob(scope, path, `original`);
-    if (blob === undefined) {
-        return;
+    if (blob !== undefined) {
+        saveBlob(blob, path.split(`/`).at(-1) ?? path);
     }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement(`a`);
-    link.href = url;
-    link.download = path.split(`/`).at(-1) ?? path;
-    link.click();
-    // Held past the click: a browser that starts the download a beat later would otherwise find the bytes gone.
-    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_HOLD_MS);
 };
 
 // The home's tiles and quick look, promised and bounded: a folder of screenshots scrolled through must not hold them all.

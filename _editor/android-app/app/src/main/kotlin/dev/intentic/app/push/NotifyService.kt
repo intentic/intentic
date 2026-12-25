@@ -16,6 +16,7 @@ import dev.intentic.app.core.RequestNotifyCardInner
 import dev.intentic.app.core.RequestPendingAsksInner
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.AppState
+import dev.intentic.app.state.Snapshot
 import dev.intentic.device.IntenticDevice
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -84,9 +85,7 @@ class NotifyService : FirebaseMessagingService() {
             }
         }
         val said = (words.take(WORDS_MS) as? Outcome.Notification)?.content
-        // Signed out, this phone is still on each sandbox's list until a send there fails: nothing it could say is for
-        // whoever holds it now, and the core has no session to ask with.
-        if (said == null && AppState.snapshot.session is SessionState.SignedOut) return
+        if (said == null && notTheirs(AppState.snapshot, sandbox)) return
         val notice = sent.copy(
             title = said?.title ?: if (sent.assistant) getString(R.string.agents_session_kind_home) else sent.title,
             body = said?.body ?: when {
@@ -133,6 +132,16 @@ class NotifyService : FirebaseMessagingService() {
     }
 
     companion object {
+        /**
+         * Whether a message with no words is of an account no longer signed in here: nobody is, or whoever is has no such
+         * sandbox. A sign-out takes the phone off the relay, but not one made offline, or a session the platform ended.
+         */
+        internal fun notTheirs(now: Snapshot, sandbox: String): Boolean = when (now.session) {
+            is SessionState.SignedOut -> true
+            is SessionState.SignedIn -> sandbox.isNotEmpty() && now.listed && !now.unread && now.sandboxes.none { it.id == sandbox }
+            else -> false
+        }
+
         private const val TAG = "IntenticNotify"
         private const val WORDS_MS = 8_000L
         private const val GRACE_MS = 250L

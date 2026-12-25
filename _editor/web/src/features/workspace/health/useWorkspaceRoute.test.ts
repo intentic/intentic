@@ -6,7 +6,7 @@ import { type App, createApp, defineComponent, h, nextTick, ref, watch } from "v
 import { createMemoryHistory, createRouter, type Router, type RouteRecordRaw } from "vue-router";
 import { type ViewScope, workspaceView } from "../../../app/workspaceScope";
 import { useHome } from "../../../models/workspace/home/useHome";
-import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
+import { renameOpenPaths, useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { installNavigation } from "../../../workbench/navigation/navigation";
 import { queryWithScope, scopeFromQuery } from "./scopeRoute";
 import type { RouteTree } from "./folderRoute";
@@ -156,6 +156,27 @@ describe(`an address naming a folder`, () => {
         router.back();
         await settle();
         expect(at(router)).toBe(AWAY);
+    });
+
+    // The new name was pushed over the old one, so Back spent its first press on a path that is gone.
+    it(`keeps a file renamed while open as one entry, and one opened after it as another`, async () => {
+        const router = await start(treeOf({ "": [dir(`src`)], src: [file(`src/a.ts`), file(`src/b.ts`)] }));
+        await router.push(workspaceAt(`src`));
+        await settle();
+        await router.push(workspaceAt(`src/a.ts`));
+        await settle();
+        renameOpenPaths(`src/a.ts`, `src/c.ts`);
+        await settle();
+        expect(at(router)).toBe(workspaceAt(`src/c.ts`));
+        useWorkspaceTabs().openFile(`src/b.ts`);
+        await settle();
+        expect(at(router)).toBe(workspaceAt(`src/b.ts`));
+        router.back();
+        await settle();
+        expect(at(router)).toBe(workspaceAt(`src/c.ts`));
+        router.back();
+        await settle();
+        expect(at(router)).toBe(workspaceAt(`src`));
     });
 
     it(`replaces an address naming nothing, rather than stacking the bare one over it`, async () => {

@@ -36,3 +36,45 @@ test "a notification reads its card, replies and meets an answered ask" {
         s.close()
     }
 }
+
+test "a sign-out takes this phone off the relay while its session still opens it, and never waits on that" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1", "sbx_2"])
+            s.daemon("sbx_1", [])
+            s.daemon("sbx_2", [])
+            for id in ["sbx_1", "sbx_2"] {
+                s.fake.holding("POST", mobile.wire.PUSH_REGISTER.path, id, json("{\"deviceId\":\"dev_$id\",\"secret\":\"s\",\"url\":\"https://api.test/rpc/push/send\"}"))
+                s.fake.on("POST", "/$id${mobile.wire.SUBSCRIBE.path}", json(r#"{"ok":true}"#))
+            }
+            let off = mobile.wire.PUSH_UNREGISTER.path
+            s.fake.on("POST", off, json(r#"{"ok":true}"#))
+            s.sign_in()
+            assert s.call(.RegisterPush { token: "fcm-1" }) == .Done
+            assert s.fake.count(off) == 0
+            assert s.call(.SignOut) == .Done
+            let told = s.fake.asked(off)
+            assert told.len() == 2 && told[0].body.contains("dev_sbx_1") && told[1].body.contains("dev_sbx_2")
+            assert told[0].header("cookie").contains(COOKIE)
+            // Asked first, since the platform hears nothing more from a session it has ended.
+            let order: Vec<str> = Shared.with_mutex(s.fake.book) { mut book =>
+                let paths: Vec<str> = []
+                for one in book.asked { if one.path == off || one.path == mobile.wire.SIGN_OUT.path { paths.push(one.path.clone()) } }
+                paths
+            }
+            assert order == [off.clone(), off.clone(), mobile.wire.SIGN_OUT.path]
+
+            // Signed in again, the same token is registered anew. A platform that never answers does not hold the person here.
+            s.sign_in()
+            assert s.call(.RegisterPush { token: "fcm-1" }) == .Done
+            assert s.fake.count(mobile.wire.PUSH_REGISTER.path) == 4
+            s.fake.on("POST", off, .Silence)
+            assert s.call(.SignOut) == .Done
+            assert secret(s.core, PLATFORM) is .None
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}

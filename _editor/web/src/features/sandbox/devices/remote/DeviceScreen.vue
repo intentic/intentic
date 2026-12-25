@@ -15,7 +15,7 @@ import { useT } from "@intentic/ui/i18n";
 import { onScreen } from "../../../../workbench/window/onScreen";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
-import { type RouteLocationRaw, RouterLink } from "vue-router";
+import { type RouteLocationRaw, RouterLink, useRouter } from "vue-router";
 import { useOwnBar } from "../../../../app/environments/nativeBar";
 import { usePhoneStage } from "../../../../components/phoneStage";
 import { useBusySince, useLineWithElapsed } from "../../../../components/progress/useProgress";
@@ -24,6 +24,7 @@ import { usePixelSnap } from "../../../../models/browsers/media/pixelSnap";
 import { windowOf } from "../../../../models/browsers/media/pixelRatio";
 import { type RemoteMonitor, useRemoteApi } from "../../../../models/sandbox/devices/remote/remoteApi";
 import type { ScreenMoves } from "../../../../models/sandbox/devices/remote/screenPlaces";
+import { backTo } from "../../../../lib/routes/backTo";
 import StageField from "../../../../parts/live-stage/StageField.vue";
 import StageKeys from "../../../../parts/live-stage/StageKeys.vue";
 import StageTouch from "../../../../parts/live-stage/StageTouch.vue";
@@ -57,7 +58,8 @@ const {
     screenReason?: string | undefined;
     // Where it is drawn: its full page in Devices, a tab beside a section, or a window of its own.
     place?: `page` | `beside` | `window`;
-    // The full page's way back to the computer's page.
+    // The full page's way back to the computer's page. A phone steps back to it (backTo.ts): pushed over the screen, it
+    // left a live screen under the next Back.
     back?: RouteLocationRaw;
     // False for a tab behind another: the computer stops sending until it is in front again.
     visible?: boolean;
@@ -66,6 +68,7 @@ const {
 const monitor = defineModel<string | undefined>("monitor");
 
 const t = useT();
+const router = useRouter();
 const { mobile } = useDevice();
 const { phone, sideways, touch, keyboardOpen } = usePhoneStage();
 const onPhone = computed(() => phone.value && place === `page`);
@@ -431,9 +434,15 @@ const moreActions = computed(() => [
             >
                 <Icon name="compress" class="text-lg" />
             </button>
-            <RouterLink v-else-if="back" :to="back" :class="ui.iconButton({ size: `xl` })" :aria-label="t(`ui.action.back`)">
+            <button
+                v-else-if="back"
+                type="button"
+                :class="ui.iconButton({ size: `xl` })"
+                :aria-label="t(`ui.action.back`)"
+                @click="backTo(router, back)"
+            >
                 <Icon name="arrow-left" class="text-lg" />
-            </RouterLink>
+            </button>
             <div class="min-w-0 flex-1 px-1">
                 <h1 class="truncate text-base font-medium leading-5 text-content">{{ name }}</h1>
                 <p class="truncate text-xs text-muted" role="status">{{ standing }}</p>

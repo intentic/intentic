@@ -6,6 +6,7 @@ import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, reactive, watch } from "vue";
 import { backupFolderKey, storedValue, storeValue } from "../../../../app/storage/browserStorage";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { saveBlob } from "../../../../lib/files/saveBlob";
 import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { acquireStreamSlot } from "../../../../lib/streamBudget";
@@ -36,17 +37,6 @@ export type BackupRunView = OperationView<BackupRun, NoticeModel, BackupRun>;
 const dailyAsked = reactive(new Map<string, boolean>());
 
 const refreshDevices = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcKey(`system.devices`) });
-
-/** The kit as a file the browser saves: sealed under the passphrase, so safe to hand it. */
-const saveFile = (fileName: string, content: string): void => {
-    const url = URL.createObjectURL(new Blob([content], { type: `application/json` }));
-    const link = document.createElement(`a`);
-    link.href = url;
-    link.download = fileName;
-    link.click();
-    // Held past the click: a browser that starts the download a beat later would otherwise find the bytes gone.
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-};
 
 /** One sandbox's backup on the computer's own disk, as the reader picked it to delete. */
 export interface DeleteAsk {
@@ -284,7 +274,8 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
         },
         saveKit: async (passphrase) => {
             const kit = await sandboxRpc.sandboxBackups.kit({ hostId: hostId(), passphrase });
-            saveFile(kit.fileName, kit.content);
+            // Sealed under the passphrase, so safe to hand to the browser.
+            saveBlob(new Blob([kit.content], { type: `application/json` }), kit.fileName);
             return kit.fileName;
         },
         openKit: (content, passphrase) => sandboxRpc.sandboxBackups.openKit({ hostId: hostId(), content, passphrase }),

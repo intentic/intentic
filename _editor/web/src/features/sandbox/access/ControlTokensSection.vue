@@ -9,6 +9,7 @@ import {
     Await,
     Button,
     Code,
+    ConfirmDialog,
     CopyButton,
     Notice,
     Picker,
@@ -140,6 +141,17 @@ const submit = async (): Promise<void> => {
     if (minted.value !== undefined) {
         label.value = ``;
         creating.value = false;
+    }
+};
+
+// Asked first, in the account's token list's own words (settings/SettingsTokens.vue): a revoked token never comes back
+// and its holder stops working at once, and Revoke stands where a thumb scrolls.
+const asked = ref<ControlTokenSummary>();
+const confirmRevoke = async (): Promise<void> => {
+    const token = asked.value;
+    asked.value = undefined;
+    if (token !== undefined) {
+        await revoke(token.id);
     }
 };
 
@@ -339,7 +351,7 @@ const describe = (token: ControlTokenSummary): string =>
                         <StatusBadge variant="danger" :label="t(`sandbox.controlTokensSection.expired`)" size="xs" />
                     </template>
                     <template #control>
-                        <Button :label="t(`ui.action.revoke`)" size="small" tier="quiet" tone="danger" @click="revoke(token.id)" />
+                        <Button :label="t(`ui.action.revoke`)" size="small" tier="quiet" tone="danger" @click="asked = token" />
                     </template>
                 </Row>
                 <!-- No token, and none being made: what one is for, so the empty card is not a blank. -->
@@ -348,5 +360,13 @@ const describe = (token: ControlTokenSummary): string =>
             <template #fallback><SkeletonRows :rows="2" description meta /></template>
             <template #failed />
         </Await>
+        <ConfirmDialog
+            :open="asked !== undefined"
+            :header="t(`settings.settingsTokens.revokeAsk`, { label: asked?.label ?? `` })"
+            :description="t(`settings.settingsTokens.revokeMeans`)"
+            :confirm-label="t(`ui.action.revoke`)"
+            @confirm="confirmRevoke"
+            @cancel="asked = undefined"
+        />
     </RowGroup>
 </template>

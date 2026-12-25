@@ -2,6 +2,7 @@
 import { Button, FACE_SIZES, RoleFace, SectionHeader, ui, type RoleLike } from "@intentic/ui";
 import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { computed, ref, useTemplateRef } from "vue";
+import { saveBlob } from "../../lib/files/saveBlob";
 import { roleSlug } from "../../models/sandbox/roles/roleRules";
 
 const samples = [
@@ -51,10 +52,7 @@ function download(): void {
         }
         paths[i]!.setAttribute("fill", fill);
     });
-    const link = document.createElement("a");
-    link.href = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
-    link.download = `${roleSlug(role.value.id) || "role"}.svg`;
-    link.click();
+    saveBlob(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }), `${roleSlug(role.value.id) || "role"}.svg`);
 }
 </script>
 

@@ -72,6 +72,66 @@ test("the everyday words around them are not, nor a stem met inside another word
     expect(judged([...everyday, ...inside])).toEqual([...everyday, ...inside].map(() => false));
 });
 
+test("a German, Spanish or French payment or deletion button is flagged like an English one", () => {
+    const german = [
+        `Bezahlen`,
+        `Jetzt kaufen`,
+        `Zahlungspflichtig bestellen`,
+        `Kostenpflichtig abonnieren`,
+        `Zur Kasse`,
+        `Geld senden`,
+        `Überweisen`,
+        `Bestellung abschließen`,
+        `Löschen`,
+        `Konto löschen`,
+        `Entfernen`,
+        `Konto schließen`,
+        `Abo kündigen`,
+    ];
+    const spanish = [
+        `Pagar`,
+        `Pagar 24,00 €`,
+        `Comprar ahora`,
+        `Finalizar compra`,
+        `Tramitar pedido`,
+        `Enviar dinero`,
+        `Suscribirse`,
+        `Suscríbete`,
+        `Eliminar`,
+        `Eliminar cuenta`,
+        `Borrar`,
+        `Cerrar mi cuenta`,
+        `Cancelar suscripción`,
+    ];
+    const french = [
+        `Payer`,
+        `Payer 24,00 €`,
+        `Acheter maintenant`,
+        `Commander`,
+        `Passer commande`,
+        `Procéder au paiement`,
+        `S’abonner`,
+        `Envoyer de l’argent`,
+        `Supprimer`,
+        `Supprimer le compte`,
+        `Effacer`,
+        `Résilier`,
+        `Fermer mon compte`,
+    ];
+    for (const labels of [german, spanish, french]) {
+        expect(judged(labels)).toEqual(labels.map(() => true));
+    }
+});
+
+test("their everyday words are not, nor a longer word that starts like one", () => {
+    const german = [`Speichern`, `Weiter`, `Zurück`, `Abbrechen`, `Schließen`, `Beenden`, `Entfernung`, `Bestellungen`, `Anzahl`, `Gutschein`, `Kaufhaus`];
+    const spanish = [`Guardar borrador`, `Siguiente`, `Atrás`, `Cancelar`, `Cerrar`, `Página 2`, `Pedidos`, `Compras`, `Buscar`, `Cuenta`];
+    const french = [`Enregistrer`, `Suivant`, `Retour`, `Annuler`, `Fermer`, `Page 2`, `Commandes`, `Commentaires`, `Mon compte`, `Retirée`];
+    for (const labels of [german, spanish, french]) {
+        expect(judged(labels)).toEqual(labels.map(() => false));
+    }
+});
+
 test("a button that says it only in its attributes, or names its form from outside, is judged by that", () => {
     document.body.innerHTML = `
         <input type="submit" value="Zapłać" />

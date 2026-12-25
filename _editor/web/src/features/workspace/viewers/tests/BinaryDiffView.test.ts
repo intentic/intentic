@@ -1,5 +1,5 @@
 // A binary diff draws the bytes it fetched; jsdom, since the pictures in the DOM are what is asserted.
-import "@intentic/testing/dom";
+import { appSaves } from "../../../../testing/appSaves";
 import { h } from "vue";
 import { mounting } from "../../../../testing/mounting";
 
@@ -52,7 +52,8 @@ it.each([
 
 it(`offers the bytes of a binary with no visual form instead of a blank pane`, async () => {
     const element = await drawn({ path: `fonts/Inter.woff2`, after: `/123` });
-    expect(element.querySelector(`button[aria-label*="Download"]`)).not.toBeNull();
+    const download = element.querySelector<HTMLButtonElement>(`button[aria-label*="Download"]`);
+    expect(await appSaves(() => download?.click())).toEqual([`after-Inter.woff2`]);
 });
 
 // The editing viewer reads a workspace path through its own backend; a diff side is bytes at a rev-spec, which it
