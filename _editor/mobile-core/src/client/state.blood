@@ -120,6 +120,8 @@ pub struct State {
     /// The account's picture, in base64.
     picture: Option<str> = .None
     sandboxes: Vec<mobile.wire.SandboxSummary> = []
+    /// The platform has said this account's sandboxes, now or on an earlier run: an empty list then means there are none.
+    listed: bool = false
     open: Option<str> = .None
     /// Whether the app is in sight; absent until it says.
     visible: Option<bool> = .None
@@ -266,6 +268,9 @@ fn roster(core: Core, sandbox: str) -> Vec<mobile.wire.AgentSummary> needs { Pro
     kept_json<Vec<mobile.wire.AgentSummary>>(core, board_key(sandbox)) ?? []
 }
 
+/// The code of a call that reached nobody.
+const NO_CONNECTION: str = "NO_CONNECTION"
+
 /// What a call answers for `why`.
 fn failed(why: mobile.session.SessionError) -> mobile.bridge.Outcome {
     let code: Option<str> = .None
@@ -275,6 +280,8 @@ fn failed(why: mobile.session.SessionError) -> mobile.bridge.Outcome {
         // Better Auth's rate limiter answers a bare 429.
         if code is .None && status == 429 { code = .Some("TOO_MANY_REQUESTS") }
     }
+    // Nothing answered: the app says so in the reader's own language.
+    if why is .Http(.Network(_) | .Idle) { code = .Some(NO_CONNECTION) }
     .Failed { message: why.message(), code }
 }
 

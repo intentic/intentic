@@ -90,6 +90,23 @@ const longestRun = (text: string): number =>
         .flatMap((token) => token.split(SEPARATOR))
         .reduce((longest, piece) => Math.max(longest, piece.length), 0);
 
+// What a phone's stylesheet asks of a column, since its table seldom fits: one whose every cell is a few characters stays
+// on one line, one that holds sentences keeps a width they can be read at (prose.css).
+const SHORT = 14;
+const SENTENCE = 24;
+const markColumns = (table: HTMLTableElement): void => {
+    const rows = [...table.rows];
+    const columns = Math.max(0, ...rows.map((row) => row.cells.length));
+    for (let index = 0; index < columns; index++) {
+        const cells = rows.map((row) => row.cells[index]).filter((cell) => cell !== undefined);
+        const longest = Math.max(...cells.map((cell) => (cell.textContent ?? ``).trim().length));
+        const kind = longest <= SHORT ? `short` : longest >= SENTENCE ? `text` : undefined;
+        if (kind !== undefined) {
+            cells.forEach((cell) => cell.setAttribute(`data-md-col`, kind));
+        }
+    }
+};
+
 export const refineTables = (fragment: DocumentFragment): void => {
     for (const table of fragment.querySelectorAll(`table`)) {
         for (const cell of table.querySelectorAll(`th, td`)) {
@@ -101,5 +118,6 @@ export const refineTables = (fragment: DocumentFragment): void => {
             }
         }
         alignNumericColumns(table);
+        markColumns(table);
     }
 };

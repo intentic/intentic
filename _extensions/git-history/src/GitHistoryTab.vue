@@ -784,9 +784,9 @@ const runPending = (): Promise<void> => {
         </div>
 
         <!-- Right-click commit menu (VSCode "Git Graph" parity), grouped with separators. -->
-        <ContextMenu ref="menu" :model="menuItems" :min-width="14" />
+        <ContextMenu ref="menu" :model="menuItems" :header="menuCommit?.subject" :min-width="14" />
         <!-- The ref pills' own menu, whose verbs depend on whether the pill is a branch, tag, or remote-tracking. -->
-        <ContextMenu ref="refMenu" :model="refMenuItems" :min-width="14" />
+        <ContextMenu ref="refMenu" :model="refMenuItems" :header="refTarget?.decoration" :min-width="14" />
 
         <!-- Each history action uses one focused dialog. -->
         <Modal :open="pending !== undefined" size="sm" :header="pending ? actionWords(pending.kind).header : ''" @update:open="cancelAction">

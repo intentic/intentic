@@ -5,6 +5,8 @@ import dev.intentic.app.core.ModelChoice
 import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.SendOptions
 import dev.intentic.app.core.StartBranch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** What a message carries beside its words, as the activity hands it to the core: Send, Steer, an edit or a fork. */
 data class Composed(val text: String, val attachments: List<String>, val options: SendOptions) {
@@ -23,20 +25,47 @@ enum class Control { MODE, PLACEMENT, START, ROLE, LAND }
  * it runs on, every account it may reach. Those a conversation reads only from the message that opens it (where it runs,
  * whether it is private, where it starts, whether its work lands by itself) ride only that message.
  */
-class Picks {
-    var provider: String? = null
-    var model: String? = null
+@Serializable
+data class Picks(
+    var provider: String? = null,
+    var model: String? = null,
     /** A new conversation's first message picks its model (Auto). */
-    var auto = false
-    var effort: String? = null
-    var account: String? = null
-    var mode: AgentMode = STARTING_MODE
-    var runner: String? = null
-    var actsAs: String? = null
-    var private: Boolean? = null
-    var lands: Boolean? = null
-    var fromBranch: StartBranch? = null
-    var fromCopy: String? = null
+    var auto: Boolean = false,
+    var effort: String? = null,
+    var account: String? = null,
+    var mode: AgentMode = STARTING_MODE,
+    var runner: String? = null,
+    var actsAs: String? = null,
+    var private: Boolean? = null,
+    var lands: Boolean? = null,
+    var fromBranch: StartBranch? = null,
+    var fromCopy: String? = null,
+) {
+    /** These choices are [other]'s now, in the one [Picks] a composer and its sheets share. */
+    fun become(other: Picks) {
+        provider = other.provider
+        model = other.model
+        auto = other.auto
+        effort = other.effort
+        account = other.account
+        mode = other.mode
+        runner = other.runner
+        actsAs = other.actsAs
+        private = other.private
+        lands = other.lands
+        fromBranch = other.fromBranch
+        fromCopy = other.fromCopy
+    }
+
+    /**
+     * What the next new conversation starts with, this one's first message sent: the model, its account and its effort,
+     * which the web remembers too. How much it may do, where it runs and starts, who it acts as, who reads it and how its
+     * work lands were said of the one that was sent, and are at their defaults again.
+     */
+    fun next(): Picks = Picks(provider = provider, model = model, auto = auto, effort = effort, account = account)
+
+    /** The choices as text, for a screen made again ([read]). */
+    fun write(): String = Json.encodeToString(serializer(), this)
 
     /**
      * The options for a message mentioning [mentions]; [opening] when it is the conversation's first, which also starts
@@ -97,6 +126,9 @@ class Picks {
     fun overflow(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && !set(it) }
 
     companion object {
+        /** What [write] kept, or no choice at all when this build cannot read it. */
+        fun read(kept: String?): Picks = kept?.let { runCatching { Json.decodeFromString(serializer(), it) }.getOrNull() } ?: Picks()
+
         /** What a new agent starts in: Auto on its own copy, as the web starts one (`startingMode`). */
         val STARTING_MODE = AgentMode.BypassPermissions
 
@@ -126,6 +158,9 @@ object Catalog {
         DEFAULT_PROVIDER.takeIf { provider(it)?.runnable == true }
             ?: providers.firstOrNull { it.runnable && it.mark !in ONLY_PICKED }?.id
             ?: DEFAULT_PROVIDER
+
+    /** The list has been read, and nothing on it can run: a model is to be connected first. */
+    val unconnected: Boolean get() = providers.isNotEmpty() && providers.none { it.runnable }
 
     /** Whether a provider that can run here is known: until one is, a read that failed or came too early is owed again. */
     fun runs(): Boolean = providers.any { it.runnable }

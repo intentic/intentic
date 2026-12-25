@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { Button, Icon, type IconName, vAction } from "@intentic/extension-ui";
+import { Button, Icon, type IconName, useDevice, vAction } from "@intentic/extension-ui";
 import { formatDuration } from "@intentic/extension-ui/format";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { KEYS, seekTargets, SPEEDS, type Transport, useRendition } from "./mediaControls";
 import { t } from "./i18n.js";
+import { fillScreen } from "./media/fullScreen.js";
+import TouchTransport from "./media/TouchTransport.vue";
 
 // Audio and video share one component, always a `<video>` element; layout follows `videoWidth > 0` once metadata loads.
 // `src` streams via range reads, not a blob; unplayable containers surface through the element's own `error` event.
 
 const { path, src } = defineProps<{ path: string; src: string }>();
 const emit = defineEmits<{ download: [] }>();
+
+// Under a finger the transport is its own (TouchTransport), and a tap on the picture shows or hides it.
+const { coarse } = useDevice();
 
 const media = ref<HTMLVideoElement>();
 const stage = ref<HTMLElement>();
@@ -121,6 +126,8 @@ const togglePictureInPicture = async (): Promise<void> => {
     } catch {}
 };
 
+// False in a webview whose app gives it no screen to fill.
+const canFullscreen = document.fullscreenEnabled;
 const toggleFullscreen = async (): Promise<void> => {
     const box = stage.value;
     if (box === undefined) {
@@ -128,7 +135,7 @@ const toggleFullscreen = async (): Promise<void> => {
     }
     // Fullscreens the stage element, not the video, to avoid the browser's native chrome.
     try {
-        await (document.fullscreenElement === null ? box.requestFullscreen() : document.exitFullscreen());
+        await (document.fullscreenElement === null ? fillScreen(box, videoWidth.value > (media.value?.videoHeight ?? 0)) : document.exitFullscreen());
     } catch {}
 };
 
@@ -142,6 +149,10 @@ const onLoadedMetadata = (): void => {
     videoWidth.value = node.videoWidth;
     duration.value = node.duration;
     node.playbackRate = rate.value;
+    // A phone draws no frame of a video until it has been played or moved.
+    if (coarse.value && hasVideo.value && node.currentTime === 0) {
+        node.currentTime = 0.001;
+    }
 };
 
 const onTimeUpdate = (): void => {
@@ -331,6 +342,39 @@ const wake = (): void => {
         idle.value = true;
     }, 2200);
 };
+// A finger's drag is a scrub, not a pointer looking for the controls: only a tap brings them.
+const onStageMove = (): void => {
+    if (!coarse.value) {
+        wake();
+    }
+};
+const onPicturePress = (): void => {
+    if (coarse.value && speedOpen.value) {
+        speedOpen.value = false;
+        return;
+    }
+    if (!coarse.value || !playing.value) {
+        togglePlay();
+        return;
+    }
+    if (idle.value) {
+        wake();
+        return;
+    }
+    clearTimeout(idleTimer);
+    idle.value = true;
+};
+// The controls a finger pressed Play on go once the picture runs, as they do after a pointer rests.
+const onPlay = (): void => {
+    playing.value = true;
+    if (coarse.value) {
+        wake();
+    }
+};
+const skipBy = (seconds: number): void => {
+    skip(seconds);
+    wake();
+};
 
 // Fullscreen and PiP can exit without this component's toggles (Esc, OS controls), so these flags track `document`
 // state.
@@ -377,13 +421,14 @@ watch(
         role="group"
         :aria-label="t(`mediaViewer.spaceToPlayArrows`, { filename })"
         @keydown="onKeyDown"
-        @pointermove="wake"
+        @pointermove="onStageMove"
     >
         <!-- Always a `<video>` element; layout adapts to it, not the reverse. -->
         <video
             ref="media"
             :src="source"
             preload="metadata"
+            playsinline
             :loop="looping"
             class="min-h-0"
             :class="hasVideo ? `h-full w-full flex-1 object-contain` : `sr-only`"
@@ -391,15 +436,15 @@ watch(
             @timeupdate="onTimeUpdate"
             @progress="onProgress"
             @volumechange="onVolumeChange"
-            @play="playing = true"
+            @play="onPlay"
             @pause="playing = false"
             @waiting="waiting = true"
             @playing="waiting = false"
             @canplay="waiting = false"
             @ratechange="rate = media?.playbackRate ?? rate"
             @error="onError"
-            @click="togglePlay"
-            @dblclick="toggleFullscreen"
+            @click="onPicturePress"
+            @dblclick="!coarse && toggleFullscreen()"
         ></video>
 
         <!-- What neither the browser nor the daemon's rendering plays (a video it can't decode, a damaged file) falls back to a download. -->
@@ -414,17 +459,20 @@ watch(
             <div class="flex h-20 w-20 items-center justify-center rounded-2xl bg-overlay text-3xl text-subtle">
                 <Icon name="wave-pulse" />
             </div>
-            <p class="max-w-md truncate text-center text-sm text-content">{{ filename }}</p>
+            <p v-if="!coarse" class="max-w-md truncate text-center text-sm text-content">{{ filename }}</p>
         </div>
 
         <!-- Buffering a video (audio's transport already says so), or rendering a file this browser can't decode. -->
-        <div v-if="((waiting && hasVideo) || rendering) && !failed" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div
+            v-if="((waiting && hasVideo && !coarse) || (rendering && !(hasVideo && coarse))) && !failed"
+            class="pointer-events-none absolute inset-0 flex items-center justify-center"
+        >
             <Icon name="spinner" class="text-3xl" :class="hasVideo ? `text-white/80` : `text-subtle`" spin />
         </div>
 
         <!-- Large play button shown over a stopped, non-buffering video frame. -->
         <button
-            v-if="hasVideo && !playing && !waiting && !failed"
+            v-if="hasVideo && !coarse && !playing && !waiting && !failed"
             type="button"
             class="absolute inset-0 flex items-center justify-center"
             :aria-label="t(`mediaViewer.play`)"
@@ -437,6 +485,22 @@ watch(
             </span>
         </button>
 
+        <!-- The same over the picture for a finger, with the ten-second steps beside it; it fades with the bar below. -->
+        <div
+            v-if="hasVideo && coarse && !failed"
+            class="pointer-events-none absolute inset-0 flex items-center justify-center transition-opacity duration-200"
+            :class="controlsVisible ? `opacity-100` : `opacity-0`"
+        >
+            <TouchTransport
+                over
+                :playing
+                :waiting="waiting || rendering"
+                :class="controlsVisible ? `pointer-events-auto` : ``"
+                @toggle="togglePlay"
+                @skip="skipBy"
+            />
+        </div>
+
         <!-- Transport bar: overlaid and fading on video, a static footer under audio. -->
         <div
             v-if="!failed"
@@ -448,14 +512,17 @@ watch(
                       // scrim into white icons on white. It fades out over the height of the block so the
                       // picture is never boxed in by a hard edge.
                       `absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 pb-2 pt-12`
-                    : `shrink-0 border-t border-line-subtle px-4 py-3`,
+                    : coarse
+                      ? `shrink-0 px-6 pb-10`
+                      : `shrink-0 border-t border-line-subtle px-4 py-3`,
                 controlsVisible ? `opacity-100` : `pointer-events-none opacity-0`,
             ]"
         >
             <!-- Buffered ranges render under the progress fill, distinguishing idle from still-loading. -->
             <div
                 ref="timeline"
-                class="group/bar relative -mx-1 cursor-pointer px-1 py-2"
+                class="group/bar relative -mx-1 cursor-pointer px-1"
+                :class="coarse ? `touch-none py-4` : `py-2`"
                 role="slider"
                 :aria-valuemin="0"
                 :aria-valuemax="Math.round(duration)"
@@ -470,19 +537,19 @@ watch(
             >
                 <div
                     class="relative h-1 rounded-full transition-[height,background-color] group-hover/bar:h-1.5"
-                    :class="hasVideo ? `bg-white/25` : `bg-overlay`"
+                    :class="hasVideo ? `bg-white/25` : coarse ? `bg-line-strong` : `bg-overlay`"
                 >
                     <div
                         v-for="(range, index) in buffered"
                         :key="index"
                         class="absolute inset-y-0 rounded-full"
-                        :class="hasVideo ? `bg-white/30` : `bg-line-strong`"
+                        :class="hasVideo ? `bg-white/30` : coarse ? `bg-subtle/40` : `bg-line-strong`"
                         :style="{ left: `${range.from * 100}%`, width: `${Math.max(range.to - range.from, 0) * 100}%` }"
                     ></div>
                     <div class="absolute inset-y-0 left-0 rounded-full bg-primary-500" :style="{ width: `${progress * 100}%` }"></div>
                     <div
-                        class="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-500 opacity-0 shadow transition-opacity group-hover/bar:opacity-100"
-                        :class="{ 'opacity-100': scrubTime !== undefined }"
+                        class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-500 shadow transition-opacity group-hover/bar:opacity-100"
+                        :class="[coarse ? `h-4 w-4` : `h-3 w-3`, coarse || scrubTime !== undefined ? `opacity-100` : `opacity-0`]"
                         :style="{ left: `${progress * 100}%` }"
                     ></div>
                 </div>
@@ -496,7 +563,61 @@ watch(
                 </div>
             </div>
 
-            <div class="flex items-center gap-1" :class="hasVideo ? `text-white` : `text-content`">
+            <div
+                v-if="coarse"
+                class="flex items-center text-xs tabular-nums"
+                :class="hasVideo ? `gap-1 pb-1 text-white` : `justify-between text-muted`"
+            >
+                <span>{{ formatDuration(displayTime) }}</span>
+                <span v-if="hasVideo" class="opacity-50" aria-hidden="true">/</span>
+                <span>{{ formatDuration(duration) }}</span>
+                <template v-if="hasVideo">
+                    <span class="flex-1"></span>
+                    <button
+                        type="button"
+                        class="media-btn media-btn-touch"
+                        :aria-label="t(`mediaViewer.playbackSpeed`)"
+                        @click="speedOpen = !speedOpen"
+                    >
+                        {{ rate }}×
+                    </button>
+                    <!-- Only where the page may take the screen: a webview whose app has no full screen has no button either. -->
+                    <button
+                        v-if="canFullscreen"
+                        type="button"
+                        class="media-btn media-btn-touch"
+                        :aria-label="fullscreen ? t(`mediaViewer.exitFullScreen`) : t(`mediaViewer.fullScreen`)"
+                        @click="toggleFullscreen"
+                    >
+                        <Icon :name="fullscreen ? `compress` : `expand`" class="text-lg" />
+                    </button>
+                </template>
+            </div>
+            <TouchTransport v-if="coarse && !hasVideo" :playing :waiting class="pt-4" @toggle="togglePlay" @skip="skip" />
+            <div v-if="coarse && !hasVideo" class="flex justify-center pt-4 text-muted">
+                <button type="button" class="media-btn media-btn-touch" :aria-label="t(`mediaViewer.playbackSpeed`)" @click="speedOpen = !speedOpen">
+                    {{ rate }}×
+                </button>
+            </div>
+            <div
+                v-if="coarse && speedOpen"
+                class="absolute z-10 min-w-20 overflow-y-auto rounded-lg border border-line bg-card py-1 shadow-lg"
+                style="max-height: calc(100dvh - 8rem)"
+                :class="hasVideo ? `right-3 bottom-16` : `left-1/2 bottom-24 -translate-x-1/2`"
+            >
+                <button
+                    v-for="speed in SPEEDS"
+                    :key="speed"
+                    type="button"
+                    class="block min-h-11 w-full text-center text-sm tabular-nums active:bg-overlay"
+                    :class="speed === rate ? `text-accent` : `text-content`"
+                    @click="setRate(speed)"
+                >
+                    {{ speed }}×
+                </button>
+            </div>
+
+            <div v-if="!coarse" class="flex items-center gap-1" :class="hasVideo ? `text-white` : `text-content`">
                 <button
                     v-for="control in leadControls"
                     :key="control.key"
@@ -596,8 +717,19 @@ watch(
         color var(--motion-hover),
         background-color var(--motion-hover);
 }
-.media-btn:hover {
-    background-color: color-mix(in srgb, currentColor 15%, transparent);
+/* A finger leaves its hover behind on what it pressed. */
+@media (hover: hover) {
+    .media-btn:hover {
+        background-color: color-mix(in srgb, currentColor 15%, transparent);
+    }
+}
+/* The same beside a finger's timeline: a thumb's width, and words a size up. */
+.media-btn-touch {
+    height: 2.75rem;
+    min-width: 2.75rem;
+    width: auto;
+    padding: 0 0.5rem;
+    font-size: 0.875rem;
 }
 /* Themes the native range input to match the timeline and the app's color scheme. */
 .media-range {

@@ -5,6 +5,8 @@
 @theme {
     /* The house curve: fast out of the gate, a long settle. Tailwind's `ease-smooth`. */
     --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+    /* A phone's sheet sliding up: the curve the phones' own sheets ride. */
+    --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
     /* What a bare `transition`, `transition-colors` or `transition-opacity` runs on when no `duration-*`/`ease-*` names
        its own: the hover's answer, on the house curve, rather than Tailwind's stock 150ms and its own curve. */
     --default-transition-duration: var(--motion-quick);
@@ -20,6 +22,8 @@
     --motion-hover: var(--motion-quick) var(--ease-smooth);
     /* A surface arriving. */
     --motion-base: 200ms;
+    /* A phone's sheet coming up: it travels most of a screen, where a surface arriving travels six pixels. */
+    --motion-sheet: 300ms;
     /* A figure growing to its value: long enough for the eye to follow the bar to where it stops. */
     --motion-grow: 560ms;
     /* The step between one bar of a chart and the next, left to right. */
@@ -33,6 +37,7 @@
 :root[data-motion="reduced"] {
     --motion-quick: 0ms;
     --motion-base: 0ms;
+    --motion-sheet: 0ms;
     --motion-grow: 0ms;
     --motion-grow-step: 0ms;
 }

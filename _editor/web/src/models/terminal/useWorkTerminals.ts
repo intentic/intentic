@@ -31,6 +31,8 @@ export interface WorkTerminalRow {
     readonly kind: "agent" | "job";
     // Epoch ms of last output; 0 when the daemon couldn't say.
     readonly activityAt: number;
+    // Its agent waits for a person at it.
+    readonly asking?: true;
 }
 
 // Reveals a work terminal as a focused tab; a plain action so callers with no tab
@@ -47,10 +49,12 @@ const toRow = (session: TerminalSession & { kind: "agent" | "job" }): WorkTermin
     name: owners.value[session.name] ?? session.label ?? session.name,
     kind: session.kind,
     activityAt: session.activityAt,
+    ...(session.help === undefined ? {} : { asking: true as const }),
 });
 
-// Most recently active first: recency of output is the only ordering that means anything here.
-const byRecency = (left: TerminalSession, right: TerminalSession): number => right.activityAt - left.activityAt;
+// One waiting for a person leads; else most recently active first, the only other ordering that means anything here.
+const byRecency = (left: TerminalSession, right: TerminalSession): number =>
+    Number(right.help !== undefined) - Number(left.help !== undefined) || right.activityAt - left.activityAt;
 
 export function useWorkTerminals(): {
     rows: ComputedRef<WorkTerminalRow[]>;

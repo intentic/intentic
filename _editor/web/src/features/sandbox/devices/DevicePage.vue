@@ -352,7 +352,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                     </div>
                 </template>
             </Row>
-            <ContextMenu v-if="menuItems.length > 0" ref="menu" :model="menuItems" :min-width="14" />
+            <ContextMenu v-if="menuItems.length > 0" ref="menu" :model="menuItems" :header="machine.label" :min-width="14" />
 
             <DeviceAgentNotes v-if="machineNotes.length > 0" :notes="machineNotes" />
 

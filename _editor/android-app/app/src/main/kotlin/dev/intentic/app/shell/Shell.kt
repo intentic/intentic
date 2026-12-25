@@ -63,6 +63,8 @@ class Shell(
     private var awaySheet: AwaySheet? = null
     private val board = BoardView(activity, openAgent, newAgent, ::showSandboxes, ::showAccount, ::showAway)
     private var more: MoreView? = null
+    // In the board's place while no sandbox is open.
+    private var none: NoSandboxView? = null
     private val dock = Dock(ui, ::select)
     // The scroll's edge (redesign of the foot): the screens fade into the canvas from the dock's top to the window's
     // foot, so a card meets the glass and the system's buttons softly. As tall as what the dock keeps; once it slides
@@ -196,10 +198,15 @@ class Shell(
 
     fun render(next: Snapshot) {
         snapshot = next
+        val empty = next.open == null
+        dock.idle = empty
+        if (empty) noneView().render(next)
         if (next.open != routesOf) {
             // Another sandbox: every tab from its root, on it.
             spots.clear()
             routesOf = next.open
+            // The first one just made on Home, or another: it is what the place was for.
+            if (place?.path?.startsWith(HOME) == true) closePlace(Tab.AGENTS)
             if (place == null && tab.web) showSpot(rootOf(tab))
         }
         tabs = tabsFor(next)
@@ -212,9 +219,24 @@ class Shell(
             restored = null
             put(state, tabs)
         }
-        if (tab !in tabs) select(Tab.AGENTS)
+        if (tab !in tabs || empty && tab != Tab.AGENTS) select(Tab.AGENTS)
+        shownBoard()
         watch()
     }
+
+    // Agents' own screen: the board, or what stands in its place with no sandbox open.
+    private fun shownBoard() {
+        val here = place == null && tab == Tab.AGENTS
+        val empty = snapshot.open == null
+        board.visibility = if (here && !empty) VISIBLE else INVISIBLE
+        none?.visibility = if (here && empty) VISIBLE else INVISIBLE
+    }
+
+    private fun noneView(): NoSandboxView =
+        none ?: NoSandboxView(activity, ::openPlace, ::showAccount).also {
+            none = it
+            stage.addView(it, 1, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
 
     /** The activity came into sight, or left it: the watch of other sandboxes runs only while the board shows. */
     fun started(on: Boolean) {
@@ -373,12 +395,14 @@ class Shell(
         canGoBack = false
         tab = then
         show()
+        // Back from making the first one, or not: the core says which, and opens it.
+        if (snapshot.open == null) Calls.send(Request.RefreshSandboxes)
     }
 
     // Shows the tab picked (or the place over it): visibility alone, so the board's list stays laid out under the rest.
     private fun show() {
         val web = place != null || tab.web
-        board.visibility = if (place == null && tab == Tab.AGENTS) VISIBLE else INVISIBLE
+        shownBoard()
         webPane.visibility = if (web) VISIBLE else INVISIBLE
         // The page draws only while its pane shows (WebHost.shown); out of sight, a page left running asked for a frame
         // every vsync.
@@ -446,7 +470,7 @@ class Shell(
     }
 
     private fun watch() {
-        val on = started && place == null && tab == Tab.AGENTS && snapshot.session is SessionState.SignedIn
+        val on = started && place == null && tab == Tab.AGENTS && snapshot.open != null && snapshot.session is SessionState.SignedIn
         if (on == watching) return
         watching = on
         Calls.send(Request.WatchSandboxes(RequestWatchSandboxesInner(on)))

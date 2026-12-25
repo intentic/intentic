@@ -1,8 +1,16 @@
 package dev.intentic.app.newagent
 
 import android.annotation.SuppressLint
+import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -15,8 +23,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import dev.intentic.app.R
+import dev.intentic.app.conversation.ChatsSheet
 import dev.intentic.app.conversation.Composed
 import dev.intentic.app.conversation.Composer
+import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.ForkOf
 import dev.intentic.app.core.LinkState
@@ -39,10 +49,14 @@ import dev.intentic.app.ui.Ui
  *
  * Send closes it at once into the conversation's card, which the core puts at the top of Active the moment the message
  * is handed to it; the board brings the card into view. A refused send opens the sheet again with the words and files
- * back in it. Back, or a tap on the scrim, closes it; what was written stays as the core's draft, as a conversation's
- * does, and files stay staged.
+ * back in it. Back, a tap on the scrim, or the sheet pulled down closes it; what was written stays as the core's draft,
+ * as a conversation's does, and files stay staged.
+ *
+ * Opened by another app's share, its title is a press: the same words and files can go to a conversation there already
+ * is ([ChatsSheet]) rather than a new agent, and Back goes to the app they came from. A fork's first message has its own
+ * box ([Composer.fork]) and says over it which conversation it carries, until it is sent or its × lets that go.
  */
-@SuppressLint("ViewConstructor")
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class NewAgentSheet(private val activity: ComponentActivity, private val host: Host) : FrameLayout(activity) {
     /** What the sheet asks of the screen it lies over. */
     interface Host {
@@ -57,6 +71,9 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
 
         /** Where on the screen the board's newest card stands, for the sheet to close into: the top of Active. */
         fun cardTop(): Int?
+
+        /** Back to the app that shared something here, which this one covers. */
+        fun goBack()
     }
 
     private val ui = Ui(activity)
@@ -73,7 +90,18 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     // muted ink, a 12dp chevron, 6 apart), one press inside a finger's target.
     private val title = ui.text(activity.getString(R.string.chat_words_new_agent), Ui.Type.HEADER).apply {
         ViewCompat.setAccessibilityHeading(this, true)
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+    // A share may be for a conversation there already is: then the title is a press too, with the same chevron.
+    private val whoChevron = chevron()
+    private val who = ui.row(title, whoChevron).apply {
+        minimumHeight = ui.dp(TARGET)
+        background = ui.press(null, 12f)
+        // Its words stand on the sheet's edge, its press a little past them.
+        setPadding(ui.dp(WHO_PAD), 0, ui.dp(WHO_PAD), 0)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = -ui.dp(WHO_PAD) }
+        setOnClickListener { pickWho() }
     }
     private val logo = sandboxLogo(ui, "", size = LOGO).apply {
         // The mock's `.sbx-logo.xs`: an 11 px letter on the 20 px tile.
@@ -83,15 +111,9 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     private val whereName = ui.text("", Ui.Type.META, R.color.muted).apply {
         maxLines = 1
         maxWidth = ui.dp(WHERE_WIDTH)
-        ellipsize = android.text.TextUtils.TruncateAt.END
+        ellipsize = TextUtils.TruncateAt.END
     }
-    private val chevron = ImageView(activity).apply {
-        setImageDrawable(ui.icon(R.drawable.ic_chevron_down, R.color.muted))
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        layoutParams = LinearLayout.LayoutParams(ui.dp(CHEVRON), ui.dp(CHEVRON)).apply { marginStart = ui.dp(WHERE_GAP) }
-    }
-    private val where = ui.row(logo, whereName, chevron).apply {
+    private val where = ui.row(logo, whereName, chevron()).apply {
         minimumHeight = ui.dp(TARGET)
         setPadding(ui.dp(8), 0, ui.dp(4), 0)
         background = ui.press(null, 12f)
@@ -100,7 +122,27 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         setOnClickListener { pickWhere() }
         for (index in 0 until childCount) getChildAt(index).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val head = ui.row(title, where)
+    private val head = ui.row(who, View(activity).apply { layoutParams = LinearLayout.LayoutParams(0, 0, 1f) }, where)
+
+    // The conversation a fork carries into this agent, over its words as a staged file is, with the × that lets it go.
+    private val forkName = ui.text("", Ui.Type.ITEM).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    private val forkLine = ui.row(
+        ImageView(activity).apply {
+            setImageDrawable(ui.icon(R.drawable.ic_msg_fork, R.color.muted))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams(ui.dp(FORK_GLYPH), ui.dp(FORK_GLYPH)).apply { marginEnd = ui.dp(8) }
+        },
+        forkName,
+        ui.iconButton(R.drawable.ic_clear, activity.getString(R.string.ui_action_remove)) { forkOver(keep = true) }.apply {
+            setImageDrawable(ui.icon(R.drawable.ic_clear, R.color.muted))
+            layoutParams = LinearLayout.LayoutParams(ui.dp(44), ui.dp(TARGET))
+        },
+    ).apply { visibility = View.GONE }
 
     // The sheet (the mock's `.sheet.compose`): the overlay, 24 round at the top, 8 16 26 inside, its children 12 apart.
     private val card = ui.column(
@@ -111,11 +153,13 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             }
         },
         head,
+        forkLine,
         composer,
     ).apply {
         background = ui.sheetFace()
         setPadding(ui.dp(SIDE), ui.dp(TOP), ui.dp(SIDE), ui.dp(FOOT))
         isClickable = true
+        ViewCompat.setAccessibilityPaneTitle(this, title.text)
         clipChildren = false
         clipToPadding = false
         // The head is a whole target tall; the rows round it are set back so its words keep the mock's rhythm.
@@ -123,8 +167,22 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         composer.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
-    // What lifts the sheet over the keyboard, apart from the sheet's own slide in and out.
-    private val lifter = FrameLayout(activity).apply {
+    // What the status bar and the keyboard take from the sheet's height.
+    private var taken = 0
+
+    // What lifts the sheet over the keyboard, apart from the sheet's own slide in and out. A sheet with no room for all it
+    // holds (large type, a long message under a tall keyboard, the phone held sideways) keeps its rows and scrolls its
+    // words, where it used to push its head off the top of the screen.
+    private val lifter = object : FrameLayout(activity) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            val room = (measuredHeight - taken).coerceAtLeast(0)
+            val tight = card.measuredHeight > room
+            (composer.layoutParams as LinearLayout.LayoutParams).weight = if (tight) 1f else 0f
+            composer.tight(tight)
+            if (tight) card.measure(MeasureSpec.makeMeasureSpec(card.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
+        }
+    }.apply {
         clipChildren = false
         addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
     }
@@ -134,6 +192,14 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         private set
 
     private var fork: ForkOf? = null
+    // Opened by another app's share: Back is that app, and the title picks who gets it.
+    private var shared = false
+        set(value) {
+            field = value
+            whoChevron.visibility = if (value) View.VISIBLE else View.GONE
+            who.isClickable = value
+            who.isFocusable = value
+        }
     private var shownSandbox: String? = AppState.snapshot.open
     private var live = AppState.snapshot.link is LinkState.Live
     private var watching: AutoCloseable? = null
@@ -144,7 +210,11 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     private var awaiting: Set<String>? = null
 
     private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = close()
+        override fun handleOnBackPressed() {
+            val elsewhere = shared
+            close()
+            if (elsewhere) host.goBack()
+        }
 
         // The sheet follows the predictive gesture down a little while it says it would close.
         override fun handleOnBackProgressed(backEvent: BackEventCompat) {
@@ -162,6 +232,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(lifter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         composer.choicesChanged = ::drawWhere
+        shared = false
+        card.setOnTouchListener(Pull())
         drawWhere()
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, next ->
             insets = next
@@ -169,6 +241,13 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             if (edges != bars) {
                 bars = edges
                 card.setPadding(ui.dp(SIDE) + edges.left, ui.dp(TOP), ui.dp(SIDE) + edges.right, ui.dp(FOOT) + edges.bottom)
+            }
+            val now = edges.top + covered(next)
+            if (now != taken) {
+                // Only a sheet that has to shrink for it, or had to, is measured again.
+                val had = lifter.height - taken
+                taken = now
+                if (card.height >= minOf(had, lifter.height - now)) lifter.requestLayout()
             }
             if (!animating) lift(next)
             next
@@ -208,9 +287,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
 
     /** Up over the board with [ask]'s words and files added, the caret in the box and the keyboard coming up. */
     fun open(ask: Ask = Ask(), animate: Boolean = true) {
-        ask.fork?.let { fork = it }
-        ask.words?.let(composer::add)
-        if (ask.files.isNotEmpty()) composer.stage(ask.files, ask.from)
+        ask.fork?.let { fork(it, ask.words) }
+        if (ask.shared) shared = true
         if (!showing) {
             showing = true
             composer.modelsOwed()
@@ -232,17 +310,19 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
                 scrim.alpha = 1f
             }
         }
-        // Dictation takes the screen at once; the box takes the caret for what it hears.
-        if (ask.dictate) composer.listen() else composer.focusBox()
+        composer.take(if (ask.fork != null) Ask() else ask)
     }
 
     /** Down: the keyboard with it, what was written kept as the draft, the files left staged. */
     fun close() {
         if (!showing) return
         showing = false
+        shared = false
         back.isEnabled = false
-        fork = null
         composer.leave()
+        // One with something written stays as it is, to come back to. With nothing written there is only the fork itself to
+        // lose, and the next New agent is nobody's fork.
+        if (fork != null && composer.blank) forkOver(keep = false)
         card.animate().translationY(card.height.toFloat()).setDuration(CLOSE_MS).setInterpolator(AccelerateInterpolator()).withEndAction(::gone).start()
         scrim.animate().alpha(0f).setDuration(CLOSE_MS).start()
     }
@@ -264,6 +344,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     private fun send(composed: Composed) {
         val taken = composer.take()
         val cut = fork
+        if (cut != null) forkOver(keep = false)
         awaiting = AppState.snapshot.board.orEmpty().mapTo(HashSet()) { it.id }
         collapse()
         val request = RequestSendInner(agent = null, text = composed.text, attachments = composed.attachments, forkOf = cut, options = composed.options)
@@ -271,7 +352,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             when (outcome) {
                 is Outcome.Failed -> {
                     awaiting = null
-                    fork = cut
+                    cut?.let { fork(it, null) }
                     composer.giveBack(taken, outcome.content.message)
                     open()
                 }
@@ -288,8 +369,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     // The sheet goes into the card: shrinking toward the top of Active as it fades, while the keyboard goes down.
     private fun collapse() {
         showing = false
+        shared = false
         back.isEnabled = false
-        fork = null
         composer.leave()
         val at = IntArray(2).also(card::getLocationOnScreen)[1]
         val target = host.cardTop() ?: (at - card.height)
@@ -312,6 +393,67 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         host.reveal(agent)
     }
 
+    // ---- A fork.
+
+    private fun fork(of: ForkOf, words: String?) {
+        val source = AppState.snapshot.board?.firstOrNull { it.id == of.conversationId }
+        fork = of
+        composer.fork(words, source)
+        val name = source?.title ?: activity.getString(R.string.agents_agent_status_untitled_agent)
+        val said = SpannableStringBuilder(activity.getString(R.string.chat_chat_fork_line_forked)).apply {
+            setSpan(ForegroundColorSpan(ui.color(R.color.muted)), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(' ').append(ui.coded(name))
+        }
+        forkName.text = said
+        forkLine.visibility = View.VISIBLE
+    }
+
+    // Sent, or let go: the box is New agent's own again. [keep] leaves what was written for the fork in it.
+    private fun forkOver(keep: Boolean) {
+        fork = null
+        forkLine.visibility = View.GONE
+        composer.forkOver(keep)
+    }
+
+    // ---- Who gets it, for a share.
+
+    private fun pickWho() = ChatsSheet(activity, null) { picked -> if (picked != null) giveTo(picked) }.show(AppState.snapshot.board.orEmpty())
+
+    // The words and files go into [agent]'s own box, where they are written on and sent.
+    private fun giveTo(agent: String) {
+        val taken = composer.take()
+        close()
+        HandOver.leave(agent) { box ->
+            box.receive(taken)
+            box.focusBox()
+        }
+        activity.startActivity(ConversationActivity.intent(activity, agent))
+    }
+
+    // ---- Over a screen made again (a phone that turns dark at dusk, the app ended behind the camera).
+
+    /** What the sheet holds beyond the core's draft: that it is up, what was chosen, and a fork with its words. */
+    fun save(): Bundle = Bundle().apply {
+        putBoolean(UP, showing)
+        putBoolean(SHARED, shared)
+        putString(CHOSEN, composer.chosen)
+        fork?.let {
+            putAll(NewAgent.forkOut(it))
+            putString(FORK_WORDS, composer.draft)
+        }
+    }
+
+    fun restore(kept: Bundle) {
+        NewAgent.forkIn(kept)?.let { fork(it, kept.getString(FORK_WORDS)) }
+        composer.choose(kept.getString(CHOSEN))
+        if (kept.getBoolean(UP)) open(Ask(shared = kept.getBoolean(SHARED)), animate = false)
+    }
+
+    /** The app is looked at again: a model connected on the web's page meanwhile is there to pick. */
+    fun resumed() {
+        if (showing) composer.modelsOwed()
+    }
+
     // ---- Where it goes.
 
     private fun drawWhere() {
@@ -328,7 +470,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     // sheet too, and the words and files come along, out of the one before.
     private fun pickWhere() {
         val snapshot = AppState.snapshot
-        composer.where(snapshot.sandboxes, snapshot.open) { picked ->
+        // A fork carries a conversation of this sandbox, which no other holds.
+        composer.where(if (fork == null) snapshot.sandboxes else emptyList(), snapshot.open) { picked ->
             val open = { Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = picked.id))) }
             if (picked.id == snapshot.open) open() else composer.letGo(open)
         }
@@ -337,6 +480,8 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     private fun seen(snapshot: Snapshot) {
         if (snapshot.open != shownSandbox) {
             shownSandbox = snapshot.open
+            // Its conversation is the last sandbox's.
+            if (fork != null) forkOver(keep = false)
             // Picked here while the sheet is up: the words stay. Switched on the board meanwhile, or the sandbox the
             // app opened on: that sandbox's own draft.
             composer.sandboxChanged(carry = showing)
@@ -352,12 +497,85 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
 
     // The sheet over the keyboard: lifted by what the keyboard covers above the navigation bar the sheet already pads.
     private fun lift(insets: WindowInsetsCompat) {
+        lifter.translationY = -covered(insets).toFloat()
+    }
+
+    private fun covered(insets: WindowInsetsCompat): Int {
         val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
         val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-        lifter.translationY = -(ime - nav).coerceAtLeast(0).toFloat()
+        return (ime - nav).coerceAtLeast(0)
+    }
+
+    private fun chevron() = ImageView(activity).apply {
+        setImageDrawable(ui.icon(R.drawable.ic_chevron_down, R.color.muted))
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LinearLayout.LayoutParams(ui.dp(CHEVRON), ui.dp(CHEVRON)).apply { marginStart = ui.dp(WHERE_GAP) }
+    }
+
+    // The sheet pulled down by its head or any bare part of it, as its grabber promises: it follows the finger, and let go
+    // a third of the way or with a flick it closes, else it settles back.
+    private inner class Pull : View.OnTouchListener {
+        private val slop = ViewConfiguration.get(activity).scaledTouchSlop
+        private var from = 0f
+        private var pulling = false
+        private var speed: VelocityTracker? = null
+
+        override fun onTouch(view: View, event: MotionEvent): Boolean {
+            if (!showing) return true
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    from = event.rawY
+                    pulling = false
+                    speed = VelocityTracker.obtain()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val by = event.rawY - from
+                    if (!pulling && by > slop) {
+                        pulling = true
+                        card.animate().cancel()
+                    }
+                    if (pulling) {
+                        val down = (by - slop).coerceAtLeast(0f)
+                        card.translationY = down
+                        scrim.alpha = 1f - (down / card.height.coerceAtLeast(1)).coerceAtMost(1f)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> letGo(event.actionMasked == MotionEvent.ACTION_UP)
+            }
+            // The finger's own place, not one that moves with the sheet under it.
+            speed?.let { tracker ->
+                val own = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
+                tracker.addMovement(own)
+                own.recycle()
+            }
+            return true
+        }
+
+        private fun letGo(lifted: Boolean) {
+            val fling = speed?.run {
+                computeCurrentVelocity(1000)
+                yVelocity
+            } ?: 0f
+            speed?.recycle()
+            speed = null
+            if (!pulling) return
+            pulling = false
+            if (lifted && (card.translationY > card.height / 3f || fling > ui.px(FLICK))) return close()
+            card.animate().translationY(0f).setDuration(SETTLE_MS).start()
+            scrim.animate().alpha(1f).setDuration(SETTLE_MS).start()
+        }
     }
 
     private companion object {
+        const val UP = "up"
+        const val SHARED = "shared"
+        const val CHOSEN = "chosen"
+        const val FORK_WORDS = "forkWords"
+        const val WHO_PAD = 8
+        const val FORK_GLYPH = 18
+        /** How fast, in dp a second, a short pull closes the sheet. */
+        const val FLICK = 800f
         /** The mock's `.sheet.compose`: 16 at the sides, 8 over the grabber, 26 under the row. */
         const val SIDE = 16
         const val TOP = 8

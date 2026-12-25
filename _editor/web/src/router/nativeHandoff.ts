@@ -13,6 +13,7 @@ import {
     nativeLook,
     nativeLookOf,
     nativeTakesBack,
+    PASTE_QUERY,
     PHONE_QUERY,
     rememberLook,
     tellNative,
@@ -116,8 +117,16 @@ export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `qu
     if (!(EMBED_QUERY in to.query) && !(LOOK_QUERY in to.query)) {
         return undefined;
     }
-    const { [EMBED_QUERY]: _embed, [LOOK_QUERY]: _look, [PHONE_QUERY]: _phone, [ASK_QUERY]: _ask, [BACK_QUERY]: _back, [BAR_QUERY]: _bar, ...query } =
-        to.query;
+    const {
+        [EMBED_QUERY]: _embed,
+        [LOOK_QUERY]: _look,
+        [PHONE_QUERY]: _phone,
+        [ASK_QUERY]: _ask,
+        [BACK_QUERY]: _back,
+        [BAR_QUERY]: _bar,
+        [PASTE_QUERY]: _paste,
+        ...query
+    } = to.query;
     return { path: to.path, query, hash: to.hash, replace: true };
 };
 

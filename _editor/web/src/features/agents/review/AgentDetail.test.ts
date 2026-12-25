@@ -1,6 +1,6 @@
 // What an agent's page puts in front on each form factor: its chat or its changes, and the one press that lands.
 import "@intentic/testing/dom";
-import { type App, createApp, defineComponent, nextTick, ref } from "vue";
+import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import * as actualVueRouter from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
@@ -44,7 +44,19 @@ jest.doMock("@intentic/ui", () => {
 });
 
 jest.doMock("../../chat/panel/ChatPanel.vue", () => ({ default: { render: () => null } }));
-jest.doMock("./AgentReviewPanel.vue", () => ({ default: { render: () => null } }));
+// The review's two asks of the page around it: the chat, and the whole screen for a diff.
+jest.doMock("./AgentReviewPanel.vue", () => ({
+    default: defineComponent({
+        emits: [`chat`, `update:reading`],
+        setup:
+            (_props, { emit }) =>
+            () =>
+                h(`div`, [
+                    h(`button`, { onClick: () => emit(`chat`) }, `Watch`),
+                    h(`button`, { onClick: () => emit(`update:reading`, true) }, `Read a file`),
+                ]),
+    }),
+}));
 jest.doMock("../board/session/AgentSessionMenu.vue", () => ({ default: { render: () => null } }));
 jest.doMock("../board/session/SessionChip.vue", () => ({ default: { render: () => null } }));
 jest.doMock("../board/session/SessionIdentity.vue", () => ({ default: { render: () => null } }));
@@ -185,10 +197,15 @@ it(`opens a phone on the agent's Changes when the address asks for them, and on 
     expect(pageInFront(await mountDetail())).toBe(`chat`);
 });
 
-// Inside the Android app the conversation is the app's own screen: turning to the chat asks the router for it, which
-// hands it to the app (router/nativeHandoff.ts), and this page stays on the changes it was opened for, with no way back
-// of its own. Asked in the sandbox open, as the page names no frame here.
-it(`inside the Android app, turns to the agent's chat by asking the router for it, staying on the changes`, async () => {
+const pressed = async (el: HTMLElement, words: string): Promise<void> => {
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent === words)!.click();
+    await nextTick();
+};
+
+// Inside the Android app the conversation is the app's own screen, which this one stands over: there is no page of it to
+// turn to and no way back drawn here. The review asking for the chat (a conflict being fixed there) asks the router,
+// which hands it to the app (router/nativeHandoff.ts). Asked in the sandbox open, as the page names no frame here.
+it(`inside the Android app, shows the changes alone, and leaves for the chat only when the review asks`, async () => {
     knobs.inApp = true;
     knobs.query = { view: `changes` };
     activeSandboxId.value = `sbx-1`;
@@ -196,12 +213,20 @@ it(`inside the Android app, turns to the agent's chat by asking the router for i
     expect(pageInFront(el)).toBe(`changes`);
     expect(el.querySelector(`[aria-label="Back to agents"]`)).toBeNull();
 
-    const chatTab = [...el.querySelectorAll<HTMLButtonElement>(`[role="tab"]`)].find((tab) => tab.getAttribute(`aria-label`) === `Chat`)!;
-    chatTab.click();
-    await nextTick();
+    expect(el.querySelectorAll(`[role="tab"], [role="tabpanel"]`)).toHaveLength(1);
 
+    await pressed(el, `Watch`);
     expect(routerCalls.push.mock.calls).toEqual([[`/s/sbx-1/agents/agent-1`]]);
     expect(pageInFront(el)).toBe(`changes`);
+});
+
+it(`gives a phone's open diff the whole screen, header and land press aside`, async () => {
+    knobs.query = { view: `changes` };
+    knobs.pending = [`src/a.ts`];
+    const el = await mountDetail();
+    await pressed(el, `Read a file`);
+    expect(el.querySelector<HTMLElement>(`.view-header`)?.style.display).toBe(`none`);
+    expect(el.textContent).not.toContain(`Land now`);
 });
 
 it(`outside the app keeps its way back to the board and turns to the chat in place`, async () => {

@@ -14,7 +14,7 @@ import TimelineRail from "./TimelineRail.vue";
 
 const t = useT();
 const { days, loaded, refetch, fetching, hasMore, reaching, showOlder } = useMergedWork();
-defineExpose({ refresh: (): void => void refetch(), loading: computed(() => fetching.value) });
+defineExpose({ refresh: (): Promise<unknown> => refetch(), loading: computed(() => fetching.value) });
 const emit = defineEmits<{ "open-diff": [payload: DiffPayload, mode: OpenMode] }>();
 
 const openRow = ref<string>();
@@ -74,7 +74,7 @@ const drawn = (day: TimelineDay) =>
                 </ol>
             </section>
             <div v-if="hasMore" class="px-3 pt-4">
-                <Button size="small" tier="boring" :label="t(`workspace.historyPanel.older`)" :loading="reaching" @click="showOlder()" />
+                <Button size="small" thumb tier="boring" :label="t(`workspace.historyPanel.older`)" :loading="reaching" @click="showOlder()" />
             </div>
         </div>
     </Await>

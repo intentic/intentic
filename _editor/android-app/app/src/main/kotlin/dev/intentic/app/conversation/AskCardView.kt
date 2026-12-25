@@ -47,6 +47,9 @@ interface AskCallbacks {
     /** The agent on the web, for a card the app has no page for. */
     fun openOnWeb()
 
+    /** The terminal an agent waits at with the ask [requestId], in the shared WebView. */
+    fun openTerminal(requestId: String)
+
     /** What a plan's Keep planning and Approve send as its notes: the composer's words, where there is a composer. */
     fun notes(): String = ""
 
@@ -134,10 +137,12 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             CardRowKind.Permission -> permission()
             CardRowKind.BrowserHelp, CardRowKind.TerminalHelp -> {
                 val terminal = ask.card.kind == CardRowKind.TerminalHelp
-                foot(
-                    button(R.string.chat_chat_message_view_not_now, Ui.Tier.BORING) { send(CardAnswer.Help(CardAnswerHelpInner(id, terminal, helped = false))) },
-                    button(R.string.ui_action_done, Ui.Tier.ACCENT) { send(CardAnswer.Help(CardAnswerHelpInner(id, terminal, helped = true))) },
-                )
+                val notNow = button(R.string.chat_chat_message_view_not_now, Ui.Tier.BORING) { send(CardAnswer.Help(CardAnswerHelpInner(id, terminal, helped = false))) }
+                val done = button(R.string.ui_action_done, if (terminal) Ui.Tier.BORING else Ui.Tier.ACCENT) { send(CardAnswer.Help(CardAnswerHelpInner(id, terminal, helped = true))) }
+                // What it asks for is done in its terminal, so the way there is the bright one; Done stays beside it for a
+                // reader back from there.
+                if (terminal) foot(notNow, done, button(R.string.chat_chat_message_view_open_terminal, Ui.Tier.ACCENT) { callbacks.openTerminal(id) })
+                else foot(notNow, done)
             }
             CardRowKind.CapabilityOffer, CardRowKind.PaymentOffer, CardRowKind.CredentialOffer -> {
                 val offer = when (ask.card.kind) {

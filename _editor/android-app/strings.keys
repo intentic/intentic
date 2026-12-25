@@ -25,6 +25,26 @@ auth.emailCode.invalid
 auth.emailCode.expired
 auth.emailCode.tooManyAttempts
 auth.emailCode.rateLimited
+auth.emailCode.tooManyTries
+auth.emailCode.sendFailed
+auth.emailCode.signInFailed
+sandbox.sandboxAccess.enterValidEmailAddress
+auth.useAuth.googleUnreachable
+auth.useAuth.googleRefused
+auth.googleReturn.didntFinish
+auth.desktopAuthComplete.expired
+auth.signInDialog.sessionEnded
+auth.signInDialog.signInAgain
+auth.signInDialog.agree
+auth.login.terms
+auth.signInDialog.acceptableUse
+auth.signInDialog.privacy
+
+# No sandbox yet.
+home.firstRun.title
+home.firstRun.line
+home.firstRun.create
+home.firstRun.finish
 
 # The board.
 shared.attention
@@ -67,6 +87,7 @@ chat.chatQuestionCard.typeAnswer
 chat.chatQuestionCard.submit
 ui.action.done
 chat.chatMessageView.notNow
+chat.chatMessageView.openTerminal
 views.vocabulary.accept
 auth.desktopAuth.openInBrowser
 
@@ -576,6 +597,11 @@ shell.desktopSignal.finished
 # Redesign area 6 (new agent): the sheet's staged file line, and the launcher's Dictate shortcut.
 chat.chatAttachmentStrip.sharedFrom
 chat.composerVoice.dictateNewAgent
+# The New agent sheet: a fork's own first message, the way to a first model, and the computers a sandbox can run it on.
+chat.chatForkLine.forked
+ui.action.remove
+chat.words.connectAModel
+sandbox.sandboxOverview.runsOn
 
 # Redesign area 3b (shell): the board's moon and its sheet, More's Devices count.
 agents.boardAway.leave

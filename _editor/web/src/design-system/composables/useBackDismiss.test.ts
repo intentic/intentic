@@ -142,6 +142,7 @@ it(`one Back press closes only the top sheet and keeps the lower sheet open`, as
             history.back();
             await settle(40);
             expect(outer.value).toBe(false);
+            expect(location.pathname).toBe(`/agents`);
         } finally {
             scope.stop();
         }

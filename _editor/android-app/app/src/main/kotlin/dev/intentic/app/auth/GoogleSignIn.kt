@@ -10,7 +10,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.NoCredentialException
 import androidx.core.content.ContextCompat
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -18,14 +17,23 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import dev.intentic.app.BuildConfig
 
+/** Why Google gave no token. */
+enum class GoogleTrouble {
+    /** Its sheet closed before it was done: by the person, or by Google, which answers an app it does not know the same way. */
+    LEFT,
+
+    /** It could not be asked, or its answer could not be used. */
+    BROKEN,
+}
+
 /**
  * Google's own sign-in sheet through Credential Manager, for an ID token minted for the WEB client id: the token the
  * platform's one-tap callback and every daemon already accept. Google answers only an app whose package and signing
  * certificate are registered as an Android OAuth client in the same Google Cloud project (README.md).
  */
 class GoogleSignIn(private val activity: Activity) {
-    /** Calls [token] with the ID token, or [failed] with why (null when the person closed the sheet). */
-    fun start(token: (String) -> Unit, failed: (String?) -> Unit) {
+    /** Calls [token] with the ID token, or [failed] with why; Google's own words, which are for developers, go to the log. */
+    fun start(token: (String) -> Unit, failed: (GoogleTrouble) -> Unit) {
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_CLIENT_ID).build())
             .build()
@@ -51,31 +59,26 @@ class GoogleSignIn(private val activity: Activity) {
         })
     }
 
-    private fun ask(request: GetCredentialRequest, token: (String) -> Unit, failed: (String?) -> Unit) {
+    private fun ask(request: GetCredentialRequest, token: (String) -> Unit, failed: (GoogleTrouble) -> Unit) {
         val answer = object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
             override fun onResult(result: GetCredentialResponse) {
                 val credential = result.credential
                 if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    failed("Google answered with a credential of another kind (${credential.type})")
+                    Log.w("GoogleSignIn", "a credential of another kind (${credential.type})")
+                    failed(GoogleTrouble.BROKEN)
                     return
                 }
                 try {
                     token(GoogleIdTokenCredential.createFrom(credential.data).idToken)
                 } catch (error: GoogleIdTokenParsingException) {
-                    failed(error.message)
+                    Log.w("GoogleSignIn", "a token that does not read", error)
+                    failed(GoogleTrouble.BROKEN)
                 }
             }
 
             override fun onError(e: GetCredentialException) {
                 Log.w("GoogleSignIn", "${e.type}: ${e.message}")
-                when (e) {
-                    // Google answers an app it does not know (no Android OAuth client for this package and certificate)
-                    // with a cancel too, after the person picked an account: say Google's words, so it is never silent.
-                    is GetCredentialCancellationException -> failed(e.message)
-                    // No Google account here, or none this app may use (its OAuth client is not registered): Google's words.
-                    is NoCredentialException -> failed(e.message ?: e.type)
-                    else -> failed(e.message ?: e.type)
-                }
+                failed(if (e is GetCredentialCancellationException) GoogleTrouble.LEFT else GoogleTrouble.BROKEN)
             }
         }
         CredentialManager.create(activity).getCredentialAsync(activity, request, CancellationSignal(), ContextCompat.getMainExecutor(activity), answer)

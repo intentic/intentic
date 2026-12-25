@@ -121,6 +121,15 @@ describe(`whether this page is the app's`, () => {
         expect(tabHolds()).toEqual({});
     });
 
+    it(`keeps whether the app pastes for the page, as each load the app starts says it`, async () => {
+        expect(readEmbed(`?embed=native&paste=app`)).toBe(true);
+        expect((await load()).nativePastes()).toBe(true);
+        expect(readEmbed(`?dir=src`)).toBe(true);
+        expect((await load()).nativePastes()).toBe(true);
+        expect(readEmbed(`?embed=native`)).toBe(true);
+        expect((await load()).nativePastes()).toBe(false);
+    });
+
     it(`names a download for the app to save, and leaves a browser's address alone`, async () => {
         const url = `https://box.example/workspace/media?path=a&download=1`;
         expect((await load()).downloadAddress(url, `über report.md`)).toBe(url);

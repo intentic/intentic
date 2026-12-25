@@ -52,10 +52,11 @@ const claimants = (ext: string): RegisteredViewer[] => {
 };
 
 // The viewer registered for a file extension: an editing viewer over a render-only one, and among equals the last
-// registration.
-export const viewerForExtension = (ext: string): RegisteredViewer | undefined => {
+// registration. `reading`: the other way round, for a surface nobody writes on (a phone); a format only an editor draws
+// still gets that editor.
+export const viewerForExtension = (ext: string, reading = false): RegisteredViewer | undefined => {
     const claiming = claimants(ext);
-    return claiming.find((entry) => entry.edit) ?? claiming[0];
+    return claiming.find((entry) => entry.edit !== reading) ?? claiming[0];
 };
 
 // The viewer that can draw bytes handed to it, for a surface holding content rather than a workspace path (one side

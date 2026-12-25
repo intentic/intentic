@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { SegmentedControl } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import SheetGrid from "./SheetGrid.vue";
 import type { SheetRows } from "./sheetProtocol";
 import { createSheetWorkerClient } from "./sheetWorkerClient";
 import { t } from "./i18n.js";
@@ -20,13 +21,6 @@ const { loading, error, stale, start, drawn } = useViewerLoad(() => t(`sheetView
 let client: ReturnType<typeof createSheetWorkerClient> | undefined;
 
 const tabOptions = computed(() => sheets.value.map((name) => ({ label: name, value: name })));
-// A spreadsheet's first row is its header far more often than not, and the rest of the grid is ragged: a row
-// is only as long as its last filled cell, so the column count has to come from the widest row rather than
-// from the first one, or the tail of a wider row would have nowhere to render.
-const columnCount = computed(() => activeRows.value.reduce((widest, row) => Math.max(widest, row.length), 0));
-const headerRow = computed(() => activeRows.value[0]);
-const bodyRows = computed(() => activeRows.value.slice(1));
-
 // Reading one sheet of the workbook already loaded. `keep` is a refresh's: the rows on screen stay until the new ones
 // arrive, rather than the grid emptying under the reader.
 const readSheet = async (name: string, target: NonNullable<typeof client>, isLatest: () => boolean, keep: boolean): Promise<void> => {
@@ -116,52 +110,10 @@ onBeforeUnmount(() => client?.close());
         />
         <div class="min-h-0 flex-1">
             <ViewerStatus :loading="loading" :error="error" :stale="stale">
-                <div v-if="columnCount === 0" class="flex h-full items-center justify-center text-sm text-muted">
-                    {{ t(`sheetViewer.sheetEmpty`) }}
-                </div>
-                <div v-else class="xlsx-sheet h-full overflow-auto p-4">
-                    <table>
-                        <thead v-if="headerRow !== undefined">
-                            <tr>
-                                <th v-for="column in columnCount" :key="column" :class="{ numeric: typeof headerRow[column - 1] === `number` }">
-                                    {{ headerRow[column - 1] }}
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-for="(row, index) in bodyRows" :key="index">
-                                <td v-for="column in columnCount" :key="column" :class="{ numeric: typeof row[column - 1] === `number` }">
-                                    {{ row[column - 1] }}
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
+                <SheetGrid :key="active" :rows="activeRows">
+                    <template #empty>{{ t(`sheetViewer.sheetEmpty`) }}</template>
+                </SheetGrid>
             </ViewerStatus>
         </div>
     </div>
 </template>
-
-<style scoped>
-.xlsx-sheet table {
-    border-collapse: collapse;
-    font-size: 0.8125rem;
-}
-.xlsx-sheet td,
-.xlsx-sheet th {
-    border: 1px solid var(--color-line);
-    padding: 0.3rem 0.55rem;
-    text-align: left;
-    white-space: nowrap;
-}
-/* Numbers read as a column when they share an edge; text does not. */
-.xlsx-sheet td.numeric,
-.xlsx-sheet th.numeric {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-.xlsx-sheet th {
-    background: var(--color-card);
-    font-weight: 600;
-}
-</style>

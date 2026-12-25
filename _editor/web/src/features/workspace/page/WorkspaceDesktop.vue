@@ -697,7 +697,7 @@ const homeTooltip = computed((): Tip => ({
                     class="-ml-1 mt-3 shrink-0 pl-4 pr-2"
                 />
                 <ReviewPanel v-if="layout.sidebarPanel.value === 'changes'" :key="scopeKey(workspaceView)" @open-diff="openDiff" />
-                <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" :heading="false" @open-diff="openDiff" />
+                <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" @open-diff="openDiff" />
                 <!-- The search box over the Files list, the same one a folder of this computer shows (ExplorerSearchBar.vue). -->
                 <ExplorerSearchBar
                     v-if="layout.sidebarPanel.value === 'files'"

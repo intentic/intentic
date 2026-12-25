@@ -50,5 +50,5 @@ const list = ref<{ show: (event: Event) => void } | undefined>();
             <Icon name="chevron-down" class="text-2xs text-subtle" aria-hidden="true" />
         </span>
     </Button>
-    <ContextMenu ref="list" :model="items" :min-width="15" />
+    <ContextMenu ref="list" :model="items" :header="menu.label" :min-width="15" />
 </template>

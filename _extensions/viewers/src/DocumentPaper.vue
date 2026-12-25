@@ -43,6 +43,24 @@ defineExpose({ host });
     line-height: 1.4;
     overflow-wrap: break-word;
 }
+/* On a phone the sheet is the screen, with a reader's margins: the paper's own took half the width off every line. They are
+   the document's inline styles, hence the weight. */
+@media (max-width: 767.98px) {
+    .odf-doc {
+        padding: 0;
+        background: #fff;
+    }
+    .odf-doc :deep(.odf-page) {
+        width: auto !important;
+        margin: 0;
+        padding: 1.25rem 1rem !important;
+        box-shadow: none;
+    }
+    .odf-doc :deep(table) {
+        display: block;
+        overflow-x: auto;
+    }
+}
 .odf-doc :deep(p) {
     margin: 0;
     min-height: 1em;

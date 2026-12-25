@@ -195,6 +195,7 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
             </div>
             <SandboxVerbs
                 v-if="managed && manager"
+                :name="group.title"
                 :running="group.sandbox?.running === true"
                 :disabled="ops.working.value"
                 :logs-open="ops.logShown(group)"
@@ -206,6 +207,7 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
             />
             <SandboxVerbs
                 v-else-if="filesOnlyMenu"
+                :name="group.title"
                 :compact="true"
                 :container="false"
                 :running="false"

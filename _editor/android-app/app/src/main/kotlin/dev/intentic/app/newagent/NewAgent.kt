@@ -8,13 +8,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.content.IntentCompat
+import dev.intentic.app.conversation.Composer
 import dev.intentic.app.core.ForkFiles
 import dev.intentic.app.core.ForkOf
 import dev.intentic.app.ui.MainActivity
+import dev.intentic.app.web.AgentLink
 
 /**
  * What the New agent sheet is opened with (redesign area 6): words for its box, files to stage, the app they were
- * shared from, the conversation a fork is cut from, and whether dictation starts at once.
+ * shared from, the conversation a fork is cut from, and whether dictation starts at once. One [shared] from another app
+ * may name the conversation it is for ([to]), picked in Android's own share sheet: then it opens that one's box instead.
  */
 data class Ask(
     val words: String? = null,
@@ -22,7 +25,29 @@ data class Ask(
     val from: String? = null,
     val fork: ForkOf? = null,
     val dictate: Boolean = false,
+    val shared: Boolean = false,
+    val to: AgentLink? = null,
 )
+
+/**
+ * What the New agent sheet or a share hands to an agent's conversation on its way to opening, put in its box by the
+ * screen once it is made ([collect]). In memory: what is handed over is this app's own copies of files and its uploads,
+ * and the screen opens at once. One at a time, so what a screen never opened for is not kept for another day.
+ */
+object HandOver {
+    private var waiting: Pair<String, (Composer) -> Unit>? = null
+
+    fun leave(agent: String, put: (Composer) -> Unit) {
+        waiting = agent to put
+    }
+
+    fun collect(agent: String, composer: Composer) {
+        val (to, put) = waiting ?: return
+        if (to != agent) return
+        waiting = null
+        put(composer)
+    }
+}
 
 /**
  * The ways into the New agent sheet over the board, all of them MainActivity's (singleTask, so a screen above it closes
@@ -59,6 +84,8 @@ object NewAgent {
                 words = sharedWords(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(), intent.getStringExtra(Intent.EXTRA_SUBJECT)),
                 files = sharedFiles(intent),
                 from = sharedFrom(activity),
+                shared = true,
+                to = Shortcuts.conversation(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)),
             )
             else -> null
         }
@@ -94,13 +121,13 @@ object NewAgent {
         }
     }
 
-    private fun forkOut(fork: ForkOf): Bundle = Bundle().apply {
+    internal fun forkOut(fork: ForkOf): Bundle = Bundle().apply {
         putString(FORK_OF, fork.conversationId)
         putLong(FORK_KEEP, fork.keep.toLong())
         putString(FORK_FILES, fork.files.name)
     }
 
-    private fun forkIn(from: Bundle?): ForkOf? {
+    internal fun forkIn(from: Bundle?): ForkOf? {
         val of = from?.getString(FORK_OF) ?: return null
         val files = ForkFiles.entries.firstOrNull { it.name == from.getString(FORK_FILES) } ?: ForkFiles.Now
         return ForkOf(of, from.getLong(FORK_KEEP).toUInt(), files)

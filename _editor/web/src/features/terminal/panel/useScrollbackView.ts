@@ -2,7 +2,8 @@ import type { TerminalScrollback } from "@intentic/sandbox-contract/schemas/term
 import { clipboardOf } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
+import { useNotifications } from "../../../workbench/notifications/notifications";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
 import { copySelection, pasteIntoTerminal, type TerminalSession } from "../terminalSession";
 
@@ -14,9 +15,11 @@ export interface ScrollbackViewHost {
     readonly sessionOf: (name: string) => TerminalSession | undefined;
     readonly read: (name: string) => Promise<TerminalScrollback>;
     readonly splitTab: ((name: string) => void) | undefined;
+    // A finger's: selecting is done in the dialog, a split has no room, and no verb but Paste brings the keyboard up.
+    readonly touch: () => boolean;
 }
 
-export const useScrollbackView = ({ sessionOf, read, splitTab }: ScrollbackViewHost) => {
+export const useScrollbackView = ({ sessionOf, read, splitTab, touch }: ScrollbackViewHost) => {
     // The session whose history the dialog shows; undefined closes it.
     const scrollbackName = ref<string | undefined>(undefined);
     const scrollback = ref<TerminalScrollback | undefined>(undefined);
@@ -39,6 +42,9 @@ export const useScrollbackView = ({ sessionOf, read, splitTab }: ScrollbackViewH
             // Superseded while in flight: the dialog closed, or another terminal was asked for.
             if (scrollbackName.value === name) {
                 scrollback.value = captured;
+                await nextTick();
+                // At the newest line, where the pane it was opened from stands.
+                scrollbackText.value?.scrollTo({ top: scrollbackText.value.scrollHeight });
             }
         } catch {
             // The session ended between the click and the read, or the daemon went away: said, rather than spun forever.
@@ -75,6 +81,13 @@ export const useScrollbackView = ({ sessionOf, read, splitTab }: ScrollbackViewH
         gridMenu.value?.show(event);
     };
 
+    const { warn } = useNotifications();
+    const paste = async (session: TerminalSession): Promise<void> => {
+        if (!(await pasteIntoTerminal(session))) {
+            warn(t(`terminal.terminalPanel.pasteRefused`));
+        }
+    };
+
     const gridItems = computed<MenuItem[]>(() => {
         const name = gridTarget.value;
         const session = name === undefined ? undefined : sessionOf(name);
@@ -89,14 +102,16 @@ export const useScrollbackView = ({ sessionOf, read, splitTab }: ScrollbackViewH
                 disabled: !gridHasSelection.value,
                 command: () => {
                     copySelection(session);
-                    session.term.focus();
+                    if (!touch()) {
+                        session.term.focus();
+                    }
                 },
             },
-            { label: t(`ui.action.paste`), command: () => pasteIntoTerminal(session) },
+            { label: t(`ui.action.paste`), command: () => void paste(session) },
             { separator: true },
-            { label: t(`terminal.terminalPanel.fullScrollback`), command: () => void openScrollback(name) },
+            { label: touch() ? t(`chat.messageMenu.selectText`) : t(`terminal.terminalPanel.fullScrollback`), command: () => void openScrollback(name) },
         ];
-        if (splitTab === undefined) {
+        if (splitTab === undefined || touch()) {
             return items;
         }
         return [
@@ -112,6 +127,7 @@ export const useScrollbackView = ({ sessionOf, read, splitTab }: ScrollbackViewH
         scrollbackFailed,
         scrollbackPending,
         scrollbackText,
+        openScrollback,
         closeScrollback,
         copyScrollback,
         gridMenu,

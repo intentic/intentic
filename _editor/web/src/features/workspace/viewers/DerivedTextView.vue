@@ -198,8 +198,12 @@ const emptyMessage = computed(() => {
                 <span class="shrink-0" v-tooltip.bottom="{ title: t(`workspace.words.renderedText`), note: t(`workspace.words.whatAgentsRead`) }">
                     {{ t(`workspace.derivedTextView.derivedText`) }}
                 </span>
-                <span class="shrink-0 text-subtle">{{ shadow.deriver }}</span>
-                <span class="shrink-0 text-subtle">{{ t(`workspace.derivedTextView.tokens`, { tokens: formatTokens(shadow.tokens) }) }}</span>
+                <!-- What made it, what it costs an agent and a second way to download it are a desktop's; on a phone they were three rows
+                     of bars over the text (the file's own sheet downloads it). -->
+                <span class="shrink-0 text-subtle max-md:hidden">{{ shadow.deriver }}</span>
+                <span class="shrink-0 text-subtle max-md:hidden">{{
+                    t(`workspace.derivedTextView.tokens`, { tokens: formatTokens(shadow.tokens) })
+                }}</span>
                 <span v-if="shadow.derivedAt !== undefined" class="shrink-0 text-subtle">{{
                     timeAgo(Date.parse(shadow.derivedAt), { days: true })
                 }}</span>
@@ -216,13 +220,14 @@ const emptyMessage = computed(() => {
                     tier="quiet"
                     class="shrink-0"
                     :disabled="deriving"
+                    :aria-label="t(`workspace.derivedTextView.deriveAgain`)"
                     @click="derive(path)"
                     v-tooltip.bottom="t(`workspace.derivedTextView.rereadFile`)"
                 >
                     <Icon :name="deriving ? `spinner` : `refresh`" :spin="deriving" class="text-[0.7rem]" />
-                    {{ t(`workspace.derivedTextView.deriveAgain`) }}
+                    <span class="max-md:hidden">{{ t(`workspace.derivedTextView.deriveAgain`) }}</span>
                 </Button>
-                <Button v-if="downloadable" size="small" tier="quiet" class="shrink-0" @click="emit(`download`)">
+                <Button v-if="downloadable" size="small" tier="quiet" class="shrink-0 max-md:hidden" @click="emit(`download`)">
                     <Icon name="download" class="text-[0.7rem]" /> {{ t(`ui.action.download`) }}
                 </Button>
             </div>
@@ -242,7 +247,7 @@ const emptyMessage = computed(() => {
             </div>
             <!-- Every cap and degradation the derivation hit, shown rather than stored. -->
             <ConversionNotes :notes="shadow.notes.map((text) => ({ text }))" />
-            <div class="ui-softscroll min-h-0 flex-1 overflow-auto bg-canvas px-6 py-5">
+            <div class="ui-softscroll min-h-0 flex-1 overflow-auto bg-canvas px-6 py-5 max-md:px-4">
                 <Markdown v-if="shadow.content !== ''" :source="shadow.content" class="mx-auto max-w-3xl" />
                 <p v-else class="mx-auto max-w-3xl text-sm text-muted">
                     {{ t(`workspace.derivedTextView.fileRenderedToNothing`) }}

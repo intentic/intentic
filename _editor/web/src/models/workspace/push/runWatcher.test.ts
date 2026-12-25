@@ -10,10 +10,14 @@ const panelOpen = { value: false };
 const openFocused = jest.fn(() => {
     panelOpen.value = true;
 });
+// The same panel, shown by itself rather than asked for: on a phone that takes nobody off their page.
+const reveal = jest.fn(() => {
+    panelOpen.value = true;
+});
 const setOpen = jest.fn((open: boolean) => {
     panelOpen.value = open;
 });
-jest.doMock(`../../terminal/useTerminalPanel`, () => ({ useTerminalPanel: () => ({ openFocused, setOpen, open: panelOpen }) }));
+jest.doMock(`../../terminal/useTerminalPanel`, () => ({ useTerminalPanel: () => ({ openFocused, reveal, setOpen, open: panelOpen }) }));
 
 const IDLE: CommandRun = { status: `idle`, command: ``, output: `` };
 const running = (session?: string): CommandRun => ({
@@ -60,6 +64,7 @@ const scripted = (states: readonly (CommandRun | `throw`)[]) => {
 beforeEach(() => {
     jest.useFakeTimers();
     openFocused.mockClear();
+    reveal.mockClear();
     setOpen.mockClear();
     panelOpen.value = false;
 });
@@ -90,8 +95,8 @@ test(`start follows the run to its verdict and opens the terminal once, at the f
     expect(watcher.run.value).toEqual(passed);
     expect(watcher.running.value).toBe(false);
     expect(calls).toEqual({ start: 1, cancel: 0, state: 4 });
-    expect(openFocused).toHaveBeenCalledTimes(1);
-    expect(openFocused).toHaveBeenCalledWith(`job-push`, { title: `Pushing intentic`, detail: `git push origin main` });
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect(reveal).toHaveBeenCalledWith(`job-push`, { title: `Pushing intentic`, detail: `git push origin main` });
 });
 
 test(`a dropped poll is reported and the follow goes on; the next answer clears it`, async () => {
@@ -163,7 +168,7 @@ test(`a quiet run that passes opens nothing, and is said on the terminal tile on
     expect(quietRunRows()).toEqual([{ label: `Pushing`, value: `intentic` }]);
     expect(await settle(pending, 2)).toEqual(passed);
     await advanceTimersByTimeAsync(0);
-    expect(openFocused).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
     expect(quietRunRows()).toEqual([]);
     // The terminal is still there to ask for.
     expect(watcher.terminal.value).toBe(`job-push`);
@@ -174,7 +179,7 @@ test(`a quiet run the reader stopped opens nothing`, async () => {
     const watcher = createRunWatcher({ ...source, quiet: QUIET });
     await settle(watcher.start(), 1);
     await advanceTimersByTimeAsync(0);
-    expect(openFocused).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
     expect(quietRunRows()).toEqual([]);
 });
 
@@ -183,9 +188,9 @@ test(`a quiet run still going past its limit opens its terminal, and a pass clos
     const watcher = createRunWatcher({ ...source, quiet: QUIET });
     const pending = watcher.start();
     await settle(Promise.resolve(), QUIET_POLLS - 1);
-    expect(openFocused).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
     await settle(Promise.resolve(), 1);
-    expect(openFocused).toHaveBeenCalledTimes(1);
+    expect(reveal).toHaveBeenCalledTimes(1);
     expect(panelOpen.value).toBe(true);
     // Still going after the reveal, so still said on the tile.
     expect(quietRunRows()).toHaveLength(1);
@@ -193,7 +198,7 @@ test(`a quiet run still going past its limit opens its terminal, and a pass clos
     await advanceTimersByTimeAsync(0);
     expect(setOpen).toHaveBeenCalledWith(false);
     expect(panelOpen.value).toBe(false);
-    expect(openFocused).toHaveBeenCalledTimes(1);
+    expect(reveal).toHaveBeenCalledTimes(1);
     expect(quietRunRows()).toEqual([]);
 });
 
@@ -206,7 +211,7 @@ test(`a quiet run waiting its turn is not slow, and one that goes again is timed
     const watcher = createRunWatcher({ ...source, quiet: QUIET });
     expect(await settle(watcher.start(), waiting.length + inTerminal.length * 2 + 2)).toEqual(passed);
     await advanceTimersByTimeAsync(0);
-    expect(openFocused).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
 });
 
 test(`a slow reveal into a panel the reader already had open leaves it open when the run passes`, async () => {
@@ -215,6 +220,16 @@ test(`a slow reveal into a panel the reader already had open leaves it open when
     const watcher = createRunWatcher({ ...source, quiet: QUIET });
     await settle(watcher.start(), QUIET_POLLS + 2);
     await advanceTimersByTimeAsync(0);
-    expect(openFocused).toHaveBeenCalledTimes(1);
+    expect(reveal).toHaveBeenCalledTimes(1);
     expect(setOpen).not.toHaveBeenCalled();
+});
+
+test(`the reader's own press asks for the terminal, where showing by itself does not`, async () => {
+    const { source } = scripted([running(`job-push`), passed]);
+    const watcher = createRunWatcher({ ...source, quiet: QUIET });
+    await settle(watcher.start(), 1);
+    watcher.showTerminal();
+    await advanceTimersByTimeAsync(0);
+    expect(openFocused).toHaveBeenCalledWith(`job-push`, { title: `Pushing intentic`, detail: `git push origin main` });
+    expect(reveal).not.toHaveBeenCalled();
 });

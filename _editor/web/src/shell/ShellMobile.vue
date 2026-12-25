@@ -15,6 +15,7 @@ import { HOME_PATH } from "../lib/routes/firstScreens";
 import { here, isPage, page as pages, routeSandbox } from "../lib/routes/links";
 import SandboxGate from "../features/sandbox/gates/SandboxGate.vue";
 import { useEdgeBack } from "./edgeBack";
+import { useTerminalPresses } from "../features/terminal/touch/useTerminalPresses";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { embedded } from "../app/environments/nativeApp";
 import { nativeBarUp, nativePageBar } from "../app/environments/nativeBar";
@@ -32,6 +33,7 @@ import { nativeBarUp, nativePageBar } from "../app/environments/nativeBar";
 
 const t = useT();
 useHomeCommand();
+useTerminalPresses();
 const { keyboardOpen } = useDevice();
 
 const route = useRoute();
@@ -149,6 +151,7 @@ useKeybindings();
                     v-if="onBoard && !inApp && sandboxBar"
                     ref="bar"
                     data-area="bar"
+                    data-lane-floor
                     class="grid shrink-0 transition-[grid-template-rows] duration-200 motion-reduce:transition-none"
                     :class="barOpen ? `grid-rows-[1fr]` : `grid-rows-[0fr]`"
                     :inert="!barOpen"

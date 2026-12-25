@@ -84,7 +84,7 @@ afterEach(() => {
 
 const rows = (el: HTMLElement): HTMLElement[] => [...el.querySelectorAll<HTMLElement>(`[class*="group/file"]`)];
 // The files on screen, top to bottom.
-const listed = (el: HTMLElement): string[] => rows(el).map((row) => row.textContent?.match(/session\.test\.ts|session\.ts|config\.ts|logo\.png|README\.md/)?.[0] ?? ``);
+const listed = (el: HTMLElement): string[] => rows(el).map((row) => row.textContent?.match(/session\.test\.ts|session\.ts|config\.ts|logo\.png|README\.md|main\.ts/)?.[0] ?? ``);
 const heading = (el: HTMLElement, name: string): HTMLElement =>
     [...el.querySelectorAll<HTMLElement>(`[class*="group/head"] > button`)].find((button) => button.textContent?.trim().startsWith(name))!;
 const filters = (el: HTMLElement): string[] =>
@@ -167,10 +167,11 @@ it(`points at what is still unlanded only once part of the review has landed`, a
 it(`groups by the packages of the agent's own tree, and folds one without losing its size or the open file`, async () => {
     // The workspace's own layout does not have the package yet, and is not asked.
     queryClient.setQueryData(modulesKey(), { repos: [{ repo: `root`, modules: [] }] });
-    const el = await mount(changes);
+    const [root, docs] = changes.repos;
+    const el = await mount({ ...changes, repos: [{ ...root!, changes: [...root!.changes, file(`src/main.ts`)] }, docs!] });
     await press(rows(el)[2]!.querySelector(`button`)!);
     await press(heading(el, `@shop/auth`));
-    expect(listed(el)).toEqual([`config.ts`, `logo.png`, `README.md`]);
+    expect(listed(el)).toEqual([`config.ts`, `logo.png`, `main.ts`, `README.md`]);
     expect(heading(el, `@shop/auth`).textContent).toContain(`+8`);
     // Folding gives back the space, not the file, and the keyboard steps to a row still on screen.
     expect(diffBar(el)).toContain(`session.ts`);
@@ -178,7 +179,14 @@ it(`groups by the packages of the agent's own tree, and folds one without losing
     await settle();
     expect(diffBar(el)).toContain(`config.ts`);
     await press(heading(el, `@shop/auth`));
-    expect(listed(el)).toHaveLength(5);
+    expect(listed(el)).toHaveLength(6);
+});
+
+// One package under one repository said the same count, totals and tick twice, a row apart.
+it(`names a repository's only package on the repository's own row`, async () => {
+    const el = await mount(changes);
+    expect(heading(el, `@shop/auth`)).toBeUndefined();
+    expect(heading(el, `root`).textContent).toContain(`@shop/auth`);
 });
 
 // Work on a branch of its own, or written where the copy carries no repository, produces no row: unsaid, the review

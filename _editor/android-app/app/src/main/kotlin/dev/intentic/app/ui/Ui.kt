@@ -246,6 +246,14 @@ class Ui(val context: Context) {
             background = press(if (tier == Tier.QUIET) null else buttonFace(tier, wide), radius = if (wide) WIDE_RADIUS else BUTTON_RADIUS, insetY = (48 - if (wide) 44 else 32) / 2)
             val side = if (tier == Tier.QUIET && !wide) 8 else if (wide) 16 else 14
             setPadding(dp(side), 0, dp(side), 0)
+            if (wide) {
+                // Its row is all the width there is: larger text, or a name in the label, takes a second line.
+                minHeight = dp(48)
+                maxHeight = Int.MAX_VALUE
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(side), dp(8), dp(side), dp(8))
+            }
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
@@ -449,11 +457,16 @@ class Ui(val context: Context) {
         window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, face).isAppearanceLightNavigationBars = !night
         val own = face.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(face) { view, insets ->
-            val bar = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, own + bar.bottom)
-            insets
+        fun clear(root: View) {
+            val bar = ViewCompat.getRootWindowInsets(root)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: return
+            if (face.paddingBottom != own + bar) face.setPadding(face.paddingLeft, face.paddingTop, face.paddingRight, own + bar)
         }
+        // Samsung's Android tells the window there is no bar before it has its place, and nothing once it does: the last row
+        // then lay under the buttons. So the screen it opens over is asked first, and the window itself once it is laid out.
+        (context as? Activity)?.let { clear(it.window.decorView) }
+        val settle = Runnable { clear(face) }
+        ViewCompat.setOnApplyWindowInsetsListener(face) { view, insets -> insets.also { view.post(settle) } }
+        face.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> view.post(settle) }
     }
 
     /**

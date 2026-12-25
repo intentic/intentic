@@ -31,8 +31,10 @@ import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.newagent.Ask
+import dev.intentic.app.newagent.HandOver
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.NewAgentSheet
+import dev.intentic.app.newagent.Shortcuts
 import dev.intentic.app.shell.AssistantShell
 import dev.intentic.app.shell.Shell
 import dev.intentic.app.shell.SignOut
@@ -75,6 +77,9 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     // A link back that arrived before the core had started: it is spent once the core has said who is signed in.
     private var handoff: Pair<String, String>? = null
+
+    // One that came back too late to be spent, which the sign-in screen says.
+    private var stale = false
 
     // A web link to an agent: opened once someone is signed in, which may be after signing in.
     private var agentLink: AgentLink? = null
@@ -146,6 +151,8 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         shell?.save(outState)
+        signIn?.save(outState)
+        sheet?.let { outState.putBundle(SHEET, it.save()) }
         askedRaw?.let { outState.putParcelable(ASKED, it) }
     }
 
@@ -193,14 +200,16 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
                 if (!snapshot.settled) return
                 signIn = null
                 handoff = null
+                stale = false
                 val face = snapshot.face
                 if (face == Face.WHOLE) renderShell(snapshot) else renderAssistant(snapshot)
                 agentLink?.let { link ->
                     agentLink = null
                     openLink(link, snapshot)
                 }
-                // Not while either shell may still come up: the words are for the board's sheet or the assistant's box.
-                asked?.takeIf { face != Face.UNKNOWN }?.let { ask ->
+                // Not while either shell may still come up: the words are for the board's sheet or the assistant's box. Nor
+                // before there is a sandbox to start an agent in: they wait while one is set up, as they do for a sign-in.
+                asked?.takeIf { face != Face.UNKNOWN && snapshot.open != null }?.let { ask ->
                     asked = null
                     askedRaw = null
                     hand(ask)
@@ -209,11 +218,19 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
             snapshot.session is SessionState.SignedOut -> {
                 closeShell()
                 closeAssistant()
-                val shown = signIn ?: SignInView(this, browser).also { signIn = it; show(it) }
+                if (signIn == null) Shortcuts.forget(this)
+                val shown = signIn ?: SignInView(this, browser, SignOut.lapsed).also {
+                    signIn = it
+                    saved?.let(it::restore)
+                    saved = null
+                    show(it)
+                }
                 handoff?.let { (id, verifier) ->
                     handoff = null
                     shown.redeem(id, verifier)
                 }
+                if (stale) shown.expired()
+                stale = false
             }
         }
     }
@@ -223,11 +240,13 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         val shown = shell ?: Shell(this, this, ::openAgent, ::newAgent, ::signOut, { sheet() }).also {
             shell = it
             it.restore(saved)
-            saved = null
             show(it)
             it.started(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         }
         shown.render(snapshot)
+        // The New agent sheet as it was, once the board under it is drawn from the snapshot.
+        saved?.getBundle(SHEET)?.let { sheet().restore(it) }
+        saved = null
     }
 
     private fun renderAssistant(snapshot: Snapshot) {
@@ -261,6 +280,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         super.onResume()
         Looks.refresh(this, madeIn)
         shell?.resumed()
+        sheet?.resumed()
         assistant?.front(true)
     }
 
@@ -280,6 +300,11 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     // the one conversation's where the assistant is all there is.
     private fun hand(ask: Ask) {
         assistant?.let { return it.take(ask) }
+        // Shared to a conversation Android's share sheet offered: into its box, on its sandbox.
+        ask.to?.let { to ->
+            HandOver.leave(to.agent) { box -> box.take(ask) }
+            return openLink(to, AppState.snapshot)
+        }
         // Up in the board's first frame when the app opened for it; slid up over a board already shown.
         sheet().open(ask, animate = drawn)
         // A start for the sheet (a share, a shortcut) is in use once the frame with the sheet is up.
@@ -350,6 +375,8 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         val verifier = browser.finish(link.getQueryParameter("state"))
         if (id == null || verifier == null) {
             Log.w(TAG, "dropped a sign-in link this app did not ask for, or asked too long ago")
+            stale = true
+            render(AppState.snapshot)
             return
         }
         handoff = id to verifier
@@ -404,6 +431,8 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     override fun sheetShown(up: Boolean) {
         shell?.sheetShown(up)
+        // TalkBack stays on the sheet: what it covers is not there to be read.
+        frame.importantForAccessibility = if (up) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         // Up: the board stops shrinking for the keyboard (asked again only if it had already shrunk for it).
         if (!up || frame.paddingBottom != 0) frame.requestApplyInsets()
     }
@@ -418,11 +447,16 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     override fun cardTop(): Int? = shell?.cardTop()
 
+    override fun goBack() {
+        moveTaskToBack(true)
+    }
+
     private fun signOut() = SignOut.ask(this)
 
     private companion object {
         const val TAG = "MainActivity"
         const val HOLD_MS = 2_000L
         const val ASKED = "newAgent.asked"
+        const val SHEET = "newAgent.sheet"
     }
 }

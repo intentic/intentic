@@ -279,6 +279,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
 
             override fun openOnWeb() = host.openOnWeb()
 
+            override fun openTerminal(requestId: String) = host.openTerminal(requestId)
+
             override fun notes(): String = host.notes()
 
             override fun clearNotes() = host.clearNotes()

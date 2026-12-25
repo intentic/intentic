@@ -88,6 +88,8 @@ const CHROME = [
     // Redesign area 3b (shell): the board's moon, at rest and lit.
     `moon`,
     `moon-fill`,
+    // The sign-in screen's first way in, as the web's button wears it (auth/SignInView.kt).
+    `google`,
     // More's This phone: the phone as a sandbox's tool (device/IntenticPhone.kt).
     `mobile`,
 ];

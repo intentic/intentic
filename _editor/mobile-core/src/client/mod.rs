@@ -71,6 +71,10 @@ fn failed(error: SessionError) -> Outcome {
                 // Better Auth's rate limiter answers a bare 429.
                 .or_else(|| (*status == 429).then(|| "TOO_MANY_REQUESTS".to_owned()))
         }
+        // Nothing answered: the app says so in the reader's own language.
+        SessionError::Http(crate::net::HttpError::Network(_) | crate::net::HttpError::Idle) => {
+            Some("NO_CONNECTION".to_owned())
+        }
         _ => None,
     };
     Outcome::Failed {
@@ -114,11 +118,15 @@ fn sandbox_row(sandbox: &SandboxSummary, access: Option<SandboxAccess>) -> Sandb
         placement_detail,
         shared: !owner,
         hosted_state,
-        // Never checked in, on a row of the reader's own (`unfinishedSandboxes`): its setup was left unfinished.
-        unfinished: owner && sandbox.last_seen_at.is_none(),
+        unfinished: unfinished(sandbox),
         logo: logo::logo(sandbox.image.as_deref()),
         access,
     }
+}
+
+/// Never checked in, on a row of the reader's own (the web's `unfinishedSandboxes`): its setup was left unfinished.
+fn unfinished(sandbox: &SandboxSummary) -> bool {
+    sandbox.tier() == crate::wire::session::MemberTier::Owner && sandbox.last_seen_at.is_none()
 }
 
 fn board_key(sandbox: &str) -> String {
@@ -135,6 +143,8 @@ struct State {
     /// The account's picture, in base64 (picture.rs).
     picture: Option<String>,
     sandboxes: Vec<SandboxSummary>,
+    /// The platform has said this account's sandboxes, now or on an earlier run: an empty list then means there are none.
+    listed: bool,
     open: Option<String>,
     link: Option<JoinHandle<()>>,
     /// Whether the app is in sight (`Request::Visible`); absent until it says.
@@ -144,6 +154,17 @@ struct State {
 }
 
 impl State {
+    /// The first that has an address, or failing that the first that is no unfinished setup of this person's own: that
+    /// one is theirs to finish, and does not open by itself.
+    fn first_open(&self) -> Option<String> {
+        let there = |sandbox: &&SandboxSummary| sandbox.daemon_url.is_some();
+        self.sandboxes
+            .iter()
+            .find(there)
+            .or_else(|| self.sandboxes.iter().find(|sandbox| !unfinished(sandbox)))
+            .map(|sandbox| sandbox.id.clone())
+    }
+
     /// The open sandbox's link goes on.
     fn linked(&self) -> bool {
         self.link.as_ref().is_some_and(|link| !link.is_finished())
@@ -454,9 +475,7 @@ impl Client {
     async fn booting(&'static self) {
         let cookie: Option<String> = self.stored(|store| store.secret(PLATFORM));
         let email: Option<String> = self.stored(|store| store.get(EMAIL));
-        let sandboxes: Vec<SandboxSummary> = self
-            .stored(|store| store.get_json(SANDBOXES))
-            .unwrap_or_default();
+        let sandboxes: Option<Vec<SandboxSummary>> = self.stored(|store| store.get_json(SANDBOXES));
         let open: Option<String> = self.stored(|store| store.get(OPEN));
         let signed_in = match (cookie, email) {
             (Some(cookie), Some(email)) => Some(SignedInAs {
@@ -470,10 +489,14 @@ impl Client {
             let mut state = self.state().await;
             state.picture = signed_in.as_ref().and_then(|_| self.kept_picture());
             state.platform = signed_in.clone();
-            state.sandboxes = sandboxes;
+            state.listed = sandboxes.is_some();
+            state.sandboxes = sandboxes.unwrap_or_default();
             state.open = open.clone();
             self.say_session(&state);
-            self.say_sandboxes(&state);
+            // Signed in and never told of any: what the platform answers is the first word about them.
+            if state.platform.is_none() || state.listed {
+                self.say_sandboxes(&state);
+            }
         }
         self.daemon_known.notify_waiters();
         if let Some(open) = &open {
@@ -562,7 +585,7 @@ impl Client {
                 self.forget_everything().await;
                 Ok(())
             }
-            Request::RefreshSandboxes => self.refresh_sandboxes().await,
+            Request::RefreshSandboxes => self.sandboxes_again().await,
             Request::OpenSandbox { sandbox } => {
                 self.open(sandbox).await;
                 Ok(())
@@ -817,7 +840,7 @@ impl Client {
     }
 
     /// Refreshes the sandboxes and connects to the open one, or the first.
-    async fn after_sign_in(&'static self) {
+    pub(super) async fn after_sign_in(&'static self) {
         if let Err(error) = self.refresh_sandboxes().await {
             log::info!("sandboxes: {error}");
             // Said all the same: the app waits for the list before it shows a shell, and this is the list it has.
@@ -830,7 +853,7 @@ impl Client {
                 // Its link goes on already, as when the app came into sight first.
                 Some(_) if state.linked() => None,
                 Some(open) => Some(open),
-                None => state.sandboxes.first().map(|sandbox| sandbox.id.clone()),
+                None => state.first_open(),
             }
         };
         if let Some(next) = next {
@@ -876,6 +899,23 @@ impl Client {
             .await
     }
 
+    /// The app asked for the sandboxes again: with none open, the first there is now opens.
+    async fn sandboxes_again(&'static self) -> Result<(), SessionError> {
+        self.refresh_sandboxes().await?;
+        let next = {
+            let state = self.state().await;
+            if state.open.is_none() {
+                state.first_open()
+            } else {
+                None
+            }
+        };
+        if let Some(next) = next {
+            self.open(next).await;
+        }
+        Ok(())
+    }
+
     async fn refresh_sandboxes(&self) -> Result<(), SessionError> {
         let cookie = self
             .state()
@@ -914,6 +954,7 @@ impl Client {
             }
         });
         state.sandboxes = kept.sandboxes;
+        state.listed = true;
         self.say_sandboxes(&state);
         self.daemon_known.notify_waiters();
         Ok(())
@@ -958,6 +999,7 @@ impl Client {
             (self.events)(Event::Sandboxes {
                 sandboxes: Vec::new(),
                 open: None,
+                unread: false,
             });
         });
         self.was_live.store(false, Ordering::Relaxed);
@@ -989,6 +1031,7 @@ impl Client {
         self.emit(Event::Sandboxes {
             sandboxes,
             open: state.open.clone(),
+            unread: state.platform.is_some() && !state.listed,
         });
     }
 

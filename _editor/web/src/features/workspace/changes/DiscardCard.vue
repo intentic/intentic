@@ -41,7 +41,7 @@ defineEmits<{ cancel: []; confirm: [] }>();
                     {{ t(`workspace.reviewPanel.untrackedLeave`, { count: target.deletes.length }, target.deletes.length) }}
                 </p>
                 <ul class="mt-1 max-h-24 overflow-auto">
-                    <li v-for="path in target.deletes" :key="path" class="truncate font-mono text-2xs text-muted" dir="rtl">
+                    <li v-for="path in target.deletes" :key="path" class="truncate text-left font-mono text-2xs text-muted" dir="rtl">
                         <bdi>{{ path }}</bdi>
                     </li>
                 </ul>

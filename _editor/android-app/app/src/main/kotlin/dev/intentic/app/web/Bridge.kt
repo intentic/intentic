@@ -6,9 +6,12 @@ import android.util.Log
 import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
+import dev.intentic.app.core.RequestOpenSandboxInner
+import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.shell.SignOut
 import dev.intentic.app.state.AppState
+import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.MainActivity
 import kotlinx.serialization.json.Json
@@ -45,6 +48,9 @@ sealed interface PageMessage {
     /** The page's head, for the bar the app draws over it: its name, or a whole bar of the page's [own] instead. */
     data class Head(val title: String, val own: Boolean) : PageMessage
 
+    /** Paste pressed on the page, whose WebView never lets it read the clipboard: into the field with the focus. */
+    data object Paste : PageMessage
+
     /** The app's own script reading a `blob:` download back (Downloads.kt), not the page's contract. */
     data class Download(val name: String, val mime: String, val data: String) : PageMessage
 
@@ -66,6 +72,7 @@ sealed interface PageMessage {
                 "compose" -> text("conversationId")?.let { Compose(it, text("text").orEmpty()) }
                 "ask" -> text("text")?.let(::Ask)
                 "back" -> Back
+                "paste" -> Paste
                 "head" -> Head(text("title").orEmpty(), message.flag("own"))
                 "download" -> text("data")?.let { Download(text("name").orEmpty().ifEmpty { "download" }, text("mime").orEmpty(), it) }
                 else -> null
@@ -94,6 +101,14 @@ fun nativeScreenOf(path: String): Pair<NativeScreen, String?> {
     }
 }
 
+/** The sandbox a path the page hands over is on: its `?sandbox=`, or its frame's. Null when it names none. */
+internal fun sandboxNamed(path: String): String? {
+    val route = path.substringBefore('#')
+    val asked = route.substringAfter('?', "").split('&').firstOrNull { it.startsWith("sandbox=") }?.substringAfter('=')
+    val framed = framedPath(route.substringBefore('?').trim('/').split('/').filter(String::isNotEmpty)).first
+    return (asked?.ifEmpty { null } ?: framed)?.let(::decoded)
+}
+
 // A piece of an address as the page escaped it (encodeURIComponent), read back: `+` is a plus there, never a space.
 // (The charset by name: the Charset overload is API 33.)
 internal fun decoded(segment: String): String = java.net.URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
@@ -115,7 +130,7 @@ internal object Bridge {
                 // After the web's own sign-out; the core may already be signed out, and asking again changes nothing.
                 // On a managed phone the app stays signed in, and gives the page its session again when it next opens.
                 val kept = WebHost.screen?.activity?.let(SignOut::kept) == true
-                if (!kept) Calls.send(Request.SignOut)
+                if (!kept) SignOut.send()
                 WebHost.forget()
                 home()
             }
@@ -132,6 +147,7 @@ internal object Bridge {
             is PageMessage.Ask -> WebHost.screen?.activity?.let { it.startActivity(NewAgent.intent(it, message.text)) }
             PageMessage.Drawn -> WebHost.painted()
             PageMessage.Back -> WebHost.screen?.back()
+            PageMessage.Paste -> WebHost.paste()
             is PageMessage.Head -> WebHost.headed(message.title, message.own)
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
@@ -141,12 +157,26 @@ internal object Bridge {
     fun open(path: String) {
         val context: Context = WebHost.screen?.activity ?: return
         val (screen, agent) = nativeScreenOf(path)
-        when (screen) {
-            NativeScreen.CONVERSATION ->
-                if (AppState.snapshot.assistant != null) home() else agent?.let { context.startActivity(ConversationActivity.intent(context, it)) }
-            NativeScreen.HOME -> home()
-            NativeScreen.NONE -> Unit
+        if (screen == NativeScreen.NONE) return
+        onSandbox(sandboxNamed(path)) { sandbox ->
+            when {
+                // Assistant only there: the shell is that conversation.
+                screen == NativeScreen.HOME || Snapshot.assistantOf(sandbox) != null -> home()
+                agent != null -> context.startActivity(ConversationActivity.intent(context, agent))
+            }
         }
+    }
+
+    // The app draws its screens on the core's open sandbox, and the page may be on another: one it has just made, which
+    // the core has not heard of yet, or heard of only as unfinished.
+    private fun onSandbox(named: String?, then: (SandboxRow?) -> Unit) {
+        fun row() = named?.let { sandboxOfSegment(it, AppState.snapshot.sandboxes) }
+        fun move() {
+            val row = row()
+            if (row != null && row.id != AppState.snapshot.open) Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = row.id)))
+            then(row ?: AppState.snapshot.openSandbox)
+        }
+        if (named == null || row()?.unfinished == false) move() else Calls.send(Request.RefreshSandboxes) { move() }
     }
 
     // The app's own screens: the shell's board when the page is in it; else MainActivity, which is singleTask, so

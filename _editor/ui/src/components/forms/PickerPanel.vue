@@ -1,6 +1,7 @@
 <!-- The picker supports wrapped arrow navigation, Enter to pick, and Escape to clear and close. -->
 <script setup lang="ts" generic="T extends string">
 import { computed, nextTick, onMounted, ref } from "vue";
+import { useDevice } from "../../composables/useDevice.js";
 import { useListNavigation } from "../../composables/useListNavigation.js";
 import { FACE_SIZES } from "../brand/roleFace.js";
 import RoleFace from "../brand/RoleFace.vue";
@@ -38,7 +39,12 @@ const panelId = nextPickerId();
 const query = ref(``);
 const groups = computed(() => normalizePickerGroups(options));
 const optionCount = computed(() => groups.value.reduce((count, group) => count + group.options.length, 0));
-const searchable = computed(() => optionCount.value >= searchThreshold);
+// A phone's sheet stands as tall as its rows, so a filter earns its place there only once they outgrow the screen.
+const PHONE_ROWS = 12;
+const { mobile } = useDevice();
+const searchable = computed(
+    () => optionCount.value >= (mobile.value && searchThreshold > 0 ? Math.max(searchThreshold, PHONE_ROWS) : searchThreshold),
+);
 
 // What the filter leaves (picker.ts filterPickerGroups); each row keeps its visual index for the keyboard.
 const shown = computed(() => {
@@ -128,9 +134,12 @@ onMounted(() => {
             v-if="searchable"
             ref="searchInput"
             v-model="query"
+            class="max-md:sticky max-md:-top-2 max-md:z-10 max-md:bg-card"
             :aria-controls="`${panelId}-list`"
             :aria-activedescendant="activeDescendant"
         />
+        <!-- In a phone's sheet the sheet is the scroller: a list scrolling inside it showed a third of the screen of names, and a
+             finger pulling that list back down to its top put the whole sheet away. -->
         <div
             :id="`${panelId}-list`"
             ref="listEl"
@@ -138,7 +147,7 @@ onMounted(() => {
             :aria-label="listLabel"
             :aria-activedescendant="!searchable ? activeDescendant : undefined"
             tabindex="-1"
-            class="max-h-72 min-h-0 min-w-0 overflow-y-auto py-1 focus:outline-none"
+            class="min-h-0 min-w-0 py-1 focus:outline-none md:max-h-72 md:overflow-y-auto"
         >
             <template v-for="group in shown" :key="group.key">
                 <SectionHeader v-if="group.label !== undefined" :label="group.label" density="dense" class="px-3 pb-1 pt-2" role="presentation" />
@@ -152,7 +161,7 @@ onMounted(() => {
                         role="option"
                         tabindex="-1"
                         :aria-selected="row.option.value === selectedValue"
-                        class="ui-row-select ui-off flex w-full gap-2 px-3 text-left max-md:min-h-11"
+                        class="ui-row-select ui-off flex w-full gap-2 px-3 text-left max-md:min-h-12 max-md:gap-3 max-md:rounded-lg"
                         :class="[
                             { 'ui-row-cursor': row.index === activeIndex, 'ui-row-select-on': row.option.value === selectedValue },
                             hinted ? `items-start` : `items-center`,

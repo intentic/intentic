@@ -41,8 +41,8 @@ export const useAgentView = (mobile: Readonly<Ref<boolean>>, inApp: boolean, age
         },
     );
     // INSIDE THE ANDROID APP this screen is only ever an agent's Changes (app/environments/nativeApp.ts): its conversation
-    // is the app's own screen, so turning to the chat page, by a finger or the switch or the review asking for it, goes
-    // there (the router hands `/agents/<id>` to the app) and this page stays on the changes it was opened for.
+    // is the app's own screen, so the review asking for the chat (a conflict being fixed there) goes to it (the router
+    // hands `/agents/<id>` to the app) and this page stays on the changes it was opened for.
     watch(view, (shown) => {
         if (inApp && shown === `chat`) {
             view.value = `changes`;

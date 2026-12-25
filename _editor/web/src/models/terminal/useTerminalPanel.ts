@@ -1,6 +1,6 @@
 import { sandboxRef } from "@intentic/extension-api";
 import { boolPreference } from "@intentic/ui/preference";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useLayout } from "../../workbench/window/useLayout";
 import { closeTerminal, forceQuitTerminal, killTerminal, listTerminals, reopenTerminal, UNDO_MS } from "./terminalsQuery";
 import {
@@ -106,6 +106,10 @@ const requested = sandboxRef<TerminalRequest | undefined>(() => undefined);
 // Relists the tab without opening the panel or stealing the active tab.
 const surfaced = sandboxRef<{ readonly name: string } | undefined>(() => undefined);
 
+// Counts the reader's own asks to see the terminal, for a phone, where it is a page to go to rather than a panel that
+// opens (features/terminal/touch/useTerminalPresses.ts). What reveals itself is not one: nobody is taken off their page.
+export const terminalPresses = ref(0);
+
 // Mounted panel's newTab, plus a pending flag for when none is mounted; set via registerTerminalSpawn.
 // A spawn asked for while no panel was mounted, with the workspace-relative directory it starts in.
 export interface SpawnRequest {
@@ -156,17 +160,24 @@ export function useTerminalPanel() {
     const setOpen = (open: boolean): void => {
         if (open) {
             setTerminalTucked(false);
+            terminalPresses.value += 1;
         }
         layout.setTerminalOpen(open);
     };
     // Tucked, the rail tile and Ctrl+` bring it out rather than putting it further away.
     const toggle = (): void => setOpen(!shown.value);
-    const openFocused = (name: string, about?: Omit<TerminalRequest, `name`>): void => {
+    // A terminal that shows by itself (a run that failed): on a desktop as if asked for, on a phone only when next there.
+    const reveal = (name: string, about?: Omit<TerminalRequest, `name`>): void => {
         // A runner's session is listed only while this browser holds it, so it is held before the panel looks for it.
         holdRunnerTerminal(name);
         // Sets `requested` before opening so an already-mounting panel observes the transition.
         requested.value = { name, ...about };
-        setOpen(true);
+        setTerminalTucked(false);
+        layout.setTerminalOpen(true);
+    };
+    const openFocused = (name: string, about?: Omit<TerminalRequest, `name`>): void => {
+        reveal(name, about);
+        terminalPresses.value += 1;
     };
     // Never opens the panel: a closed one lists the session on its next open, an open one relists in place.
     const surface = (name: string): void => {
@@ -191,6 +202,7 @@ export function useTerminalPanel() {
         requested,
         surfaced,
         openFocused,
+        reveal,
         surface,
         spawnShell,
     };

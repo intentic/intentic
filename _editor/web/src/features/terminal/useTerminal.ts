@@ -1,4 +1,5 @@
 import { sandboxRef, sandboxValue } from "@intentic/extension-api";
+import { useDevice } from "@intentic/ui";
 import { computed, type ComputedRef, ref, type Ref, watch, type WatchSource } from "vue";
 import { z } from "zod";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
@@ -20,6 +21,8 @@ import { useTextSize } from "@intentic/ui/text-size";
 import { useTheme } from "@intentic/ui/theme";
 import { useSkin } from "../../skins/useSkin";
 import { optionIsMeta } from "./terminalEditKeys";
+import { onPhone } from "./touch/onPhone";
+import { terminalFontPx } from "./touch/terminalFont";
 import { createTerminalReveals } from "./terminalReveals";
 import { onScreen } from "../../workbench/window/onScreen";
 import { unclosed } from "./panel/closeLedger";
@@ -91,7 +94,7 @@ const epoch = sandboxRef(() => ({}));
 const everySession = (source: WatchSource | WatchSource[], act: (session: TerminalSession) => void): void => {
     watch(source, () => cache.value.forEach(act));
 };
-everySession(useTextSize().scale, retypeTerminalSession);
+everySession([useTextSize().scale, terminalFontPx], retypeTerminalSession);
 everySession([useTheme().scheme, useSkin().skin, optionIsMeta], retintTerminalSession);
 everySession(onScreen, tellTerminalPresence);
 
@@ -213,13 +216,16 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
     };
 
     // Mounts `name`'s whole group into the container side by side and focuses it; a focusin on any cell retargets input
-    // and the strip highlight without remounting.
-    const mount = (name: string | undefined): void => {
+    // and the strip highlight without remounting. Under a finger focus is the keyboard coming up over half the screen:
+    // it stays up where it was, and only `typing`, a terminal just opened to type in, raises it.
+    const mount = (name: string | undefined, typing = false): void => {
         if (name === undefined || container === undefined || !order.value.some((tab) => tab.name === name)) {
             return;
         }
         const listed = new Map(order.value.map((tab) => [tab.name, tab]));
-        const group = groupOf(name).filter((member) => listed.has(member));
+        const focuses = typing || !useDevice().coarse.value || container.contains(container.ownerDocument.activeElement);
+        // A phone has no room for two side by side: a split made on one before stands as terminals of their own.
+        const group = onPhone() ? [name] : groupOf(name).filter((member) => listed.has(member));
         for (const mounted of mountedNames) {
             const session = cache.value.get(mounted);
             if (session !== undefined) {
@@ -242,7 +248,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
                 storeValue(activeKey(), member);
             });
             container.append(cell);
-            mountTerminalSession(sessionOf(tab), cell, member === name);
+            mountTerminalSession(sessionOf(tab), cell, focuses && member === name);
         }
         mountedNames = group;
         activeName.value = name;
@@ -603,7 +609,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         order.value = [...order.value, tab];
         arrangement.value = [...arrangement.value, [tab.name]];
         persistGroups();
-        mount(tab.name);
+        mount(tab.name, true);
     };
     // Splits the pane: opens a fresh shell inside `name`'s group, right after it, and focuses it.
     const splitTab = (name: string): void => {
@@ -617,7 +623,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
               })
             : [...arrangement.value, [name, tab.name]];
         persistGroups();
-        mount(tab.name);
+        mount(tab.name, true);
     };
     // Closes with Undo and Force quit; a process's log view only hides, since stopping it is the popover's job.
     const ends = tabEnds({ source: { ...source, kill }, endSession, refresh, viewing: viewedProcesses, sessionOf: terminalSessionOf });
@@ -634,7 +640,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         arrangement.value = arrangement.value.map((group) => group.map((member) => (member === name ? tab.name : member)));
         persistGroups();
         activeName.value = undefined;
-        mount(tab.name);
+        mount(tab.name, true);
     };
     return {
         order,

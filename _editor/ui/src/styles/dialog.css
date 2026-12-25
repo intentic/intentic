@@ -186,22 +186,45 @@
     }
 
     /* A PHONE. The sheet is the whole width on the bottom edge, its answers within the thumb's reach and wide enough to
-       hit; the keyboard, where it covers the page rather than shrinking it, lifts it (`--ui-sheet-lift`, Modal.vue). */
+       hit; the keyboard, where it covers the page rather than shrinking it, lifts it (`--ui-sheet-lift`, Modal.vue). Its
+       corners, its handle and the way it comes and goes are <BottomSheet>'s: the two are one thing to whoever holds it. */
     .p-dialog.ui-dialog-sheet {
         --ui-dialog-pad: calc(var(--spacing) * 5);
         width: 100% !important;
         max-width: none !important;
         max-height: calc(100dvh - var(--ui-sheet-lift, 0px) - max(env(safe-area-inset-top), calc(var(--spacing) * 3)) - calc(var(--spacing) * 3)) !important;
         margin: 0 0 var(--ui-sheet-lift, 0px);
+        border-inline-width: 0;
         border-bottom-width: 0;
-        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+        border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
         padding-block-end: env(safe-area-inset-bottom);
     }
-    .p-dialog.ui-dialog-sheet.p-dialog-enter-active {
-        animation: ui-sheet-in var(--motion-base) var(--ease-smooth);
+    /* The handle, over the head's own top padding, so a sheet with one stands no taller. */
+    .p-dialog.ui-dialog-sheet[data-pulls]::before {
+        content: "";
+        position: absolute;
+        top: calc(var(--spacing) * 2);
+        left: 50%;
+        width: calc(var(--spacing) * 9);
+        height: var(--spacing);
+        border-radius: 9999px;
+        background: var(--color-line-strong);
+        translate: -50% 0;
+        z-index: 1;
+        pointer-events: none;
     }
-    .p-dialog.ui-dialog-sheet.p-dialog-leave-active {
-        animation: ui-sheet-out var(--motion-quick) var(--ease-smooth);
+    /* A question's sheet closes by Cancel, by a pull and by back: its × was a fourth way, standing on the words' width. */
+    .ui-dialog-sheet.ui-dialog-confirm[data-pulls] > .p-dialog-header > .p-dialog-header-actions {
+        display: none;
+    }
+    .p-dialog.ui-dialog-sheet.p-dialog-enter-active,
+    .p-drawer-bottom .p-drawer-enter-active {
+        animation: ui-sheet-in var(--motion-sheet) var(--ease-sheet);
+    }
+    /* Gone sooner than it came: a menu's press runs once its sheet is away (ActionSheet.vue), so this is that press's wait. */
+    .p-dialog.ui-dialog-sheet.p-dialog-leave-active,
+    .p-drawer-bottom .p-drawer-leave-active {
+        animation: ui-sheet-out var(--motion-base) var(--ease-smooth);
     }
     .ui-dialog-sheet > .p-dialog-footer > .p-button {
         flex: 1 1 auto;

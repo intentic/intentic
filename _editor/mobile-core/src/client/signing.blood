@@ -7,7 +7,9 @@ fn State.load(mut s: State, core: Core) needs { Process, mobile.store.Sqlite, aw
         s.platform = .Some(mobile.session.SignedInAs { cookie: cookie.clone(), email: email.clone() })
         s.picture = kept_picture(core)
     }
-    s.sandboxes = kept_json<Vec<mobile.wire.SandboxSummary>>(core, SANDBOXES) ?? []
+    let listed: Option<Vec<mobile.wire.SandboxSummary>> = kept_json<Vec<mobile.wire.SandboxSummary>>(core, SANDBOXES)
+    s.listed = listed is .Some(_)
+    s.sandboxes = listed ?? []
     s.open = kept(core, OPEN)
 }
 
@@ -16,7 +18,8 @@ fn boot(core: Core) needs { Means } {
     let (errand, cookie) = Shared.with_mutex(core.state) { mut s =>
         s.load(core)
         say_session(s)
-        say_sandboxes(core, s)
+        // Signed in and never told of any: what the platform answers is the first word about them.
+        if s.platform is .None || s.listed { say_sandboxes(core, s) }
         if s.open is .Some(open) { say_board(core, mut s, open, roster(core, open)) }
         (s.visit.share(), s.cookie())
     }
@@ -55,7 +58,7 @@ fn signed_in(core: Core, who: mobile.session.SignedInAs, errand: mobile.net.Erra
 }
 
 /// Refreshes the sandboxes and connects to the open one, or the first.
-priv fn after_sign_in(core: Core, errand: mobile.net.Errand) needs { Means } {
+fn after_sign_in(core: Core, errand: mobile.net.Errand) needs { Means } {
     if (try refresh_sandboxes(core, errand)) is .Err(why) {
         note("sandboxes: ${why.message()}")
         // Said all the same: the app waits for the list before it shows a shell, and this is the list it has.
@@ -68,7 +71,22 @@ priv fn after_sign_in(core: Core, errand: mobile.net.Errand) needs { Means } {
 /// The sandbox to connect to: none where the open one's link goes on already, as when the app came into sight first.
 priv fn next_open(s: State) -> Option<str> {
     if s.open is .Some(open) && s.summary(open) is .Some(_) { return if s.link.is_held() { .None } else { .Some(open.clone()) } }
-    if s.sandboxes.get_view(0) is .Some(first) { .Some(first.id.clone()) } else { .None }
+    first_open(s)
+}
+
+/// The first that has an address, or failing that the first that is no unfinished setup of this person's own: that one is theirs to
+/// finish, and does not open by itself.
+priv fn first_open(s: State) -> Option<str> {
+    for summary in s.sandboxes { if summary.daemon_url is .Some(_) { return .Some(summary.id.clone()) } }
+    for summary in s.sandboxes { if !unfinished(summary) { return .Some(summary.id.clone()) } }
+    .None
+}
+
+/// The app asked for the sandboxes again: with none open, the first there is now opens.
+fn sandboxes_again(core: Core, errand: mobile.net.Errand) needs { Means } fails { mobile.session.SessionError } {
+    refresh_sandboxes(core, errand)?
+    let next: Option<str> = Shared.with_mutex(core.state) { mut s => if s.open is .None && !errand.is_over() { first_open(s) } else { .None } }
+    if next is .Some(next) { open(core, next, errand) }
 }
 
 /// How many of the account's deleted sandboxes can still come back.
@@ -120,6 +138,7 @@ priv fn listed_again(core: Core, mut s: State, listed: Vec<mobile.wire.SandboxSu
     keep_json(core, SANDBOXES, merged.sandboxes)
     if merged.identity is .Some(identity) { keep(core, SANDBOXES_IDENTITY, identity) }
     s.sandboxes = merged.sandboxes.clone()
+    s.listed = true
     say_sandboxes(core, s)
     // Their addresses may have changed: a conversation waiting for its daemon looks again.
     Shared.with_mutex(core.rooms) { mut rooms => rooms.ring() }
@@ -156,6 +175,7 @@ priv fn State.forget(mut s: State) {
     s.platform = .None
     s.picture = .None
     s.sandboxes = []
+    s.listed = false
     s.open = .None
     s.was_live = false
     s.unsent = false
@@ -179,7 +199,7 @@ fn shut_out(core: Core, sandbox: str, errand: mobile.net.Errand) needs { Means }
 
 priv fn after_shut_out(core: Core, mut s: State, sandbox: str) -> Option<str> needs { Events, Process, mobile.store.Sqlite } {
     if s.summary(sandbox) is .Some(_) || !s.is_open(sandbox) { return .None }
-    if s.sandboxes.get_view(0) is .Some(first) { return .Some(first.id.clone()) }
+    if first_open(s) is .Some(first) { return .Some(first) }
     s.open = .None
     say_sandboxes(core, s)
     .None

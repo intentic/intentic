@@ -174,9 +174,11 @@ class Attachments(
         redraw()
     }
 
-    /** Staged again, ahead of anything staged since: a send that was refused. */
+    /** Staged again, ahead of anything staged since: a send that was refused, or another composer's, its uploads begun anew. */
     fun putBack(items: List<Staged>) {
         staged.addAll(0, items)
+        // The answer to one still on its way would redraw the composer it came from.
+        items.filter { it.uploading }.forEach(::upload)
         redraw()
     }
 

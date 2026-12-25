@@ -6,7 +6,7 @@ import Icon from "../primitives/Icon.vue";
 
 // Pinned to the nearest positioned ancestor, so the screen that owns it decides where it floats: over its own scroller,
 // never over the tab bar below. That screen leaves room at the end of its list for it (a `pb-24`), or the last row sits
-// under the press.
+// under the press. `data-lane-floor`: the app's notifications stand over it, never on it.
 const { labelled = false, onClick } = defineProps<{
     /** The press's name: drawn beside the icon when `labelled`, otherwise its accessible name only. */
     label: string;
@@ -22,7 +22,7 @@ const { labelled = false, onClick } = defineProps<{
 <template>
     <!-- The position rides a wrapper, so PrimeVue's own button rules cannot override it. The wrapper is opaque, since the
          button's tier is a tint: floated over a list, the rows under it showed through the press. -->
-    <div class="absolute bottom-4 right-4 z-10 rounded-full bg-card shadow-lg">
+    <div data-lane-floor class="absolute bottom-4 right-4 z-10 rounded-full bg-card shadow-lg">
         <!-- allow(buttons): THE UPLOAD FAB, and the exception the vocabulary already names (see ui.ts). A floating
              action button is a 56px circle by definition — the size IS the affordance on a phone — so it is the one
              control in the app whose box is not a tier's. The same goes for `rounded`: a circle is what a floating

@@ -14,7 +14,7 @@ fn say_session(s: State) needs { Events } {
 fn say_sandboxes(core: Core, s: State) needs { Events, Process, mobile.store.Sqlite } {
     let sandboxes: Vec<mobile.bridge.SandboxRow> = []
     for summary in s.sandboxes { sandboxes.push(sandbox_row(summary, access(core, summary.id))) }
-    Events.say(.Sandboxes { sandboxes, open: s.open.clone() })
+    Events.say(.Sandboxes { sandboxes, open: s.open.clone(), unread: s.platform is .Some(_) && !s.listed })
 }
 
 /// One sandbox as the switcher draws it: its tier, where it runs (the web's `placement.ts`, from what the platform lists), whether it is
@@ -37,12 +37,14 @@ fn sandbox_row(summary: mobile.wire.SandboxSummary, access: Option<mobile.bridge
         placement_detail
         shared: !owner
         hosted_state
-        // Never checked in, on a row of the reader's own (`unfinishedSandboxes`): its setup was left unfinished.
-        unfinished: owner && summary.last_seen_at is .None
+        unfinished: unfinished(summary)
         logo: mobile.logo.logo(summary.image)
         access: access.clone()
     }
 }
+
+/// Never checked in, on a row of the reader's own (the web's `unfinishedSandboxes`): its setup was left unfinished.
+fn unfinished(summary: mobile.wire.SandboxSummary) -> bool { summary.tier_here() is .Owner && summary.last_seen_at is .None }
 
 priv fn host_of(url: Option<str>) -> Option<str> {
     let parts = (try std.url.parse_view(url?)).ok()?
@@ -141,8 +143,10 @@ fn visible(core: Core, on: bool, errand: mobile.net.Errand) needs { Means } {
         if on { counts_in_sight(core, mut s) }
     }
     if !on { return }
-    let next: Option<str> = Shared.with_mutex(core.state) { mut s => if s.link.is_held() { .None } else { s.open.clone() } }
+    let (next, none): (Option<str>, bool) = Shared.with_mutex(core.state) { mut s => (if s.link.is_held() { .None } else { s.open.clone() }, s.open is .None && s.platform is .Some(_)) }
     if next is .Some(next) { open(core, next, errand) }
+    // Nothing to open when it was last asked: a sandbox made meanwhile, in the browser or on a computer, is one now.
+    if none { after_sign_in(core, errand) }
 }
 
 /// Notes it, and says whether the app is back after long enough for its connections to be dead.

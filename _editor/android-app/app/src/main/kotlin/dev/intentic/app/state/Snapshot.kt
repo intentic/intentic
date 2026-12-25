@@ -29,14 +29,19 @@ data class Snapshot(
     val waiting: List<SandboxWaiting> = emptyList(),
     /** The core has said this account's sandboxes, which it does a moment after who is signed in. */
     val listed: Boolean = false,
+    /** It could not read them and had none kept: that there are none here says nothing. */
+    val unread: Boolean = false,
 ) {
     val openSandbox: SandboxRow? get() = sandboxes.firstOrNull { it.id == open }
 
     /** The conversation the open sandbox comes down to for somebody whose access there is their assistant only. */
     val assistant: SandboxAccessAssistantInner? get() = assistantOf(openSandbox)
 
-    /** Someone is signed in and the sandbox to open is known, or known to be none: which shell to show can be told. */
-    val settled: Boolean get() = session is SessionState.SignedIn && listed && (open != null || sandboxes.isEmpty())
+    /**
+     * Someone is signed in and the sandbox to open is known, or known to be none: which shell to show can be told. A
+     * setup left unfinished does not open by itself; any other sandbox listed is about to.
+     */
+    val settled: Boolean get() = session is SessionState.SignedIn && listed && (open != null || sandboxes.all(SandboxRow::unfinished))
 
     /** Which shell the open sandbox gets. */
     val face: Face
@@ -62,7 +67,7 @@ data class Snapshot(
                 if (event.content.state is SessionState.SignedOut) Snapshot(session = event.content.state)
                 // What was listed while nobody was signed in is no account's: that there is nothing.
                 else copy(session = event.content.state, listed = listed && (session is SessionState.SignedIn || sandboxes.isNotEmpty()))
-            is Event.Sandboxes -> copy(sandboxes = event.content.sandboxes, open = event.content.open, listed = true)
+            is Event.Sandboxes -> copy(sandboxes = event.content.sandboxes, open = event.content.open, listed = true, unread = event.content.unread == true)
             is Event.Board -> copy(boards = boards + (event.content.sandbox to event.content.cards))
             is Event.Link -> copy(links = links + (event.content.sandbox to event.content.state))
             is Event.Counts -> copy(counts = counts + (event.content.sandbox to event.content.counts))

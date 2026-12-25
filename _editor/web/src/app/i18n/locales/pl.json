@@ -15494,6 +15494,7 @@
             "noTerminalsOpen": "Brak otwartych terminali.",
             "olderLinesBeyondStill": "· starsze linie sprzed tego miejsca wciąż są w tmux",
             "opening": "Otwieranie",
+            "pasteRefused": "Nie udało się odczytać schowka. Wklej z klawiatury.",
             "previous": "Wstecz",
             "previousMatch": "Poprzednie trafienie",
             "refreshSessions": "Odśwież sesje",
@@ -15505,12 +15506,13 @@
             "tab": "Karta",
             "terminalName": "Nazwa terminala",
             "terminalsKeepRunning": "Terminale działają dalej",
-            "typeBelowHandBack": ": wpisz to poniżej, a potem oddaj.",
+            "typeBelowHandBack": "Wpisz to poniżej, a potem oddaj.",
             "unsplit": "Połącz",
             "unsplitTerminal": "Połącz podzielony terminal"
         },
         "workTerminals": {
-            "finished": "Zakończone"
+            "finished": "Zakończone",
+            "lastOutput": "Ostatnie wyjście {ago}"
         },
         "terminalStrip": {
             "closeLogView": "Zamknij widok logów",
@@ -15559,7 +15561,7 @@
             "noSuchSession": "W tym sandboxie nic nie działa pod tą nazwą, zostało uruchomione poza nim albo już się zatrzymało.",
             "notYet": "Jeszcze się nie pojawił: sandbox pewnie wciąż go uruchamia. Ten panel szuka dalej i pokaże go, gdy tylko pojawi się na liście.",
             "openOne": "Otwórz terminal, żeby coś tu uruchomić.",
-            "refused": "Ten sandbox nie odpowiedział na pytanie, co w nim działa. To, co już działało, działa dalej: spróbuj ponownie przyciskiem odświeżania."
+            "refused": "Ten sandbox nie odpowiedział na pytanie, co w nim działa. To, co już działało, działa dalej."
         },
         "terminalFind": {
             "noResults": "Brak wyników",
@@ -15825,10 +15827,8 @@
             "wholeVersions": "Całe wersje"
         },
         "diffView": {
-            "nextChange": "Następna zmiana",
             "noChangesBothSides": "Brak zmian: obie strony są identyczne",
-            "onlyCommentsChangedShow": "Zmieniły się tylko komentarze: pokaż je",
-            "previousChange": "Poprzednia zmiana"
+            "onlyCommentsChangedShow": "Zmieniły się tylko komentarze: pokaż je"
         },
         "directoryChecks": {
             "allChecksInSandbox": "Wszystkie sprawdzenia w tym sandboxie",

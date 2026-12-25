@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ContextMenu, Icon, type IconName, Modal, ui, useNow, vMiddleclick } from "@intentic/ui";
+import { ContextMenu, Icon, type IconName, Modal, ui, vMiddleclick } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
@@ -7,20 +7,14 @@ import { focusInput } from "@intentic/ui/inline-rename";
 import { clickIntent, useMultiSelect } from "../../../lib/multiSelect";
 import { commandShortcut, registerCommand, tipWithShortcut } from "../../../workbench/commands/useCommands";
 import { KINDS, setTerminalMeta, TERMINAL_COLORS, TERMINAL_ICONS, type TerminalColor, terminalMeta } from "../../../models/terminal/terminalMeta";
-import { useTerminalPanel } from "../../../models/terminal/useTerminalPanel";
-import { useNotifications } from "../../../workbench/notifications/notifications";
 import type { useTerminalFloating } from "../terminalFloating";
-import { inactiveTerminals } from "../terminalSweep";
-import type { TerminalTab, TerminalTabs } from "../useTerminal";
-import { UNDO_MS } from "../../../models/terminal/terminalsQuery";
-import { closedTitle, hasWork, sessionsIn } from "./closePlan";
+import type { TerminalTabs } from "../useTerminal";
+import { hasWork } from "./closePlan";
 import { panelCommands } from "./panelCommands";
 import PillStop from "./PillStop.vue";
 import { clearedLabel, cycled, iconFor, labelFor, segmentColor, stripIndex, tooltipFor } from "./stripSegments";
-import { type StopView, stopView, terminalStops } from "./terminalStops";
-
-// Every close goes through `close`, so each route to it (×, middle-click, menu, chord, Kill all, the sweep) closes at
-// once and says the same receipt, with Undo in place of a question beforehand.
+import { usePillRename } from "./usePillRename";
+import { useStripClosing } from "./useStripClosing";
 
 const { tabs, floating, vertical, offersWindow = true } = defineProps<{
     tabs: Pick<
@@ -45,7 +39,7 @@ const { tabs, floating, vertical, offersWindow = true } = defineProps<{
     offersWindow?: boolean;
 }>();
 
-const { order, groups, activeName, switchTab, joinTabs, unsplit, newTab, splitTab, closeTabs, reopenTabs, forceQuit } = tabs;
+const { order, groups, activeName, switchTab, joinTabs, unsplit, newTab, splitTab, closeTabs } = tabs;
 const tabByName = computed(() => new Map(order.value.map((tab) => [tab.name, tab])));
 const positions = computed(() => stripIndex(groups.value));
 const segmentLabel = (name: string): string => labelFor(name, tabByName.value.get(name), positions.value.get(name));
@@ -83,75 +77,12 @@ const onSegmentClick = (event: MouseEvent, groupIndex: number, name: string): vo
     selecting.select(key, event);
 };
 
-const killable = computed(() => order.value.filter((tab) => !KINDS[tab.kind].logs).map((tab) => tab.name));
-// The sweep's clock, stamped when a menu opens or a sweep fires, so the row's count and the kill agree without a ticker.
-const sweepNow = ref(Date.now());
-const inactive = computed(() => inactiveTerminals(order.value, { now: sweepNow.value, focused: activeName.value }));
-
-const { report, warn } = useNotifications();
-const { openFocused } = useTerminalPanel();
-// What the receipt calls a terminal that ran nothing: its own name, else "Terminal 2".
-const calledOf = (tab: TerminalTab): string => terminalMeta(tab.name).label ?? clearedLabel(tab, positions.value.get(tab.name));
-// Brings back what a receipt names, focused (and the panel reopened, when closing its last tab put it away); what had
-// already ended is said rather than left to look like a press that did nothing.
-const undo = async (names: string[]): Promise<void> => {
-    const back = (await reopenTabs?.(names)) ?? [];
-    const lost = names.length - back.length;
-    if (lost > 0) {
-        warn(t(`terminal.closePlan.tooLate`, { count: lost }, lost));
-    }
-    if (back[0] !== undefined) {
-        openFocused(back[0]);
-    }
-};
-const close = (names: string[]): void => {
-    if (closeTabs === undefined || names.length === 0) {
-        return;
-    }
-    // Named before they go, as their pills said it; a close of nothing but log views says nothing.
-    const sessions = sessionsIn(order.value, names);
-    const title = sessions.length === 0 ? undefined : closedTitle(sessions, calledOf);
-    const back = closeTabs(names);
-    selecting.clear();
-    if (title === undefined) {
-        return;
-    }
-    report(back.length === 0 ? { title } : { title, lasts: UNDO_MS, actions: [{ label: t(`ui.action.undo`), run: () => undo(back) }] });
-};
-const sweepInactive = (): void => {
-    sweepNow.value = Date.now();
-    close(inactive.value.map((tab) => tab.name));
-};
-
-// After a Ctrl+C: each pill's stop, on a clock that runs only while one stands.
-const stops = computed(() => terminalStops());
-const now = useNow(() => Object.keys(stops.value).length > 0, 250);
-const stopOf = (name: string): StopView | undefined => stopView(stops.value[name], now.value);
-// Force quit acts only on a tab that runs something: at its prompt there is nothing in front to kill.
-const forceQuitBusy =
-    forceQuit === undefined
-        ? undefined
-        : (name: string): void => {
-              if (hasWork(tabByName.value.get(name))) {
-                  forceQuit(name);
-              }
-          };
-
-// A pill's label edits in place: Enter commits, Esc cancels, blur commits, and an empty name resets to the default.
-const renamingName = ref<string | undefined>(undefined);
-const renameDraft = ref(``);
-const beginRename = (name: string): void => {
-    renameDraft.value = terminalMeta(name).label ?? ``;
-    renamingName.value = name;
-};
-const commitRename = (): void => {
-    const name = renamingName.value;
-    renamingName.value = undefined;
-    // Enter already committed it: the blur of the field unmounting must not commit again.
-    if (name !== undefined) {
-        setTerminalMeta(name, { label: renameDraft.value.trim() === `` ? undefined : renameDraft.value.trim() });
-    }
-};
+const { killable, inactive, close, stampSweep, sweepInactive, stopOf, forceQuitBusy } = useStripClosing({
+    tabs,
+    positions,
+    closed: () => selecting.clear(),
+});
+const { renamingName, renameDraft, beginRename, commitRename, cancelRename } = usePillRename();
 // A middle-click is the pill's × pressed, and does nothing where the strip offers no kill or the pill is being renamed.
 const middleKill = (name: string): void => {
     if (renamingName.value !== name) {
@@ -188,7 +119,7 @@ const menu = ref<{ show: (event: Event) => void } | undefined>();
 // The pill a right-click landed on; undefined for empty bar space, whose menu is the strip-wide rows alone.
 const menuTarget = ref<{ groupIndex: number; name: string } | undefined>(undefined);
 const openMenu = (event: MouseEvent, target: { groupIndex: number; name: string } | undefined): void => {
-    sweepNow.value = Date.now();
+    stampSweep();
     menuTarget.value = target;
     menu.value?.show(event);
 };
@@ -361,7 +292,8 @@ onBeforeUnmount(() => {
         :class="vertical ? 'w-40 flex-col items-stretch border-r px-1 py-1.5' : 'items-center border-b px-2 py-0.5'"
         @contextmenu="onBarContextMenu"
     >
-        <!-- One pill per split group, one segment per session, styled like FileTabs: glyph, label, and a hover ×. -->
+        <!-- One pill per split group, one segment per session, styled like FileTabs: glyph, label, and a hover ×. A finger
+             hovers nothing: it gets the × of the terminal on screen, and no unseen one to hit on the others. -->
         <div
             class="flex min-w-0 flex-1 gap-x-0.5 gap-y-1 overflow-x-hidden overflow-y-auto"
             :class="vertical ? 'min-h-0 flex-col items-stretch' : 'max-h-13 flex-wrap items-center'"
@@ -415,7 +347,7 @@ onBeforeUnmount(() => {
                             @click.stop
                             @dblclick.stop
                             @keydown.enter.stop.prevent="commitRename"
-                            @keydown.esc.stop.prevent="renamingName = undefined"
+                            @keydown.esc.stop.prevent="cancelRename"
                             @blur="commitRename"
                             @vue:mounted="focusInput"
                         />
@@ -445,6 +377,7 @@ onBeforeUnmount(() => {
                         <span
                             v-if="closeTabs !== undefined && renamingName !== name"
                             class="relative flex h-3 w-3 shrink-0 items-center justify-center"
+                            :class="{ 'pointer-coarse:hidden': name !== activeName }"
                             @click.stop="close([name])"
                             :aria-label="
                                 hasWork(tabByName.get(name))
@@ -454,7 +387,7 @@ onBeforeUnmount(() => {
                         >
                             <Icon
                                 name="times"
-                                class="absolute rounded text-[0.6rem] opacity-0 transition hover:text-content group-hover:opacity-60"
+                                class="absolute rounded text-[0.6rem] opacity-0 transition hover:text-content group-hover:opacity-60 pointer-coarse:opacity-60"
                             />
                         </span>
                     </div>

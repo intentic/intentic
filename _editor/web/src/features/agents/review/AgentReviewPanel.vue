@@ -11,6 +11,7 @@ import {
     StatusBadge,
     type Tip,
     ui,
+    useBackDismiss,
     useDevice,
     useNarrow,
 } from "@intentic/ui";
@@ -41,6 +42,7 @@ import { EMPTY_MODULE_VIEW, moduleView, type ModuleGroup, type ModuleView } from
 import { useChangeGrouping } from "../../../models/workspace/changes/useChangeGrouping";
 import { addedIn, sumCode, sumShown, useChangeWeight, type ShownStat } from "../../../models/workspace/changes/changeWeight";
 import ChangeRowName from "../../../components/ChangeRowName.vue";
+import DiffFileBar from "../../../components/DiffFileBar.vue";
 import ModuleLabel from "../../../components/ModuleLabel.vue";
 import AgentHistoryChip from "./AgentHistoryChip.vue";
 import AgentReviewOutline from "./AgentReviewOutline.vue";
@@ -109,6 +111,8 @@ const { agentId, at, changes } = defineProps<{
 }>();
 // "Watch it work" link to the started turn; mobile-only, since desktop's chat is already on screen.
 const emit = defineEmits<{ chat: [] }>();
+// A phone has a diff open over the list: whoever hosts this review gives it the rest of the screen meanwhile.
+const reading = defineModel<boolean>("reading", { default: false });
 const router = useRouter();
 const { mobile } = useDevice();
 const shell = useLayout();
@@ -247,7 +251,8 @@ const manyCommits = computed(() => history.commits.value.length > 1);
 // /work.
 const HISTORY_DOCUMENT = `git-history`;
 const graphAt = (repo: string): (() => void) | undefined => {
-    if (at !== undefined) {
+    // Nor on a phone, whose workspace draws neither a repository's tabs nor a document.
+    if (at !== undefined || mobile.value) {
         return undefined;
     }
     if (repo !== `root`) {
@@ -369,6 +374,13 @@ const repoViews = computed<ReadonlyMap<string, RepoView>>(() => {
     return views;
 });
 const viewOf = (key: string): RepoView => repoViews.value.get(key) ?? EMPTY_MODULE_VIEW;
+// A repository changed in one package only names it on its own row, as the workspace's Changes list does: a heading of
+// its own under that row repeated the same count, the same totals and the same tick.
+const soleModule = (key: string): ReviewBucket | undefined => {
+    const view = viewOf(key);
+    return view.named && view.buckets.length === 1 ? view.buckets[0] : undefined;
+};
+const moduleRow = (key: string): boolean => viewOf(key).named && soleModule(key) === undefined;
 
 // What the keyboard walks: only rows actually on screen, in render order. A collapsed repo or package contributes
 // nothing, since stepping onto a hidden row would silently undo the fold.
@@ -397,6 +409,25 @@ const select = (file: AgentReviewFile): void => {
     selectedKey.value = file.key;
     rowEls.get(file.key)?.scrollIntoView({ block: `nearest` });
 };
+
+// A phone's diff takes the whole screen, so the phone's own back closes it as its arrow does, rather than leaving the
+// review; the list under it is kept, and comes back at the file last read.
+const covering = computed<boolean>({
+    get: () => mobile.value && selected.value !== undefined,
+    set: (open) => {
+        if (!open) {
+            selectedKey.value = undefined;
+        }
+    },
+});
+useBackDismiss(covering);
+watch(covering, (open) => (reading.value = open));
+watch(selectedKey, async (key, last) => {
+    if (mobile.value && key === undefined && last !== undefined) {
+        await nextTick();
+        rowEls.get(last)?.scrollIntoView({ block: `nearest` });
+    }
+});
 
 // The conflict bar's "Show": narrows the list to the conflicts and opens the first, so the reader lands on one.
 const showConflicts = async (): Promise<void> => {
@@ -450,6 +481,9 @@ const viewAndAdvance = (): void => {
         move(1);
     }
 };
+// The phone's one press for the same pass: a mark taken back stays on the file it was taken off.
+const markOpenFile = (file: AgentReviewFile): void => (isViewed(file) ? toggleViewed(file) : viewAndAdvance());
+const readAt = computed(() => visibleRows.value.findIndex((file) => file.key === selectedKey.value));
 
 // Same tick at a heading's scope (rules in reviewGroupPass); this panel supplies the scope: filtered rows (so
 // Code can't tick a package's tests) and grouped (module, not whole repo, when grouping is on).
@@ -501,7 +535,7 @@ const markLabel = (file: AgentReviewFile): string =>
           ? t(`agents.agentReviewPanel.markChangedReviewed`, { label: file.label })
           : t(`agents.agentReviewPanel.markReviewed2`, { label: file.label });
 // The tick's glyph: reviewed, changed since it was reviewed, or not yet.
-const tickIcon = (file: AgentReviewFile): `check-square` | `refresh` | `check` => (isViewed(file) ? `check-square` : isChanged(file) ? `refresh` : `check`);
+const tickIcon = (file: AgentReviewFile): `check-square` | `refresh` | `square` => (isViewed(file) ? `check-square` : isChanged(file) ? `refresh` : `square`);
 
 // The diff.
 // Shares its cache key with the background loader (AGENT_FILE_DIFF_OPTIONS), so a warmed row paints without a
@@ -586,6 +620,7 @@ const seamWidth = computed<number>({
     <div ref="panel" class="flex min-h-0 flex-1 flex-col">
         <!-- Everything said above the review, in one box that stops short of the screen. -->
         <ReviewNotes
+            v-show="!covering"
             :agent-id="agentId"
             :at="at"
             :changes="changes"
@@ -625,11 +660,12 @@ const seamWidth = computed<number>({
                 </template>
             </EmptyState>
 
-            <!-- List | diff share one screen on a phone: the diff takes over on pick, with no route change either way. -->
+            <!-- List | diff share one screen on a phone: the diff takes over on pick, the list kept as it was under it. -->
             <!-- No select-none while dragging: ResizeSeam already claims the whole document's selection for the drag. -->
             <div v-else class="flex min-h-0 flex-1">
                 <aside
-                    v-if="mobile ? selected === undefined : listMode === `side`"
+                    v-if="listMode === `side`"
+                    v-show="!covering"
                     class="flex min-h-0 min-w-0 flex-col"
                     :class="mobile ? 'flex-1' : 'shrink-0 border-r border-line'"
                     :style="mobile ? undefined : { width: uiLength(shell.reviewListWidth.value) }"
@@ -670,6 +706,11 @@ const seamWidth = computed<number>({
                                         :class="group.conflicts ? `text-warning` : `text-muted`"
                                         >{{ group.title }}</span
                                     >
+                                    <ModuleLabel
+                                        v-if="soleModule(group.key)"
+                                        :name="soleModule(group.key)!.name"
+                                        :packaged="soleModule(group.key)!.packaged"
+                                    />
                                     <!-- A count, as the package's heading under it says one: words, not a tag. -->
                                     <span class="shrink-0 text-2xs text-subtle">{{ groupLabel(group.files) }}</span>
                                     <StatusBadge
@@ -694,7 +735,7 @@ const seamWidth = computed<number>({
                             <template v-if="!collapsed.has(group.key)">
                                 <template v-for="bucket in viewOf(group.key).buckets" :key="`${group.key}/${bucket.key}`">
                                     <!-- The package a run of rows belongs to, stated once: same fold-left/sweep-right/totals-between heading as the repo's, one scope down. -->
-                                    <div v-if="viewOf(group.key).named" class="group/head flex items-center border-b border-line/40 bg-canvas/60 pr-1.5">
+                                    <div v-if="moduleRow(group.key)" class="group/head flex items-center border-b border-line/40 bg-canvas/60 pr-1.5 max-md:pr-1">
                                         <button
                                             type="button"
                                             class="flex min-w-0 flex-1 items-center gap-2 py-1 pl-2 pr-1.5 text-left"
@@ -732,12 +773,12 @@ const seamWidth = computed<number>({
                                             v-for="file in bucket.rows"
                                             :key="file.key"
                                             :ref="(el) => setRowEl(file.key, el)"
-                                            class="ui-row-select group/file flex items-center"
+                                            class="ui-row-select group/file flex items-center max-md:pr-1"
                                             :class="[
                                                 // The kit's pick, as the workspace's Changes list marks its row: glyph and name inked, no fill.
                                                 file.key === selectedKey ? 'ui-row-select-on' : '',
                                                 // Under a header the rows step in, so the module reads as holding them.
-                                                viewOf(group.key).named ? 'pl-2' : '',
+                                                moduleRow(group.key) ? 'pl-2' : '',
                                             ]"
                                         >
                                             <button
@@ -791,7 +832,7 @@ const seamWidth = computed<number>({
                                                 type="button"
                                                 :class="
                                                     ui.iconButton(
-                                                        { size: mobile ? `lg` : `sm` },
+                                                        { size: mobile ? `xl` : `sm` },
                                                         isViewed(file)
                                                             ? `text-success`
                                                             : isChanged(file)
@@ -805,7 +846,7 @@ const seamWidth = computed<number>({
                                                 "
                                                 :aria-label="markLabel(file)"
                                             >
-                                                <Icon :name="tickIcon(file)" class="text-2xs" />
+                                                <Icon :name="tickIcon(file)" class="text-2xs max-md:text-sm" />
                                             </button>
                                         </div>
                                     </template>
@@ -859,11 +900,11 @@ const seamWidth = computed<number>({
                                 <button
                                     v-if="mobile"
                                     type="button"
-                                    :class="ICON_BUTTON"
+                                    :class="ui.iconButton({ size: `xl` })"
                                     @click="selectedKey = undefined"
                                     :aria-label="t(`agents.agentReviewPanel.backToFileList`)"
                                 >
-                                    <Icon name="arrow-left" class="text-xs" />
+                                    <Icon name="arrow-left" class="text-lg" />
                                 </button>
                             </template>
                             <!-- The row's mark, carried onto the opened file: a diff without it would read as an ordinary change. -->
@@ -906,8 +947,8 @@ const seamWidth = computed<number>({
                                     class="shrink-0"
                                 />
                             </template>
-                            <!-- The review pass itself, and nothing else: accept this file, step to the next. Both have one-key peers (v, j/k), so they are here to say the pass exists as much as to be pressed. -->
-                            <template #actions>
+                            <!-- The review pass itself, and nothing else: accept this file, step to the next. Both have one-key peers (v, j/k), so they are here to say the pass exists as much as to be pressed. A phone has them under the diff instead. -->
+                            <template v-if="!mobile" #actions>
                                 <button
                                     type="button"
                                     :class="[ICON_BUTTON, isViewed(selected) ? 'text-success' : isChanged(selected) ? 'text-warning' : '']"
@@ -988,6 +1029,20 @@ const seamWidth = computed<number>({
                                 </template>
                             </Await>
                         </div>
+                        <DiffFileBar v-if="mobile" :index="readAt" :total="visibleRows.length" @step="move">
+                            <Button
+                                size="small"
+                                tier="boring"
+                                thumb
+                                :class="isViewed(selected) ? `text-success` : ``"
+                                :aria-pressed="isViewed(selected)"
+                                @click="markOpenFile(selected)"
+                            >
+                                <Icon :name="tickIcon(selected)" />{{
+                                    isViewed(selected) ? t(`agents.agentReviewPanel.reviewed`) : t(`agents.agentReviewPanel.markReviewed`)
+                                }}
+                            </Button>
+                        </DiffFileBar>
                     </template>
                     <p v-else class="p-4 text-2xs text-subtle">{{ t(`agents.agentReviewPanel.pickFileToSee`) }}</p>
                 </section>

@@ -323,9 +323,9 @@ watch([() => current.value === undefined, () => path], () => (overlayOpen.value 
                 v-tooltip.bottom="t(`workspace.words.outline`)"
                 @click="overlayOpen = !overlayOpen"
             >
-                <Icon name="align-left" class="shrink-0 text-subtle" aria-hidden="true" />
+                <Icon name="align-left" class="shrink-0 text-subtle max-md:text-base max-md:text-muted" aria-hidden="true" />
                 <!-- Narrower than it was on its own bar, since this now shares a row with the tab strip; the glyph alone still opens the outline. -->
-                <span class="max-w-32 truncate max-md:hidden">{{ current }}</span>
+                <span class="max-w-32 truncate max-md:sr-only">{{ current }}</span>
             </Button>
 
             <button

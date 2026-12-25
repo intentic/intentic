@@ -8,6 +8,7 @@ import { afterResize, clipboardOf, parseLoopbackLink, useDevice } from "@intenti
 import { boundCommand } from "../../workbench/commands/useCommands";
 import { isApplePlatform } from "../../workbench/commands/keybindings";
 import { toScreenPx } from "../../workbench/window/uiScale";
+import { nativePastes, tellNative } from "../../app/environments/nativeApp";
 import { acquireStreamSlot } from "../../lib/streamBudget";
 import { webTransportDeclared } from "../../client/transport/declared";
 import { transportFor } from "../../client/transport/webTransport";
@@ -23,6 +24,9 @@ import { registerUrlLinks } from "./links/terminalUrlLinks";
 import { applyTerminalGrid, requestTerminalGrid, resetTerminalGrid, type TerminalSizing } from "./terminalSizing";
 import { presenceChange, presenceReport, showsPane } from "./terminalPresence";
 import { terminalPaint } from "./terminalTheme";
+import { bindTerminalTouch } from "./touch/bindTouch";
+import { TERMINAL_FONT_PX, terminalFontPx } from "./touch/terminalFont";
+import { withArmedCtrl } from "./touch/useTouchKeys";
 import { openLoopbackPreview } from "../../models/terminal/portPreview";
 import { parseRunnerTab } from "../../models/terminal/runnerTabNames";
 import "@xterm/xterm/css/xterm.css";
@@ -48,6 +52,8 @@ export type TerminalSession = TerminalSizing & {
     readonly host: HTMLElement;
     // GPU renderer, present only while the session is on screen (attachRenderer).
     webgl?: WebglAddon;
+    // Ends a flick still coasting under a finger's scroll (touch/bindTouch.ts).
+    readonly stopTouch: () => void;
     // Tears down the host's fit observers for its current window; rebuilt on every mount into a new one.
     unobserve?: () => void;
     // Document of the last mount; a change signals mountTerminalSession to rebuild window-scoped fit machinery.
@@ -258,13 +264,16 @@ const sessionSocket = (s: Omit<TerminalSession, "live">): LiveSocket<TerminalCli
     return live;
 };
 
-// Private cell metrics the fit reads, since xterm exposes no public API for them; read-only, never used to mutate the
-// renderer.
-type XtermCore = { _renderService: { dimensions: { css: { cell: { width: number; height: number } } } } };
+// Private cell metrics the fit reads, since xterm exposes no public API for them, nor for taking them again.
+type XtermCore = {
+    _renderService: { dimensions: { css: { cell: { width: number; height: number } } } };
+    _charSizeService?: { measure: () => void };
+};
 const coreOf = (term: Terminal): XtermCore => (term as unknown as { _core: XtermCore })._core;
 
-// xterm's viewport reserves this much width for its native scrollbar.
-const SCROLLBAR_PX = 14;
+// The width xterm's scrollbar stands in. Under a finger it is a thin mark over the text that nothing presses
+// (TerminalPanel.vue), so it takes none: two more columns on a phone.
+const scrollbarPx = (): number => (useDevice().coarse.value ? 0 : 14);
 
 // Fits the grid to the host's box using its own realm's clientWidth/Height, not @xterm/addon-fit, whose cross-realm
 // measurement can silently no-op in another document (an iframe's).
@@ -273,11 +282,33 @@ const fitSession = (s: TerminalSession): void => {
     if (cell.width === 0 || cell.height === 0) {
         return;
     }
-    const cols = Math.max(2, Math.floor((s.host.clientWidth - SCROLLBAR_PX) / cell.width));
+    const cols = Math.max(2, Math.floor((s.host.clientWidth - scrollbarPx()) / cell.width));
     const rows = Math.max(1, Math.floor(s.host.clientHeight / cell.height));
     if (requestTerminalGrid(s, { cols, rows })) {
         scheduleResizeFrame(s);
     }
+};
+
+// The page's first terminal can open before its font is in, measured in a stand-in with lower rows. The font then drew
+// them taller in a grid counted for the others, and the last of them, the prompt's, stood under whatever is below the
+// pane until something resized it.
+const refitWithFont = (s: TerminalSession): void => {
+    const { fonts } = s.host.ownerDocument;
+    const face = `${s.term.options.fontSize}px 'JetBrains Mono'`;
+    if (fonts === undefined || fonts.check(face)) {
+        return;
+    }
+    void fonts.load(face).then(
+        () => {
+            if (s.host.clientWidth !== 0 && !s.closing) {
+                // oxlint-disable-next-line no-underscore-dangle -- xterm's own name
+                coreOf(s.term)._charSizeService?.measure();
+                fitSession(s);
+            }
+        },
+        // Unreachable: the stand-in stays, and the grid is already its own.
+        () => undefined,
+    );
 };
 
 // Debounces viewport requests; authoritative grid changes never send a resize back.
@@ -335,25 +366,29 @@ const observeHost = (s: TerminalSession): void => {
     };
 };
 
-// Base terminal font size; xterm paints its own glyphs, so CSS text-size changes don't scale it.
-const FONT_PX = 12;
+// The terminal's size on screen; xterm paints its own glyphs, so CSS text-size changes don't scale it.
+const fontPx = (): number => toScreenPx(terminalFontPx());
 
 // Pre-measured cell size (JetBrains Mono, 12px) for the attach grid only; the first fit corrects any drift.
 const EST_CELL_W = 7.2;
 const EST_CELL_H = 16;
 const estCell = (): { width: number; height: number } => {
-    const factor = toScreenPx(FONT_PX) / FONT_PX;
+    const factor = fontPx() / TERMINAL_FONT_PX;
     return { width: EST_CELL_W * factor, height: EST_CELL_H * factor };
 };
 
-// Re-types a live session after the app's text size changes, then refits and resends the grid so the shell doesn't keep
+// Re-types a live session after the app's text size changes or two fingers pinch its own, then refits and resends the grid so the shell doesn't keep
 // drawing for a stale column count.
 export const retypeTerminalSession = (s: TerminalSession): void => {
-    const size = toScreenPx(FONT_PX);
+    const size = fontPx();
     if (s.term.options.fontSize === size) {
         return;
     }
     s.term.options.fontSize = size;
+    // Off screen its box measures nothing; the mount that shows it again fits it.
+    if (s.host.clientWidth === 0) {
+        return;
+    }
     fitSession(s);
     scheduleResizeFrame(s);
 };
@@ -368,7 +403,7 @@ export const retintTerminalSession = (s: TerminalSession): void => {
 };
 
 // Both clipboard verbs route through the terminal's own window: elsewhere this realm's document may be unfocused and
-// Chrome refuses the call. A denied read just leaves the terminal untouched; Ctrl+V (a real paste event) still works.
+// Chrome refuses the call. A denied read leaves the terminal untouched; Ctrl+V (a real paste event) still works.
 export const copySelection = (s: TerminalSession): void => {
     const selection = s.term.getSelection();
     if (selection === ``) {
@@ -379,15 +414,21 @@ export const copySelection = (s: TerminalSession): void => {
         .catch(() => {});
 };
 
-export const pasteIntoTerminal = (s: TerminalSession): void => {
-    void clipboardOf(s.term.element)
-        .readText()
-        .then((text) => {
-            s.term.paste(text);
-            // Context menu's click took focus; hand it back so the cursor lands after the pasted text.
-            s.term.focus();
-        })
-        .catch(() => {});
+/** Pastes the clipboard, or answers false where the browser would not hand it over. In the Android app the app does it,
+ *  into the field with the focus, since its WebView never lets a page read the clipboard. */
+export const pasteIntoTerminal = async (s: TerminalSession): Promise<boolean> => {
+    if (nativePastes()) {
+        s.term.focus();
+        return tellNative({ kind: `paste` });
+    }
+    try {
+        s.term.paste(await clipboardOf(s.term.element).readText());
+        // Context menu's click took focus; hand it back so the cursor lands after the pasted text.
+        s.term.focus();
+        return true;
+    } catch {
+        return false;
+    }
 };
 
 // A bound shell command takes a chord before the pane; returning false stops xterm, not propagation. What's left is
@@ -433,7 +474,7 @@ export const createTerminalSession = (
         cursorBlink: !readOnly,
         disableStdin: readOnly,
         fontFamily: `'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace`,
-        fontSize: toScreenPx(FONT_PX),
+        fontSize: fontPx(),
         // OSC 8 hyperlink support; without it xterm falls back to a blocking confirm() dialog.
         linkHandler: { activate: openLink(parseRunnerTab(name)?.runner, door) },
         // Scrollback depth; deeper than the daemon's replay so long output stays reachable without reattaching.
@@ -473,7 +514,7 @@ export const createTerminalSession = (
     if (spawnWithin !== undefined && spawnWithin.clientWidth > 0 && spawnWithin.clientHeight > 0) {
         const cell = estCell();
         term.resize(
-            Math.max(2, Math.floor((spawnWithin.clientWidth - SCROLLBAR_PX) / cell.width)),
+            Math.max(2, Math.floor((spawnWithin.clientWidth - scrollbarPx()) / cell.width)),
             Math.max(1, Math.floor(spawnWithin.clientHeight / cell.height)),
         );
     }
@@ -491,6 +532,7 @@ export const createTerminalSession = (
         down: false,
         answered: new Set(),
         door,
+        stopTouch: bindTerminalTouch(term, host),
     };
     // The same object, so the socket's handlers and every holder of the session see one state.
     const s: TerminalSession = Object.assign(state, { live: sessionSocket(state) });
@@ -499,7 +541,8 @@ export const createTerminalSession = (
     swallowAnsweredQueries(term, () => s.answered);
     // Wires input/resize to the pane once; send() always targets the current channel, so this survives reconnects.
     if (!readOnly) {
-        term.onData((data) => {
+        term.onData((typed) => {
+            const data = withArmedCtrl(typed);
             s.onTyped?.(s.name, data);
             send(s, { type: `input`, data });
         });
@@ -536,8 +579,11 @@ export const mountTerminalSession = (s: TerminalSession, container: HTMLElement,
     container.append(s.host);
     // Idempotent: first call builds xterm, later calls just re-point its window binding; else a no-op.
     s.term.open(s.host);
+    // A phone's keyboard suggests and completes words as they are typed, rewriting a command already sent letter by letter.
+    s.term.textarea?.setAttribute(`autocomplete`, `off`);
     attachRenderer(s);
     fitSession(s);
+    refitWithFont(s);
     if (moved) {
         observeHost(s);
         // A move can leave the grid laid out mid-transition; snap to bottom and refit once layout settles.
@@ -578,6 +624,7 @@ export const parkTerminalSession = (s: TerminalSession): void => {
 // Fully disposes one session's client state; does not kill the tmux session server-side.
 export const disposeTerminalSession = (s: TerminalSession): void => {
     s.closing = true;
+    s.stopTouch();
     s.live.dispose();
     s.door?.dispose?.();
     window.clearTimeout(s.resizeSettle);

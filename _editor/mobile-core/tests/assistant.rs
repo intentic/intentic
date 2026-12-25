@@ -176,7 +176,10 @@ async fn serve(server: &MockServer, listed: &[&str], person: &Value, home: &Valu
 fn cold_start(dir: &Path) {
     let (_core, events) = start(dir, "http://127.0.0.1:9".into());
     let said = until(&events, |event| matches!(event, Event::Sandboxes { .. }));
-    let Event::Sandboxes { sandboxes, open } = said else {
+    let Event::Sandboxes {
+        sandboxes, open, ..
+    } = said
+    else {
         unreachable!()
     };
     assert_eq!(open.as_deref(), Some(SHARED));
@@ -326,7 +329,7 @@ async fn an_assistant_is_all_they_have_and_the_app_is_told() {
     );
     until(
         &events,
-        |event| matches!(event, Event::Sandboxes { sandboxes, open } if open.as_deref() == Some(OWN) && sandboxes.len() == 1),
+        |event| matches!(event, Event::Sandboxes { sandboxes, open, .. } if open.as_deref() == Some(OWN) && sandboxes.len() == 1),
     );
     until(
         &events,

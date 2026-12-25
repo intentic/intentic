@@ -204,6 +204,21 @@ const reveal = (): void => {
     }
 };
 
+// Which ends hold tabs the line cannot: the strip fades there (utilities.css, `.ui-more-start`), since a cut that lands
+// between two words, on a phone with no scrollbar, reads as the end of the list.
+const more = ref({ start: false, end: false });
+const readEnds = (): void => {
+    const strip = track.value;
+    if (strip === undefined || variant === `pills`) {
+        return;
+    }
+    const start = strip.scrollLeft > 1;
+    const end = Math.ceil(strip.scrollLeft + strip.clientWidth) < strip.scrollWidth - 1;
+    if (start !== more.value.start || end !== more.value.end) {
+        more.value = { start, end };
+    }
+};
+
 // THE GLIDING RULE: one bar under the strip that slides from the tab being left to the one chosen, rather than one
 // rule going out as another comes in, so the eye is carried to where the selection went. The bar takes the tab's
 // measured width: scaling a 1px-wide layer magnifies its raster rounding at fractional zoom or display scales, so
@@ -238,6 +253,7 @@ let sizes: ResizeObserver | undefined;
 let toReveal = true;
 const measured = (): void => {
     place();
+    readEnds();
     if (toReveal) {
         toReveal = false;
         reveal();
@@ -245,7 +261,7 @@ const measured = (): void => {
 };
 const observe = (): void => {
     sizes?.disconnect();
-    if (variant !== `underline` || track.value === undefined) {
+    if (variant === `pills` || track.value === undefined) {
         return;
     }
     if (!(`ResizeObserver` in globalThis)) {
@@ -280,7 +296,12 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
 </script>
 
 <template>
-    <div ref="track" role="tablist" :class="[look.track(), variant === `underline` && `relative`]">
+    <div
+        ref="track"
+        role="tablist"
+        :class="[look.track(), variant === `underline` && `relative`, more.start && `ui-more-start`, more.end && `ui-more-end`]"
+        @scroll.passive="readEnds"
+    >
         <button
             v-for="(option, index) in options"
             :key="option.value"

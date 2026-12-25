@@ -22,6 +22,7 @@ import dev.intentic.app.secret.KeystoreKey
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.device.Distribution
 import dev.intentic.app.device.IntenticPhone
+import dev.intentic.app.shell.SignOut
 import dev.intentic.device.IntenticDevice
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
@@ -118,11 +119,12 @@ class IntenticApp : Application() {
     // person. Only on the change from signed in: a start that is signed out from the first word must not load the
     // WebView just to clear it.
     private fun forgetTheWebOnSignOut() {
-        var signedIn = false
+        var before: SessionState? = null
         AppState.watch { snapshot ->
-            val now = snapshot.session is SessionState.SignedIn
-            if (signedIn && !now) WebHost.forget()
-            signedIn = now
+            val now = snapshot.session
+            SignOut.heard(before, now)
+            if (before is SessionState.SignedIn && now !is SessionState.SignedIn) WebHost.forget()
+            before = now
         }
     }
 

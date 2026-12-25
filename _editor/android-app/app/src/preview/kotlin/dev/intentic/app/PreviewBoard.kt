@@ -40,6 +40,8 @@ import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.core.EventSessionInner
 import dev.intentic.app.core.EventWaitingInner
 import dev.intentic.app.core.FailureKind
+import dev.intentic.app.core.ForkFiles
+import dev.intentic.app.core.ForkOf
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.SandboxLogo
 import dev.intentic.app.core.SandboxLogoGlyphInner
@@ -99,7 +101,8 @@ import java.util.UUID
  *
  * Redesign area 6: the fixture is said once the core has said its own first word (that nobody is signed in), so a cold
  * start shows it too. `--ez newagent true` opens the New agent sheet over it, `--ez dictate true` the sheet with
- * dictation; a share sent here (`-a android.intent.action.SEND …`) is handed on to the app as another app's would be.
+ * dictation, `--es fork p1` a fork of that card's conversation in it, and `--ez unconnected true` has no model connected;
+ * a share sent here (`-a android.intent.action.SEND …`) is handed on to the app as another app's would be.
  * The requests the sheet makes of a sandbox (who reads a new agent, the models, the runners, an upload, the draft, the
  * first message) are answered here ([Calls.preview]): a sent one puts its card at the top of Active, as the core does.
  */
@@ -112,7 +115,8 @@ class PreviewBoard : Activity() {
             WebHost.sessionless = true
             WebHost.heard = { message -> Log.i("WebBridge", message) }
         }
-        if (Catalog.providers.isEmpty()) Catalog.providers = MODELS
+        unconnected = intent.getBooleanExtra("unconnected", false)
+        Catalog.providers = models()
         Calls.preview = ::answer
         // After the core's first word, which would otherwise come after the fixture and sign it out.
         if (AppState.snapshot.session != null) {
@@ -261,6 +265,10 @@ class PreviewBoard : Activity() {
                 if (!app.hasExtra(Intent.EXTRA_REFERRER_NAME)) referrer?.let { app.putExtra(Intent.EXTRA_REFERRER_NAME, it.toString()) }
             }
             intent.getBooleanExtra("dictate", false) -> app.action = NewAgent.ACTION_DICTATE
+            intent.getStringExtra("fork") != null -> {
+                val fork = ForkOf(intent.getStringExtra("fork").orEmpty(), 4u, ForkFiles.Now)
+                return NewAgent.intent(this, intent.getStringExtra(Intent.EXTRA_TEXT), fork)
+            }
             intent.getBooleanExtra("newagent", false) -> app.action = NewAgent.ACTION
         }
         return app
@@ -321,7 +329,7 @@ class PreviewBoard : Activity() {
     // What a sandbox would answer the New agent sheet; anything else goes to the core.
     private fun answer(request: Request): Outcome? = when (request) {
         Request.Seal -> Outcome.Seal(OutcomeSealInner(offered = true, startsPrivate = false))
-        Request.Models -> Outcome.Models(OutcomeModelsInner(MODELS))
+        Request.Models -> Outcome.Models(OutcomeModelsInner(models()))
         Request.Runners -> Outcome.Runners(OutcomeRunnersInner(listOf(
             RunnerChoice(id = "z440", label = "z440", online = true, detail = "16 cores · idle"),
             RunnerChoice(id = "omen", label = "omen", online = false),
@@ -371,6 +379,8 @@ class PreviewBoard : Activity() {
         const val AVATAR_SIDE = 128
         const val PICTURE_H = 1140
         const val TITLE_WORDS = 7
+        var unconnected = false
+        fun models(): List<ModelProvider> = if (unconnected) MODELS.map { it.copy(runnable = false) } else MODELS
         val drafts = HashMap<String?, DraftWords>()
         /** Claude's sign-in ladder, Low to Max (`effortScale.ts`). */
         val CLAUDE_LADDER = listOf("low", "medium", "high", "xhigh", "max")

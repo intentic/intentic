@@ -14,13 +14,17 @@ const track = (query: string): Ref<boolean> => {
     return state;
 };
 
-const belowMd = track(`(max-width: 767.98px)`);
+// A phone on its side is as wide as a small tablet, so it is told by its screen: Android's own line between the two, 600
+// across the short side. By the window's height a tablet with its keyboard open would pass for one. Read by width alone,
+// a phone turned to watch a video or read a wide sheet was handed the desktop's rail, panes and chat, and what it was
+// showing was torn down.
+const phone = track(`(max-width: 767.98px), (pointer: coarse) and (max-device-height: 599.98px)`);
 const belowLg = track(`(max-width: 1023.98px)`);
 const coarseState = track(`(pointer: coarse)`);
 
-const mobile = computed(() => belowMd.value);
+const mobile = computed(() => phone.value);
 const device: ComputedRef<Device> = computed(() => {
-    if (belowMd.value) {
+    if (phone.value) {
         return `mobile`;
     }
     return belowLg.value ? `tablet` : `desktop`;

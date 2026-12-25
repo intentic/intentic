@@ -62,7 +62,10 @@ const openDiff = (change: GitChange, mode: OpenMode): void => {
                 >
                     <ChangeStatusMark :status="change.status" />
                     <!-- Bidi isolation keeps paths ordered; the tooltip shows their full value. -->
-                    <span class="min-w-0 flex-1 truncate text-2xs text-muted max-md:text-xs" dir="rtl" v-tooltip.right.overflow="labelOf(change)"
+                    <span
+                        class="min-w-0 flex-1 truncate text-left text-2xs text-muted max-md:text-xs"
+                        dir="rtl"
+                        v-tooltip.right.overflow="labelOf(change)"
                         ><bdi>{{ change.path }}</bdi></span
                     >
                     <DiffStat :additions="change.additions" :deletions="change.deletions" />

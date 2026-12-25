@@ -14,6 +14,8 @@
     line-height: var(--prose-lead);
 /* Full content color, not a faded one. */
     color: var(--color-content);
+    /* A long address in a line breaks there, rather than taking the whole document sideways with it on a phone. */
+    overflow-wrap: break-word;
 }
 
 /* A block owns the space above it; the container owns its own edges. */
@@ -324,6 +326,20 @@
 .md-prose :is(th, td)[data-md-break],
 .md-prose :is(th, td)[data-md-break] code {
     overflow-wrap: anywhere;
+}
+/* A PHONE'S TABLE IS SCROLLED, NOT CRUSHED. Fitted to 360px, a column of sentences came down to one word a line and every
+   row to a screen's height, and the table scrolled anyway. Three columns still fit side by side; from the fourth on it
+   scrolls whatever is done, so a sentence gets the width it reads at (tables.ts marks the columns). */
+@media (max-width: 767.98px) {
+    .md-prose [data-md-col="short"] {
+        white-space: nowrap;
+    }
+    .md-prose [data-md-col="text"] {
+        min-width: 8em;
+    }
+    .md-prose tr:has(> :nth-child(4)) > [data-md-col="text"] {
+        min-width: 14em;
+    }
 }
 /* The alignment the markdown wrote, which a blanket `text-align` on the cell would otherwise beat. */
 .md-prose :is(th, td):not([align]) {

@@ -571,6 +571,7 @@ const pickedTier = ref(`collaborator`);
                             <!-- One ⋯ per card: the container's verbs, then what this machine does for the sandbox. -->
                             <template #actions="{ group }">
                                 <SandboxVerbs
+                                    :name="group.title"
                                     :compact="true"
                                     :container="group.sandbox !== undefined"
                                     :running="group.sandbox?.running === true"

@@ -217,7 +217,10 @@ const washes = computed(() => interactive || selected || href !== undefined || a
                 // A title alone claims only the room it needs on a phone, so a one-word title keeps its control beside it
                 // instead of reserving the tier's floor and pushing the control onto a line of its own. From `md` up every
                 // headline reserves the floor, so a long title takes an ellipsis rather than a second line for the cluster.
-                description === undefined && !$slots[`description`] ? [`basis-auto`, TIERS[tier].headlineWide] : TIERS[tier].headline,
+                // A chevron alone is no cluster to make room for: a long title went on one line and the chevron on another.
+                description === undefined && !$slots[`description`] && ($slots[`meta`] || $slots[`control`])
+                    ? [`basis-auto`, TIERS[tier].headlineWide]
+                    : TIERS[tier].headline,
                 headerButton
                     ? `cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500`
                     : ``,

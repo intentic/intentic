@@ -25,6 +25,8 @@ const {
     extra = [],
     removable = true,
 } = defineProps<{
+    /** The sandbox's name, which a phone's sheet of these verbs heads itself with. */
+    name?: string | undefined;
     /** The container's own state: it decides whether the row's button says Start or Stop. */
     running: boolean;
     /** Every verb behind the ⋯, the power verb first: for a list whose bulk verbs live in a bar above it. */
@@ -156,6 +158,6 @@ const items = computed<MenuItem[]>(() => {
         >
             <template #icon><Icon name="ellipsis" /></template>
         </Button>
-        <ContextMenu ref="menu" :model="items" :min-width="11" />
+        <ContextMenu ref="menu" :model="items" :header="name" :min-width="11" />
     </span>
 </template>

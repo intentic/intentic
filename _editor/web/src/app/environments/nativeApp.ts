@@ -16,10 +16,13 @@ export const ASK_QUERY = `newagent`;
 export const BACK_QUERY = `back`;
 // `&bar=1`: the app draws a bar over the page now, with its way back and the page's name (nativeBar.ts).
 export const BAR_QUERY = `bar`;
+// `&paste=app`: an app build that pastes into the page's focused field when asked (the `paste` message).
+export const PASTE_QUERY = `paste`;
 const EMBED_NATIVE = `native`;
 const PHONE_PAIR = `pair`;
 const ASK_SHEET = `sheet`;
 const BACK_APP = `app`;
+const PASTE_APP = `app`;
 const BAR_UP = `1`;
 // This tab's session storage: it outlives a reload and every in-app navigation that drops the query, and dies with the
 // WebView. Never localStorage: a browser on the same origin must not wake up as the app's.
@@ -29,8 +32,9 @@ const PHONE_KEY = `intentic.embed.phone`;
 const ASK_KEY = `intentic.embed.ask`;
 const BACK_KEY = `intentic.embed.back`;
 const BAR_KEY = `intentic.embed.bar`;
+const PASTE_KEY = `intentic.embed.paste`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
-export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY];
+export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY, PASTE_KEY];
 
 /** The looks the app can hand over: Settings ▸ Appearance's four (skins/themeRow.ts). */
 export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`] as const;
@@ -62,7 +66,10 @@ export type NativeMessage =
     | { readonly kind: `drawn` }
     // The page's head, for the bar the app draws over it (nativeBar.ts): the name it wears, empty for none, and `own` for
     // a screen that draws a whole bar itself, way back included, whose app bar goes.
-    | { readonly kind: `head`; readonly title: string; readonly own: boolean };
+    | { readonly kind: `head`; readonly title: string; readonly own: boolean }
+    // Paste pressed on the page: a WebView refuses a page the clipboard, so the app presses the keys for it, and the field
+    // with the focus hears a paste like any other. Only to an app that does (`nativePastes`).
+    | { readonly kind: `paste` };
 
 /** The app's object, as either injection presents it. Every member is optional: this page ships ahead of app builds. */
 export interface IntenticNative {
@@ -76,6 +83,7 @@ export interface IntenticNative {
     back?(): void;
     drawn?(): void;
     head?(title: string, own: boolean): void;
+    paste?(): void;
     postMessage?(message: string): void;
 }
 
@@ -100,7 +108,8 @@ const write = (key: string, value: string | undefined): void => {
  * tab keeps it, any other `?embed=` turns it off and forgets it, and an address without one is whatever the tab
  * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says, and so
  * is what the app's build can do for a page: pair this phone itself (`&phone=pair`), take words for a new agent
- * (`&newagent=sheet`), take its way back (`&back=app`) and whether it draws a bar over it (`&bar=1`).
+ * (`&newagent=sheet`), take its way back (`&back=app`), paste for it (`&paste=app`) and whether it draws a bar over it
+ * (`&bar=1`).
  */
 export const readEmbed = (search: string): boolean => {
     const query = new URLSearchParams(search);
@@ -133,6 +142,7 @@ export const readEmbed = (search: string): boolean => {
     }
     // Said on every load the app starts: one that names no bar has none. A reload keeps what the app last said.
     if (asked !== null) {
+        write(PASTE_KEY, query.get(PASTE_QUERY) === PASTE_APP ? PASTE_APP : undefined);
         rememberBar(query.get(BAR_QUERY) === BAR_UP);
     }
     return on;
@@ -165,6 +175,9 @@ export const nativeAsks = (): boolean => embedded() && read(ASK_KEY) === ASK_SHE
 
 /** Whether the app this page is in takes a page's way back where the page has none left (the `back` message). */
 export const nativeTakesBack = (): boolean => embedded() && read(BACK_KEY) === BACK_APP;
+
+/** Whether the app this page is in pastes into the field with the focus when asked (the `paste` message). */
+export const nativePastes = (): boolean => embedded() && read(PASTE_KEY) === PASTE_APP;
 
 /** Whether the app drew a bar over this page when it last said (nativeBar.ts keeps what it says from then on). */
 export const nativeBarKept = (): boolean => embedded() && read(BAR_KEY) === BAR_UP;
@@ -228,6 +241,9 @@ const byMethod = (native: IntenticNative, message: NativeMessage): boolean => {
         case `head`:
             native.head?.(message.title, message.own);
             return native.head !== undefined;
+        case `paste`:
+            native.paste?.();
+            return native.paste !== undefined;
     }
 };
 

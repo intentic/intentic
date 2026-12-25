@@ -23,6 +23,7 @@ bash _editor/android-app/scripts/gradle.sh :app:assemblePlayRelease :app:assembl
 node _editor/android-app/scripts/theme.mjs      # also strings.mjs, glyphs.mjs, icons.mjs; --check fails when stale
 node --test '_editor/android-app/scripts/**/*.test.mjs'
 adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewBoard   # debug build: the board from a fixture
+adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewFirst --es state none   # the first run: signin, ended, none, unfinished, unread
 bash _editor/android-app/scripts/gradle.sh :app:connectedDebugAndroidTest   # accessibility checks
 bash _editor/android-app/scripts/gradle.sh :app:generateBaselineProfile
 ```

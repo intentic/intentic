@@ -16417,6 +16417,7 @@
             "noTerminalsOpen": "Keine Terminals offen.",
             "olderLinesBeyondStill": "· ältere Zeilen davor liegen noch in tmux",
             "opening": "Wird geöffnet",
+            "pasteRefused": "Die Zwischenablage ließ sich nicht lesen. Fügen Sie stattdessen über Ihre Tastatur ein.",
             "previous": "Zurück",
             "previousMatch": "Vorheriger Treffer",
             "refreshSessions": "Sessions neu laden",
@@ -16428,12 +16429,13 @@
             "tab": "Tab",
             "terminalName": "Terminalname",
             "terminalsKeepRunning": "Terminals laufen weiter",
-            "typeBelowHandBack": ": tippen Sie es unten ein und geben Sie dann zurück.",
+            "typeBelowHandBack": "Tippen Sie es unten ein und geben Sie dann zurück.",
             "unsplit": "Teilung aufheben",
             "unsplitTerminal": "Terminalteilung aufheben"
         },
         "workTerminals": {
-            "finished": "Fertig"
+            "finished": "Fertig",
+            "lastOutput": "Letzte Ausgabe {ago}"
         },
         "terminalStrip": {
             "closeLogView": "Protokollansicht schließen",
@@ -16482,7 +16484,7 @@
             "noSuchSession": "Unter diesem Namen läuft nichts in dieser Sandbox, es wurde außerhalb gestartet, oder es ist schon beendet.",
             "notYet": "Es ist noch nicht aufgetaucht: Die Sandbox startet es wahrscheinlich noch. Dieses Panel sucht weiter und zeigt es, sobald es aufgelistet ist.",
             "openOne": "Öffnen Sie eines, um hier etwas auszuführen.",
-            "refused": "Diese Sandbox hat auf die Frage, was sie ausführt, nicht geantwortet. Was schon lief, läuft weiter: Versuchen Sie es über den Aktualisieren-Knopf erneut."
+            "refused": "Diese Sandbox hat auf die Frage, was sie ausführt, nicht geantwortet. Was schon lief, läuft weiter."
         },
         "terminalFind": {
             "noResults": "Keine Ergebnisse",
@@ -16833,10 +16835,8 @@
             "wholeVersions": "Ganze Versionen"
         },
         "diffView": {
-            "nextChange": "Nächste Änderung",
             "noChangesBothSides": "Keine Änderungen: beide Seiten sind identisch",
-            "onlyCommentsChangedShow": "Nur Kommentare haben sich geändert: zeigen",
-            "previousChange": "Vorherige Änderung"
+            "onlyCommentsChangedShow": "Nur Kommentare haben sich geändert: zeigen"
         },
         "directoryChecks": {
             "allChecksInSandbox": "Alle Prüfungen in dieser Sandbox",

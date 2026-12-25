@@ -34,7 +34,7 @@ priv fn handled(core: Core, id: i32, request: mobile.bridge.Request, errand: mob
         .RedeemHandoff { handoff, verifier } => signed_in(core, core.platform().redeem(handoff, verifier, errand)?, errand)
         .SignOut => sign_out(core, errand)
 
-        .RefreshSandboxes => refresh_sandboxes(core, errand)?
+        .RefreshSandboxes => sandboxes_again(core, errand)?
         .OpenSandbox { sandbox } => open(core, sandbox, errand)
         .DeletedSandboxes => return deleted_sandboxes(core, errand)?
         .WatchSandboxes { on } => watch_others(core, on)

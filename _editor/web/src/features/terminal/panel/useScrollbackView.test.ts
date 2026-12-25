@@ -12,8 +12,8 @@ import { useScrollbackView } from "./useScrollbackView";
 const history = (name: string): TerminalScrollback => ({ name, text: `$ pnpm build\ndone`, lines: 2, truncated: false });
 const scopes: EffectScope[] = [];
 
-const stage = (over: { split?: boolean } = {}) => {
-    const term = { hasSelection: jest.fn(() => true), focus: jest.fn() };
+const stage = (over: { split?: boolean; touch?: boolean } = {}) => {
+    const term = { hasSelection: jest.fn(() => true), getSelection: jest.fn(() => ``), focus: jest.fn() };
     const session = unstubbed<TerminalSession>(`session`, { name: `web-1`, term: unstubbed<TerminalSession[`term`]>(`term`, term) });
     const read = jest.fn(async (name: string) => history(name));
     const splitTab = jest.fn((_name: string) => undefined);
@@ -24,6 +24,7 @@ const stage = (over: { split?: boolean } = {}) => {
             sessionOf: (name) => (name === `web-1` ? session : undefined),
             read,
             splitTab: over.split === false ? undefined : splitTab,
+            touch: () => over.touch === true,
         }),
     )!;
     const show = jest.fn((_event: Event) => undefined);
@@ -49,6 +50,16 @@ afterEach(() => {
         scope.stop();
     }
     document.body.replaceChildren();
+});
+
+describe(`a long press on a phone`, () => {
+    it(`offers text to select in place of a split, and copies without bringing the keyboard up`, () => {
+        const { term, view } = stage({ touch: true });
+        view.onGridContextMenu(rightClickOn(`web-1`));
+        expect(view.gridItems.value.map((item) => item.label ?? `—`)).toEqual([`Copy`, `Paste`, `—`, `Select text`]);
+        view.gridItems.value[0]!.command?.({ originalEvent: new Event(`click`), item: {} });
+        expect(term.focus).not.toHaveBeenCalled();
+    });
 });
 
 describe(`a right-click inside a terminal`, () => {

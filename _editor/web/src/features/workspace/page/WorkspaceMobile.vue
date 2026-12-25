@@ -12,6 +12,7 @@ import {
     Modal,
     type NoticeModel,
     NoticeStack,
+    overlayBackSettled,
     PullToRefresh,
     SearchBar,
     SectionHeader,
@@ -19,7 +20,7 @@ import {
     ui,
     usePageBack,
 } from "@intentic/ui";
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { type SidebarPanel, useLayout } from "../../../workbench/window/useLayout";
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
@@ -41,8 +42,8 @@ import FileDiffPane from "../viewers/FileDiffPane.vue";
 import type { DiffPayload } from "@intentic/extension-api";
 import type { OpenMode } from "../../../models/workspace/tabs/workspaceTabs";
 import { embedded } from "../../../app/environments/nativeApp";
-import { useAudience } from "../../../app/useAudience";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
+import DiffFileBar from "../../../components/DiffFileBar.vue";
 import { holdsLockedWorkspacePath } from "@intentic/sandbox-contract/state/locked-folders";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
@@ -52,7 +53,7 @@ import { archiveFormat } from "@intentic/sandbox-contract/formats/archives";
 import { downloadEntries } from "../files/downloadEntries";
 import { CHROME_SCOPE, contextTarget, HOISTED_CONTEXT } from "../files/viewerChrome";
 import { byNewest } from "../home/homeOrder";
-import { askAboutFile, canAskAboutFile } from "./mobile/askAboutFile";
+import { askAboutFile, canAskAboutFile } from "../../../models/fleet/askAboutFile";
 import PhoneCrumbs from "./mobile/PhoneCrumbs.vue";
 import { phoneFileActions } from "./mobile/phoneFileActions";
 import PhoneFileRow from "./mobile/PhoneFileRow.vue";
@@ -97,7 +98,6 @@ const back = usePageBack();
 // Every state of this screen opens with a row of its own that names it and goes back, so the app's bar gives way to it.
 useOwnBar();
 const words = useVocabulary();
-const { maker } = useAudience();
 const changes = useChanges(workspaceView);
 const store = useWorkspaceTree();
 const {
@@ -165,14 +165,23 @@ watch(workspaceDir, () => {
     }
 });
 const openDiffNav = (payload: DiffPayload, mode: OpenMode): void => {
+    // Stepping from one file to the next stays the one thing back leaves, for the list.
+    const walk = diffTab.value === undefined ? router.push : router.replace;
     openDiff(payload, mode);
-    void router.push({ path: here(page.workspace()), query: { ...route.query, diff: activeId.value ?? undefined } });
+    void walk({ path: here(page.workspace()), query: { ...route.query, diff: activeId.value ?? undefined } });
+};
+// Raised by a press in a dialog over the diff, whose own way back has to be spent first.
+const leaveDiff = async (): Promise<void> => {
+    await nextTick();
+    await overlayBackSettled();
+    router.back();
 };
 
 // A reload can leave `?diff=` with no matching tab, since a diff lives only in the tabs singleton; that case
-// drops the param.
+// drops the param. A step to the next file replaces the tab before the address names it, so the active one stands in.
 const diffTab = computed(() => {
-    const tab = tabs.value.find((candidate) => candidate.id === diffId.value);
+    const id = diffId.value;
+    const tab = id === undefined ? undefined : (tabs.value.find((candidate) => candidate.id === id) ?? activeTab.value);
     return tab?.kind === `diff` ? tab : undefined;
 });
 // What the open diff shows once its comments are out, for the bar above it (see useDiffStat).
@@ -204,6 +213,16 @@ onMounted(() => rootEl.value?.addEventListener(`pointerover`, warmMonaco, { once
 
 const openMeta = computed(() => entry(openPath.value));
 
+// Changes and History stay under what is read from them, so back finds the list as it was left: its place, its folds and
+// the entry that was open. Not built behind a file opened by a link, which has no list to go back to.
+const viewing = computed(() => openPath.value !== undefined || diffTab.value !== undefined);
+const listed = ref(!viewing.value);
+watch(viewing, (on) => {
+    listed.value ||= !on;
+});
+const review = ref<InstanceType<typeof ReviewPanel>>();
+const reading = computed(() => (diffTab.value === undefined ? undefined : review.value?.reading));
+
 // The current directory's listing.
 // Which panel shows is part of the address (`?panel=`), like `?dir=`/`?diff=` above it, so back and deep links
 // reach it too. Still written to the persisted preference, so the choice survives to the next visit.
@@ -225,8 +244,7 @@ const segmentOptions = computed(() => [
     // Touch has no hover; `markTitle` reaches the reader via the pill's accessible name (nameOf), not a tooltip.
     { label: t(`shared.files`), value: `files` as const },
     ...(changesTab.value ? [{ label: words.value.changes, value: `changes` as const, ...changesChip.value }] : []),
-    // Hands-off, Changes is there only while it needs a look, so History stands in the switch rather than beside it.
-    ...(maker.value ? [{ label: t(`workspace.historyPanel.title`), value: `history` as const }] : []),
+    { label: t(`workspace.historyPanel.title`), value: `history` as const },
 ]);
 
 // Same search state as desktop; match switches get their own row here, since a row is a better touch target.
@@ -449,6 +467,7 @@ const sheetActions = computed<readonly ActionItem[]>(() => {
             download: () => download(target),
             copyContents: contents === undefined ? undefined : () => copyText(contents, t(`ui.action.copied`)),
             print: inView?.print,
+            asText: inView?.asText,
             comments:
                 inView?.commented === true ? { hidden: layout.hideFileComments.value, toggle: () => layout.toggleHideFileComments() } : undefined,
             showInFolder: finding.value || parentDir(path) !== dir.value ? () => openDir(parentDir(path)) : undefined,
@@ -516,7 +535,7 @@ const addActions = computed<readonly ActionItem[]>(() => [
     <!-- Whose copy of the workspace this is; same tint the desktop wears, a fact about the view, not the form factor. -->
     <div ref="rootEl" class="relative flex h-full min-h-0 flex-col bg-canvas text-content" :class="{ 'ws-scoped': !isShared(workspaceView) }">
         <!-- Full-screen viewer: `?file=` (any kind) or `?diff=` (from Changes/History). Back is the OS gesture. -->
-        <template v-if="openPath !== undefined || diffTab !== undefined">
+        <template v-if="viewing">
             <!-- Same bar the desktop tab and agent review use, with the phone's back arrow in the lead slot. -->
             <DiffToolbar
                 v-if="diffTab"
@@ -589,238 +608,238 @@ const addActions = computed<readonly ActionItem[]>(() => [
                     @gone="router.replace({ path: here(page.workspace()), query: route.query })"
                 />
             </div>
+            <DiffFileBar v-if="reading && reading.total > 0" :index="reading.index" :total="reading.total" @step="reading.step">
+                <Button v-if="reading.verb" size="small" tier="boring" thumb :disabled="reading.verb.busy" v-action="reading.verb.run">
+                    <Icon :name="reading.verb.icon" />{{ reading.verb.label }}
+                </Button>
+                <button
+                    v-if="reading.discard"
+                    type="button"
+                    :class="ui.iconButton({ size: `xl` }, `disabled:opacity-40`)"
+                    :disabled="reading.discard.busy"
+                    :aria-label="t(`ui.action.discard`)"
+                    @click="reading.discard.run()"
+                >
+                    <Icon name="trash" class="text-base" />
+                </button>
+            </DiffFileBar>
         </template>
 
         <template v-else>
-            <!-- What the screen is (back, Files | Changes) leads; its tools sit in one cluster at the far end. The row used to
-                 hold seven presses and was 436px of content on a 390px phone, with Refresh past the right edge; it now holds
-                 what is about the whole segment, and wraps the cluster under the switch rather than off the screen where a
-                 larger text size still makes it outgrow the line. -->
+            <!-- What the screen is (back, and which of the three lists) leads, and whose copy it is ends the row, wrapping under
+                 the switch where a larger text size outgrows the line. Each list is pulled down to refresh. -->
             <div class="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-b border-line bg-card px-1.5 py-1.5">
                 <button v-if="back" type="button" :class="ui.iconButton({ size: `xl` })" :aria-label="back.label" @click="back.go()">
                     <Icon name="arrow-left" class="text-lg" />
                 </button>
                 <SegmentedControl v-model="segment" size="sm" :options="segmentOptions" />
-                <div class="ml-auto flex items-center gap-1">
-                    <WorkspaceScopeChip />
-                    <button
-                        v-if="!maker"
-                        type="button"
-                        :class="ui.iconButton({ on: segment === `history`, size: `xl` })"
-                        :aria-pressed="segment === 'history'"
-                        :aria-label="t(`workspace.historyPanel.title`)"
-                        @click="segment = 'history'"
-                    >
-                        <Icon name="history" class="text-base" />
-                    </button>
-                    <!-- Changes' refresh only: the file list is pulled down to refresh (PullToRefresh, below), and History
-                         carries its own. In the Files segment this press re-read the tree, whatever the reader was looking at. -->
-                    <button
-                        v-if="segment === 'changes'"
-                        type="button"
-                        :class="ui.iconButton({ size: `xl` })"
-                        @click="changes.refresh()"
-                        :aria-label="t(`ui.action.refresh`)"
-                        :disabled="changes.actionBusy.value || changes.fetching.value || changes.landing.value !== undefined"
-                    >
-                        <Icon name="refresh" class="text-base" :spin="changes.fetching.value || changes.actionBusy.value" />
-                    </button>
-                </div>
+                <div class="ml-auto flex items-center gap-1"><WorkspaceScopeChip /></div>
             </div>
             <NoticeStack :of="[actionError, treeNotice]" class="shrink-0 px-3 py-1.5" />
+        </template>
 
-            <ReviewPanel v-if="segment === 'changes'" :key="scopeKey(workspaceView)" @open-diff="openDiffNav" />
-            <HistoryPanel v-else-if="segment === 'history'" @open-diff="openDiffNav" />
-
-            <template v-else>
-                <!-- One field: pressed, it opens the search over the whole workspace, by name or by text. -->
-                <div ref="field" class="flex shrink-0 items-center gap-1.5 px-2 py-1.5">
-                    <button
-                        v-if="finding"
-                        type="button"
-                        :class="ui.iconButton({ size: `xl` }, `-mx-1`)"
-                        :aria-label="t(`ui.action.back`)"
-                        @click="leaveFinding()"
-                    >
-                        <Icon name="arrow-left" class="text-base" />
-                    </button>
-                    <SearchBar
-                        v-model="filter"
-                        variant="field"
-                        clearable
-                        :busy="contentMode ? searching || searchPending : findingBusy"
-                        :placeholder="contentMode ? t(`workspace.words.searchInFiles`) : t(`workspace.workspaceMobile.findFile`)"
-                        :aria-label="contentMode ? t(`workspace.words.searchInFiles`) : t(`workspace.workspaceMobile.findFile`)"
-                        class="min-w-0 flex-1"
-                        @focus="startFinding()"
-                        @click="startFinding()"
-                        @keydown.enter="onFindEnter"
-                    >
-                        <template v-if="contentMode" #controls>
-                            <button
-                                type="button"
-                                :class="ui.iconButton({ size: `lg`, on: optionsOpen }, optionsOn ? `text-link` : ``)"
-                                :aria-label="t(`workspace.workspaceMobile.searchOptions`)"
-                                :aria-expanded="optionsOpen"
-                                @click="optionsOpen = !optionsOpen"
-                            >
-                                <Icon name="sliders-h" class="text-sm" />
-                            </button>
-                        </template>
-                    </SearchBar>
-                    <SegmentedControl
-                        v-if="finding"
-                        v-model="searchScope"
-                        size="xs"
-                        :options="[
-                            { label: t(`shared.name`), value: `name` },
-                            { label: t(`workspace.words.text`), value: `text` },
-                        ]"
-                    />
-                    <!-- What this list leaves out and how it is ordered; a search has its own switches. Tinted while something the
-                         folder holds is hidden. -->
-                    <button
-                        v-else
-                        type="button"
-                        :class="ui.iconButton({ size: `xl` }, layout.showIgnored.value || layout.hideTests.value ? `text-link` : ``)"
-                        :aria-label="t(`workspace.words.filterWhatExplorerLists`)"
-                        @click="filterSheet = true"
-                    >
-                        <Icon name="filter" class="text-base" />
-                    </button>
-                </div>
-                <!-- Files-to-include glob (VSCode grammar), the desktop field's twin, full width: a phone row is the only room. -->
-                <div v-if="contentMode && optionsOpen" class="shrink-0 px-2 pb-1.5">
-                    <SearchBar
-                        v-model="search.include.value"
-                        variant="field"
-                        clearable
-                        icon="folder"
-                        :placeholder="t(`workspace.words.filesToIncludeE`)"
-                        :aria-label="t(`workspace.words.filesToInclude`)"
-                    />
-                </div>
-                <!-- Same switches as the desktop field: the three change what a pattern means, Ignored changes what's searched. -->
-                <div v-if="contentMode && optionsOpen" class="flex shrink-0 items-center gap-1.5 px-2 pb-1.5">
-                    <button
-                        v-for="toggle in matchToggles()"
-                        :key="toggle.label"
-                        type="button"
-                        class="flex h-8 w-9 items-center justify-center rounded-lg font-mono text-xs leading-none text-muted transition-colors active:bg-overlay"
-                        :class="{ 'bg-primary-600/20 text-link': toggle.state.value }"
-                        :aria-pressed="toggle.state.value"
-                        :aria-label="toggle.title"
-                        @click="toggle.state.value = !toggle.state.value"
-                    >
-                        {{ toggle.label }}
-                    </button>
-                    <span class="flex-1"></span>
-                    <button
-                        type="button"
-                        :class="ui.chip({ on: search.includeIgnored.value, size: `lg` }, `shrink-0 font-medium`)"
-                        :aria-pressed="search.includeIgnored.value"
-                        @click="search.includeIgnored.value = !search.includeIgnored.value"
-                    >
-                        <Icon :name="search.includeIgnored.value ? `eye` : `eye-slash`" class="text-2xs" />
-                        {{ t(`workspace.workspaceMobile.ignored`) }}
-                    </button>
-                </div>
-
-                <!-- Where we are. Absent at this screen's own floor, since there is nothing above it to go to; but under a
-                     project the row stays, for the chip that names it and leads back to everything. -->
-                <PhoneCrumbs
-                    v-if="!finding && (dir !== workspaceDir || workspaceDir !== '')"
-                    :dir="dir"
-                    :root="workspaceDir"
-                    @up="upFrom(dir)"
-                    @open="openDir"
+        <template v-if="segment !== 'files'">
+            <template v-if="listed">
+                <ReviewPanel
+                    v-if="segment === 'changes'"
+                    v-show="!viewing"
+                    ref="review"
+                    :key="scopeKey(workspaceView)"
+                    :covered="viewing"
+                    @open-diff="openDiffNav"
+                    @close-diff="leaveDiff"
                 />
-
-                <!-- The match list scrolls itself; pulling it would refetch the tree, so pull-to-refresh stays on the listing. -->
-                <!-- `open-match` reports peek vs keep; this view drops it, since there's no tab strip here to hold or promote a peek. -->
-                <div v-if="contentMode" class="min-h-0 flex-1" @scroll.capture.passive="onListScroll">
-                    <WorkspaceSearchResults
-                        ref="matches"
-                        :groups="searchGroups"
-                        :total="searchTotal"
-                        :files="searchFiles"
-                        :partial="searchPartial"
-                        :truncated="searchTruncated"
-                        :searching="searching"
-                        :pending="searchPending"
-                        :loading-more="searchLoadingMore"
-                        :error="searchError"
-                        :note="searchNote"
-                        :query="filter"
-                        @open-match="(path, line, _mode, match) => openAtLine(path, line, `keep`, match)"
-                        @load-more="searchLoadMore"
-                    />
-                </div>
-                <WorkspaceEmptyState v-else-if="emptyWorkspace && !finding" class="min-h-0 flex-1" @pick="fileInput?.click()" />
-                <PullToRefresh v-else ref="list" :on-refresh="refetch" @scroll.passive="onListScroll">
-                    <!-- Found by name, or, with nothing typed, opened lately. -->
-                    <div v-if="finding" class="pb-6">
-                        <SectionHeader
-                            v-if="!typed && found.length > 0"
-                            :label="t(`shell.quickOpen.recentlyOpened`)"
-                            density="dense"
-                            class="px-3 pt-1.5"
-                        />
-                        <PhoneFileRow
-                            v-for="{ node, where } in found"
-                            :key="node.path"
-                            :node="node"
-                            :where="where"
-                            :arriving="arrivingOf(node.path)"
-                            @open="openEntry(node)"
-                            @more="(from) => openSheet(node, from)"
-                        />
-                        <p v-if="findError" class="px-4 py-8 text-center text-xs text-danger">{{ findError }}</p>
-                        <p v-else-if="found.length === 0 && findingBusy" class="px-4 py-8 text-center text-xs text-subtle">
-                            {{ t(`ui.status.loading`) }}
-                        </p>
-                        <p v-else-if="found.length === 0" class="px-4 py-8 text-center text-xs text-subtle">
-                            {{ typed ? t(`workspace.workspaceMobile.noMatchingEntries`) : t(`local.quickOpen.typeFileName`) }}
-                        </p>
-                    </div>
-                    <div v-else class="pb-24">
-                        <PhoneFileRow
-                            v-for="node in listing"
-                            :key="node.path"
-                            :node="node"
-                            :arriving="arrivingOf(node.path)"
-                            @open="openEntry(node)"
-                            @more="(from) => openSheet(node, from)"
-                        />
-                        <p v-if="dirLoading && listing.length === 0" class="px-4 py-8 text-center text-xs text-subtle">
-                            {{ t(`ui.status.loading`) }}
-                        </p>
-                        <p v-else-if="listing.length === 0" class="px-4 py-8 text-center text-xs text-subtle">
-                            {{ t(`workspace.workspaceMobile.directoryEmpty`) }}
-                        </p>
-                        <p v-if="dirHidden > 0" class="px-4 py-2 text-center text-2xs text-subtle">
-                            {{ t(`workspace.workspaceMobile.moreEntries`, { count: formatCount(dirHidden) }, dirHidden) }}
-                        </p>
-                        <!-- The technical switch's own receipt; a tap is the way back. -->
-                        <button
-                            v-if="technicalCount > 0"
-                            type="button"
-                            class="min-h-11 w-full px-4 py-2 text-center text-2xs text-subtle active:text-content"
-                            @click="layout.toggleHideTechnical()"
-                        >
-                            {{ t(`workspace.workspaceMobile.technicalHidden`, { count: technicalCount }, technicalCount) }}
-                        </button>
-                    </div>
-                </PullToRefresh>
-
-                <input ref="fileInput" type="file" multiple class="hidden" @change="onPick" />
-                <FloatingAction
-                    v-if="!finding && !emptyWorkspace && addsHere"
-                    icon="plus"
-                    :label="t(`workspace.workspaceMobile.addHere`)"
-                    @click="openAdd"
-                />
+                <HistoryPanel v-else v-show="!viewing" @open-diff="openDiffNav" />
             </template>
+        </template>
+        <template v-else-if="!viewing">
+            <!-- One field: pressed, it opens the search over the whole workspace, by name or by text. -->
+            <div ref="field" class="flex shrink-0 items-center gap-1.5 px-2 py-1.5">
+                <button
+                    v-if="finding"
+                    type="button"
+                    :class="ui.iconButton({ size: `xl` }, `-mx-1`)"
+                    :aria-label="t(`ui.action.back`)"
+                    @click="leaveFinding()"
+                >
+                    <Icon name="arrow-left" class="text-base" />
+                </button>
+                <SearchBar
+                    v-model="filter"
+                    variant="field"
+                    clearable
+                    :busy="contentMode ? searching || searchPending : findingBusy"
+                    :placeholder="contentMode ? t(`workspace.words.searchInFiles`) : t(`workspace.workspaceMobile.findFile`)"
+                    :aria-label="contentMode ? t(`workspace.words.searchInFiles`) : t(`workspace.workspaceMobile.findFile`)"
+                    class="min-w-0 flex-1"
+                    @focus="startFinding()"
+                    @click="startFinding()"
+                    @keydown.enter="onFindEnter"
+                >
+                    <template v-if="contentMode" #controls>
+                        <button
+                            type="button"
+                            :class="ui.iconButton({ size: `lg`, on: optionsOpen }, optionsOn ? `text-link` : ``)"
+                            :aria-label="t(`workspace.workspaceMobile.searchOptions`)"
+                            :aria-expanded="optionsOpen"
+                            @click="optionsOpen = !optionsOpen"
+                        >
+                            <Icon name="sliders-h" class="text-sm" />
+                        </button>
+                    </template>
+                </SearchBar>
+                <SegmentedControl
+                    v-if="finding"
+                    v-model="searchScope"
+                    size="xs"
+                    :options="[
+                        { label: t(`shared.name`), value: `name` },
+                        { label: t(`workspace.words.text`), value: `text` },
+                    ]"
+                />
+                <!-- What this list leaves out and how it is ordered; a search has its own switches. Tinted while something the
+                     folder holds is hidden. -->
+                <button
+                    v-else
+                    type="button"
+                    :class="ui.iconButton({ size: `xl` }, layout.showIgnored.value || layout.hideTests.value ? `text-link` : ``)"
+                    :aria-label="t(`workspace.words.filterWhatExplorerLists`)"
+                    @click="filterSheet = true"
+                >
+                    <Icon name="filter" class="text-base" />
+                </button>
+            </div>
+            <!-- Files-to-include glob (VSCode grammar), the desktop field's twin, full width: a phone row is the only room. -->
+            <div v-if="contentMode && optionsOpen" class="shrink-0 px-2 pb-1.5">
+                <SearchBar
+                    v-model="search.include.value"
+                    variant="field"
+                    clearable
+                    icon="folder"
+                    :placeholder="t(`workspace.words.filesToIncludeE`)"
+                    :aria-label="t(`workspace.words.filesToInclude`)"
+                />
+            </div>
+            <!-- Same switches as the desktop field: the three change what a pattern means, Ignored changes what's searched. -->
+            <div v-if="contentMode && optionsOpen" class="flex shrink-0 items-center gap-1.5 px-2 pb-1.5">
+                <button
+                    v-for="toggle in matchToggles()"
+                    :key="toggle.label"
+                    type="button"
+                    class="flex h-8 w-9 items-center justify-center rounded-lg font-mono text-xs leading-none text-muted transition-colors active:bg-overlay"
+                    :class="{ 'bg-primary-600/20 text-link': toggle.state.value }"
+                    :aria-pressed="toggle.state.value"
+                    :aria-label="toggle.title"
+                    @click="toggle.state.value = !toggle.state.value"
+                >
+                    {{ toggle.label }}
+                </button>
+                <span class="flex-1"></span>
+                <button
+                    type="button"
+                    :class="ui.chip({ on: search.includeIgnored.value, size: `lg` }, `shrink-0 font-medium`)"
+                    :aria-pressed="search.includeIgnored.value"
+                    @click="search.includeIgnored.value = !search.includeIgnored.value"
+                >
+                    <Icon :name="search.includeIgnored.value ? `eye` : `eye-slash`" class="text-2xs" />
+                    {{ t(`workspace.workspaceMobile.ignored`) }}
+                </button>
+            </div>
+
+            <!-- Where we are. Absent at this screen's own floor, since there is nothing above it to go to; but under a
+                 project the row stays, for the chip that names it and leads back to everything. -->
+            <PhoneCrumbs
+                v-if="!finding && (dir !== workspaceDir || workspaceDir !== '')"
+                :dir="dir"
+                :root="workspaceDir"
+                @up="upFrom(dir)"
+                @open="openDir"
+            />
+
+            <!-- The match list scrolls itself; pulling it would refetch the tree, so pull-to-refresh stays on the listing. -->
+            <!-- `open-match` reports peek vs keep; this view drops it, since there's no tab strip here to hold or promote a peek. -->
+            <div v-if="contentMode" class="min-h-0 flex-1" @scroll.capture.passive="onListScroll">
+                <WorkspaceSearchResults
+                    ref="matches"
+                    :groups="searchGroups"
+                    :total="searchTotal"
+                    :files="searchFiles"
+                    :partial="searchPartial"
+                    :truncated="searchTruncated"
+                    :searching="searching"
+                    :pending="searchPending"
+                    :loading-more="searchLoadingMore"
+                    :error="searchError"
+                    :note="searchNote"
+                    :query="filter"
+                    @open-match="(path, line, _mode, match) => openAtLine(path, line, `keep`, match)"
+                    @load-more="searchLoadMore"
+                />
+            </div>
+            <WorkspaceEmptyState v-else-if="emptyWorkspace && !finding" class="min-h-0 flex-1" @pick="fileInput?.click()" />
+            <PullToRefresh v-else ref="list" :on-refresh="refetch" @scroll.passive="onListScroll">
+                <!-- Found by name, or, with nothing typed, opened lately. -->
+                <div v-if="finding" class="pb-6">
+                    <SectionHeader
+                        v-if="!typed && found.length > 0"
+                        :label="t(`shell.quickOpen.recentlyOpened`)"
+                        density="dense"
+                        class="px-3 pt-1.5"
+                    />
+                    <PhoneFileRow
+                        v-for="{ node, where } in found"
+                        :key="node.path"
+                        :node="node"
+                        :where="where"
+                        :arriving="arrivingOf(node.path)"
+                        @open="openEntry(node)"
+                        @more="(from) => openSheet(node, from)"
+                    />
+                    <p v-if="findError" class="px-4 py-8 text-center text-xs text-danger">{{ findError }}</p>
+                    <p v-else-if="found.length === 0 && findingBusy" class="px-4 py-8 text-center text-xs text-subtle">
+                        {{ t(`ui.status.loading`) }}
+                    </p>
+                    <p v-else-if="found.length === 0" class="px-4 py-8 text-center text-xs text-subtle">
+                        {{ typed ? t(`workspace.workspaceMobile.noMatchingEntries`) : t(`local.quickOpen.typeFileName`) }}
+                    </p>
+                </div>
+                <div v-else class="pb-24">
+                    <PhoneFileRow
+                        v-for="node in listing"
+                        :key="node.path"
+                        :node="node"
+                        :arriving="arrivingOf(node.path)"
+                        @open="openEntry(node)"
+                        @more="(from) => openSheet(node, from)"
+                    />
+                    <p v-if="dirLoading && listing.length === 0" class="px-4 py-8 text-center text-xs text-subtle">
+                        {{ t(`ui.status.loading`) }}
+                    </p>
+                    <p v-else-if="listing.length === 0" class="px-4 py-8 text-center text-xs text-subtle">
+                        {{ t(`workspace.workspaceMobile.directoryEmpty`) }}
+                    </p>
+                    <p v-if="dirHidden > 0" class="px-4 py-2 text-center text-2xs text-subtle">
+                        {{ t(`workspace.workspaceMobile.moreEntries`, { count: formatCount(dirHidden) }, dirHidden) }}
+                    </p>
+                    <!-- The technical switch's own receipt; a tap is the way back. -->
+                    <button
+                        v-if="technicalCount > 0"
+                        type="button"
+                        class="min-h-11 w-full px-4 py-2 text-center text-2xs text-subtle active:text-content"
+                        @click="layout.toggleHideTechnical()"
+                    >
+                        {{ t(`workspace.workspaceMobile.technicalHidden`, { count: technicalCount }, technicalCount) }}
+                    </button>
+                </div>
+            </PullToRefresh>
+
+            <input ref="fileInput" type="file" multiple class="hidden" @change="onPick" />
+            <FloatingAction
+                v-if="!finding && !emptyWorkspace && addsHere"
+                icon="plus"
+                :label="t(`workspace.workspaceMobile.addHere`)"
+                @click="openAdd"
+            />
         </template>
 
         <!-- A checked row draws its mark; the gutter holds the space either way, so the label can't shift on flip. -->

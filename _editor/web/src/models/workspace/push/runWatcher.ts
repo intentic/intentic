@@ -105,14 +105,15 @@ const createReveals = <R extends CommandRun>(source: RunSource<R>): Reveals<R> =
     // When the run went into the terminal it is in; none while it waits its turn, or between a push's two goes.
     let inTerminalSince: number | undefined;
 
-    const reveal = (state: R, onOpen?: (panel: TerminalPanel) => void): void => {
+    // `asked` is the reader's own press, which on a phone goes to the terminal's page; by itself it takes nobody off theirs.
+    const reveal = (state: R, asked = false, onOpen?: (panel: TerminalPanel) => void): void => {
         const { session } = state;
         const words = session === undefined ? undefined : source.reveal(state);
         if (session !== undefined && words !== undefined) {
             shown = true;
             withPanel((panel) => {
                 onOpen?.(panel);
-                panel.openFocused(session, words);
+                (asked ? panel.openFocused : panel.reveal)(session, words);
             });
         }
     };
@@ -145,7 +146,7 @@ const createReveals = <R extends CommandRun>(source: RunSource<R>): Reveals<R> =
             reveal(state);
         } else if (!shown && going && quiet !== undefined && inTerminalSince !== undefined && Date.now() - inTerminalSince >= quiet.slowMs) {
             slow = true;
-            reveal(state, (panel) => {
+            reveal(state, false, (panel) => {
                 openedClosedPanel = !panel.open.value;
             });
         }
@@ -162,7 +163,7 @@ const createReveals = <R extends CommandRun>(source: RunSource<R>): Reveals<R> =
         inTerminalSince = undefined;
     };
 
-    return { reset, read, show: (state) => reveal(state) };
+    return { reset, read, show: (state) => reveal(state, true) };
 };
 
 export const createRunWatcher = <R extends CommandRun>(source: RunSource<R>): RunWatcher<R> => {

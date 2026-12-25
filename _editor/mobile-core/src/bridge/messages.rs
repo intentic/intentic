@@ -710,6 +710,9 @@ pub enum Event {
     Sandboxes {
         sandboxes: Vec<SandboxRow>,
         open: Option<String>,
+        /// The platform could not be read, and none were kept: whether this account has any is not known.
+        #[serde(default)]
+        unread: bool,
     },
     /// The open sandbox's agents, newest activity first. Sent from the store before the network answers.
     Board {

@@ -12,8 +12,8 @@ import { PATCH_GAP } from "./diffPatch";
 import { useT } from "@intentic/ui/i18n";
 
 // Diff of one file (before=parent, after=snapshot) via Monaco's diff editor, VSCode's engine: side-by-side with
-// a minimap per pane on desktop, inline on mobile (chunk nav via buttons). Read-only, uncontrolled, remounted per
-// file via :key. Comments strip from both sides unless the reader asks (useLayout.showComments via DiffToolbar).
+// a minimap per pane on desktop, inline on mobile. Read-only, uncontrolled, remounted per file via :key. Comments
+// strip from both sides unless the reader asks (useLayout.showComments via DiffToolbar).
 
 const t = useT();
 
@@ -59,7 +59,9 @@ const changeless = ref<"comments" | "identical">();
 // Unchanged lines kept beside a change: collapsed-region margin, and the landing gap above an opened hunk.
 const CONTEXT_LINES = 3;
 
-const step = (forward: boolean): void => diff.value?.goToDiff(forward ? `next` : `previous`);
+// Two columns of line numbers left a phone 270px of code, so it gets one, the new file's, as narrow as its digits. Spread
+// into the options: Monaco reads the first of these but leaves it out of its typings (0.57).
+const PHONE_GUTTER = { hideOriginalLineNumbers: true, lineNumbersMinChars: 3 };
 
 // One side as its pane shows it; stripping shortens the model, so the gutter must render each line's source,
 // not Monaco's own count.
@@ -195,9 +197,9 @@ onMounted(async () => {
         // Always-visible slider: with scrollbars off, a hover-only slider would leave no position indicator at all.
         // No minimap on a phone: it spends a seventh of the width on a picture a finger cannot use.
         minimap: { enabled: !mobile.value, showSlider: `always` },
-        // Nor the diff's own overview strip, for the same reason: a grey column down the right of a 360px screen, when
-        // the chunk buttons already move between changes.
+        // Nor the diff's own overview strip, for the same reason: a grey column down the right of a 360px screen.
         renderOverviewRuler: !mobile.value,
+        ...(mobile.value ? PHONE_GUTTER : {}),
         // Wraps both panes: a half-width pane folds lines the full-width file viewer wouldn't have to.
         wordWrap: `bounded`,
         wordWrapColumn: 160,
@@ -280,25 +282,6 @@ onBeforeUnmount(() => {
                 <Icon name="info-circle" class="text-2xs" />
                 {{ t(`workspace.diffView.noChangesBothSides`) }}
             </p>
-        </div>
-        <!-- Touch chunk navigation (side-by-side collapses to unified on mobile). -->
-        <div v-if="mobile" class="absolute bottom-4 right-4 z-10 flex gap-2">
-            <button
-                type="button"
-                class="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-card/90 text-muted shadow-lg active:bg-overlay"
-                :aria-label="t(`workspace.diffView.previousChange`)"
-                @click="step(false)"
-            >
-                <Icon name="chevron-up" class="text-base" />
-            </button>
-            <button
-                type="button"
-                class="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-card/90 text-muted shadow-lg active:bg-overlay"
-                :aria-label="t(`workspace.diffView.nextChange`)"
-                @click="step(true)"
-            >
-                <Icon name="chevron-down" class="text-base" />
-            </button>
         </div>
     </div>
 </template>

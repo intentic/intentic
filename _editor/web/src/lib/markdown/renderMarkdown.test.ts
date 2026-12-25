@@ -622,6 +622,13 @@ describe(`tables`, () => {
         expect(cells(rendered, `[align="right"]`).map((cell) => cell.textContent)).toEqual([`Files`, `1544`, `707`]);
     });
 
+    it(`says which columns are a few characters wide and which hold sentences, header included`, () => {
+        const rendered = table(`| Step | Relay | Note |\n| --- | --- | --- |\n| 1 | K1, then K2 or K3 | Hold until the cone has bent halfway |`);
+
+        expect(cells(rendered, `th`).map((cell) => cell.getAttribute(`data-md-col`))).toEqual([`short`, null, `text`]);
+        expect(cells(rendered, `td`).map((cell) => cell.getAttribute(`data-md-col`))).toEqual([`short`, null, `text`]);
+    });
+
     it(`counts a percentage, a sign and a currency as numbers, and a version or a time as words`, () => {
         const rendered = table(
             `| Cost | Coverage | Version | Active |\n| --- | --- | --- | --- |\n| $4.36 | +1.4% | 1.2.3 | 20:42 |\n| $18.02 | -0.2% | 4.5.6 | 21:03 |`,

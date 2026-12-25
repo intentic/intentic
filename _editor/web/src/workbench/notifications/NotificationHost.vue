@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { LANE_GAP_PX } from "./laneSeat";
 import { type Notification, type NotificationAction, type NotificationTone, useNotifications } from "./notifications";
 import { useLaneSeat } from "./useLaneSeat";
+import { useSwipeAway } from "./useSwipeAway";
 import { useT } from "@intentic/ui/i18n";
 
 // The one place the app floats anything over itself: the store decides what and why, this file is the lane
@@ -44,17 +45,21 @@ watch(
 
 onBeforeUnmount(() => clearTimeout(timer));
 
-// A phone keeps the full-width lane over its tab bar; a desktop stands it in the measured corner.
+// Both stand it on whatever is at the foot of the window (laneSeat.ts): a desktop beside its rail, a phone across the
+// screen, over a composer or a floating press where the page has one and at the bottom edge where it has none.
 const lane = ref<HTMLElement>();
 const seat = useLaneSeat(
     lane,
-    computed(() => !mobile.value && notifications.value.length > 0),
+    computed(() => notifications.value.length > 0),
 );
 const seatStyle = computed(() => {
-    if (mobile.value || seat.value === undefined) {
+    if (seat.value === undefined) {
         return undefined;
     }
     const { left, bottom } = seat.value;
+    if (mobile.value) {
+        return { "--lane-bottom": `${bottom}px` };
+    }
     return {
         left: `${left}px`,
         bottom: `${bottom}px`,
@@ -133,6 +138,10 @@ const cards = computed(() => {
 const ROLE: Partial<Record<Notification[`kind`], string>> = { question: `alert`, condition: `status`, alert: `region` };
 const alerting = computed(() => notifications.value.find((entry) => entry.kind === `alert`)?.title);
 
+const swipe = useSwipeAway();
+// What a finger pushing the card away comes to: gone, for whatever can go. A held condition stays until it is over.
+const dismissing = (entry: Notification): (() => void) | undefined => (entry.kind === `receipt` ? dismissReceipt : entry.dismiss);
+
 // An action retires its own receipt: what it reported is no longer true. A held item isn't the host's to remove;
 // its source decides when it stops being true. The action's work is handed back to its Button, which holds itself
 // (spinner, no second press) until it settles: a press that started work and drew nothing was pressed again.
@@ -153,7 +162,7 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
         class="pointer-events-none fixed z-50 flex flex-col justify-end gap-2 [clip-path:inset(-0.75rem_-5rem_-5rem)]"
         :class="
             mobile
-                ? `inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] items-end`
+                ? `inset-x-3 bottom-[max(var(--lane-bottom,0.75rem),calc(0.75rem+env(safe-area-inset-bottom)))] max-h-[calc(100dvh-var(--lane-bottom,0.75rem)-0.75rem-env(safe-area-inset-top))] items-end`
                 : `lane-seat bottom-3 left-3 max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-1.5rem)] items-start`
         "
         :style="seatStyle"
@@ -163,11 +172,19 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
         <Transition v-for="{ entry, key, later } in cards" :key="key" name="lane" appear>
             <div
                 class="pointer-events-auto max-w-full"
-                :class="[widthOf(entry), entry.kind === `alert` ? `ui-anchored-surface rounded-xl` : `rounded-lg border border-line-strong bg-card p-3 shadow-lg`]"
+                :class="[
+                    widthOf(entry),
+                    entry.kind === `alert` ? `ui-anchored-surface rounded-xl` : `rounded-lg border border-line-strong bg-card p-3 shadow-lg max-md:p-3.5`,
+                    dismissing(entry) !== undefined && `touch-pan-y`,
+                ]"
                 :role="ROLE[entry.kind]"
                 :aria-label="entry.kind === `alert` ? entry.title : undefined"
                 @mouseenter="entry.kind === `receipt` && (hoveredId = entry.id)"
                 @mouseleave="entry.kind === `receipt` && hoveredId === entry.id && (hoveredId = undefined)"
+                @pointerdown="swipe.down($event, dismissing(entry))"
+                @pointermove="swipe.move"
+                @pointerup="swipe.up"
+                @pointercancel="swipe.up"
             >
                 <!-- Two columns, not an icon beside a stack: the glyph is a grid item in the title's row (`self-center`).
                      Keyed by the entry, so a story's next moment draws its words afresh in the frame the last one stood in. -->
@@ -184,7 +201,7 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
                          stays one line tall and the card can't grow padding it never asked for. -->
                     <div class="flex min-w-0 items-center gap-2">
                         <!-- Wraps rather than truncating: a problem or condition needs the full reason, not an ellipsis mid-sentence. -->
-                        <p class="min-w-0 flex-1 break-words text-xs font-medium text-content">{{ entry.title }}</p>
+                        <p class="min-w-0 flex-1 break-words text-xs font-medium text-content max-md:text-sm">{{ entry.title }}</p>
                         <!-- The one-line card keeps its press on the sentence's own row. -->
                         <Button
                             v-for="action in compact(entry) ? (entry.actions ?? []) : []"
@@ -211,7 +228,7 @@ const press = (entry: Notification, action: NotificationAction): void | Promise<
                             <Icon name="times" class="text-xs" />
                         </button>
                     </div>
-                    <p v-if="entry.detail" class="col-start-2 mt-0.5 break-words text-2xs text-muted">{{ entry.detail }}</p>
+                    <p v-if="entry.detail" class="col-start-2 mt-0.5 break-words text-2xs text-muted max-md:text-xs">{{ entry.detail }}</p>
                     <!-- Escape hatch for content that isn't two strings (a composed turn, per-folder upload progress); the gap
                          rides on the body's own root, so a body with nothing to draw must render no element at all. -->
                     <component :is="entry.body" v-if="entry.body" class="col-start-2 mt-2" />

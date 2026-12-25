@@ -1,4 +1,5 @@
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
+import { useDevice } from "@intentic/ui";
 import { extensionOf } from "@intentic/ui/file-format";
 import type { RegisteredViewer } from "../../../workbench/views/viewerRegistry";
 import { viewerForExtension } from "../../../workbench/views/viewerRegistry";
@@ -36,9 +37,12 @@ export const openAnyway = (path: string): void => void openedAnyway.add(path);
 const waitsForWord = (viewer: RegisteredViewer, path: string, size: number | undefined): boolean =>
     viewer.fetch === `blob` && size !== undefined && size > BLOB_CONFIRM_BYTES && !openedAnyway.has(path);
 
-// The viewer claiming `path`, unless its text is what was asked for and text is what that viewer is handed.
+// The viewer claiming `path`, unless its text is what was asked for and text is what that viewer is handed. A phone only
+// reads (FileViewer), so it gets the viewer that draws a document in its own page, not the desktop editor: a toolbar for a
+// mouse and tens of megabytes to load before the first word.
+const { mobile } = useDevice();
 const drawingViewer = (path: string, asText: boolean): RegisteredViewer | undefined => {
-    const viewer = viewerForExtension(extensionOf(path));
+    const viewer = viewerForExtension(extensionOf(path), mobile.value);
     return asText && viewer?.fetch === `text` ? undefined : viewer;
 };
 

@@ -51,6 +51,7 @@ import dev.intentic.app.core.RequestStopJobInner
 import dev.intentic.app.core.ReportReason
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.newagent.Ask
+import dev.intentic.app.newagent.HandOver
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.newagent.Shortcuts
 import dev.intentic.app.state.AppState
@@ -165,6 +166,8 @@ class ConversationScreen(
         }
         reading = Reading(ui, transcript, frame?.bar ?: checkNotNull(header)).apply { lay(body) }
         view = ui.column(*listOfNotNull(body, frame?.notice ?: link, dock, composer).toTypedArray())
+        // What the New agent sheet or a share handed this conversation on its way here.
+        HandOver.collect(agent, composer)
         var board: Any? = null
         watching = AppState.watch { snapshot ->
             // Refused while the sandbox was out of reach: asked again by itself, once, when it is back.
@@ -218,11 +221,7 @@ class ConversationScreen(
     }
 
     /** Words, files or a start by voice handed over from outside (a share, a shortcut): in the box, never sent by themselves. */
-    fun take(ask: Ask) {
-        ask.words?.let(composer::add)
-        if (ask.files.isNotEmpty()) composer.stage(ask.files, ask.from)
-        if (ask.dictate) composer.listen() else composer.focusBox()
-    }
+    fun take(ask: Ask) = composer.take(ask)
 
     /** Words a page offered for this conversation: beside its draft, never sent by themselves. */
     fun offer(words: String) = composer.add(words)
@@ -472,6 +471,9 @@ class ConversationScreen(
         CustomTabsIntent.Builder().setShowTitle(true).build()
             .launchUrl(activity, Uri.parse("${BuildConfig.WEB_URL.trimEnd('/')}/agents/${Uri.encode(agent)}"))
     }
+
+    override fun openTerminal(requestId: String) =
+        WebActivity.open(activity, WebActivity.onSandbox("/terminal?help=${Uri.encode(requestId)}", AppState.snapshot.open))
 
     override fun showAsk(requestId: String) = dock.answer(requestId)
 

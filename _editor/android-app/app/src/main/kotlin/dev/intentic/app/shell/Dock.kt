@@ -138,15 +138,27 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit) : FrameLayout(ui
             view.setPadding(ui.dp(SIDE) + bars.left, 0, ui.dp(SIDE) + bars.right, foot)
             floor = bars.bottom
             typing = insets.isVisible(WindowInsetsCompat.Type.ime())
-            val visibility = if (typing) GONE else VISIBLE
-            if (this.visibility != visibility) this.visibility = visibility
-            place()
+            appear()
             insets
         }
     }
 
-    /** The footprint as it stands: the capsule and the room under it, or nothing while typing. */
-    val footprint: Int get() = if (typing) 0 else ui.dp(HEIGHT) + paddingBottom
+    /** No sandbox is open, and nothing the tiles lead to is there without one: the dock is not either. */
+    var idle = false
+        set(value) {
+            if (field == value) return
+            field = value
+            appear()
+        }
+
+    /** The footprint as it stands: the capsule and the room under it, nothing while typing, the system's bars alone while idle. */
+    val footprint: Int get() = if (typing) 0 else if (idle) floor else ui.dp(HEIGHT) + paddingBottom
+
+    private fun appear() {
+        val visibility = if (typing || idle) GONE else VISIBLE
+        if (this.visibility != visibility) this.visibility = visibility
+        place()
+    }
 
     fun picked(tab: Tab) {
         if (tab == picked) return

@@ -2,7 +2,8 @@
 <!-- Redesign area 6: the launcher's static shortcuts, the New agent sheet over the board and the same with dictation
      started. The template of res/xml/shortcuts.xml, which the build writes for each variant with its application id
      (build.gradle.kts, ShortcutsXml): a shortcut's intent names its package literally, and the bench build's id is not
-     the release build's. The conversations opened last are the dynamic ones (newagent/Shortcuts.kt). -->
+     the release build's. The conversations opened last are the dynamic ones (newagent/Shortcuts.kt), and the share
+     target puts them in Android's share sheet, by the category they carry. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
@@ -26,4 +27,8 @@
             android:targetClass="dev.intentic.app.ui.MainActivity"
             android:targetPackage="${applicationId}" />
     </shortcut>
+    <share-target android:targetClass="dev.intentic.app.ui.MainActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="dev.intentic.app.category.CONVERSATION" />
+    </share-target>
 </shortcuts>

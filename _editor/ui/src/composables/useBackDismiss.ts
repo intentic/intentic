@@ -74,18 +74,17 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
         claimedPosition = undefined;
     };
 
+    // Whether the entry the page stands on is this overlay's own.
+    const standsHere = (): boolean => (history.state as Record<string, unknown> | null)?.[TICKET] === ticket;
+
     function onPop(): void {
-        if (ticket === undefined) {
+        // Back off an overlay opened over this one lands on this one's entry: that press was the other's to spend.
+        if (ticket === undefined || standsHere()) {
             return;
         }
-        const state = history.state as Record<string, unknown> | null;
-        // If our own entry is still current (e.g. a sheet stacked above us popped back down to us) or history is
-        // still at/ahead of our position (e.g. a route stacked above us), stay open.
-        if (state?.[TICKET] === ticket) {
-            return;
-        }
-        const currentPos = typeof state?.[`position`] === `number` ? state[`position`] : undefined;
-        if (claimedPosition !== undefined && currentPos !== undefined && currentPos >= claimedPosition) {
+        // Still at or ahead of this one's place: a route stacked above it was left, not this.
+        const currentPos = (history.state as Record<string, unknown> | null)?.[`position`];
+        if (claimedPosition !== undefined && typeof currentPos === `number` && currentPos >= claimedPosition) {
             return;
         }
         release();
@@ -104,7 +103,7 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
     // Closed by a choice rather than by back: the entry is spent here so one back press still goes up a level.
     // Skipped once a navigation has stacked its own entry over ours, which back has to undo first.
     const spend = (): void => {
-        const mine = (history.state as Record<string, unknown> | null)?.[TICKET] === ticket;
+        const mine = standsHere();
         release();
         if (mine) {
             retreat();

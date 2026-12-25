@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { unzipParts } from "./zip/unzip";
-import { Button, Icon, ui } from "@intentic/extension-ui";
+import { Button, Icon, ui, useDevice } from "@intentic/extension-ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { openEpub, type EpubBook } from "./epub/book";
 import { renderChapter } from "./epub/page";
@@ -12,6 +12,8 @@ import { useViewerLoad } from "./load/useViewerLoad.js";
    a script nor reach the network. */
 
 const { blob } = defineProps<{ blob: Blob }>();
+
+const { mobile } = useDevice();
 
 const book = ref<EpubBook>();
 const index = ref(0);
@@ -31,6 +33,15 @@ const show = (next: number): void => {
     showContents.value = false;
     const chapter = opened.chapters[next];
     source.value = chapter === undefined ? `` : renderChapter(opened, chapter.path);
+};
+
+// The chapter being read is one of the contents too, and pressing it on a phone is the way back to the text.
+const pick = (position: number): void => {
+    if (position === index.value) {
+        showContents.value = false;
+        return;
+    }
+    show(position);
 };
 
 // A refresh (the book rewritten while open) keeps the chapter on screen until the new book has opened, and stays on
@@ -74,14 +85,14 @@ watch(
             </button>
             <span class="min-w-0 flex-1 truncate text-muted">
                 <span class="text-content">{{ book.title }}</span>
-                <template v-if="book.author !== undefined"> · {{ book.author }}</template>
+                <template v-if="book.author !== undefined && !mobile"> · {{ book.author }}</template>
             </span>
             <span class="shrink-0 text-subtle">{{ index + 1 }} / {{ chapters.length }}</span>
-            <Button size="small" tier="quiet" :disabled="index === 0" @click="show(index - 1)">
-                <Icon name="chevron-left" class="text-2xs" />
+            <Button :size="mobile ? undefined : `small`" tier="quiet" :disabled="index === 0" @click="show(index - 1)">
+                <Icon name="chevron-left" :class="mobile ? `text-base` : `text-2xs`" />
             </Button>
-            <Button size="small" tier="quiet" :disabled="index >= chapters.length - 1" @click="show(index + 1)">
-                <Icon name="chevron-right" class="text-2xs" />
+            <Button :size="mobile ? undefined : `small`" tier="quiet" :disabled="index >= chapters.length - 1" @click="show(index + 1)">
+                <Icon name="chevron-right" :class="mobile ? `text-base` : `text-2xs`" />
             </Button>
         </div>
 
@@ -91,21 +102,25 @@ watch(
                     {{ t(`epubViewer.bookNoChaptersIn`) }}
                 </div>
                 <div v-else class="flex h-full min-h-0">
-                    <!-- The book's own table of contents, beside the text rather than over it. -->
-                    <nav v-if="showContents" class="w-64 shrink-0 overflow-auto border-r border-line-subtle py-2">
+                    <!-- The book's own table of contents, beside the text rather than over it; a phone, which has no beside, shows one or the other. -->
+                    <nav v-if="showContents" class="shrink-0 overflow-auto py-2" :class="mobile ? `w-full` : `w-64 border-r border-line-subtle`">
                         <button
                             v-for="(chapter, position) in chapters"
                             :key="chapter.path"
                             type="button"
-                            class="block w-full truncate px-3 py-1 text-left text-2xs hover:bg-overlay"
-                            :class="position === index ? `text-content font-medium` : `text-muted`"
-                            @click="show(position)"
+                            class="block w-full truncate text-left hover:bg-overlay"
+                            :class="[
+                                mobile ? `min-h-11 px-4 text-sm` : `px-3 py-1 text-2xs`,
+                                position === index ? `text-content font-medium` : `text-muted`,
+                            ]"
+                            @click="pick(position)"
                         >
                             {{ chapter.title }}
                         </button>
                     </nav>
                     <!-- No allow-scripts and no allow-same-origin: the book's markup renders, and can do nothing else. -->
                     <iframe
+                        v-show="!(mobile && showContents)"
                         :key="current?.path"
                         :srcdoc="source"
                         sandbox=""

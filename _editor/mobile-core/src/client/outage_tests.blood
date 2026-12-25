@@ -24,6 +24,13 @@ priv fn drawn(seen: [mobile.bridge.Event]) -> Option<Vec<str>> {
     last
 }
 
+/// Whether the last word about the sandboxes was that they could not be read.
+priv fn never_read(seen: [mobile.bridge.Event]) -> bool {
+    let last = false
+    for event in seen { if event is .Sandboxes { unread, .. } { last = unread } }
+    last
+}
+
 test "only the platform's own word signs out or forgets a sandbox" {
     provide { Props.Real } {
         let s = Stage.open(":memory:", Pace.quick())?
@@ -67,4 +74,59 @@ test "only the platform's own word signs out or forgets a sandbox" {
         }
         s.close()
     }
+}
+
+test "a first list that cannot be read is said as unread, not as none, and opens what there is once it can" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform(["sbx_1"])
+            s.up("sbx_1", [])
+            s.answers(refusal(503, ""), refusal(503, ""))
+            let (outcome, seen) = s.ask(.SignInWithGoogle { id_token: "google-id-token" })
+            assert outcome == .Done
+            assert drawn(seen) == .Some([]) && never_read(seen)
+            // Asked again in vain, then answered: the sandbox there is opens by itself.
+            assert s.call(.RefreshSandboxes) is .Failed { .. }
+            s.answers(listing([s.sandbox("sbx_1")]), identity("db-1"))
+            assert s.call(.RefreshSandboxes) == .Done
+            s.link("sbx_1", .Live)
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "with nothing to open, coming back to the app opens the sandbox made meanwhile, once it has checked in" {
+    provide { Props.Real } {
+        let s = Stage.open(":memory:", Pace.quick())?
+        scope {
+            let hands = fork { s.run() }
+            s.platform([])
+            s.up("sbx_1", [])
+            let (_, seen) = s.ask(.SignInWithGoogle { id_token: "google-id-token" })
+            assert drawn(seen) == .Some([]) && !never_read(seen)
+            // Its setup was begun and never finished: it is listed, and does not open.
+            let begun = s.sandbox("sbx_1")
+            begun.daemon_url = .None
+            begun.last_seen_at = .None
+            s.answers(listing([begun]), identity("db-1"))
+            let (_, idle) = s.ask(.Visible { visible: true })
+            assert drawn(idle) == .Some(["sbx_1"])
+            for event in idle { assert !(event is .Link { .. }) }
+            s.answers(listing([s.sandbox("sbx_1")]), identity("db-1"))
+            let _ = s.begin(.Visible { visible: true })
+            s.link("sbx_1", .Live)
+            s.finish(move hands)
+        }
+        s.close()
+    }
+}
+
+test "a call that reached nobody says so by its code" {
+    for why in [mobile.net.HttpError.Network("refused"), mobile.net.HttpError.Idle] {
+        assert failed(.Http(why.clone())) is .Failed { code, .. } && code == .Some(NO_CONNECTION)
+    }
+    assert failed(.Http(.Status { status: 503, body: "" })) is .Failed { code, .. } && code is .None
 }

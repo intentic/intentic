@@ -29,6 +29,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.intentic.app.R
 import dev.intentic.app.core.AgentMode
+import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CommandChoice
 import dev.intentic.app.core.Core
@@ -44,6 +45,7 @@ import dev.intentic.app.core.RequestDraftInner
 import dev.intentic.app.core.RequestFindFilesInner
 import dev.intentic.app.core.RequestKeepDraftInner
 import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.newagent.Ask
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
@@ -100,8 +102,11 @@ class Composer(
     private var found: Pair<String, List<String>>? = null
     // What the core was last told this box holds, or last said: an edit is told against it.
     private var kept = NOTHING
-    // The box holds an earlier message, being edited: the unsent words stay kept and come back after it.
+    // The box holds an earlier message, being edited, or a fork's first one: the unsent words stay kept and come back
+    // after it.
     private var aside = false
+    // The choices a fork's own stand in for, back once it is sent or let go.
+    private var picksAside: Picks? = null
     private var openIn: String? = null
     private var watching: AutoCloseable? = null
     private var listening: AutoCloseable? = null
@@ -147,7 +152,10 @@ class Composer(
     }
     private var chipsShown: Any? = null
     private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files)) { attachments.open() }
-    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings)) { menus.more(opening, later = ::book.takeIf { bookable }) }
+    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings)) {
+        // The sheet shows where the agent runs and how its work lands itself: More holds the rest.
+        menus.more(opening, later = ::book.takeIf { bookable }, elsewhere = if (sheet) setOf(Control.PLACEMENT, Control.LAND) else emptySet())
+    }
     // The presses at the row's end (the mock's `.cbtn`), each where it can be learned ([RowEnd]): the corner is the
     // reader's words, dictation while the box is empty and Send (the fill's plate, an arrow up) once there are some, and
     // the place before it is Stop while a turn runs, else dictation again beside words already there. Each face is made
@@ -429,7 +437,53 @@ class Composer(
         show(kept)
     }
 
+    /**
+     * A fork's first message in the box: [words], the one it asks differently, or nothing yet. It starts on what
+     * [source] runs, as the web's fork does. What was unsent, and what was chosen for it, waits until [forkOver].
+     */
+    fun fork(words: String?, source: BoardCard?) {
+        edit(words.orEmpty())
+        if (picksAside == null) picksAside = picks.copy()
+        val provider = Catalog.providerOf(source?.model)
+        picks.become(picksAside?.next() ?: Picks())
+        if (provider != null) {
+            picks.auto = false
+            picks.account = null
+            picks.provider = provider.id
+            picks.model = source?.model
+            picks.effort = source?.effort
+        }
+        redraw()
+    }
+
+    /** The fork was sent or let go. [keep] leaves its words in the box, unsent ones now beside those from before it. */
+    fun forkOver(keep: Boolean) {
+        picksAside?.let(picks::become)
+        picksAside = null
+        if (keep) {
+            aside = false
+            kept = NOTHING
+            keepDraft()
+        } else {
+            edited()
+        }
+        redraw()
+    }
+
+    /** Nothing written, no file staged. */
+    val blank: Boolean get() = !staged
+
     fun say(message: String?) = note(message, R.color.danger)
+
+    /** Words, files or a start by voice handed over from outside (a share, a shortcut): in the box, never sent by themselves. */
+    fun take(ask: Ask) {
+        ask.words?.let(::add)
+        // What a person writes about something shared is a line of its own: typed on, it ran into the shared link.
+        if (ask.shared && ask.words != null) draft += "\n"
+        if (ask.files.isNotEmpty()) stage(ask.files, ask.from)
+        // Dictation takes the screen at once; the box takes the caret for what it hears.
+        if (ask.dictate) listen() else focusBox()
+    }
 
     /** Words added to the box after what it holds: shared from another app, or offered by a page. */
     fun add(words: String) {
@@ -472,24 +526,44 @@ class Composer(
     fun listen() = dictate()
 
     /** What a sent message took with it, handed back if the send is refused ([giveBack]) or let go once it went ([done]). */
-    class Taken internal constructor(val text: String, internal val files: List<Attachments.Staged>)
+    class Taken internal constructor(val text: String, internal val files: List<Attachments.Staged>, internal val picks: Picks)
 
-    /** The box and its files emptied into a [Taken], for a send the screen makes itself (the sheet's, which closes at once). */
+    /**
+     * The box, its files and what was chosen for it emptied into a [Taken], for a send the screen makes itself (the
+     * sheet's, which closes at once): the next new agent is not private, or another role, because this one was.
+     */
     fun take(): Taken {
-        val taken = Taken(input.text.toString(), attachments.takeAll())
+        val taken = Taken(input.text.toString(), attachments.takeAll(), picks.copy())
         input.text.clear()
         main.removeCallbacks(keep)
         keepDraft()
         popover.hide()
         say(null)
+        picks.become(picks.next())
+        redraw()
         return taken
     }
 
-    /** A refused send's words and files back in the box, ahead of anything written since, with why it was refused. */
+    /** A refused send's words, files and choices back in the box, ahead of anything written since, with why it was refused. */
     fun giveBack(taken: Taken, why: String?) {
+        picks.become(taken.picks)
+        redraw()
+        receive(taken)
+        say(why)
+    }
+
+    /** Words and files another composer held ([take]): what was chosen there was for a new agent, and stays behind. */
+    fun receive(taken: Taken) {
         add(taken.text)
         attachments.putBack(taken.files)
-        say(why)
+    }
+
+    /** What is chosen for the message, for a screen made again ([choose]): a new agent meant to be private stays so. */
+    val chosen: String get() = picks.write()
+
+    fun choose(kept: String?) {
+        picks.become(Picks.read(kept))
+        redraw()
     }
 
     /** A send that went: the copies of its files are let go. */
@@ -524,6 +598,14 @@ class Composer(
     /** Reads the models again while none that can run is known: a first sign-in builds this before any sandbox answers. */
     fun modelsOwed() {
         if (!Catalog.runs()) menus.loadModels(::redraw)
+    }
+
+    /**
+     * Gives up height where the sheet has none left (a keyboard, large type, a phone held sideways): the words scroll in
+     * what remains, and the rows round them stay whole. Set while the parent measures, so nothing is asked to lay out.
+     */
+    fun tight(on: Boolean) {
+        (input.layoutParams as LayoutParams).weight = if (on) 1f else 0f
     }
 
     /** The open sandbox lets the words go, then [then] opens the one they go along to ([sandboxChanged]). */
@@ -640,13 +722,21 @@ class Composer(
     // The sheet's pills (the mock's `.pills`): before the first message, who reads it and how its work lands, worded,
     // then any other choice set for it; where it runs is the sheet's head. Made again only when what they say changed.
     private fun drawPills() {
+        val unconnected = Catalog.unconnected
         val house = seal?.takeIf { opening && it.offered }
         val private = house?.let { picks.private ?: it.startsPrivate }
         val chips = picks.chips(opening).filter { it != Control.PLACEMENT && it != Control.LAND }.map { control -> control to menus.value(control) }
         val lands = menus.value(Control.LAND)
-        if (chipsShown == Triple(chips, private, lands)) return
-        chipsShown = Triple(chips, private, lands)
+        val shown = listOf(chips, private, lands, unconnected)
+        if (chipsShown == shown) return
+        chipsShown = shown
         labels.removeAllViews()
+        // With no model there is nothing to choose for the agent yet: the one press is the way to get one.
+        if (unconnected) {
+            val connect = words(R.string.chat_words_connect_a_model)
+            labels.addView(pill(R.drawable.glyph_key, connect, connect, R.color.link) { menus.connect() })
+            return
+        }
         if (house != null && private != null) {
             val said = words(if (private) R.string.chat_seal_private else R.string.chat_seal_shared)
             labels.addView(pill(if (private) R.drawable.ic_lock else R.drawable.ic_unlock, said, "${words(R.string.chat_seal_who)}: $said") { menus.seal(house.startsPrivate) })
@@ -661,10 +751,10 @@ class Composer(
 
     // One pill: its glyph at 13dp, 5 before its words at 12.1 in the muted ink, 10 in from the sides, on a 28dp plate
     // fully round in the strong rule, inside a 48dp target; 6 between pills.
-    private fun pill(glyph: Int, said: String, label: String, onClick: () -> Unit): View =
-        ui.text(said, Ui.Type.META, R.color.muted).apply {
+    private fun pill(glyph: Int, said: String, label: String, ink: Int = R.color.muted, onClick: () -> Unit): View =
+        ui.text(said, Ui.Type.META, ink).apply {
             val size = ui.dp(PILL_GLYPH)
-            setCompoundDrawablesRelative(ui.icon(glyph, R.color.muted).apply { setBounds(0, 0, size, size) }, null, null, null)
+            setCompoundDrawablesRelative(ui.icon(glyph, ink).apply { setBounds(0, 0, size, size) }, null, null, null)
             compoundDrawablePadding = ui.dp(5)
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -721,7 +811,7 @@ class Composer(
         val provider = Catalog.provider(menus.current().first)?.label
         input.hint = override ?: when {
             assistant -> words(R.string.chat_words_ask_anything)
-            Catalog.providers.isNotEmpty() && Catalog.providers.none { it.runnable } -> words(R.string.chat_composer_intent_unconnected_placeholder)
+            Catalog.unconnected -> words(R.string.chat_composer_intent_unconnected_placeholder)
             opening && picks.auto || provider == null -> words(R.string.chat_words_ask_anything)
             turn == true -> words(R.string.chat_composer_intent_placeholder_steer, provider)
             else -> words(R.string.chat_composer_intent_placeholder_idle, provider)
@@ -750,6 +840,8 @@ class Composer(
         if (waiting) return null
         val text = input.text.toString().trim()
         if (text.isEmpty() && !attachments.any) return null
+        // A first message with no model to read it would only start an agent that fails.
+        if (sheet && Catalog.unconnected) return null.also { say(words(R.string.chat_model_picker_nothing_connected)) }
         if (attachments.uploading) {
             owed = again
             tell(words(R.string.chat_composer_intent_refusal_uploading))

@@ -48,7 +48,7 @@ describe(`the empty panel`, () => {
         const { tabs, wait } = stage();
         tabs.answer.value = `refused`;
         expect(wait.emptyHint.value).toBe(
-            `This sandbox didn't answer when asked what it was running. Anything already going is still going: try again from the refresh button.`,
+            `This sandbox didn't answer when asked what it was running. Anything already going is still going.`,
         );
     });
 

@@ -260,8 +260,30 @@
         transition: none;
     }
 
-/* Compact touch controls use a 26px visual height. */
+/* A COMPACT BUTTON IS 26px OF INK AND 44px OF TARGET under a finger, as the glyph buttons and the chips are (`.touch-target`).
+   Its own box clipped the overlay (`ripple.ts`), so the clip goes here, and with it the ripple the clip was for: a finger's
+   press is answered by the `:active` fill. Not the loud one, whose skins draw its metal on both pseudo-elements. */
     @media (pointer: coarse) {
+        .p-button.p-button-sm:not(.ui-button-loud) {
+            overflow: visible !important;
+        }
+
+        .p-button.p-button-sm:not(.ui-button-loud)::before {
+            content: "";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100%;
+            height: 100%;
+            min-width: 44px;
+            min-height: 44px;
+            transform: translate(-50%, -50%);
+        }
+
+        .p-button.p-button-sm:not(.ui-button-loud) > .p-ink {
+            display: none;
+        }
+
         .p-button.ui-button-thumb {
             min-height: 2.75rem;
             padding-inline: calc(var(--spacing) * 5);

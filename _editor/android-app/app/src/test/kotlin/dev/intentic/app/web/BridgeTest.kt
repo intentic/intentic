@@ -18,6 +18,7 @@ class BridgeTest {
         )
         assertEquals(PageMessage.Drawn, PageMessage.of("""{"kind":"drawn"}"""))
         assertEquals(PageMessage.Back, PageMessage.of("""{"kind":"back"}"""))
+        assertEquals(PageMessage.Paste, PageMessage.of("""{"kind":"paste"}"""))
         assertEquals(PageMessage.Head("Models", false), PageMessage.of("""{"kind":"head","title":"Models","own":false}"""))
         assertEquals(PageMessage.Head("", true), PageMessage.of("""{"kind":"head","title":"","own":true}"""))
         assertEquals(PageMessage.SetLook("sanctum"), PageMessage.of("""{"kind":"setLook","look":"sanctum"}"""))
@@ -54,5 +55,13 @@ class BridgeTest {
         assertEquals(NativeScreen.NONE to null, nativeScreenOf("/s/sb2/workspace"))
         assertEquals(NativeScreen.NONE to null, nativeScreenOf("/s/sb2"))
         assertEquals(NativeScreen.NONE to null, nativeScreenOf("/home/account"))
+    }
+
+    @Test
+    fun aPathNamesTheSandboxItIsOn() {
+        assertEquals("sb 2", sandboxNamed("/agents/a?view=chat&sandbox=sb%202#x"))
+        assertEquals("shop-zi4n3i", sandboxNamed("/s/shop-zi4n3i/agents/a"))
+        assertNull(sandboxNamed("/agents/a?sandbox="))
+        assertNull(sandboxNamed("/agents/a"))
     }
 }

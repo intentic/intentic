@@ -626,6 +626,9 @@ class BoardView(
 
         override fun openPage(card: BoardCard, pageId: String) =
             WebActivity.open(activity, WebActivity.onSandbox("/agents/${Uri.encode(card.id)}/pages/${Uri.encode(pageId)}", snapshot.open))
+
+        override fun openTerminal(requestId: String) =
+            WebActivity.open(activity, WebActivity.onSandbox("/terminal?help=${Uri.encode(requestId)}", snapshot.open))
     }
 
     // After the board's first frame, while the main thread is idle: the sheet's window and first page, and the first

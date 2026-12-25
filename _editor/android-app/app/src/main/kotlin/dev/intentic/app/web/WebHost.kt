@@ -12,10 +12,12 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebStorage
 import android.webkit.WebView
 import androidx.core.graphics.Insets
@@ -119,6 +121,9 @@ object WebHost {
 
     private val origin: String get() = Uri.parse(base).let { "${it.scheme}://${it.authority}" }
 
+    // What the page fills the screen with, while it does.
+    private var full: FullScreen? = null
+
     // Whether a screen shows the page now. While none does, the WebView is paused: a page nobody sees went on drawing,
     // its animations asking the main thread for a frame every vsync (60 a second over a board at rest)
     // and its renderer drawing frames the hidden pane threw away. Paused, it still loads and runs its scripts.
@@ -163,6 +168,8 @@ object WebHost {
 
     fun detach(screen: WebScreen) {
         if (this.screen !== screen) return
+        full?.leave()
+        unfill()
         shown(false)
         (frame?.parent as? ViewGroup)?.removeView(frame)
         // Made in the screen's own look, and gone with it.
@@ -261,6 +268,19 @@ object WebHost {
         if (!moving) screen?.headed(title, own)
     }
 
+    /**
+     * Pastes into the page's focused field as a keyboard's own keys do (Shift+Insert), so the page hears a `paste` with
+     * the clipboard's words in it. Only while the reader has the page on screen.
+     */
+    internal fun paste() {
+        val page = view?.takeIf { showing && it.isAttachedToWindow } ?: return
+        page.requestFocus()
+        val now = SystemClock.uptimeMillis()
+        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            page.dispatchKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_INSERT, 0, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON))
+        }
+    }
+
     // Up while the page moves to another place than the one it last drew; a route in the same place (a step inside
     // Settings) moves under the reader's eyes as it does on the web. Up for [COVER_MS] at most over a page with
     // something drawn: a route it never reports (a redirect elsewhere) shows whatever it drew.
@@ -294,6 +314,22 @@ object WebHost {
     private fun place(path: String): String {
         val section = path.substringBefore('?').substringBefore('#').trim('/').substringBefore('/')
         return "$section ${sandboxOf(path).orEmpty()}"
+    }
+
+    /**
+     * The page fills the screen with [view], which lies along the phone's long side where the page says its picture does
+     * (`data-wide`, `_extensions/viewers/src/media/fullScreen.ts`).
+     */
+    internal fun fill(view: View, callback: WebChromeClient.CustomViewCallback) {
+        unfill()
+        val activity = screen?.activity ?: return callback.onCustomViewHidden()
+        val shown = FullScreen(activity, view, callback).also { full = it }
+        run("document.querySelector('[data-wide=true]') !== null") { wide -> shown.turn(wide == "true") }
+    }
+
+    internal fun unfill() {
+        full?.close()
+        full = null
     }
 
     /** One step back inside the page; false when there is none, and the screen showing it should close. */
@@ -353,9 +389,9 @@ object WebHost {
             // rather than another app to install; the link it opens comes back to WebClient.
             // `newagent=sheet`: this app opens its New agent sheet on the words a page hands it (PageMessage.Ask).
             // `back=app`: this app answers the page's own way back where the page has none left, and wears its head's name
-            // on the bar it draws over it; `bar=1` while it draws one.
+            // on the bar it draws over it; `bar=1` while it draws one. `paste=app`: it pastes for the page ([paste]).
             val barred = if (screen?.barred == true) "&bar=1" else ""
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app$barred")
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app$barred")
         }
     }
 
@@ -522,6 +558,7 @@ object WebHost {
 
     /** The renderer died: the WebView is let go, and the screen showing it asks for another. */
     internal fun gone() {
+        unfill()
         // Dying under a reader, again and again, is the page's own doing; out of sight it is the phone taking memory back.
         val now = SystemClock.elapsedRealtime()
         if (showing && frame?.windowVisibility == View.VISIBLE) {

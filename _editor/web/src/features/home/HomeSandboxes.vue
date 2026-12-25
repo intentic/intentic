@@ -371,6 +371,6 @@ const choose = (id: string, input: `click` | `enter`): void => {
             </button>
             <Beacon v-if="!boxes.length && !making && !newSandbox" size="sm" class="absolute right-1 top-1" />
         </span>
-        <ContextMenu ref="tileMenu" :model="tileMenuItems" :min-width="11" />
+        <ContextMenu ref="tileMenu" :model="tileMenuItems" :header="menuBox?.name" :min-width="11" />
     </div>
 </template>

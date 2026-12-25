@@ -16417,6 +16417,7 @@
             "noTerminalsOpen": "Aucun terminal ouvert.",
             "olderLinesBeyondStill": "· les lignes antérieures sont encore dans tmux",
             "opening": "Ouverture",
+            "pasteRefused": "Impossible de lire le presse-papiers. Collez depuis votre clavier.",
             "previous": "Précédent",
             "previousMatch": "Correspondance précédente",
             "refreshSessions": "Recharger les sessions",
@@ -16428,12 +16429,13 @@
             "tab": "Onglet",
             "terminalName": "Nom du terminal",
             "terminalsKeepRunning": "Les terminaux continuent",
-            "typeBelowHandBack": " : tapez-le ci-dessous, puis rendez la main.",
+            "typeBelowHandBack": "Tapez-le ci-dessous, puis rendez la main.",
             "unsplit": "Annuler la division",
             "unsplitTerminal": "Annuler la division du terminal"
         },
         "workTerminals": {
-            "finished": "Terminé"
+            "finished": "Terminé",
+            "lastOutput": "Dernière sortie {ago}"
         },
         "terminalStrip": {
             "closeLogView": "Fermer la vue du journal",
@@ -16482,7 +16484,7 @@
             "noSuchSession": "Rien ne tourne sous ce nom dans ce sandbox : il a été lancé en dehors, ou il s'est déjà arrêté.",
             "notYet": "Il n'est pas encore apparu : le sandbox est probablement encore en train de le lancer. Ce panneau continue de chercher et l'affiche dès qu'il est listé.",
             "openOne": "Ouvrez-en un pour exécuter quelque chose ici.",
-            "refused": "Ce sandbox n'a pas répondu quand on lui a demandé ce qu'il exécutait. Tout ce qui tournait déjà continue de tourner : réessayez avec le bouton d'actualisation."
+            "refused": "Ce sandbox n'a pas répondu quand on lui a demandé ce qu'il exécutait. Tout ce qui tournait déjà continue de tourner."
         },
         "terminalFind": {
             "noResults": "Aucun résultat",
@@ -16833,10 +16835,8 @@
             "wholeVersions": "Versions entières"
         },
         "diffView": {
-            "nextChange": "Changement suivant",
             "noChangesBothSides": "Aucun changement : les deux côtés sont identiques",
-            "onlyCommentsChangedShow": "Seuls des commentaires ont changé : les afficher",
-            "previousChange": "Changement précédent"
+            "onlyCommentsChangedShow": "Seuls des commentaires ont changé : les afficher"
         },
         "directoryChecks": {
             "allChecksInSandbox": "Toutes les vérifications de ce sandbox",

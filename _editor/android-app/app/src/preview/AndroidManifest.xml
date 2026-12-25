@@ -12,6 +12,11 @@
             android:name=".PreviewBoard"
             android:exported="true"
             android:theme="@style/Theme.Intentic" />
+        <!-- The first run: signing in, and an account with no sandbox to open. -->
+        <activity
+            android:name=".PreviewFirst"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- The shell of a user whose access is assistant only: one conversation, and no board. -->
         <activity
             android:name=".PreviewAssistant"

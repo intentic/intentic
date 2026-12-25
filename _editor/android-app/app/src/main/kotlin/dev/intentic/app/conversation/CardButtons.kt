@@ -19,6 +19,9 @@ interface CardActions {
     /** The agent on the web, for a card the app has no page for. */
     fun openOnWeb()
 
+    /** The terminal the agent waits at with the ask [requestId]. */
+    fun openTerminal(requestId: String)
+
     /** Opens the dock over the composer on the waiting card [requestId], where it is answered. */
     fun showAsk(requestId: String)
 

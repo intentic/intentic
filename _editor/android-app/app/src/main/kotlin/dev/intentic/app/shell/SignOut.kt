@@ -14,15 +14,34 @@ import dev.intentic.device.IntenticDevice
  * talk in this app, and an agent that cannot be heard cannot help either. How the phone is let go is said instead.
  */
 object SignOut {
+    // Asked for here or on the page: the end of the session is no news to the person then.
+    private var asked = false
+
+    /** Whose session ended without their asking (the platform's word, or a sandbox that wants a fresh sign-in), until somebody signs in. */
+    var lapsed: String? = null
+        private set
+
+    fun send() {
+        asked = true
+        Calls.send(Request.SignOut)
+    }
+
+    /** The session as it goes from [before] to [now], heard ahead of any screen (IntenticApp). */
+    fun heard(before: SessionState?, now: SessionState?) {
+        if (before is SessionState.SignedIn && now is SessionState.SignedOut) lapsed = before.content.email.takeUnless { asked }
+        if (now is SessionState.SignedIn) lapsed = null
+        if (before is SessionState.SignedIn != now is SessionState.SignedIn) asked = false
+    }
+
     /** Asks first, whose account named: one stray press at the foot of a list ended the session, and signing in again takes a code or a browser. */
     fun ask(activity: Activity) {
         if (kept(activity)) return
-        val email = (AppState.snapshot.session as? SessionState.SignedIn)?.content?.email ?: return Calls.send(Request.SignOut)
+        val email = (AppState.snapshot.session as? SessionState.SignedIn)?.content?.email ?: return send()
         AlertDialog.Builder(activity)
             .setTitle(R.string.shell_words_sign_out)
             .setMessage(email)
             .setNegativeButton(R.string.ui_action_cancel, null)
-            .setPositiveButton(R.string.shell_words_sign_out) { _, _ -> Calls.send(Request.SignOut) }
+            .setPositiveButton(R.string.shell_words_sign_out) { _, _ -> send() }
             .show()
     }
 

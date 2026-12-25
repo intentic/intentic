@@ -41,9 +41,22 @@ const editorSelection = useEditorSelection();
 // too, since `hidden` alone still reserves its 14px strip). A finger gets a slim scrollbar instead: the minimap would
 // spend a seventh of a phone's width on a picture nobody can drag.
 const { coarse } = useDevice();
-const pointerOptions = (): Pick<Monaco.editor.IStandaloneEditorConstructionOptions, `minimap` | `scrollbar`> =>
+// Its gutter is the digits and a gap: room for five of them and for a folding mark only a hovering pointer brings up was a
+// sixth of a phone's width, off every line. The line it is on is marked for a caret, which a reader has none of.
+const pointerOptions = (): Pick<
+    Monaco.editor.IStandaloneEditorConstructionOptions,
+    `minimap` | `scrollbar` | `folding` | `glyphMargin` | `lineNumbersMinChars` | `lineDecorationsWidth` | `renderLineHighlight`
+> =>
     coarse.value
-        ? { minimap: { enabled: false }, scrollbar: { vertical: `auto`, verticalScrollbarSize: 6 } }
+        ? {
+              minimap: { enabled: false },
+              scrollbar: { vertical: `auto`, verticalScrollbarSize: 6 },
+              folding: false,
+              glyphMargin: false,
+              lineNumbersMinChars: 2,
+              lineDecorationsWidth: 10,
+              renderLineHighlight: editable === true ? `line` : `none`,
+          }
         : { minimap: { enabled: true, showSlider: `always` }, scrollbar: { vertical: `hidden`, verticalScrollbarSize: 0 } };
 
 const host = ref<HTMLElement>();

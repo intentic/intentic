@@ -16,6 +16,7 @@ import WorkTerminals from "./WorkTerminals.vue";
 import { useTerminalFloating } from "./terminalFloating";
 import { fetchScrollback } from "./terminalScrollback";
 import { useTerminalsQuery } from "../../models/terminal/terminalsQuery";
+import { KINDS } from "../../models/terminal/terminalMeta";
 import { runnerTerminalHelp } from "../../models/terminal/runnerTerminals";
 import { useChat } from "../../models/conversations/run/useChat";
 import { createTerminalTabs, type TerminalTabsSource, terminalSessionOf } from "./useTerminal";
@@ -33,11 +34,15 @@ import { usePanelWait } from "./panel/usePanelWait";
 import { useScrollbackView } from "./panel/useScrollbackView";
 import { useTerminalFind } from "./panel/useTerminalFind";
 import { useTerminalHelp } from "./panel/useTerminalHelp";
-import { useTouchKeys } from "./panel/useTouchKeys";
+import { onPhone } from "./touch/onPhone";
+import TouchKeys from "./touch/TouchKeys.vue";
+import TouchStrip from "./touch/TouchStrip.vue";
+import { useAtLatest } from "./touch/useAtLatest";
 
 // Terminal panel, mounted once below every view: each tab is a tmux session in the shared cache, so scrollback survives
 // unmount, navigation and reload. The bar is TerminalStrip; find, the scrollback view, the touch keys, the handover ask
-// and the empty panel's wait are wired here over ./panel; poppable into its own window, bar on the left edge.
+// and the empty panel's wait are wired here over ./panel; poppable into its own window, bar on the left edge. What a finger needs instead (scrolling,
+// a phone's bar, the keys its keyboard lacks) is in ./touch.
 
 const t = useT();
 
@@ -67,7 +72,11 @@ const emit = defineEmits<{ close: [] }>();
 const tabs = createTerminalTabs(source, storageKey, () => emit(`close`));
 const { order, groups, answer, activeName, pending, newTab, splitTab, restart } = tabs;
 // Whether Restart applies: a fresh shell replaces a killed one, which means nothing for a dev-server tab.
-const activeShell = computed(() => order.value.find((tab) => tab.name === activeName.value)?.kind === `shell`);
+const activeKind = computed(() => order.value.find((tab) => tab.name === activeName.value)?.kind);
+const activeShell = computed(() => activeKind.value === `shell`);
+const { coarse } = useDevice();
+// A phone's screen has a bar of its own (touch/TouchStrip.vue); a tablet has the room for the desktop's.
+const phone = computed(onPhone);
 const floating = useTerminalFloating();
 // The bar becomes a left rail while the panel has a window of its own.
 const vertical = computed(() => floating.here.value);
@@ -119,12 +128,13 @@ const {
     scrollbackFailed,
     scrollbackPending,
     scrollbackText,
+    openScrollback,
     closeScrollback,
     copyScrollback,
     gridMenu,
     gridItems,
     onGridContextMenu,
-} = useScrollbackView({ sessionOf: terminalSessionOf, read: fetchScrollback, splitTab });
+} = useScrollbackView({ sessionOf: terminalSessionOf, read: fetchScrollback, splitTab, touch: () => coarse.value });
 const scrollbackLabel = computed(() =>
     scrollbackName.value === undefined
         ? ``
@@ -168,15 +178,13 @@ watch(tucked, async (now) => {
 const untuck = async (): Promise<void> => {
     setTerminalTucked(false);
     await nextTick();
-    if (activeName.value !== undefined) {
-        terminalSessionOf(activeName.value)?.term.focus();
-    }
+    activeTerm()?.focus();
 };
-const { coarse } = useDevice();
-const { ctrlArmed, EXTRA_KEYS } = useTouchKeys(tabs.sendInput);
-// One class for the Ctrl toggle and the keys beside it, in the kit's own style (lib/ui.ts). 44px: they exist only on a
-// coarse pointer, the most repeatedly pressed controls on a phone, at the screen's bottom edge where aim is worst.
-const KEY_CLASS = `inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-line bg-canvas px-[0.6rem] font-mono text-[0.8125rem] text-content active:bg-overlay`;
+// What a finger has in place of a wheel, a scrollbar and a whole keyboard.
+const { atLatest, toLatest } = useAtLatest(activeName, terminalSessionOf);
+// A log view takes no typing.
+const typesKeys = computed(() => coarse.value && activeKind.value !== undefined && !KINDS[activeKind.value].logs);
+const activeTerm = () => (activeName.value === undefined ? undefined : terminalSessionOf(activeName.value)?.term);
 const { about, waited, named, emptyHint, openRequested } = usePanelWait({ tabs, initial });
 
 const container = ref<HTMLElement>();
@@ -191,7 +199,7 @@ onMounted(async () => {
     commandDisposables = [
         registerBuiltin(`terminal.find`, openFind),
         // ⌘K on a Mac, as Terminal.app and iTerm clear: the screen and the scrollback, the prompt kept.
-        registerBuiltin(`terminal.clear`, () => (activeName.value === undefined ? undefined : terminalSessionOf(activeName.value)?.term.clear())),
+        registerBuiltin(`terminal.clear`, () => activeTerm()?.clear()),
     ];
     const pane = container.value;
     if (pane === undefined) {
@@ -282,7 +290,9 @@ watch(
             @pointercancel="seamDragging = false"
         />
         <!-- The page's own bar where the panel is the page: as tall as any other, and clear of the window's buttons (controlsReserve.ts). -->
+        <TouchStrip v-if="phone" :tabs="tabs" :find="openFind" :select-text="(name) => void openScrollback(name)" />
         <TerminalStrip
+            v-else
             :inert="tucked || undefined"
             :data-window-bar="dismissable ? undefined : ``"
             :class="{ 'min-h-(--bar-height)': !dismissable }"
@@ -330,11 +340,13 @@ watch(
                     <div class="min-w-0 flex-1 text-xs text-content">
                         <span class="font-medium">{{ t(`chat.words.agentNeedsHelp`) }}</span>
                         {{ help.message }}
-                        <span class="text-muted">{{ t(`terminal.terminalPanel.typeBelowHandBack`) }}</span>
+                        <span v-if="!phone" class="text-muted">{{ t(`terminal.terminalPanel.typeBelowHandBack`) }}</span>
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    <!-- Not on a phone: the band and the keyboard already leave the terminal half the screen, and a note goes in the chat. -->
                     <input
+                        v-if="!phone"
                         v-model="helpNote"
                         type="text"
                         :placeholder="t(`chat.words.optionalNoteBackTo`)"
@@ -349,18 +361,34 @@ watch(
             </div>
             <!-- xterm sizes to this container; each split's fit observer fills its own cell. -->
             <!-- Every press here is the terminal's: xterm selects under its own cursor rules (workbench/window/windowGesture.ts). -->
-            <div
-                ref="container"
-                class="term-body flex min-h-0 min-w-0 flex-1 bg-terminal p-2"
-                data-window-no-drag
-                @contextmenu="onGridContextMenu"
-            ></div>
+            <div class="relative flex min-h-0 min-w-0 flex-1">
+                <div
+                    ref="container"
+                    class="term-body flex min-h-0 min-w-0 flex-1 bg-terminal p-2 pointer-coarse:px-1"
+                    data-window-no-drag
+                    @contextmenu="onGridContextMenu"
+                ></div>
+                <!-- Back to the newest line, once a finger has scrolled away from it. -->
+                <Transition enter-active-class="transition duration-150" leave-active-class="transition duration-100" enter-from-class="translate-y-2 opacity-0" leave-to-class="translate-y-2 opacity-0">
+                    <button
+                        v-if="coarse && !atLatest"
+                        type="button"
+                        class="absolute bottom-3 left-1/2 z-10 flex size-10 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-card/85 text-muted shadow-md backdrop-blur-xl"
+                        :aria-label="t(`chat.transcriptView.toNewest`)"
+                        @mousedown.prevent
+                        @click="toLatest"
+                    >
+                        <Icon name="arrow-down" class="text-sm" />
+                    </button>
+                </Transition>
+            </div>
             <!-- Find sits over the pane's top-right corner (VSCode's placement) so highlighted rows stay visible under it. -->
             <FindBar
                 v-if="finding"
                 ref="findInput"
                 v-model="findQuery"
-                class="absolute top-1 right-4 z-10"
+                class="absolute top-1 z-10"
+                :class="phone ? `inset-x-1` : `right-4`"
                 :placeholder="t(`terminal.terminalPanel.find`)"
                 :label="t(`terminal.terminalPanel.findInTerminal`)"
                 :count="findLabel"
@@ -419,25 +447,21 @@ watch(
                         answer === "refused" ? t(`terminal.terminalPanel.couldntReachSandbox`) : t(`terminal.terminalPanel.noTerminalsOpen`)
                     }}</template>
                 </template>
-                <template v-if="newTab !== undefined" #actions>
+                <template v-if="answer === 'refused'" #actions>
+                    <Button class="pointer-events-auto" :label="t(`ui.action.tryAgain`)" size="small" tier="accent" @click="tabs.refresh().catch(() => undefined)" />
+                </template>
+                <template v-else-if="newTab !== undefined" #actions>
                     <Button class="pointer-events-auto" :label="t(`terminal.terminalPanel.newTerminal`)" size="small" tier="accent" @click="newTab()">
                         <template #icon><Icon name="plus" class="text-2xs" /></template>
                     </Button>
                 </template>
             </EmptyState>
-            <!-- Touch extra keys preserve terminal focus while the keyboard is open. -->
-            <div v-if="coarse" class="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-line bg-card px-1.5 py-1.5">
-                <button
-                    type="button"
-                    :class="[KEY_CLASS, ctrlArmed ? 'border-primary-500/60 bg-primary-500/16 text-accent' : '']"
-                    @pointerdown.prevent="ctrlArmed = !ctrlArmed"
-                >
-                    {{ t(`terminal.terminalPanel.ctrl`) }}
-                </button>
-                <button v-for="key in EXTRA_KEYS" :key="key.label" type="button" :class="KEY_CLASS" @pointerdown.prevent="tabs.sendInput(key.data)">
-                    {{ key.label }}
-                </button>
-            </div>
+            <TouchKeys
+                v-if="typesKeys"
+                :send="tabs.sendInput"
+                :application-keys="() => activeTerm()?.modes.applicationCursorKeysMode === true"
+                :focus="() => activeTerm()?.focus()"
+            />
         </div>
 
         <!-- Right-click inside a terminal: clipboard verbs and the deeper scrollback. -->
@@ -471,7 +495,7 @@ watch(
                 <pre
                     v-if="scrollback"
                     ref="scrollbackText"
-                    class="min-h-0 flex-1 overflow-auto rounded-md bg-terminal p-3 font-mono text-xs whitespace-pre text-content select-text"
+                    class="min-h-0 flex-1 overflow-auto rounded-md bg-terminal p-3 font-mono text-xs whitespace-pre text-content select-text pointer-coarse:break-all pointer-coarse:whitespace-pre-wrap"
                     >{{ scrollback.text }}</pre>
             </div>
         </Modal>
@@ -490,6 +514,23 @@ watch(
     border-left: 1px solid var(--color-line);
     margin-left: 0.5rem;
     padding-left: 0.5rem;
+}
+/* A finger's drag is the terminal's own (touch/touchScroll.ts), and its scrollbar a mark of how far up it is: too thin to
+   aim for, so nothing there takes a press meant for the text under it. */
+@media (pointer: coarse) {
+    .term-body,
+    .term-body :deep(*) {
+        touch-action: none;
+    }
+    .term-body :deep(.xterm-scrollable-element > .scrollbar) {
+        pointer-events: none;
+    }
+    .term-body :deep(.xterm-scrollable-element > .scrollbar > .slider) {
+        left: auto !important;
+        right: 1px;
+        width: 4px !important;
+        border-radius: 2px;
+    }
 }
 .term-body.term-split :deep(.term-cell:focus-within) {
     box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--color-primary-500) 55%, transparent);

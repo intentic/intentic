@@ -48,7 +48,9 @@ const mainBranch = computed(() => changes.conflicts.value?.find((conflict) => co
 </script>
 
 <template>
-    <div class="max-h-[40vh] shrink-0 overflow-y-auto">
+    <!-- The room under the last line is a phone's: a press's reach goes past its own box, and past the end of this one it
+         made a scroller out of notes that all fit. -->
+    <div class="max-h-[40vh] shrink-0 overflow-y-auto max-md:pb-2">
         <Notice v-if="changes.error.value" tone="danger" size="sm" class="mx-2 mt-2 shrink-0">
             <span class="block font-medium">{{ t(`agents.agentReviewPanel.couldntReadAgentsChanges`) }}</span>
             <span class="block break-words text-muted">{{ changes.error.value }}</span>

@@ -5,6 +5,7 @@ import { computed, inject, nextTick, onBeforeUnmount, provide, ref, useId, useSl
 import { useBackDismiss } from "../../composables/useBackDismiss.js";
 import { type ControlActions, EXTRA_CONTROL_ACTIONS, useAgentControl } from "../../composables/agentControls.js";
 import { useDevice } from "../../composables/useDevice.js";
+import { useSheetDrag } from "../../composables/useSheetDrag.js";
 import { provideSurfaceGround } from "./surfaceGround.js";
 
 const {
@@ -125,11 +126,19 @@ const more = ref(false);
 // The box, handed over by the element itself as it mounts (a vnode hook, merged beside PrimeVue's own ref rather than
 // replacing it), so it is found in whichever window it was raised into.
 let box: HTMLElement | undefined;
+// ON A PHONE THE THUMB PUTS IT AWAY as it does every other sheet: pulled down by its head, or by its body from the very
+// top. Only where the mask would close it too; one that waits for a decision shows no handle.
+const pulls = computed(() => sheet.value && dismissable);
+const drag = useSheetDrag({ close: () => (open.value = false), isOpen: () => open.value, allowed: () => pulls.value });
+let still: (() => void) | undefined;
 const held = (vnode: VNode<HTMLElement, HTMLElement>): void => {
     box = vnode.el ?? undefined;
+    still = box !== undefined && sheet.value ? drag.listen(box) : undefined;
 };
 const dropped = (): void => {
     box = undefined;
+    still?.();
+    still = undefined;
 };
 let body: HTMLElement | undefined;
 let sized: ResizeObserver | undefined;
@@ -233,6 +242,7 @@ const rootAttrs = computed(() => ({
     onVnodeUnmounted: dropped,
     "data-scrolled": scrolled.value ? `` : undefined,
     "data-more": more.value ? `` : undefined,
+    "data-pulls": pulls.value ? `` : undefined,
     style: sheet.value && keyboardInset.value > 0 ? { "--ui-sheet-lift": `${keyboardInset.value}px` } : undefined,
 }));
 

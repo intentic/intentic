@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import type { Snapshot, SnapshotChange, SnapshotTrigger } from "@intentic/sandbox-contract/schemas/history";
 import type { DiffPayload } from "@intentic/extension-api";
-import { Button, ChangeStatusMark, Icon, Notice, ui } from "@intentic/ui";
+import { Button, ChangeStatusMark, Icon, Notice, PullToRefresh, ui, useDevice } from "@intentic/ui";
 import { dayOf } from "@intentic/ui/clock";
 import { formatClock, formatDayHeading } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -20,6 +20,7 @@ import { useVocabulary } from "../../../../workbench/views/vocabulary";
 
 const t = useT();
 const words = useVocabulary();
+const { mobile } = useDevice();
 
 const { snapshots, error, isLoading, refetch, diff, fileDiff, restore, busy, actionError } = useHistory();
 defineExpose({ refresh: (): void => void refetch(), loading: computed(() => isLoading.value || busy.value) });
@@ -28,8 +29,7 @@ const emit = defineEmits<{
     // Click opens a preview tab (replaced by the next file looked at); double-click keeps it, see OpenMode.
     "open-diff": [payload: DiffPayload, mode: OpenMode];
 }>();
-// The body lands in the tabs store directly, not through the host: on a phone the host swaps this panel out for the
-// viewer the moment the diff opens, and an emit from an unmounted panel reaches nobody.
+// The body lands in the tabs store directly: it arrives after the open, and the viewer reads it there.
 const { fillDiff } = useWorkspaceTabs();
 
 const selectedId = ref<string | undefined>(undefined);
@@ -98,17 +98,23 @@ const confirmRestore = (id: string): void => {
 <template>
     <div class="flex min-h-0 flex-1 flex-col">
         <div class="flex shrink-0 items-center gap-1 px-1.5 pt-1.5">
-            <button type="button" :class="ui.iconButton()" :aria-label="t(`ui.action.back`)" v-tooltip.right="t(`ui.action.back`)" @click="emit(`back`)">
-                <Icon name="chevron-left" class="text-xs" />
+            <button
+                type="button"
+                :class="ui.iconButton({ size: mobile ? `xl` : `md` })"
+                :aria-label="t(`ui.action.back`)"
+                v-tooltip.right="t(`ui.action.back`)"
+                @click="emit(`back`)"
+            >
+                <Icon :name="mobile ? `arrow-left` : `chevron-left`" class="text-xs max-md:text-lg" />
             </button>
-            <h2 class="min-w-0 flex-1 truncate text-xs font-medium text-content">{{ t(`workspace.historyPanel.restorePoints`) }}</h2>
+            <h2 class="min-w-0 flex-1 truncate text-xs font-medium text-content max-md:text-sm">{{ t(`workspace.historyPanel.restorePoints`) }}</h2>
             <Icon v-if="busy" name="spinner" class="mr-1.5 text-xs text-muted" spin :aria-label="t(`workspace.words.working`)" />
         </div>
 
         <p v-if="error" class="shrink-0 truncate px-3 py-1 text-2xs text-danger" v-tooltip.right.overflow="error">{{ error }}</p>
         <Notice v-if="actionError" :of="actionError" class="mx-2 shrink-0" />
 
-        <div class="min-h-0 flex-1 overflow-auto pb-2">
+        <component :is="mobile ? PullToRefresh : `div`" v-bind="mobile ? { onRefresh: refetch } : {}" class="min-h-0 flex-1 overflow-auto pb-2">
             <p v-if="snapshots.length === 0" class="px-3 py-2 text-2xs text-subtle">{{ t(`workspace.historyPanel.noRestorePoints`) }}</p>
             <section v-for="{ day, points } in days" :key="day">
                 <h3 class="px-3 pt-3 pb-1 text-2xs font-medium text-muted">{{ formatDayHeading(day) }}</h3>
@@ -150,13 +156,14 @@ const confirmRestore = (id: string): void => {
                                 <!-- Not decoration: an open chat is reasoning about these files and must be told they moved. -->
                                 <p class="text-2xs text-warning">{{ words.restoreConfirm }}</p>
                                 <div class="mt-2 flex items-center gap-2">
-                                    <Button tier="accent" size="small" tone="danger" @click="confirmRestore(snapshot.id)">{{ words.restore }}</Button>
-                                    <Button size="small" tier="quiet" :label="t(`ui.action.cancel`)" @click="confirmRestoreId = undefined" />
+                                    <Button tier="accent" size="small" thumb tone="danger" @click="confirmRestore(snapshot.id)">{{ words.restore }}</Button>
+                                    <Button size="small" thumb tier="quiet" :label="t(`ui.action.cancel`)" @click="confirmRestoreId = undefined" />
                                 </div>
                             </template>
                             <Button
                                 v-else
                                 size="small"
+                                thumb
                                 tier="boring"
                                 :disabled="busy"
                                 @click="confirmRestoreId = snapshot.id"
@@ -168,7 +175,7 @@ const confirmRestore = (id: string): void => {
                     </div>
                 </div>
             </section>
-        </div>
+        </component>
     </div>
 </template>
 

@@ -225,7 +225,7 @@ const verbs = computed<Verb[]>(() => {
                     >
                         <template #icon><Icon name="trash" /></template>
                     </Button>
-                    <ContextMenu ref="saveMenu" :model="saveItems" :min-width="11" />
+                    <ContextMenu ref="saveMenu" :model="saveItems" :header="saveLabel(saveTo)" :min-width="11" />
                 </div>
             </template>
         </DisclosureRow>

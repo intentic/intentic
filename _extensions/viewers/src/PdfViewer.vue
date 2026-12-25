@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, SearchBar, ui } from "@intentic/extension-ui";
+import { Button, Icon, SearchBar, ui, useDevice } from "@intentic/extension-ui";
 import type { PDFDocumentLoadingTask, TouchManager } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -20,6 +20,11 @@ import { DOCUMENT_OPTIONS, loadPdfjs, type Pdfjs } from "./pdfjs/pdfjs.js";
 
 const { blob } = defineProps<{ blob: Blob }>();
 defineEmits<{ download: [] }>();
+
+// Under a finger the page has the whole width, and pinch and double tap zoom it: the bar keeps the page and the search.
+const { coarse } = useDevice();
+// How far a double tap steps in: a printed line, at the width of a phone, comes up to reading size.
+const TAP_ZOOM = 2.2;
 
 const PDF = `application/pdf`;
 // How long pdf.js keeps the current pages stretched before it redraws them sharp, while a zoom gesture is still going.
@@ -103,6 +108,8 @@ const makeSession = (pdfjs: Pdfjs, host: HTMLDivElement, pages: HTMLDivElement):
         annotationMode: lib.AnnotationMode.ENABLE,
         annotationEditorMode: lib.AnnotationEditorType.DISABLE,
         enableAutoLinking: true,
+        // The border fit-to-width leaves room for is a tenth of a phone's width.
+        removePageBorders: coarse.value,
     });
     links.setViewer(viewer);
     bus.on(
@@ -272,6 +279,14 @@ const endPageEdit = (): void => {
     pageDraft.value = String(target ?? pageNumber.value);
 };
 
+// Typed over rather than added to: on a phone's number pad nobody clears a field first.
+const onPageFocus = (event: FocusEvent): void => {
+    pageEditing.value = true;
+    if (event.target instanceof HTMLInputElement) {
+        event.target.select();
+    }
+};
+
 const leavePageField = (event: KeyboardEvent, keep: boolean): void => {
     if (!keep) {
         pageDraft.value = String(pageNumber.value);
@@ -302,6 +317,17 @@ const onWheel = (event: WheelEvent): void => {
     if (zoom !== undefined) {
         session.viewer.updateScale({ ...zoom, drawingDelay: ZOOM_REDRAW_MS, origin: [event.clientX, event.clientY] });
     }
+};
+
+const onDoubleTap = (event: MouseEvent): void => {
+    if (!coarse.value || session === undefined) {
+        return;
+    }
+    if (PRESETS.has(preset.value)) {
+        session.viewer.updateScale({ scaleFactor: TAP_ZOOM, origin: [event.clientX, event.clientY] });
+        return;
+    }
+    fit(`auto`);
 };
 
 const dispatchFind = (type: `` | `again`, previous = false): void => {
@@ -392,15 +418,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div ref="root" class="pdf-reader group/bar relative h-full min-h-0 overflow-hidden bg-muted/20" :data-print-pdf="ready ? printUrl : undefined" @keydown="onKeyDown">
+    <!-- On a phone the pages take the whole width, no bar beside them (the pill at the foot says which page it is), and make
+         room for the find bar, which hid the match it had just scrolled to. -->
+    <div
+        ref="root"
+        class="pdf-reader group/bar relative h-full min-h-0 overflow-hidden bg-muted/20"
+        :data-print-pdf="ready ? printUrl : undefined"
+        @keydown="onKeyDown"
+    >
         <div
             ref="container"
-            class="ui-softscroll absolute inset-0 touch-pan-x touch-pan-y overflow-auto outline-none"
+            class="absolute touch-pan-x touch-pan-y overflow-auto outline-none"
+            :class="coarse ? [`scrollbar-none inset-x-0 bottom-0`, findOpen ? `top-16` : `top-0`] : `ui-softscroll inset-0`"
             tabindex="0"
             data-quiet-focus
             role="document"
             :aria-label="t(`pdfViewer.document`)"
             @wheel="onWheel"
+            @dblclick="onDoubleTap"
         >
             <div ref="pagesHost" class="pdfViewer pdf-pages"></div>
         </div>
@@ -437,14 +472,15 @@ onBeforeUnmount(() => {
             v-if="findOpen && ready"
             role="search"
             class="absolute right-3 top-2 z-20 flex items-center rounded-lg border border-line bg-card/95 p-1 shadow-sm backdrop-blur"
+            :class="{ 'left-3': coarse }"
         >
             <SearchBar
                 ref="findBar"
                 v-model="findQuery"
                 v-model:match-case="findMatchCase"
                 variant="field"
-                dense
-                class="w-80"
+                :dense="!coarse"
+                :class="coarse ? `w-full` : `w-80`"
                 :placeholder="t(`pdfViewer.findPlaceholder`)"
                 :aria-label="t(`pdfViewer.find`)"
                 @keydown.enter.prevent="dispatchFind(`again`, $event.shiftKey)"
@@ -454,7 +490,7 @@ onBeforeUnmount(() => {
                     <span class="min-w-12 px-1 text-center text-2xs tabular-nums text-muted" aria-live="polite">{{ findSummary }}</span>
                     <button
                         type="button"
-                        :class="ui.iconButton({ size: `xs` })"
+                        :class="ui.iconButton({ size: coarse ? `lg` : `xs` })"
                         :disabled="findMatches.total === 0"
                         :aria-label="t(`pdfViewer.previousMatch`)"
                         v-tooltip.bottom="{ title: t(`pdfViewer.previousMatch`), keys: `⇧↵` }"
@@ -464,7 +500,7 @@ onBeforeUnmount(() => {
                     </button>
                     <button
                         type="button"
-                        :class="ui.iconButton({ size: `xs` })"
+                        :class="ui.iconButton({ size: coarse ? `lg` : `xs` })"
                         :disabled="findMatches.total === 0"
                         :aria-label="t(`pdfViewer.nextMatch`)"
                         v-tooltip.bottom="{ title: t(`pdfViewer.nextMatch`), keys: `↵` }"
@@ -472,7 +508,12 @@ onBeforeUnmount(() => {
                     >
                         <Icon name="chevron-down" class="text-xs" />
                     </button>
-                    <button type="button" :class="ui.iconButton({ size: `xs` })" :aria-label="t(`pdfViewer.closeFind`)" @click="closeFind">
+                    <button
+                        type="button"
+                        :class="ui.iconButton({ size: coarse ? `lg` : `xs` })"
+                        :aria-label="t(`pdfViewer.closeFind`)"
+                        @click="closeFind"
+                    >
                         <Icon name="times" class="text-xs" />
                     </button>
                 </template>
@@ -481,7 +522,27 @@ onBeforeUnmount(() => {
 
         <!-- The reader's whole toolbar: page, zoom, fit and find, dimmed until the pointer is over the pages, as the image
              viewer's zoom bar is. -->
-        <div v-if="ready" class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-2">
+        <div v-if="ready && coarse && !findOpen" class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-3">
+            <div class="pointer-events-auto flex items-center rounded-full border border-line bg-card/95 text-sm text-muted shadow-sm backdrop-blur">
+                <label v-if="pageCount > 1" class="flex min-h-11 items-center gap-1 pl-4 pr-1 tabular-nums">
+                    <input
+                        v-model="pageDraft"
+                        inputmode="numeric"
+                        enterkeyhint="go"
+                        class="w-8 bg-transparent text-right text-content outline-none"
+                        :aria-label="t(`pdfViewer.page`)"
+                        @focus="onPageFocus"
+                        @blur="endPageEdit"
+                        @keydown.enter.prevent="leavePageField($event, true)"
+                    />
+                    <span>/ {{ pageCount }}</span>
+                </label>
+                <button type="button" :class="ui.iconButton({ size: `xl`, round: true })" :aria-label="t(`pdfViewer.find`)" @click="openFind">
+                    <Icon name="search" class="text-base" />
+                </button>
+            </div>
+        </div>
+        <div v-else-if="ready && !coarse" class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center p-2">
             <div
                 class="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-line bg-card/90 px-1 py-0.5 text-2xs text-muted opacity-60 shadow-sm backdrop-blur transition-opacity focus-within:opacity-100 group-hover/bar:opacity-100"
             >

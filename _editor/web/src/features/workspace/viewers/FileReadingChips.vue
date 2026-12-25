@@ -8,13 +8,23 @@ import { useLayout } from "../../../workbench/window/useLayout";
 /* The ways to read the open file another way, in its bar (FileViewer): comments hidden, its derived text, a web page
    rendered, and what that rendering left out. Each shows only where FileViewer offers it. */
 
-const { path, comments, derived, preview, previewing, notes } = defineProps<{
+// `compact`: a phone's bar, which the file's name shares: the source is a glyph, as it is over a markdown document.
+const {
+    path,
+    comments,
+    derived,
+    preview,
+    previewing,
+    notes,
+    compact = false,
+} = defineProps<{
     path: string;
     comments: boolean;
     derived: boolean;
     preview: boolean;
     previewing: boolean;
     notes: InstanceType<typeof HtmlPreview>[`notes`];
+    compact?: boolean;
 }>();
 const textWanted = defineModel<boolean>("textWanted", { required: true });
 
@@ -55,7 +65,16 @@ const { hideFileComments, toggleHideFileComments } = useLayout();
     </button>
     <!-- A web page's rendered view and its source, one press apart, like the Text chip above. -->
     <button
-        v-if="preview"
+        v-if="preview && compact"
+        type="button"
+        :class="ui.iconButton({ size: `xl` })"
+        :aria-label="previewing ? t(`workspace.fileViewer.showSource`) : t(`workspace.fileViewer.preview`)"
+        @click="setHtmlPreviewed(path, !previewing)"
+    >
+        <Icon :name="previewing ? 'code' : 'eye'" class="text-base" />
+    </button>
+    <button
+        v-else-if="preview"
         type="button"
         :class="ui.chip({ on: previewing, size: `sm` }, `shrink-0 font-medium`)"
         :aria-pressed="previewing"

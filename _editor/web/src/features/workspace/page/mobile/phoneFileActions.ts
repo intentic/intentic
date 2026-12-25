@@ -15,6 +15,8 @@ export interface PhoneFileVerbs {
     // The open file's own: its text on the clipboard, and what the page around it can do with it.
     readonly copyContents?: (() => void) | undefined;
     readonly print?: (() => void) | undefined;
+    /** What the file says, beside what it looks like (its derived text). */
+    readonly asText?: (() => void) | undefined;
     readonly comments?: { readonly hidden: boolean; readonly toggle: () => void } | undefined;
     // For a file met away from its folder: opened, or found by name.
     readonly showInFolder?: (() => void) | undefined;
@@ -48,6 +50,7 @@ export const phoneFileActions = ({ entry, locked, changeable, verbs }: PhoneFile
         ...row(`share`, t(`workspace.entryMenu.share`), `send`, verbs.share),
         ...row(`download`, entry.type === `dir` ? t(`workspace.entryMenu.downloadZip`) : t(`ui.action.download`), `download`, verbs.download),
         ...row(`print`, t(`workspace.results.print`), `print`, verbs.print),
+        ...row(`asText`, t(`workspace.fileViewer.readAsText`), `align-left`, verbs.asText),
         ...row(`copyContents`, t(`workspace.fileViewer.copyFileContent`), `copy`, verbs.copyContents),
         ...copyPath,
         ...showInFolder,

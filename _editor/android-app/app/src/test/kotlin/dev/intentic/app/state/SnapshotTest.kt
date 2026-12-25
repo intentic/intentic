@@ -14,6 +14,7 @@ import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.SessionStateSignedInInner
 import dev.intentic.app.sandboxRow
+import dev.intentic.app.shell.NoSandbox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -52,6 +53,16 @@ class SnapshotTest {
         assertEquals(Snapshot(session = SessionState.SignedOut), state)
     }
 
+    @Test
+    fun anUnreadListIsNotAnEmptyOne() {
+        val signed = Snapshot().with(signedIn)
+        assertEquals(NoSandbox.Unread, NoSandbox.of(signed.with(Event.Sandboxes(EventSandboxesInner(sandboxes = emptyList(), unread = true)))))
+        assertEquals(NoSandbox.None, NoSandbox.of(signed.with(listing(null))))
+        val begun = row.copy(unfinished = true)
+        assertEquals(NoSandbox.Unfinished(begun), NoSandbox.of(signed.with(listing(null, begun))))
+        assertNull(NoSandbox.of(signed.with(listing("s1", row))))
+    }
+
     private val assistant = SandboxAccess.Assistant(SandboxAccessAssistantInner(conversation = "home-1", opened = false))
 
     private fun listing(open: String?, vararg rows: SandboxRow) = Event.Sandboxes(EventSandboxesInner(sandboxes = rows.toList(), open = open))
@@ -88,6 +99,9 @@ class SnapshotTest {
         assertEquals(true, signed.with(listing("s1", row)).settled)
         // An account with no sandbox has its answer too.
         assertEquals(true, signed.with(listing(null)).settled)
+        // One whose only sandboxes are setups left unfinished too: none of them opens by itself.
+        assertEquals(true, signed.with(listing(null, row.copy(unfinished = true))).settled)
+        assertEquals(false, signed.with(listing(null, row.copy(unfinished = true), row)).settled)
         // A picture read later is the same session said again.
         assertEquals(true, signed.with(listing(null)).with(signedIn).settled)
     }

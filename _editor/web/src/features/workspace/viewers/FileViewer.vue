@@ -50,6 +50,9 @@ import MarkdownViewer from "./MarkdownViewer.vue";
 import { owedJump } from "./landing";
 import { claimOf, openAnyway, resolveOpenFile, type OpenFile } from "./openFile";
 import HtmlPreview from "../../../parts/workspace/HtmlPreview.vue";
+import SheetGrid from "@intentic/ext-viewers/sheet-grid";
+import { extensionOf } from "@intentic/ui/file-format";
+import { sheetOfDelimited } from "./table/tableDiff";
 import { printRendered } from "../../../parts/workspace/printRendered";
 import { MAX_FILE_BYTES } from "../../../models/workspace/viewers/htmlDocument";
 import { htmlPreviewed, setHtmlPreviewed } from "../../../models/workspace/viewers/htmlPreviewed";
@@ -634,7 +637,14 @@ const markdownEditable = computed(() => !mobile.value && canEdit.value && markdo
 const saveNow = (): void => (markdownHere.value ? markdownView.value?.save() : editorView.value?.save());
 // A web page is source first, rendered on the reader's word (the Preview chip) or where it was opened for reading
 // (htmlPreviewed.ts); the choice sticks to the path for the session. Its text is the editor's, unsaved edits included.
-const previewOffered = computed(() => open.value.kind === `code` && text.value !== null && deliverableKindOf(path) === `html`);
+// On a phone a csv is a table the same way: its rows wrapped at forty characters are no table and no text either.
+const tableOffered = computed(() => mobile.value && open.value.kind === `code` && text.value !== null && [`csv`, `tsv`].includes(extensionOf(path)));
+const previewOffered = computed(
+    () => tableOffered.value || (open.value.kind === `code` && text.value !== null && deliverableKindOf(path) === `html`),
+);
+const tableRows = computed(() => (tableOffered.value && previewing.value ? sheetOfDelimited(shownSeed.value, basename(path)).rows : []));
+// A text file with nothing in it, where nobody can type into it: said, rather than an editor with an empty first line.
+const emptyText = computed(() => mobile.value && open.value.kind === `code` && text.value === `` && draft.text.value === undefined);
 const previewing = computed(() => previewOffered.value && htmlPreviewed(path));
 // A line is of the source, so asking for one turns a rendered page back to it; the Preview chip brings the page back.
 watch(
@@ -672,6 +682,8 @@ const canHideComments = computed(() => open.value.kind === `code` && text.value 
 defineExpose({
     contents: computed(() => (text.value === null ? undefined : editorSeed.value)),
     commented: canHideComments,
+    // The file's derived text, once there is a view of the file it stands beside; the way back is the bar's.
+    asText: computed(() => (derivedOffered.value && !textWanted.value ? () => void (textWanted.value = true) : undefined)),
     print: computed(() => (printOffered.value ? () => void printFile() : undefined)),
 });
 // Dirty state belongs to the file in this checkout.
@@ -725,7 +737,8 @@ const onEditorSave = (value: string): void =>
                 v-model:text-wanted="textWanted"
                 :path
                 :comments="canHideComments && !actionsElsewhere"
-                :derived="derivedOffered"
+                :derived="derivedOffered && (textWanted || !actionsElsewhere)"
+                :compact="actionsElsewhere"
                 :preview="previewOffered"
                 :previewing
                 :notes="previewNotes"
@@ -858,7 +871,17 @@ const onEditorSave = (value: string): void =>
                     </div>
                 </template>
                 <!-- The page running in a sandboxed frame, from the same text the editor below holds (HtmlPreview). -->
-                <HtmlPreview v-if="previewing" ref="htmlView" :path :source="editorSeed" :unsaved="dirtyThis" :load="readAsset" @open="openLinked" />
+                <FileUnsupported v-if="emptyText" mode="empty" />
+                <SheetGrid v-else-if="tableOffered && previewing" :rows="tableRows" textual />
+                <HtmlPreview
+                    v-else-if="previewing"
+                    ref="htmlView"
+                    :path
+                    :source="editorSeed"
+                    :unsaved="dirtyThis"
+                    :load="readAsset"
+                    @open="openLinked"
+                />
                 <CodeView
                     v-else-if="open.kind === 'code' && text !== null"
                     ref="editorView"

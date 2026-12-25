@@ -4,14 +4,18 @@ import { DISCARDABLE_SIDES, discardOutcome, scopedPaths } from "@intentic/sandbo
 import type { GitChange, GitDiffSide, RepoChanges, RepoTarget, ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import type { LandedMessage, LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agents";
 import {
+    type ActionItem,
+    ActionSheet,
     Button,
     type ButtonTier,
     ChangeStatusMark,
     clipboardOf,
     ContextMenu,
+    EmptyState,
     formatElapsed,
     Notice,
     type NoticeModel,
+    PullToRefresh,
     SectionHeader,
     timeAgo,
     type Tip,
@@ -94,6 +98,10 @@ import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { changeRowMenuItems } from "./changeRowMenu";
 import { distinctPaths, type Row, rowKey, stopsTracking, workspacePath } from "./changeRows";
+import { type ReadRow, usePhoneReading } from "./phoneReading";
+import { phoneRowActions } from "./phoneRowActions";
+import { askAboutFile, canAskAboutFile } from "../../../models/fleet/askAboutFile";
+import { basename } from "@intentic/ui/path";
 import ChangeRowTags from "./ChangeRowTags.vue";
 import ArrivingChip from "./ArrivingChip.vue";
 import { landingPick, scheduledChip, useScheduledChip } from "./scheduledChip";
@@ -115,7 +123,7 @@ const changes = useChanges(workspaceView);
 const words = useVocabulary();
 // Every press that changes the tree, the index or a remote is a maintainer's: below that the list is to read, and one
 // line says why.
-const { canShip } = useTier();
+const { canShip, canDrive } = useTier();
 // The push, started here but owned above this panel, so leaving the view doesn't lose the run or its question.
 const pushFlow = usePushFlow();
 // Ticks while a push is in flight, each second for its "running 12s", and while a verdict stands unanswered below, twice a
@@ -130,9 +138,16 @@ const now = computed(() => (pushFlow.running.value ? pushing.value : standing.va
 const scannable = computed(() => changes.repos.value.filter((repo) => repo.error === undefined));
 const unscannable = computed(() => changes.repos.value.filter((repo) => repo.error !== undefined));
 // The open mode rides the gesture: a click previews (replaced by the next look), a double-click keeps the tab.
-const emit = defineEmits<{ "open-diff": [payload: DiffPayload, mode: OpenMode] }>();
-// The body lands in the tabs store directly, not through the host: on a phone the host swaps this panel out for the
-// viewer the moment the diff opens, and an emit from an unmounted panel reaches nobody.
+const emit = defineEmits<{
+    "open-diff": [payload: DiffPayload, mode: OpenMode];
+    /** The file read over this list on a phone is being discarded: there is nothing left there to read. */
+    "close-diff": [];
+}>();
+const { covered = false } = defineProps<{
+    /** A phone reads a file over this list, which waits hidden under it as it was left. */
+    covered?: boolean;
+}>();
+// The body lands in the tabs store directly: it arrives after the open, and the viewer reads it there.
 const { fillDiff, openFile } = useWorkspaceTabs();
 
 const collapsed = ref<ReadonlySet<string>>(new Set());
@@ -278,6 +293,10 @@ const firstPromptOf = (id: string): { text?: string; attachments?: readonly stri
     return promptsOf(conversation?.transcript.messages.value ?? [])[0];
 };
 const showOrigins = (event: MouseEvent, ids: readonly string[]): void => {
+    // A tap is no hover: it raised the card over the list it was filtering. A phone says whose a row is in its sheet.
+    if (mobile.value) {
+        return;
+    }
     // Two agents on one file is real but rare, and a single title can't say both, so the card lists them without a
     // prompt.
     const prompt = ids.length === 1 ? firstPromptOf(ids[0]!) : undefined;
@@ -293,8 +312,9 @@ const showOrigins = (event: MouseEvent, ids: readonly string[]): void => {
             : { label: t(`workspace.reviewPanel.landedBy`), title: ids.map((id) => originLabel(id)).join(`\n`) },
     );
 };
-// The name rides the row only once the panel is wide enough to hold it without evicting the path (or on mobile).
-const wide = computed(() => mobile.value || layout.sidebarWidth.value >= 320);
+// The name rides the row only once the panel is wide enough to hold it without evicting the path, which a phone's never
+// is: beside a session's name the file kept one letter of its own.
+const wide = computed(() => !mobile.value && layout.sidebarWidth.value >= 320);
 
 // An origin chip's spoken name, from what this panel knows of the session.
 const originChipLabel = (id: string, files: number): string =>
@@ -390,12 +410,12 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
 // buttons wrap under it rather than truncating it away.
 const BAR_LINE = `min-w-0 flex-1 basis-28 truncate whitespace-nowrap text-2xs`;
 // The trailing glyphs (stage verb, discard) are one size on every row, so their columns run straight down from the
-// repo row through a side header to each file. A row missing one keeps its place with GLYPH_GAP.
+// repo row through a side header to each file. A row missing one keeps its place with GLYPH_GAP. A phone has the stage
+// verb alone at a thumb's size: Discard, a finger's width from it on every row, waits in the row's sheet instead.
 const rowGlyph = (tone: `muted` | `subtle` = `muted`, ...classes: string[]): string =>
-    ui.iconButton({ size: mobile.value ? `lg` : `xs`, tone }, `shrink-0 disabled:opacity-40`, ...classes);
-const GLYPH_GAP = `w-5 shrink-0 max-md:w-8`;
-// Discard sits a touch further off on touch, so it can't be hit for the unconfirmed Stage beside it.
-const DISCARD_GAP = `max-md:ml-2`;
+    ui.iconButton({ size: mobile.value ? `xl` : `xs`, tone }, `shrink-0 disabled:opacity-40`, ...classes);
+const GLYPH_GAP = `w-5 shrink-0 max-md:w-10`;
+const GLYPH_ICON = `text-2xs max-md:text-sm`;
 
 // Opens the row's own diff (side included in the key, so a partially staged file gets two tabs, not one
 // replacing the other). Opens on the click, not the fetched answer: the row already has everything the tab needs to
@@ -472,10 +492,45 @@ const clickRow = (row: Row, change: GitChange, event: MouseEvent): void => {
     }
     // A plain click looks at one row: collapses the selection and opens a preview tab, like any file list.
     // Double-click keeps the tab (below).
-    selected.value = new Set([key]);
-    anchor.value = key;
+    if (mobile.value) {
+        reading.begin(row);
+    }
+    look({ row, change });
+};
+const look = ({ row, change }: ReadRow): void => {
+    selected.value = new Set([rowKey(row)]);
+    anchor.value = rowKey(row);
     openDiff(row.repo, row.side, change, `preview`);
 };
+
+// Where a row the phone is reading stands now: staging it moved it to the other side, a commit took it off the list.
+const reading = usePhoneReading({
+    rows: () => visibleRows.value,
+    find: (row) => {
+        const repo = scannable.value.find((candidate) => candidate.repo === row.repo);
+        for (const side of repo === undefined ? [] : [row.side, ...ALL_SIDES.filter((other) => other !== row.side)]) {
+            const change = repo?.[side].find((candidate) => candidate.path === row.path);
+            if (change !== undefined) {
+                return { row: { ...row, side }, change };
+            }
+        }
+        return undefined;
+    },
+    open: look,
+});
+// Back on the list, the file last read is in view, wherever stepping took the reader.
+watch(
+    () => covered,
+    async (on) => {
+        const last = anchor.value;
+        if (on || last === undefined) {
+            return;
+        }
+        await nextTick();
+        const row = [...(panelEl.value?.querySelectorAll<HTMLElement>(`[data-row]`) ?? [])].find((el) => el.dataset[`row`] === last);
+        row?.scrollIntoView({ block: `nearest` });
+    },
+);
 
 // Drops selected keys whose row no longer exists (committed, staged across, discarded, vanished).
 watch(visibleRows, (rows) => {
@@ -619,6 +674,8 @@ const standsInWay = computed(() =>
         landing: changes.arriving.value.length > 0,
     }),
 );
+const messageMissing = computed(() => standsInWay.value === undefined && commitMessage.value.trim() === ``);
+const commitField = ref<InstanceType<typeof CommitField>>();
 const blocker = computed(() => commitBlocker({ press: standsInWay.value, message: commitMessage.value, busy: changes.actionBusy.value }));
 // Shown after a rejected Ctrl+Enter; cleared on the next edit, so it never outlives what it described.
 const blockerNotice = ref<string | undefined>(undefined);
@@ -665,6 +722,10 @@ const doCommit = async (): Promise<void> => {
     }
     if (!commitReady.value) {
         blockerNotice.value = blocker.value;
+        // The one reason the press can put right itself: the caret goes where the message is missing.
+        if (messageMissing.value) {
+            commitField.value?.focus();
+        }
         return;
     }
     await runCommit(commitGroups.value);
@@ -777,6 +838,9 @@ const rowMenuItems = computed<MenuItem[]>(() => {
 });
 const openRowMenu = (event: MouseEvent, row: Row, change: GitChange): void => {
     event.preventDefault();
+    if (mobile.value) {
+        return; // Android asks for a context menu during the hold that opens the row's sheet.
+    }
     const key = rowKey(row);
     if (!selected.value.has(key)) {
         selected.value = new Set([key]);
@@ -785,6 +849,70 @@ const openRowMenu = (event: MouseEvent, row: Row, change: GitChange): void => {
     menuRow.value = { row, change };
     rowMenu.value?.show(event);
 };
+
+// A phone's sheet for what a row or a repository offers besides its glyph, from a hold on the row or the repository's ⋯.
+interface PhoneSheet {
+    readonly title: string;
+    /** Whose work it is, where a session's: the row wears only its provider's mark. */
+    readonly from?: string;
+    readonly actions: readonly ActionItem[];
+}
+const sheet = ref<PhoneSheet>();
+const sheetFrom = ref<HTMLElement>();
+const sheetOpen = ref(false);
+const raiseSheet = (event: Event, shown: PhoneSheet): void => {
+    const at = event.currentTarget ?? event.target; // A hold is told after its event has left the row.
+    const from = at instanceof Element ? at.closest(`button`) : null;
+    if (from !== null) {
+        sheet.value = shown;
+        sheetFrom.value = from;
+        sheetOpen.value = true;
+    }
+};
+const holdRow = (event: Event, repo: RepoChanges, row: Row, change: GitChange): void => {
+    const verb = rowVerb(row.repo, row.side, change);
+    const origins = originsOf(repo, change);
+    raiseSheet(event, {
+        title: basename(change.path),
+        ...(origins.length === 0 ? {} : { from: origins.map(originLabel).join(`, `) }),
+        actions: phoneRowActions({
+            index: canShip.value ? { label: verb.label, icon: verb.icon, run: () => void verb.run() } : undefined,
+            deleted: change.status === `deleted`,
+            busy: changes.actionBusy.value || discardingIn(row.repo),
+            verbs: {
+                openFile: () => openFile(workspacePath(row), `keep`),
+                copyPath: () => copyLines([workspacePath(row)]),
+                ask: canDrive.value && canAskAboutFile() ? () => askAboutFile(workspacePath(row)) : undefined,
+                discard: canShip.value && !stopsTracking(row.side, change) ? () => askDiscardRow(row, change) : undefined,
+            },
+        }),
+    });
+};
+const openRepoSheet = (event: Event, repo: RepoChanges): void =>
+    raiseSheet(event, {
+        title: repo.repo,
+        actions: [
+            ...sidesOf(repo).map(({ side }) => ({
+                id: side,
+                label: sideVerbHint(repo, side),
+                icon: INDEX_VERB.value[side].icon,
+                disabled: changes.actionBusy.value,
+                run: () => void stageSide(repo, side),
+            })),
+            ...(discardable(repo)
+                ? [
+                      {
+                          id: `discard`,
+                          label: t(`workspace.reviewPanel.discardAll`),
+                          icon: `trash` as const,
+                          danger: true,
+                          disabled: changes.actionBusy.value || discardingIn(repo.repo),
+                          run: () => askDiscardRepo(repo),
+                      },
+                  ]
+                : []),
+        ],
+    });
 
 // A modal confirm, like every other destructive git action here (DiscardCard.vue). The target is resolved when the user
 // arms it, so the prompt's wording and the action can never disagree with a poll landing in between.
@@ -899,6 +1027,10 @@ const confirmDiscard = async (): Promise<void> => {
     const target = pendingDiscard.value;
     pendingDiscard.value = undefined;
     if (target !== undefined) {
+        const read = covered ? reading.current.value?.row : undefined;
+        if (read !== undefined && target.groups.some((group) => group.repo === read.repo && group.paths?.includes(read.path) === true)) {
+            emit(`close-diff`);
+        }
         await changes.discardGroups(target.groups);
     }
 };
@@ -993,6 +1125,15 @@ const fetchTip = computed((): Tip => ({
     rows: [{ label: t(`workspace.reviewPanel.repoLabel`, {}, fetchable.value.length), value: fetchable.value.length }],
 }));
 
+// Pulled down, a phone's list asks the remotes too: "anything new?" is what the gesture means, and the bar's own Fetch
+// stands there only once there is something to send.
+const pulled = async (): Promise<void> => {
+    await changes.refresh();
+    if (canShip.value && !changes.actionBusy.value && fetchable.value.length > 0) {
+        await changes.fetchRepos(fetchable.value);
+    }
+};
+
 // Deliberately no rules of its own: the column's tab strip above already draws the one line this column gets. Blocks
 // are told apart by their own padding; a control with its own edge (the field, the button) carries what a rule would
 // have.
@@ -1000,9 +1141,8 @@ const fetchTip = computed((): Tip => ({
 const doSync = (): void =>
     pushFlow.askSync(syncMeta.value?.label ?? words.value.sync, syncWhat(), syncRepos.value.map(syncTarget));
 
-// Hover-revealed but always laid out, so revealing on hover never moves the button out from under the pointer; touch
-// keeps them visible.
-const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group-hover/repo:opacity-100 max-md:opacity-100`;
+// Hover-revealed but always laid out, so revealing on hover never moves the button out from under the pointer.
+const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group-hover/repo:opacity-100`;
 
 // Counts every side the row is showing (so a filter narrows it too), plus the daemon-truncated remainder.
 // Not the rows a scratch folder stands for (listed or cut), which have their own row and which no save records.
@@ -1048,6 +1188,24 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
         .filter(([scope]) => scope !== COMMIT_SCOPE && !dirty.value.some((repo) => repo.repo === scope))
         .map(([repo, failure]) => ({ repo, ...failure })),
 );
+
+// The bar under a phone's open diff (WorkspaceMobile.vue): the file's place in the list, and the row's own presses.
+defineExpose({
+    reading: computed(() => {
+        const read = reading.current.value;
+        const busy = changes.actionBusy.value;
+        return {
+            index: reading.index.value,
+            total: reading.total.value,
+            step: reading.step,
+            verb: read === undefined || !canShip.value ? undefined : { ...rowVerb(read.row.repo, read.row.side, read.change), busy },
+            discard:
+                read === undefined || !canShip.value || stopsTracking(read.row.side, read.change)
+                    ? undefined
+                    : { busy: busy || discardingIn(read.row.repo), run: () => askDiscardRow(read.row, read.change) },
+        };
+    }),
+});
 </script>
 
 <template>
@@ -1067,16 +1225,21 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
              share one bar inside the field's frame (CommitField), so the box costs the field and a single row of presses,
              and every line the bar says starts on the message's own column. A container, so the bar thins against its
              own width (sidebar, phone or pop-out) rather than the window's. Every block stands 8px under the one above,
-             boxes on the panel's 8px edge, loose text (bare bar, empty list) on the header tabs' 12px column. -->
-        <div v-if="(canShip && actionBar) || clean" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
+             boxes on the panel's 8px edge, loose text (bare bar, empty list) on the header tabs' 12px column. A phone has
+             it under the list instead, at the thumb and against the keyboard, as an agent's review ends in its Land. -->
+        <div
+            v-if="(canShip && actionBar) || (clean && !mobile)"
+            class="@container flex shrink-0 flex-col gap-2 px-2 pt-2 max-md:order-last max-md:border-t max-md:border-line max-md:bg-card max-md:pb-2"
+        >
             <!-- The lit chip's message being written, or why none was, reports inside the field it is filling. With nothing
                  to commit there is no field: the clean line and the bar are two status rows, the press on the one it acts on. -->
             <div class="flex flex-col gap-0.5">
-                <p v-if="clean" class="flex min-h-6.5 items-center gap-1.5 pl-1 text-xs text-muted max-md:min-h-8">
+                <p v-if="clean && !mobile" class="flex min-h-6.5 items-center gap-1.5 pl-1 text-xs text-muted max-md:min-h-8">
                     <span :class="LEAD"><Icon name="check" class="text-2xs text-success" /></span>{{ t(`workspace.reviewPanel.noUncommittedChanges`) }}
                 </p>
                 <CommitField
                     v-if="canShip && actionBar"
+                    ref="commitField"
                     v-model="commitMessage"
                     :bare="!boxStands"
                     :placeholder="(saidInBox ? queuedWords : chipNotice) ?? commitPlaceholder"
@@ -1128,11 +1291,12 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 <!-- Fetch lives with the number it refreshes, and there's one of it now: its scope is every repo with a
                                      remote. A cloud, not ↻, which the view header already spends on rescanning the tree. Gone while a
                                      stage run has the line or a commit is on its way: it couldn't be pressed then, and a dead press beside
-                                     the running one was clutter. A queued commit's cross takes its place, so nothing else moves. -->
+                                     the running one was clutter. A queued commit's cross takes its place, so nothing else moves.
+                                     A phone pulls the list down for it. -->
                                 <button
-                                    v-if="outgoing === `offer` && bar.kind !== `run` && pressed === `idle`"
+                                    v-if="!mobile && outgoing === `offer` && bar.kind !== `run` && pressed === `idle`"
                                     type="button"
-                                    :class="[ICON_BUTTON, 'max-md:h-8 max-md:w-8']"
+                                    :class="ICON_BUTTON"
                                     :disabled="changes.actionBusy.value"
                                     @click="changes.fetchRepos(fetchable)"
                                     v-tooltip.top="fetchTip"
@@ -1144,7 +1308,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                     v-if="boxStands"
                                     :face="commitFace"
                                     :state="pressed"
-                                    :disabled="!commitReady && !canQueue"
+                                    :disabled="!commitReady && !canQueue && !(mobile && messageMissing)"
                                     :tip="tip"
                                     @press="doCommit"
                                     @cancel="cancel"
@@ -1154,6 +1318,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 <Button
                                     v-if="pushPress && syncMeta"
                                     size="small"
+                                    thumb
                                     :tier="syncTier"
                                     class="shrink-0 whitespace-nowrap"
                                     :disabled="changes.actionBusy.value || commitRunning || pushFlow.running.value"
@@ -1309,11 +1474,12 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
         </div>
 
         <!-- 8px under the block above, as every block over it stands; the first row's wash starts there. -->
-        <div class="min-h-0 flex-1 overflow-auto pt-2 pb-1">
+        <component :is="mobile ? PullToRefresh : `div`" v-bind="mobile ? { onRefresh: pulled } : {}" class="min-h-0 flex-1 overflow-auto pt-2 pb-1">
             <!-- Loading appears only before the first answer. A land under way is said on its FROM chip above. -->
             <p v-if="!changes.loaded.value && !changes.error.value" class="px-3 py-2 text-2xs text-subtle">
                 {{ t(`workspace.words.loadingChanges`) }}
             </p>
+            <EmptyState v-if="clean && mobile" icon="check" :title="t(`workspace.reviewPanel.noUncommittedChanges`)" class="py-16" />
 
             <!-- Unscannable repositories remain visible with Git's reason and no actions. -->
             <div v-for="group in unscannable" :key="group.repo" class="mt-1 px-1 first:mt-0">
@@ -1367,6 +1533,16 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     <!-- A number, not a pill, and only where the rows it counts aren't already on screen — see showRepoCount. -->
                     <span v-if="showRepoCount(group)" class="shrink-0 px-0.5 text-2xs tabular-nums text-muted">{{ repoCount(group) }}</span>
 
+                    <button
+                        v-if="mobile && canShip"
+                        type="button"
+                        :class="rowGlyph(`subtle`)"
+                        aria-haspopup="menu"
+                        :aria-label="t(`chat.chatTurnDeliverables.moreFor`, { name: group.repo })"
+                        @click="openRepoSheet($event, group)"
+                    >
+                        <Icon name="ellipsis" :class="GLYPH_ICON" />
+                    </button>
                     <!-- The sole side's own verb, hoisted onto this row; with two sides it moves back to each side's own header. -->
                     <button
                         v-if="canShip && soleSide(group)"
@@ -1377,14 +1553,14 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                         v-tooltip.right="sideVerbTip(group, soleSide(group)!.side)"
                         :aria-label="t(`workspace.reviewPanel.in2`, { side: sideVerbHint(group, soleSide(group)!.side), repo: group.repo })"
                     >
-                        <Icon :name="INDEX_VERB[soleSide(group)!.side].icon" class="text-2xs" />
+                        <Icon :name="INDEX_VERB[soleSide(group)!.side].icon" :class="GLYPH_ICON" />
                     </button>
                     <!-- Two sides carry their verbs on their own headers; the column stays, so the count ends where a side's label would. -->
                     <span v-else :class="GLYPH_GAP" aria-hidden="true"></span>
                     <button
-                        v-if="canShip && discardable(group)"
+                        v-if="!mobile && canShip && discardable(group)"
                         type="button"
-                        :class="rowGlyph(`muted`, ROW_ACTION, DISCARD_GAP)"
+                        :class="rowGlyph(`muted`, ROW_ACTION)"
                         :disabled="changes.actionBusy.value || discardingIn(group.repo)"
                         @click="askDiscardRepo(group)"
                         v-tooltip.top="t(`workspace.reviewPanel.discardAll`)"
@@ -1392,7 +1568,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     >
                         <Icon name="trash" class="text-2xs" />
                     </button>
-                    <span v-else :class="[GLYPH_GAP, DISCARD_GAP]" aria-hidden="true"></span>
+                    <span v-else-if="!mobile" :class="GLYPH_GAP" aria-hidden="true"></span>
                 </div>
 
                 <!-- A failed fetch/pull/push/discard/stage for this repo, under the row that caused it, in git's own words. -->
@@ -1471,9 +1647,9 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                         v-tooltip.right="sideVerbTip(group, section.side)"
                                         :aria-label="t(`workspace.reviewPanel.in2`, { side: sideVerbHint(group, section.side), repo: group.repo })"
                                     >
-                                        <Icon :name="INDEX_VERB[section.side].icon" class="text-2xs" />
+                                        <Icon :name="INDEX_VERB[section.side].icon" :class="GLYPH_ICON" />
                                     </button>
-                                    <span :class="[GLYPH_GAP, DISCARD_GAP]" aria-hidden="true"></span>
+                                    <span v-if="!mobile" :class="GLYPH_GAP" aria-hidden="true"></span>
                                 </span>
                             </template>
                         </SectionHeader>
@@ -1487,6 +1663,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 <!-- The kit's one pick: ink on the row's name, no fill, and nothing added under the pointer. -->
                                 <div
                                     class="ui-row-select group/file flex items-stretch gap-1 rounded pr-1"
+                                    :data-row="rowKey({ repo: group.repo, side: section.side, path: change.path })"
                                     @contextmenu="openRowMenu($event, { repo: group.repo, side: section.side, path: change.path }, change)"
                                     :class="{ 'ui-row-select-on': isSelected({ repo: group.repo, side: section.side, path: change.path }) }"
                                 >
@@ -1496,6 +1673,12 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                         type="button"
                                         class="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left max-md:min-h-11"
                                         :class="rowIndent(group, section.side)"
+                                        v-longpress="
+                                            mobile
+                                                ? (event: PointerEvent) =>
+                                                      holdRow(event, group, { repo: group.repo, side: section.side, path: change.path }, change)
+                                                : undefined
+                                        "
                                         @click="clickRow({ repo: group.repo, side: section.side, path: change.path }, change, $event)"
                                         @dblclick="openDiff(group.repo, section.side, change, 'keep')"
                                     >
@@ -1548,20 +1731,13 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                         v-tooltip.top="rowVerb(group.repo, section.side, change).label"
                                         :aria-label="`${rowVerb(group.repo, section.side, change).label}: ${change.path}`"
                                     >
-                                        <Icon :name="rowVerb(group.repo, section.side, change).icon" class="text-2xs" />
+                                        <Icon :name="rowVerb(group.repo, section.side, change).icon" :class="GLYPH_ICON" />
                                     </button>
-                                    <!-- Touch spacing keeps Discard separate from the unconfirmed Stage action. None on an
-                                         embedded repository's row, which no discard reaches: its own glyph is the way out. -->
+                                    <!-- None on an embedded repository's row, which no discard reaches: its own glyph is the way out. -->
                                     <button
-                                        v-if="canShip && !stopsTracking(section.side, change)"
+                                        v-if="!mobile && canShip && !stopsTracking(section.side, change)"
                                         type="button"
-                                        :class="
-                                            rowGlyph(
-                                                `muted`,
-                                                `self-center opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100 max-md:opacity-100`,
-                                                DISCARD_GAP,
-                                            )
-                                        "
+                                        :class="rowGlyph(`muted`, `self-center opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100`)"
                                         :disabled="changes.actionBusy.value || discardingIn(group.repo)"
                                         @click="askDiscardRow({ repo: group.repo, side: section.side, path: change.path }, change)"
                                         v-tooltip.top="t(`ui.action.discard`)"
@@ -1584,7 +1760,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     </p>
                 </div>
             </div>
-        </div>
+        </component>
 
         <DiscardCard
             :target="pendingDiscard"
@@ -1596,5 +1772,8 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
         <!-- The same card the chat tab strip raises for a session, mounted at body so it clears this sidebar's narrow column. -->
         <HoverCard ref="hoverCard" />
         <ContextMenu ref="rowMenu" :model="rowMenuItems" />
+        <ActionSheet v-model="sheetOpen" :header="sheet?.title" :actions="sheet?.actions ?? []" :from="sheetFrom">
+            <p v-if="sheet?.from" class="-mt-1 truncate px-2 pb-2 text-xs text-muted">{{ t(`workspace.reviewPanel.landedBy`) }} {{ sheet.from }}</p>
+        </ActionSheet>
     </div>
 </template>

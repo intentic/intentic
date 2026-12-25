@@ -120,7 +120,7 @@ impl Client {
                 if listed || state.open.as_ref() != Some(&sandbox) {
                     return;
                 }
-                let next = state.sandboxes.first().map(|summary| summary.id.clone());
+                let next = state.first_open();
                 if next.is_none() {
                     state.open = None;
                     self.say_sandboxes(&state);

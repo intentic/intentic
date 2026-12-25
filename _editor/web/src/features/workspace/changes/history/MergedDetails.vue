@@ -67,13 +67,14 @@ const count = computed(() => row.commits.length);
                 v-for="session in chats"
                 :key="session.id"
                 size="small"
+                thumb
                 tier="boring"
                 class="max-w-full"
                 :label="chats.length === 1 ? t(`workspace.historyPanel.openChat`) : session.title"
                 :as="RouterLink"
                 :to="here(page.agent(session.id))"
             />
-            <Button v-if="canShip && !row.reverted" size="small" tier="quiet" tone="danger" :label="undoWord" :loading="work.busy.value" @click="confirming = true" />
+            <Button v-if="canShip && !row.reverted" size="small" thumb tier="quiet" tone="danger" :label="undoWord" :loading="work.busy.value" @click="confirming = true" />
         </div>
 
         <ConfirmDialog

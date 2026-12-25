@@ -1,6 +1,6 @@
 import { PLAN_DOCUMENTS_DIR } from "@intentic/sandbox-contract/state/workspace-state";
 import { STATE_DIR } from "@intentic/sandbox-contract";
-import { registerViewer, renderViewerForExtension } from "../../../../workbench/views/viewerRegistry";
+import { registerViewer, renderViewerForExtension, viewerForExtension } from "../../../../workbench/views/viewerRegistry";
 import { BLOB_CONFIRM_BYTES } from "../../../../models/workspace/tree/fileType";
 import { extensionHostStarted, extensionsLoaded } from "../../../../workbench/views/extensionStatuses";
 import { claimOf, openAnyway, resolveOpenFile } from "../openFile";
@@ -81,6 +81,15 @@ it(`prefers an editing viewer whichever registered first, and passes it over for
     expect([opens(`brief.docx`), renderViewerForExtension(`DOCX`)?.id]).toEqual([`viewer office`, `docx`]);
     office.dispose();
     expect(opens(`brief.docx`)).toBe(`viewer docx`);
+});
+
+// An office suite's desktop editor in a phone's web view was a toolbar and a sliver of the page.
+it(`gives a surface nobody writes on the viewer that only reads, and the editor where nothing else draws the format`, () => {
+    register(`docx`, `docx`, `blob`);
+    register(`office`, `docx`, `path`, true);
+    register(`legacy`, `doc`, `path`, true);
+    expect([viewerForExtension(`docx`, true)?.id, viewerForExtension(`docx`)?.id]).toEqual([`docx`, `office`]);
+    expect([viewerForExtension(`doc`, true)?.id, viewerForExtension(`odt`, true)]).toEqual([`legacy`, undefined]);
 });
 
 // Nothing is refused for its size: only a `blob` viewer holds the whole file in the tab, so only it waits for a word.

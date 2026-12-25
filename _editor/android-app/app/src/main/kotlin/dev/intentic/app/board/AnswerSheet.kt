@@ -54,6 +54,9 @@ interface SheetHost {
 
     /** The agent's page [pageId], full screen. */
     fun openPage(card: BoardCard, pageId: String)
+
+    /** The terminal an agent waits at with the ask [requestId]. */
+    fun openTerminal(requestId: String)
 }
 
 /**
@@ -262,6 +265,8 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
             override fun openPage(pageId: String) = host.openPage(item.card, pageId)
 
             override fun openOnWeb() = openChat(item.card)
+
+            override fun openTerminal(requestId: String) = host.openTerminal(requestId)
 
             override val sheet: Boolean get() = true
 

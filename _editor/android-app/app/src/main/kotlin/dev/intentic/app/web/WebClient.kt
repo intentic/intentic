@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.util.Log
+import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -93,7 +94,7 @@ internal class WebClient(private val origin: String) : WebViewClient() {
     }
 }
 
-/** The page's file inputs, answered by the system's picker through the screen showing the page. */
+/** The page's file inputs, answered by the system's picker through the screen showing the page, and what it fills the screen with. */
 internal class WebChrome : WebChromeClient() {
     override fun onShowFileChooser(view: WebView, chosen: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
         val screen = WebHost.screen
@@ -104,4 +105,11 @@ internal class WebChrome : WebChromeClient() {
         screen.choose(chosen, params)
         return true
     }
+
+    // Before its first frame a video here is a grey play mark, stretched to its box; the page draws its own controls over it.
+    override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+
+    override fun onShowCustomView(view: View, callback: CustomViewCallback) = WebHost.fill(view, callback)
+
+    override fun onHideCustomView() = WebHost.unfill()
 }

@@ -12,7 +12,7 @@
 /** The rail every shell draws (ShellDesktop, MasterRail, LocalShell): the lane stands just right of it. */
 export const LANE_WALL = `.icon-rail`;
 
-/** Anything the lane must not cover at the foot of the window: the status bar, and the controls that sit there. */
+/** Anything the lane must not cover at the foot of the window: the status bar, the controls that sit there, a phone's floating press. */
 export const LANE_FLOOR = `[data-lane-floor]`;
 
 /** One gap from the rail and from the floor: the card's own padding, so the card reads as set into the corner. */

@@ -1,7 +1,9 @@
-<!-- Inline (i) affordance revealing a hover/focus card, teleported and positioned via placeAnchored so it escapes ancestor overflow clipping. -->
+<!-- Inline (i) affordance revealing a hover/focus card, teleported and positioned via placeAnchored so it escapes ancestor overflow clipping. On a phone the card is a sheet. -->
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, reactive, ref, useId } from "vue";
+import { useDevice } from "../../composables/useDevice.js";
 import { placeAnchored } from "../../lib/anchorPlacement.js";
+import BottomSheet from "../layout/BottomSheet.vue";
 import Icon from "../primitives/Icon.vue";
 
 // The card draws its idea rather than telling it: a headline of a few words, then a figure (a miniature of the thing, a
@@ -74,6 +76,17 @@ const disarm = (): void => {
     armed = undefined;
 };
 
+// A PHONE HAS NO HOVER, and the card a tap raised there could not be scrolled: it takes no pointer, so a tall one ran off
+// the foot of the screen with its end unread. A tap opens a sheet of it instead, named by the (i)'s own label.
+const { mobile } = useDevice();
+const sheetOpen = ref(false);
+const openSheet = (event: Event): void => {
+    // The (i) often stands in something that is pressed itself: a row that opens, a label whose switch would flip.
+    event.preventDefault();
+    event.stopPropagation();
+    sheetOpen.value = true;
+};
+
 const show = (): void => {
     place();
     open.value = true;
@@ -130,7 +143,37 @@ onBeforeUnmount(hide);
 </script>
 
 <template>
-    <span ref="trigger" class="relative inline-flex" @mouseenter="onMouseEnter" @mouseleave="onMouseLeave" @focusin="onFocusIn" @focusout="onFocusOut">
+    <span v-if="mobile" class="relative inline-flex">
+        <span
+            class="touch-target -m-1.5 inline-flex cursor-pointer items-center gap-1.5 p-1.5 text-muted active:text-content"
+            role="button"
+            tabindex="0"
+            :aria-label="label"
+            aria-haspopup="dialog"
+            :aria-expanded="sheetOpen"
+            @click="openSheet"
+            @keydown.enter="openSheet"
+            @keydown.space="openSheet"
+        >
+            <slot name="trigger">
+                <Icon name="info-circle" />
+                <span v-if="text" class="text-xs font-medium">{{ text }}</span>
+            </slot>
+        </span>
+        <!-- `.stop`: what is pressed in the sheet was not pressed in whatever the (i) stands in. -->
+        <BottomSheet v-model="sheetOpen" :header="label">
+            <div v-if="sheetOpen" class="px-2 pb-4" @click.stop><slot /></div>
+        </BottomSheet>
+    </span>
+    <span
+        v-else
+        ref="trigger"
+        class="relative inline-flex"
+        @mouseenter="onMouseEnter"
+        @mouseleave="onMouseLeave"
+        @focusin="onFocusIn"
+        @focusout="onFocusOut"
+    >
         <!-- `-m-1.5 p-1.5`: bigger tap target around the icon at no layout cost; padding is what a tap must land in. -->
         <span
             class="-m-1.5 inline-flex cursor-help items-center gap-1.5 p-1.5 text-muted transition-colors hover:text-content"

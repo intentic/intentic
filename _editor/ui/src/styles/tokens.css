@@ -155,6 +155,13 @@
     --ui-tip-quote-max-lines: 8;
 }
 
+/* A phone's scrim only dims: its sheet covers most of what would be blurred, and a blur is paid for on every frame of the slide. */
+@media (max-width: 767.98px) {
+    :root {
+        --ui-scrim-blur: 0px;
+    }
+}
+
 /* THE APP'S OWN ZOOM, AND THE TEXT SIZE ON TOP OF IT. `--ui-base` is what 100% means: the browser's 110% zoom was the
    comfortable size (2026-12-08, the owner), so the app draws at that size by itself and a browser left at 100% shows it.
    The root font size carries it, so every rem grows by it the way the browser's zoom grows the page. `--ui-text-scale`

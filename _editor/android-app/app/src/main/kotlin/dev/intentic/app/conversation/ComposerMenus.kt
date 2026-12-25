@@ -25,6 +25,7 @@ import dev.intentic.app.core.RoleChoice
 import dev.intentic.app.core.RunnerChoice
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.StartBranch
+import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.web.WebActivity
@@ -53,6 +54,8 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     private var modelsRead = false
     private var modelsFailed: String? = null
     private val runnerLabels = HashMap<String, String>()
+    private var runnersRead: List<RunnerChoice>? = null
+    private var runnersOf: String? = null
     private val roleLabels = HashMap<String, String>()
 
     /** Reads the model list; the composer asks once it opens, so the pill names the model before the picker is opened. */
@@ -107,6 +110,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         val auto = words(R.string.chat_words_auto_label)
         val onAuto = opening && picks.auto
         keeps(sheet)
+        if (Catalog.unconnected) return connectFirst(sheet)
         // Auto reads a first message, so a conversation under way has no such choice.
         if (opening && (query.isEmpty() || auto.lowercase().contains(query))) {
             sheet.row(auto, words(R.string.chat_chat_model_picker_auto_description), R.drawable.ic_sparkles, checked = onAuto) {
@@ -122,16 +126,12 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         if (providers.isEmpty()) {
             when {
                 modelsFailed != null -> sheet.note(words(R.string.chat_model_picker_couldnt_load_models), danger = true)
-                modelsRead -> sheet.note(words(R.string.chat_model_picker_nothing_connected))
+                modelsRead -> connectFirst(sheet)
                 else -> sheet.note(words(R.string.chat_model_picker_loading_models))
             }
             return
         }
         val runnable = providers.filter { it.runnable }
-        if (runnable.isEmpty()) {
-            sheet.note(words(R.string.chat_model_picker_nothing_connected))
-            return
-        }
         val (provider, model) = current()
         var listed = false
         runnable.forEach { offer ->
@@ -160,6 +160,17 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             Catalog.provider(provider)?.accounts?.takeIf { it.size > 1 }?.let { drawAccounts(sheet, it) }
         }
     }
+
+    // Nothing in the sandbox can run: the way to connect a model is the list (`PickerConnectFirst.vue`).
+    private fun connectFirst(sheet: PickSheet) {
+        sheet.row(words(R.string.chat_model_picker_nothing_connected), icon = R.drawable.glyph_key) {
+            sheet.dismiss()
+            connect()
+        }
+    }
+
+    /** The sandbox's own page where a model is connected, the web's; the list is read again when the app is back from it. */
+    fun connect() = WebActivity.open(activity, WebActivity.onSandbox("/sandbox/models", AppState.snapshot.open), words(R.string.shared_models))
 
     // Said over the choices while a turn runs: what is picked reaches the next message, not the one being worked on.
     private fun keeps(sheet: PickSheet) {
@@ -252,8 +263,11 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     // ---- More and what it holds.
 
-    /** The settings at their defaults, and with something to send, when it goes ([later], as holding Send). */
-    fun more(opening: Boolean, later: ((Later) -> Unit)?) {
+    /**
+     * The settings at their defaults but those the composer shows [elsewhere], and with something to send, when it goes
+     * ([later], as holding Send).
+     */
+    fun more(opening: Boolean, later: ((Later) -> Unit)?, elsewhere: Set<Control> = emptySet()) {
         PickSheet(activity, ui, words(R.string.chat_chat_pane_message)).fill { sheet ->
             later?.let { book ->
                 sheet.row(words(R.string.chat_send_later_title), words(R.string.chat_send_later_caret_note), R.drawable.ic_clock) {
@@ -261,7 +275,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                     this.later(book)
                 }
             }
-            picks.overflow(opening).forEach { control ->
+            (picks.overflow(opening) - elsewhere).forEach { control ->
                 sheet.row(title(control), note(control), icon(control), value = value(control)) {
                     sheet.dismiss()
                     open(control)
@@ -345,21 +359,30 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }.show()
     }
 
-    // Where an agent runs, read from the message that opens it. The New agent sheet's
-    // "where" (redesign area 6) lists the account's sandboxes over it when there are several: [pickSandbox] opens one.
+    // Where an agent runs, read from the message that opens it. The New agent sheet's "where" (redesign area 6) lists the
+    // account's [sandboxes] first when there are several, each by the logo the board's switcher knows it by: [pickSandbox]
+    // opens one. One whose setup is unfinished has nothing to run an agent on. The computers the open one can run it on
+    // follow under a heading of their own, and only when there are any: with none, the sandbox is the whole answer.
     fun placement(sandboxes: List<SandboxRow> = emptyList(), open: String? = null, pickSandbox: ((SandboxRow) -> Unit)? = null) {
-        var runners: List<RunnerChoice>? = null
+        val sandbox = open ?: AppState.snapshot.open
+        // Those read last are listed at once: the sheet grows upward, and a list that came late moved its rows from under a thumb.
+        var runners = runnersRead.takeIf { runnersOf == sandbox }
         var failed: String? = null
+        val ready = sandboxes.filter { !it.unfinished || it.id == open }
         val menu = PickSheet(activity, ui, words(R.string.chat_words_where_runs)).fill { sheet ->
-            if (pickSandbox != null && sandboxes.size > 1) {
-                sheet.section(words(R.string.sandbox_sandbox_switcher_sandboxes))
-                sandboxes.forEach { row ->
-                    sheet.row(row.name, row.placementDetail, R.drawable.ic_desktop, checked = row.id == open) {
+            if (pickSandbox != null && ready.size > 1) {
+                ready.forEach { row ->
+                    val logo = sandboxLogo(ui, row.name, row.logo, SANDBOX_LOGO).apply {
+                        (layoutParams as LinearLayout.LayoutParams).marginEnd = ui.dp(12)
+                    }
+                    val asleep = words(R.string.sandbox_sandbox_switcher_asleep_short).takeIf { row.asleep && row.id != open }
+                    sheet.row(row.name, value = asleep, checked = row.id == open, lead = logo) {
                         sheet.dismiss()
                         if (row.id != open) pickSandbox(row)
                     }
                 }
-                sandboxes.firstOrNull { it.id == open }?.let { sheet.section(it.name) }
+                if (failed == null && runners.isNullOrEmpty()) return@fill
+                sheet.section(words(R.string.sandbox_sandbox_overview_runs_on))
             }
             sheet.row(words(R.string.shared_this_sandbox), icon = R.drawable.ic_desktop, checked = picks.runner == null) {
                 picks.runner = null
@@ -385,7 +408,10 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         Calls.send(Request.Runners) { outcome ->
             when (outcome) {
                 is Outcome.Runners -> {
+                    if (outcome.content.runners == runners) return@send
                     runners = outcome.content.runners
+                    runnersRead = runners
+                    runnersOf = sandbox
                     outcome.content.runners.forEach { runnerLabels[it.id] = it.label }
                 }
                 is Outcome.Failed -> failed = outcome.content.message
@@ -632,6 +658,8 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             AgentMode.BypassPermissions to R.string.chat_catalog_run_everything_without_asking,
         )
         const val PER_LINE = 4
+        /** A sandbox's logo in the list of where a new agent runs. */
+        const val SANDBOX_LOGO = 28
         /** The most models a list is read through; past it, it is searched. */
         const val SEARCHED = 8
     }

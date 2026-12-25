@@ -37,6 +37,11 @@
         background: var(--color-muted);
     }
 
+/* Where the two bars meet, which is otherwise a white square on a dark page. */
+    ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
     body {
         min-height: 100%;
         margin: 0;

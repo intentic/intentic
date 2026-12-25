@@ -223,12 +223,17 @@ impl Client {
             return;
         }
         self.counts_in_sight();
-        let next = {
+        let (next, none) = {
             let state = self.state().await;
-            state.open.clone().filter(|_| !state.linked())
+            let none = state.open.is_none() && state.platform.is_some();
+            (state.open.clone().filter(|_| !state.linked()), none)
         };
         if let Some(next) = next {
             self.open(next).await;
+        }
+        // Nothing to open when it was last asked: a sandbox made meanwhile, in the browser or on a computer, is one now.
+        if none {
+            self.after_sign_in().await;
         }
     }
 }

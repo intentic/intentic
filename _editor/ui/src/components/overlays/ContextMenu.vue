@@ -1,11 +1,13 @@
-<!-- The app's right-click menu: PrimeVue's ContextMenu at house density, with a reserved icon/check gutter that's all-or-nothing per menu. -->
+<!-- The app's right-click menu: PrimeVue's ContextMenu at house density, with a reserved icon/check gutter that's all-or-nothing per menu. A phone gets the same rows as a sheet (ContextMenuSheet.vue). -->
 <script setup lang="ts">
 import PrimeContextMenu from "primevue/contextmenu";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onBeforeUnmount, ref } from "vue";
 import type { IconName } from "../../icons/iconSets.js";
+import { useDevice } from "../../composables/useDevice.js";
 import { browserOwnsClick } from "../../lib/link.js";
 import Icon from "../primitives/Icon.vue";
+import ContextMenuSheet from "./ContextMenuSheet.vue";
 
 const {
     model,
@@ -13,6 +15,8 @@ const {
     appendTo,
 } = defineProps<{
     model: MenuItem[];
+    /** What the rows are about (the file, the sandbox): a phone's sheet covers the thing that was pressed, so it says its name. */
+    header?: string | undefined;
     /** rem: the menu's floor, so a short verb list doesn't render as a sliver. */
     minWidth?: number;
     /* Which document the menu opens in, for a caller that draws into one of its own (an iframe). */
@@ -61,6 +65,8 @@ onBeforeUnmount(() => closing?.abort());
 const emit = defineEmits<{ hide: [] }>();
 
 const menu = ref<{ show: (event: Event) => void; hide: () => void } | undefined>();
+const { mobile } = useDevice();
+const sheetOpen = ref(false);
 
 // One column for both marks: an item is never both checked and icon-bearing, and reserving two gutters for
 // the union would indent every label past a space nothing can occupy. Walks submenus too since one slot renders every level.
@@ -93,10 +99,20 @@ const capToViewport = (event: Event): void => {
 
 defineExpose({
     show: (event: Event): void => {
+        if (mobile.value) {
+            // As PrimeVue's own does: the press that opened it opens nothing under it, and no browser menu joins it.
+            event.preventDefault();
+            event.stopPropagation();
+            sheetOpen.value = true;
+            return;
+        }
         capToViewport(event);
         menu.value?.show(event);
     },
-    hide: (): void => menu.value?.hide(),
+    hide: (): void => {
+        sheetOpen.value = false;
+        menu.value?.hide();
+    },
 });
 
 const onRowClick = (event: MouseEvent, item: MenuItem): void => {
@@ -118,7 +134,9 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
 </script>
 
 <template>
+    <ContextMenuSheet v-if="mobile" v-model="sheetOpen" :model="model" :header="header" @hide="emit(`hide`)" />
     <PrimeContextMenu
+        v-else
         ref="menu"
         :model="model"
         :append-to="appendTo"

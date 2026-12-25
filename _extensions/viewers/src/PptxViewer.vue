@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { unzipParts } from "./zip/unzip";
-import { Icon } from "@intentic/extension-ui";
+import { Icon, useDevice } from "@intentic/extension-ui";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Deck, ImageBox, Paragraph, TextBox } from "./pptx/deck-model";
 import { t } from "./i18n.js";
 import ViewerStatus from "./load/ViewerStatus.vue";
+import { fillScreen } from "./media/fullScreen.js";
 import { useViewerLoad } from "./load/useViewerLoad.js";
 
 /* PPTX preview: the deck unpacked in the tab and drawn as slides. All the reading is in src/pptx — this file only
    turns boxes into elements, so anything that looks wrong on a slide was decided by the parse, not here. */
 
 const { blob } = defineProps<{ blob: Blob }>();
+
+const { coarse } = useDevice();
 
 const deck = ref<Deck>();
 // The deck is replaced only once the next one has parsed, so a file caught mid-write keeps the slides on screen.
@@ -121,7 +124,9 @@ const startShow = (): void => {
     window.addEventListener(`keydown`, onShowKey);
     document.addEventListener(`fullscreenchange`, onFullscreenChange);
     // allow(silent-catch): refused (a frame that does not delegate full screen), the show still covers the window.
-    void surface.value?.requestFullscreen?.().catch(() => undefined);
+    void (surface.value === undefined
+        ? undefined
+        : fillScreen(surface.value, (deck.value?.width ?? 1) > (deck.value?.height ?? 0)).catch(() => undefined));
 };
 
 function stopShow(): void {
@@ -136,6 +141,13 @@ function stopShow(): void {
         void document.exitFullscreen().catch(() => undefined);
     }
 }
+
+// A press goes on to the next slide; a thumb, which has no arrow keys, goes back from the screen's left third.
+const onShowPress = (event: MouseEvent): void => {
+    if (presenting.value) {
+        go(coarse.value && event.clientX < (surface.value?.clientWidth ?? 0) / 3 ? -1 : 1);
+    }
+};
 
 // The strip comes back at the slide the show ended on.
 watch(presenting, async (now) => {
@@ -276,7 +288,7 @@ const hasNotes = computed(() => deck.value?.slides.some((slide) => slide.notes.l
                     ? `pptx-show fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black`
                     : `ui-softscroll relative flex min-h-0 flex-1 flex-col items-center gap-6 overflow-auto bg-muted/20 px-4 py-4`
             "
-            @click="presenting && go(1)"
+            @click="onShowPress"
         >
             <ViewerStatus overlay :loading="loading" :error="error" :stale="stale">
                 <p v-if="deck === undefined || deck.slides.length === 0" class="py-10 text-center text-sm text-muted">
@@ -362,6 +374,7 @@ const hasNotes = computed(() => deck.value?.slides.some((slide) => slide.notes.l
             <!-- Out of the way until the pointer comes near it, as a projector's audience should see only the slide. -->
             <div
                 v-if="presenting && deck !== undefined"
+                :class="{ 'pptx-show-bar-touch': coarse }"
                 class="pptx-show-bar absolute bottom-3 left-3 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-1 text-2xs text-white"
                 @click.stop
             >
@@ -410,9 +423,28 @@ const hasNotes = computed(() => deck.value?.slides.some((slide) => slide.notes.l
     opacity: 0;
     transition: opacity 150ms;
 }
+/* The bar is black whatever the app's scheme, so what is on it is white. */
+.pptx-show-bar button {
+    background: none;
+    color: inherit;
+}
 .pptx-show:hover .pptx-show-bar,
 .pptx-show-bar:focus-within {
     opacity: 1;
+}
+/* A thumb has no pointer to bring near it, and needs the way out in sight. */
+.pptx-show-bar-touch {
+    opacity: 1;
+    font-size: 0.875rem;
+}
+.pptx-show-bar-touch button {
+    height: 2.75rem;
+    min-width: 2.75rem;
+    justify-content: center;
+    font-size: 1rem;
+}
+.pptx-show-bar-touch button > * {
+    font-size: inherit;
 }
 .pptx-table td {
     border: 1px solid var(--color-line);

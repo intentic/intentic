@@ -16417,6 +16417,7 @@
             "noTerminalsOpen": "No terminals open.",
             "olderLinesBeyondStill": "· older lines beyond this are still in tmux",
             "opening": "Opening",
+            "pasteRefused": "Couldn't read the clipboard. Paste from your keyboard instead.",
             "previous": "Previous",
             "previousMatch": "Previous match",
             "refreshSessions": "Refresh sessions",
@@ -16428,12 +16429,13 @@
             "tab": "Tab",
             "terminalName": "Terminal name",
             "terminalsKeepRunning": "Terminals keep running",
-            "typeBelowHandBack": ": type it below, then hand back.",
+            "typeBelowHandBack": "Type it below, then hand back.",
             "unsplit": "Unsplit",
             "unsplitTerminal": "Unsplit terminal"
         },
         "workTerminals": {
-            "finished": "Finished"
+            "finished": "Finished",
+            "lastOutput": "Last output {ago}"
         },
         "terminalStrip": {
             "closeLogView": "Close log view",
@@ -16482,7 +16484,7 @@
             "noSuchSession": "Nothing in this sandbox runs under that name, it was started outside it, or it has already stopped.",
             "notYet": "It hasn't appeared yet: the sandbox is probably still starting it. This panel keeps looking and shows it the moment it's listed.",
             "openOne": "Open one to run something here.",
-            "refused": "This sandbox didn't answer when asked what it was running. Anything already going is still going: try again from the refresh button."
+            "refused": "This sandbox didn't answer when asked what it was running. Anything already going is still going."
         },
         "terminalFind": {
             "noResults": "No results",
@@ -16833,10 +16835,8 @@
             "wholeVersions": "Whole versions"
         },
         "diffView": {
-            "nextChange": "Next change",
             "noChangesBothSides": "No changes: both sides are identical",
-            "onlyCommentsChangedShow": "Only comments changed: show them",
-            "previousChange": "Previous change"
+            "onlyCommentsChangedShow": "Only comments changed: show them"
         },
         "directoryChecks": {
             "allChecksInSandbox": "All checks in this sandbox",

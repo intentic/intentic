@@ -327,9 +327,17 @@ const sessionMenuShown = computed(() => reviewable.value && localOnly.value);
 // them (SwipePages); the header's switch says which shows and how much is still to land, in the width of two glyphs
 // rather than a row of tabs the transcript paid a line of its height for. Until the agent has a branch there is only
 // the chat: nothing to turn to, and no switch.
-const paged = computed(() => mobile.value && reviewable.value && localOnly.value);
-const pageIds = computed((): readonly (`chat` | `changes`)[] => (paged.value ? [`chat`, `changes`] : [`chat`]));
+//
+// The Android app has the chat as a screen of its own, which this one was opened over: there is one page to show, and
+// back is the way to the chat. A turn to it from here opened the same conversation a second time on top of both.
+const paged = computed(() => mobile.value && reviewable.value && localOnly.value && !inApp);
+const pageIds = computed((): readonly (`chat` | `changes`)[] =>
+    inApp && reviewable.value ? [`changes`] : paged.value ? [`chat`, `changes`] : [`chat`],
+);
 const PAGE_IDS = `agent-page`;
+// A phone's open diff has the whole screen: the header and the press under the review come back with the file list.
+const reading = ref(false);
+const diffOpen = computed(() => mobile.value && reading.value && view.value === `changes`);
 const pageSwitch = useTemplateRef<InstanceType<typeof ChatChangesSwitch>>(`pageSwitch`);
 watch(paged, (on) => {
     if (!on && mobile.value) {
@@ -466,7 +474,7 @@ const confirmHandOver = async (): Promise<void> => {
     <div class="flex h-full min-h-0 flex-col">
         <!-- A @container: the header thins against its own width (the workspace pane's), not the window's. On a phone it is
              the screen's whole chrome, sized for a thumb: 56px tall, every press in it a 40-44px target you can see. -->
-        <div class="view-header @container flex items-center" :class="mobile ? `h-14 gap-1 pl-1 pr-2` : `gap-2.5 px-3.5 py-1`">
+        <div v-show="!diffOpen" class="view-header @container flex items-center" :class="mobile ? `h-14 gap-1 pl-1 pr-2` : `gap-2.5 px-3.5 py-1`">
             <!-- The board is a place, so the way back is a link: hoverable, copyable, openable in its own tab. The Android
                  app draws its own way back, in its toolbar. -->
             <RouterLink
@@ -496,9 +504,10 @@ const confirmHandOver = async (): Promise<void> => {
                 <span v-if="unnamed" class="flex min-w-0 flex-1 items-center" :class="{ 'px-1.5': mobile }" aria-hidden="true">
                     <span class="skeleton block h-3 w-40 max-w-full"></span>
                 </span>
-                <!-- On a phone the title is the switcher's handle: the chats sheet opens from it, chevron and all. -->
+                <!-- On a phone the title is the switcher's handle: the chats sheet opens from it, chevron and all. In the app the
+                     chats are the app's own to switch between. -->
                 <button
-                    v-else-if="mobile"
+                    v-else-if="mobile && !inApp"
                     type="button"
                     class="flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-left active:bg-overlay"
                     :aria-expanded="switcherOpen"
@@ -508,7 +517,12 @@ const confirmHandOver = async (): Promise<void> => {
                     <span class="sr-only">{{ t(`agents.agentDetail.switchChat`) }}</span>
                     <Icon name="chevron-down" class="shrink-0 text-xs text-subtle" aria-hidden="true" />
                 </button>
-                <span v-else class="min-w-0 flex-1 truncate text-xs font-medium text-content">{{ title }}</span>
+                <span
+                    v-else
+                    class="min-w-0 flex-1 truncate text-content"
+                    :class="mobile ? `px-1.5 text-sm font-semibold` : `text-xs font-medium`"
+                    >{{ title }}</span
+                >
             </template>
             <!-- Which sandbox this agent is in, not decoration: every number below (diff, file count, what Land applies) is about a workspace on another machine. -->
             <!-- A fact, so neutral, at the status words' size beside it; a sandbox's name is spelled as it was given. -->
@@ -595,7 +609,7 @@ const confirmHandOver = async (): Promise<void> => {
             </Button>
         </div>
         <AgentLandFailure
-            v-if="fleetAgent !== undefined"
+            v-if="fleetAgent !== undefined && !diffOpen"
             :agent="fleetAgent"
             :can-ship="canShip"
             :can-chat="localOnly && !inApp"
@@ -641,11 +655,12 @@ const confirmHandOver = async (): Promise<void> => {
                     :changes="changes"
                     :streaming="streaming"
                     :writing="writing"
+                    v-model:reading="reading"
                     class="min-h-0 flex-1"
                     @chat="view = 'chat'"
                 />
                 <!-- The review ends in its one press, full width at the thumb, and leaves with its page. -->
-                <div v-if="landPending" class="shrink-0 border-t border-line bg-card px-4 py-3">
+                <div v-if="landPending && !diffOpen" class="shrink-0 border-t border-line bg-card px-4 py-3">
                     <AgentLandPress block v-bind="landPress" />
                 </div>
             </template>
@@ -663,11 +678,12 @@ const confirmHandOver = async (): Promise<void> => {
                     :changes="changes"
                     :streaming="streaming"
                     :writing="writing"
+                    v-model:reading="reading"
                     class="min-h-0 flex-1"
                     @chat="view = 'chat'"
                 />
                 <!-- A phone's review ends in its press, as the paged one above does; a desktop's is the header's (landOffered). -->
-                <div v-if="mobile && landPending" class="shrink-0 border-t border-line bg-card px-4 py-3">
+                <div v-if="mobile && landPending && !diffOpen" class="shrink-0 border-t border-line bg-card px-4 py-3">
                     <AgentLandPress block v-bind="landPress" />
                 </div>
             </template>

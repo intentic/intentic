@@ -71,7 +71,23 @@
         display: none;
     }
 
-/* The app's dense controls are measured for a mouse and they are right for one. */
+    /* A STRIP THAT SCROLLS SIDEWAYS fades out at the end that holds more of it, so its cut says "this goes on". */
+    .ui-more-start,
+    .ui-more-end {
+        --ui-more-in: #000 0;
+        --ui-more-out: #000 100%;
+        mask-image: linear-gradient(to right, transparent 0, var(--ui-more-in), var(--ui-more-out), transparent 100%);
+    }
+
+    .ui-more-start {
+        --ui-more-in: #000 2.5rem;
+    }
+
+    .ui-more-end {
+        --ui-more-out: #000 calc(100% - 2.5rem);
+    }
+
+    /* The app's dense controls are measured for a mouse and they are right for one. */
     :where(.touch-target, .ui-chip) {
         position: relative;
     }

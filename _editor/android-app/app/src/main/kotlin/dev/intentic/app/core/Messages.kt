@@ -1033,7 +1033,9 @@ data class EventSessionInner (
 @Serializable
 data class EventSandboxesInner (
 	val sandboxes: List<SandboxRow>,
-	val open: String? = null
+	val open: String? = null,
+	/// The platform could not be read, and none were kept: whether this account has any is not known.
+	val unread: Boolean? = null
 )
 
 /// Generated type representing the anonymous struct variant `Board` of the `Event` Rust enum

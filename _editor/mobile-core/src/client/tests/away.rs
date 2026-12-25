@@ -1,6 +1,6 @@
 //! The person signs out, or puts the phone away, while the client is at work.
 
-use super::fake::{Reply, json};
+use super::fake::{Reply, json, refusal};
 use super::*;
 use crate::client::SessionState;
 
@@ -65,7 +65,7 @@ async fn what_was_under_way_at_a_sign_out_is_neither_kept_nor_said() {
     let after = heard.split_off(end + 1);
     for event in &after {
         let nothing =
-            matches!(event, Event::Sandboxes { sandboxes, open: None } if sandboxes.is_empty());
+            matches!(event, Event::Sandboxes { sandboxes, open: None, .. } if sandboxes.is_empty());
         assert!(nothing, "said after the sign-out: {event:?}");
     }
     let client = stage.client;
@@ -115,4 +115,55 @@ async fn no_link_is_held_while_the_app_is_out_of_sight() {
     stage.link(LinkState::Live).await;
     stage.fake.expect("/sbx_2/events", 1).await;
     assert_eq!(stage.fake.count("/sbx_1/events"), 0);
+}
+
+/// What the last word about the sandboxes said: how many, whether they could not be read, and which is open.
+fn told(heard: &[Event]) -> Option<(usize, bool, Option<String>)> {
+    heard.iter().rev().find_map(|event| match event {
+        Event::Sandboxes {
+            sandboxes,
+            open,
+            unread,
+        } => Some((sandboxes.len(), *unread, open.clone())),
+        _ => None,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_first_list_that_cannot_be_read_is_not_an_empty_one() {
+    let mut stage = Stage::new();
+    stage.platform(&["sbx_1"]);
+    stage.up("sbx_1", &[]);
+    stage.fake.on("GET", "/rpc/sandbox/list", refusal(503, ""));
+    let sign_in = Request::SignInWithGoogle {
+        id_token: "google-id-token".into(),
+    };
+    stage.done(sign_in).await;
+    assert_eq!(told(&stage.heard()), Some((0, true, None)));
+    // Asked again in vain, then answered: the sandbox there is opens by itself.
+    let asked = stage.call(Request::RefreshSandboxes).await;
+    assert!(matches!(asked, Outcome::Failed { .. }), "{asked:?}");
+    stage.platform(&["sbx_1"]);
+    stage.done(Request::RefreshSandboxes).await;
+    stage.link(LinkState::Live).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_nothing_to_open_coming_back_opens_the_sandbox_made_meanwhile() {
+    let mut stage = Stage::new();
+    stage.platform(&[]);
+    stage.up("sbx_1", &[]);
+    let sign_in = Request::SignInWithGoogle {
+        id_token: "google-id-token".into(),
+    };
+    stage.done(sign_in).await;
+    assert_eq!(told(&stage.heard()), Some((0, false, None)));
+    // Its setup was begun and never finished: it is listed, and does not open.
+    let begun = r#"{"sandboxes":[{"id":"sbx_1","name":"sbx_1","daemonUrl":null,"lastSeenAt":null,"providedAddress":false,"tier":"owner"}]}"#;
+    stage.fake.on("GET", "/rpc/sandbox/list", json(begun));
+    stage.done(Request::Visible { visible: true }).await;
+    assert_eq!(told(&stage.heard()), Some((1, false, None)));
+    stage.platform(&["sbx_1"]);
+    stage.done(Request::Visible { visible: true }).await;
+    stage.link(LinkState::Live).await;
 }

@@ -197,7 +197,7 @@ const menuItems = computed(() => menu.map(menuRow));
                     >
                         <template #icon><Icon name="ellipsis" /></template>
                     </Button>
-                    <ContextMenu ref="menuRef" :model="menuItems" :min-width="11" />
+                    <ContextMenu ref="menuRef" :model="menuItems" :header="masthead ? name : kind" :min-width="11" />
                 </template>
             </template>
         </template>

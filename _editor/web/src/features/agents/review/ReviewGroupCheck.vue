@@ -22,7 +22,7 @@ const emit = defineEmits<{ toggle: [] }>();
         type="button"
         :class="
             ui.iconButton(
-                { size: mobile ? `lg` : `sm` },
+                { size: mobile ? `xl` : `sm` },
                 viewed === total
                     ? `text-success`
                     : viewed > 0
@@ -48,6 +48,6 @@ const emit = defineEmits<{ toggle: [] }>();
                 : t(`agents.reviewGroupCheck.markAllFilesIn`, { total, name })
         "
     >
-        <Icon :name="viewed === total ? 'check-square' : 'check'" class="text-2xs" />
+        <Icon :name="viewed === total ? 'check-square' : 'square'" class="text-2xs max-md:text-sm" />
     </button>
 </template>

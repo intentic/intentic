@@ -16417,6 +16417,7 @@
             "noTerminalsOpen": "No hay terminales abiertos.",
             "olderLinesBeyondStill": "· las líneas anteriores a esta siguen en tmux",
             "opening": "Abriendo",
+            "pasteRefused": "No se pudo leer el portapapeles. Pega desde el teclado.",
             "previous": "Anterior",
             "previousMatch": "Coincidencia anterior",
             "refreshSessions": "Recargar las sesiones",
@@ -16428,12 +16429,13 @@
             "tab": "Pestaña",
             "terminalName": "Nombre del terminal",
             "terminalsKeepRunning": "Los terminales siguen",
-            "typeBelowHandBack": ": escríbelo abajo y luego devuelve el control.",
+            "typeBelowHandBack": "Escríbelo abajo y luego devuelve el control.",
             "unsplit": "Unir",
             "unsplitTerminal": "Unir el terminal"
         },
         "workTerminals": {
-            "finished": "Terminado"
+            "finished": "Terminado",
+            "lastOutput": "Última salida {ago}"
         },
         "terminalStrip": {
             "closeLogView": "Cerrar la vista de registro",
@@ -16482,7 +16484,7 @@
             "noSuchSession": "Nada en este sandbox se ejecuta con ese nombre: se inició fuera de él o ya se ha detenido.",
             "notYet": "Aún no ha aparecido: probablemente el sandbox todavía lo está iniciando. Este panel sigue buscando y lo muestra en cuanto aparezca en la lista.",
             "openOne": "Abre uno para ejecutar algo aquí.",
-            "refused": "Este sandbox no respondió cuando se le preguntó qué estaba ejecutando. Lo que ya estuviera en marcha sigue en marcha: vuelve a intentarlo con el botón de actualizar."
+            "refused": "Este sandbox no respondió cuando se le preguntó qué estaba ejecutando. Lo que ya estuviera en marcha sigue en marcha."
         },
         "terminalFind": {
             "noResults": "Sin resultados",
@@ -16833,10 +16835,8 @@
             "wholeVersions": "Versiones completas"
         },
         "diffView": {
-            "nextChange": "Cambio siguiente",
             "noChangesBothSides": "Sin cambios: los dos lados son idénticos",
-            "onlyCommentsChangedShow": "Solo cambiaron comentarios: mostrarlos",
-            "previousChange": "Cambio anterior"
+            "onlyCommentsChangedShow": "Solo cambiaron comentarios: mostrarlos"
         },
         "directoryChecks": {
             "allChecksInSandbox": "Todas las comprobaciones de este sandbox",

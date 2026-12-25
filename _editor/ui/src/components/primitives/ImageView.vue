@@ -5,12 +5,18 @@ import type { Tip } from "../../lib/tooltip.js";
 import { ui } from "../../lib/ui.js";
 import { useT } from "../../i18n/index.js";
 import { isApplePlatform } from "../../lib/input/keys.js";
+import { useDevice } from "../../composables/useDevice.js";
+import { restingScale, throwFrom } from "./imageTouch.js";
 
 // The one surface that draws a picture (file viewer, SVG preview, both sides of a binary diff), so zoom, pan
 // and the checkerboard match everywhere. Ctrl/pinch zooms about the pointer, not the whole app; dragging pans
 // instead of triggering a native image drag, which Chromium types as a file drop.
 
+// Under a finger it is a phone's picture viewer: edge to edge, pinch and double tap in place of the zoom bar, a long
+// screenshot opened to be read, and a flick that carries on (imageTouch.ts).
+
 const t = useT();
+const { coarse } = useDevice();
 
 const { src, view } = defineProps<{ src: string; view?: ImageViewState }>();
 // Shared view for panes that must sync zoom (e.g. a diff); only deliberate moves publish, not internal ones.
@@ -24,6 +30,7 @@ const MAX_SCALE = 32;
 const STOPS = [0.05, 0.1, 0.25, 0.33, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32];
 // Padding kept around a fitted image so it reads as a picture, not wallpaper.
 const FIT_PADDING = 16;
+const padding = computed(() => (coarse.value ? 0 : FIT_PADDING * 2));
 // Wheel delta to zoom factor: a mouse notch (~100px) lands near 1.22×; trackpad pinches stay smooth.
 const WHEEL_ZOOM = 0.002;
 // deltaMode 1 is lines, 2 is pages: normalised to pixels so Firefox pans/zooms at the same rate as Chrome.
@@ -59,8 +66,9 @@ const fitScale = computed(() => {
     if (size === undefined || box.value.w === 0) {
         return 1;
     }
+    const pane = { w: Math.max(box.value.w - padding.value, 1), h: Math.max(box.value.h - padding.value, 1) };
     // Fit tops out at 1:1, so a tiny image is never blown up past its actual size.
-    return Math.min(1, Math.max(box.value.w - FIT_PADDING * 2, 1) / size.w, Math.max(box.value.h - FIT_PADDING * 2, 1) / size.h);
+    return coarse.value ? restingScale(size, pane) : Math.min(1, pane.w / size.w, pane.h / size.h);
 });
 const rendered = computed(() => ({ w: (natural.value?.w ?? 0) * scale.value, h: (natural.value?.h ?? 0) * scale.value }));
 // Whether anything is off-screen to reach; decides the cursor and whether a plain wheel is ours or the page's.
@@ -198,6 +206,28 @@ const onWheel = (event: WheelEvent): void => {
 const pointers = new Map<number, { x: number; y: number }>();
 let pinchSpan: number | undefined;
 
+// The finger's last moves, for the flick it may end in; and the picture still moving after one.
+let trail: { x: number; y: number; at: number }[] = [];
+let thrown = 0;
+const stopThrow = (): void => cancelAnimationFrame(thrown);
+const letFly = (): void => {
+    const at = throwFrom(trail, performance.now());
+    trail = [];
+    if (at === undefined || !pannable.value) {
+        return;
+    }
+    const from = { ...offset.value };
+    const began = performance.now();
+    const move = (now: number): void => {
+        const { x, y, done } = at(now - began);
+        place(scale.value, from.x + x, from.y + y);
+        if (!done) {
+            thrown = requestAnimationFrame(move);
+        }
+    };
+    thrown = requestAnimationFrame(move);
+};
+
 const onPointerDown = (event: PointerEvent): void => {
     if (natural.value === undefined || event.button !== 0) {
         return;
@@ -205,6 +235,8 @@ const onPointerDown = (event: PointerEvent): void => {
     // Cancels the native image-drag and text-selection drag; this gesture is a pan now. Focus is taken
     // explicitly, since preventDefault would otherwise block it.
     event.preventDefault();
+    stopThrow();
+    trail = [];
     viewport.value?.focus();
     viewport.value?.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -225,7 +257,11 @@ const onPointerMove = (event: PointerEvent): void => {
             zoomAround(scale.value * (span / pinchSpan), (a.x + b.x) / 2, (a.y + b.y) / 2);
         }
         pinchSpan = span;
+        trail = [];
         return;
+    }
+    if (event.pointerType === `touch`) {
+        trail.push({ x: event.clientX, y: event.clientY, at: performance.now() });
     }
     place(scale.value, offset.value.x + event.clientX - previous.x, offset.value.y + event.clientY - previous.y);
 };
@@ -236,13 +272,24 @@ const onPointerUp = (event: PointerEvent): void => {
     // jumping.
     pinchSpan = undefined;
     dragging.value = pointers.size > 0;
+    if (!dragging.value && event.type === `pointerup`) {
+        letFly();
+    }
 };
 
 // Flips between the whole picture and a close look: fit to 1:1 (or 2× if fit is already 1:1, for a small
 // image), and back to fit from anywhere else.
+// A finger's close look is a step in from what is on screen: 1:1 of a camera's photo is eight screens wide.
+const TAP_ZOOM = 2.5;
+// A tall picture read part of the way down has moved but not zoomed, so a finger's double tap there still steps in.
 const onDoubleClick = (event: MouseEvent): void => {
-    if (!fitted.value) {
+    const resting = fitted.value || (coarse.value && Math.abs(scale.value - fitScale.value) < 0.001);
+    if (!resting) {
         fit();
+        return;
+    }
+    if (coarse.value) {
+        zoomAround(scale.value * TAP_ZOOM, event.clientX, event.clientY);
         return;
     }
     zoomAround(fitScale.value < 1 ? 1 : 2, event.clientX, event.clientY);
@@ -309,6 +356,7 @@ const onError = (): void => {
 watch(
     () => src,
     () => {
+        stopThrow();
         failed.value = false;
         natural.value = undefined;
         fitted.value = true;
@@ -343,6 +391,7 @@ let observer: ResizeObserver | undefined;
 onBeforeUnmount(() => {
     observer?.disconnect();
     cancelPendingPublish();
+    stopThrow();
 });
 watch(viewport, (element) => {
     observer?.disconnect();
@@ -371,6 +420,8 @@ const imageStyle = computed(() => {
         width: `${size.w}px`,
         height: `${size.h}px`,
         transform: `translate3d(${offset.value.x}px, ${offset.value.y}px, 0) scale(${scale.value})`,
+        // The checks under the picture, kept their size on screen whatever it is scaled to.
+        "--checker": `${20 / scale.value}px`,
         // Past 2× the pixel grid itself is the point (a screenshot, an icon), so stop interpolating it away.
         imageRendering: scale.value >= 2 ? (`pixelated` as const) : (`auto` as const),
     };
@@ -382,8 +433,8 @@ const showDimensions = computed(() => natural.value !== undefined && box.value.w
 <template>
     <div
         ref="viewport"
-        class="image-checker group relative h-full w-full touch-none select-none overflow-hidden outline-none"
-        :class="dragging ? `cursor-grabbing` : pannable ? `cursor-grab` : `cursor-default`"
+        class="group relative h-full w-full touch-none select-none overflow-hidden outline-none"
+        :class="[coarse ? `` : `image-checker`, dragging ? `cursor-grabbing` : pannable ? `cursor-grab` : `cursor-default`]"
         tabindex="0"
         data-quiet-focus
         role="group"
@@ -396,13 +447,22 @@ const showDimensions = computed(() => natural.value !== undefined && box.value.w
         @dblclick="onDoubleClick"
         @keydown="onKeyDown"
     >
-        <img :src="src" alt="" draggable="false" class="absolute left-0 top-0 max-w-none origin-top-left" :style="imageStyle" @load="onLoad" @error="onError" />
+        <img
+            :src="src"
+            alt=""
+            draggable="false"
+            class="absolute left-0 top-0 max-w-none origin-top-left"
+            :class="{ 'image-checker': coarse }"
+            :style="imageStyle"
+            @load="onLoad"
+            @error="onError"
+        />
         <p v-if="failed" role="status" class="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-muted">
             {{ t(`ui.imageView.cannotShow`) }}
         </p>
 
-        <!-- Dimmed until the pointer is in the pane, so the controls never compete with the picture. -->
-        <div v-if="natural" class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2">
+        <!-- Dimmed until the pointer is in the pane, so the controls never compete with the picture. A finger has the picture itself. -->
+        <div v-if="natural && !coarse" class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2">
             <div
                 class="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-line bg-card/90 px-1 py-0.5 text-2xs text-muted opacity-60 shadow-sm backdrop-blur transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                 @pointerdown.stop

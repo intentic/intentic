@@ -155,6 +155,6 @@ defineExpose({
             <!-- What only one host's explorer offers beside the funnel (the workspace's cover, health, collapse all). -->
             <slot name="tools"></slot>
         </div>
-        <ContextMenu ref="filterMenu" :model="filterItems" :min-width="11" />
+        <ContextMenu ref="filterMenu" :model="filterItems" :header="t(`workspace.words.filter`)" :min-width="11" />
     </div>
 </template>
