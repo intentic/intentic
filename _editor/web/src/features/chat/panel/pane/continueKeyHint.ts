@@ -18,3 +18,14 @@ export const continueKeyHintOf = (offered: boolean, until: number | undefined, p
         now,
     );
 };
+
+// The time-labelled button's own name while it books the stopped turn's Continue: its label is the time alone, and "Send"
+// would be the wrong word for a press that sends nothing of the reader's.
+export const continueNameOf = (until: number | undefined, press: ReopenPress | undefined, now: number): string | undefined =>
+    until === undefined || press !== `book`
+        ? undefined
+        : atReopenPhrase(
+              { at: (when) => t(`chat.composerIntent.continueAt`, { when }), in: (when) => t(`chat.composerIntent.continueIn`, { when }) },
+              until,
+              now,
+          );

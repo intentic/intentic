@@ -34,7 +34,7 @@ export interface PressFacts {
 }
 
 /**
- * The strip's press: `continue` one solid Continue; `tryThenAt` a quiet Try now, the solid press going at the reopen
+ * The strip's press: `continue` one solid Continue; `tryThenAt` a quiet Try now, the composer's solid press going at the reopen
  * (`at`); `try` a quiet Try now past a reading in the way (`reading`), or past an unheld allowance's own reset still ahead
  * (`at`); `flagged` and `wall` the two walls' own presses.
  */
@@ -108,7 +108,7 @@ const cardPickUp = (agent: AgentStanding): PickUp => pickUpOfChat(chatOf(agent))
 /**
  * The board card's press for a turn a spent allowance stranded (cardRequests.ts): the same rule, weighed against the one
  * reading the card has, the daemon's reopen for the account the hold goes on (`limitResetsAt`, the hold's own). Goes at
- * the reopen where that is ahead (Send at reset), else now (Send again), as the strip's solid press does for the same
+ * the reopen where that is ahead (Send at reset), else now (Send again), as the composer's solid press does for the same
  * reopen. Undefined for a card no spent allowance stranded.
  */
 export const cardPressWay = (agent: AgentStanding, now: number): PressWay | undefined => {

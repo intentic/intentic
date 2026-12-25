@@ -30,7 +30,7 @@ import {
     waitsForReopen,
 } from "../../composer/composerIntent";
 import type { InputHistory } from "../../drafts/inputHistory";
-import { continueKeyHintOf } from "./continueKeyHint";
+import { continueKeyHintOf, continueNameOf } from "./continueKeyHint";
 import { laterLabel, reopenBooking, type SendLater } from "../../../../models/conversations/drafts/sendLater";
 import type { RunThrough } from "../../models/run-settings/useRunThrough";
 import type { ChatRouting } from "../../routing/chatRoute";
@@ -206,7 +206,7 @@ const barePressOf = (offered: boolean, press: ReopenPress | undefined, madeRoom:
     return press === undefined ? undefined : `reopen`;
 };
 
-// Continuing at the reopen, which is what the strip's "Continue at 02:00" and the time-labelled button both say: a held
+// Continuing at the reopen, which is what the time-labelled button and Enter do, and no card above repeats: a held
 // limit turn's answer is set to send it again then; any other turn gets its continuation booked for then, which waits in
 // the queue drawn as scheduled (its own Change and Send now) and sends nothing before. The answer is set for a booking
 // too, as for any scheduled send: a reopen the provider named too early refuses it, and it goes at the next. A failed
@@ -256,6 +256,7 @@ const reopenReadings = (on: {
         pressable: computed(() => on.goes.value && sendRefusal(on.situation.value) === undefined),
         // What Enter does on the empty box, said under it: continue now, or at the reopen the button beside it names.
         keyHint: computed(() => continueKeyHintOf(on.continueOffer.value, on.spentUntil.value, reopenPress.value, on.now.value)),
+        name: computed(() => continueNameOf(on.spentUntil.value, reopenPress.value, on.now.value)),
     };
 };
 
@@ -460,7 +461,6 @@ export const useComposerSend = (host: SendHost) => {
         continueOffer,
         canSend,
         continueTurn,
-        continueAtReopen,
         continueLaterOffered,
         continueLater,
         // The strip says what happened; the offer is the press, sharing one predicate.
@@ -470,6 +470,7 @@ export const useComposerSend = (host: SendHost) => {
         pickUpPressable: reopen.pressable,
         atReopen: reopen.atReopen,
         continueKeyHint: reopen.keyHint,
+        continueName: reopen.name,
         // Typed text always has somewhere to go mid-turn, but an empty box has none, so Stop (never over a resume, which runs
         // nothing to end) takes the slot until the first keystroke; gated on `staged`, so a refused send keeps its hint.
         sendShown: computed(() => !stoppable.value || staged.value),

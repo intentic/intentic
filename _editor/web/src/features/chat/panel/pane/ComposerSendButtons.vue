@@ -22,6 +22,8 @@ defineProps<{
     scheduledKind?: `picked` | `reopen`;
     scheduledWhen?: string;
     scheduledIcon: IconName;
+    /** The press's name where it continues a stopped turn at the reopen, rather than sending words. */
+    continueName?: string;
 }>();
 const emit = defineEmits<{ stop: [] }>();
 const laterOpen = defineModel<boolean>("laterOpen", { required: true });
@@ -59,11 +61,12 @@ const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title
             :disabled="sendDisabled"
             v-tooltip.top="sendHint"
             :aria-label="
-                !scheduledLabel
+                continueName ??
+                (!scheduledLabel
                     ? t(`ui.action.send`)
                     : scheduledKind === `picked`
                       ? t(`chat.sendLater.scheduleAria`, { when: scheduledWhen ?? scheduledLabel })
-                      : t(`chat.composerIntent.scheduleAria`, { when: scheduledLabel })
+                      : t(`chat.composerIntent.scheduleAria`, { when: scheduledLabel }))
             "
         >
             <template v-if="scheduledLabel">

@@ -63,7 +63,6 @@ const handoff = ref<string>(`summary`);
                     <ChatDockRow icon="clock" title="Stopped at your account's limit. It opens again at 14:00, in 2 hours." prose>
                         <template #actions>
                             <Button size="small" thumb tier="quiet">Try now</Button>
-                            <Button size="small" thumb tier="accent"><Icon name="clock" />Continue at 14:00</Button>
                         </template>
                         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span class="shrink-0 text-subtle">Next</span>

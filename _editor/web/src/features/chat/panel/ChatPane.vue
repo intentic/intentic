@@ -356,7 +356,7 @@ const {
     scheduledWhen,
     continueStrip,
     continueOffer,
-    continueAtReopen,
+    continueName,
     continueLaterOffered,
     continueLater,
     pickUpPressable,
@@ -589,7 +589,6 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                         :spent-until="spentUntil"
                                         :at-reopen="atReopen"
                                         @continue="continueTurn"
-                                        @continue-at-reopen="continueAtReopen"
                                         @continued="pin()"
                                     />
                                 </ChatPaneDock>
@@ -849,6 +848,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                             :scheduled-kind="scheduledKind"
                                             :scheduled-when="scheduledWhen"
                                             :scheduled-icon="scheduledIcon"
+                                            :continue-name="continueName"
                                             @stop="paneView.stop()"
                                         />
                                     </div>

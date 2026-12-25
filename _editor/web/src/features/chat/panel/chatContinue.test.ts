@@ -218,14 +218,26 @@ describe(`the one question an ending asks`, () => {
 // 2026-10-12: Continue and Keep trying were offered on a spent account, both refused before anything ran, beside a greyed
 // 02:00 press. A Continue is booked, never the word "Continue" as the reader's message (2026-10-17).
 describe(`a stopped turn on an account spent until a named reopen`, () => {
+    // The composer's time-labelled button; the strip drew the same press a second time above it (2026-12-25).
+    const atReopen = (): HTMLButtonElement[] =>
+        [...document.querySelectorAll<HTMLButtonElement>(`.chat-pane button`)].filter((each) =>
+            (each.getAttribute(`aria-label`) ?? each.textContent?.trim() ?? ``).startsWith(`Continue at`),
+        );
     it.each([
-        [`the solid press`, () => press(`Continue at`)],
+        [
+            `the composer's button`,
+            async () => {
+                atReopen()[0]!.click();
+                await settle();
+            },
+        ],
         [`Enter`, () => pressKey(`Enter`)],
-    ])(`continues at the reopen from %s, with no ladder offered and one quiet press to try now`, async (_name, act) => {
+    ])(`continues at the reopen from %s, offered once, with no ladder and one quiet press to try now`, async (_name, act) => {
         const resetsAt = inSeconds(6 * HOUR);
         spentAccount(resetsAt);
         const { conversation, scheduleContinue, went } = await stoppedOn(STOPPED);
         expect(pills()).toEqual([]);
+        expect(atReopen().map((each) => each.type)).toEqual([`submit`]);
         await act();
         expect(went()).toEqual([`scheduleContinue`]);
         expect(scheduleContinue.mock.calls).toEqual([[{ sendAt: resetsAt * 1_000, sendAtReopen: true }]]);

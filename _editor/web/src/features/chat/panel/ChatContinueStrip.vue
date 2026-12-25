@@ -15,7 +15,7 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { fallbackAccount, fallbackLabel, heldOffer } from "../session/limitFallback";
 import { askLimitReset, claimAndContinue, limitResetFor, limitResetKey, limitResetNote, limitResetRun } from "../session/limitReset";
-import { atReopenPhrase, type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pickUpWhen, pressCost, pressOnlyStop } from "../../../models/conversations/endings/pickUp";
+import { type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pressCost, pressOnlyStop } from "../../../models/conversations/endings/pickUp";
 import { pressWayOf } from "../../../models/conversations/endings/pressWay";
 import type { ReopenPress } from "../composer/composerIntent";
 import { handoffLine } from "../../../models/conversations/endings/handoffChoice";
@@ -52,16 +52,15 @@ const props = defineProps<{
     enterContinues?: boolean;
     /**
      * When the account the press runs on reopens (ms), while it reads spent with that still ahead: the wall in the way
-     * now, whatever stopped the turn. Nothing goes on before it, so the card says it and offers to continue then.
+     * now, whatever stopped the turn. Nothing goes on before it, so the card says it; continuing then is the composer's.
      */
     spentUntil?: number | undefined;
     /** How the turn goes on at that reopen (composerSend's atReopen): a booked continuation, or the limit answer. */
     atReopen?: ReopenPress | `armed` | undefined;
 }>();
-// The press, and whether it keeps the provider session across an account change (the menu's carrying variant); and the
-// press that continues at the spent account's reopen instead, which the composer owns, since its time-labelled button and
-// Enter do the same. `continued` is no press: the reset below has continued the turn itself, and the pane only follows it.
-const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void; (event: "continueAtReopen"): void; (event: "continued"): void }>();
+// The press, and whether it keeps the provider session across an account change (the menu's carrying variant).
+// `continued` is no press: the reset below has continued the turn itself, and the pane only follows it.
+const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void; (event: "continued"): void }>();
 
 const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn, continueOn, pressed } = usePaneView();
 const continuing = computed(() => conversation.value.turn.continuing.value);
@@ -124,30 +123,13 @@ const status = computed(
 );
 
 // The account this would run on is spent until a named reopen: whatever stopped the turn, that is the wall now. A press
-// before it is refused before anything runs, so the card's solid press continues at the reopen and the press that tries
-// now steps back to a quiet one (the reopen is the provider's estimate, and can come early). A retry ladder could only
-// spend its tries on that refusal, so its question is not asked; a held limit turn's own question still is, since its
-// answer is the appointment.
+// before it is refused before anything runs, so the card's press steps back to a quiet Try now (the reopen is the
+// provider's estimate, and can come early). Continuing at the reopen is the composer's time-labelled button and Enter,
+// right under this card, and is not drawn here a second time. A retry ladder could only spend its tries on that refusal,
+// so its question is not asked; a held limit turn's own question still is, since its answer is the appointment.
 const spent = computed(() => props.spentUntil !== undefined);
 // The wall the account's other ways on answer for: a spent allowance, whether it stopped the turn or stands in its way.
 const allowanceWall = computed(() => ending.value === `limit` || (spent.value && ending.value !== `flagged`));
-const continueAtLabel = computed(() =>
-    props.spentUntil === undefined
-        ? ``
-        : atReopenPhrase(
-              {
-                  at: (when) => t(`chat.chatContinueStrip.continueAt`, { when }),
-                  in: (when) => t(`chat.chatContinueStrip.continueIn`, { when }),
-              },
-              props.spentUntil,
-              now.value,
-          ),
-);
-const continueAtHint = computed((): Tip => ({
-    title: t(`chat.composerIntent.hintContinueAtReopen`),
-    rows: props.spentUntil === undefined ? [] : [{ label: t(`chat.composerIntent.sendsAt`), value: pickUpWhen(props.spentUntil, now.value) }],
-    note: t(`chat.composerIntent.hintContinueAtReopenNote`),
-}));
 
 // The press, by the one rule the composer and the board card read too (pressWay.ts): which press, and whether it goes.
 const pressWay = computed(() => {
@@ -260,7 +242,7 @@ const outdated = computed(() => allowanceWall.value && accountsOutdated.value &&
 // person picks each time, nor a stop held for a press alone (pickUp.ts pressOnlyStop), which no answer would send. A stop
 // memory killed is asked the memory kill's question (pickUp.ts memoryKilled), the one its hold goes by. On a spent account
 // it is asked only where its answer is the appointment (a held limit turn): a ladder's or an outage's tries could only be
-// refused before the reopen, and the card's own press books the continuation.
+// refused before the reopen, and the composer's press books the continuation.
 const breakWall = computed((): TurnBreak | undefined => {
     const wall = ending.value;
     if (wall === undefined || !isTurnBreak(wall) || pressOnlyStop(pickUp.value)) {
@@ -501,25 +483,8 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
                     {{ t(`chat.chatContinueStrip.retryOn`, { model: modelLabel }) }}
                 </Button>
             </template>
-            <!-- The account is spent until a named reopen: trying now is a quiet press, and the solid one continues then. -->
-            <template v-else-if="spent">
-                <Button size="small" thumb tier="quiet" :disabled="!reachable || !ready || continuing" :loading="continuing" :aria-label="t(`chat.chatContinueStrip.tryNow`)" v-tooltip.top="continueHint" @click="pressContinue">
-                    {{ t(`chat.chatContinueStrip.tryNow`) }}
-                </Button>
-                <Button
-                    tier="accent"
-                    v-if="atReopen === `book`"
-                    size="small"
-                    thumb
-                    :disabled="!reachable || continuing"
-                    v-tooltip.top="continueAtHint"
-                    @click="emit(`continueAtReopen`)"
-                >
-                    <Icon name="clock" class="mr-1 text-2xs" />{{ continueAtLabel }}
-                </Button>
-            </template>
-            <!-- Something in the way with no reopen to wait for (spent with none published, an account blocked, an unheld allowance before its own reset): trying is a quiet press, and it goes, since readings lag the provider and a refused try costs nothing. -->
-            <Button v-else-if="pressWay?.kind === `try`" size="small" thumb tier="quiet" :disabled="!reachable || !ready || continuing" :loading="continuing" :aria-label="t(`chat.chatContinueStrip.tryNow`)" v-tooltip.top="continueHint" @click="pressContinue">
+            <!-- Something in the way: the account spent until a named reopen (continuing then is the composer's own press), or a wall with none to wait for (spent with none published, an account blocked, an unheld allowance before its own reset). Trying is a quiet press, and it goes, since readings lag the provider and a refused try costs nothing. -->
+            <Button v-else-if="spent || pressWay?.kind === `try`" size="small" thumb tier="quiet" :disabled="!reachable || !ready || continuing" :loading="continuing" :aria-label="t(`chat.chatContinueStrip.tryNow`)" v-tooltip.top="continueHint" @click="pressContinue">
                 {{ t(`chat.chatContinueStrip.tryNow`) }}
             </Button>
             <!-- The card's one solid press: every other control here decides WHEN, this one does it now. -->
