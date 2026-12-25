@@ -2,6 +2,7 @@
      Editable and read-only are the same box, so an address looks the same whether it can be changed there or not. -->
 <script setup lang="ts">
 import CopyButton from "../primitives/CopyButton.vue";
+import Icon from "../primitives/Icon.vue";
 import { computed, nextTick, ref } from "vue";
 import { useT } from "../../i18n/index.js";
 import { shownAddress } from "../../lib/address/shownAddress.js";
@@ -52,13 +53,65 @@ const secure = computed((): boolean | undefined => {
     }
 });
 
+// Only openable with a safe http(s) URL so a malformed or non-web string never renders a broken/unsafe href.
+const openUrl = computed((): string | undefined => {
+    if (!openable || !value) {
+        return undefined;
+    }
+    try {
+        const url = new URL(address.value);
+        return url.protocol === `https:` || url.protocol === `http:` ? url.href : undefined;
+    } catch {
+        // allow(silent-catch): non-URL addresses cannot be opened in a new tab.
+        return undefined;
+    }
+});
+
+// Holds the first mouseup right after a focus-induced select so WebKit/Chromium doesn't drop the selection back to a caret.
+let holdMouseUp = false;
+const selectIfFocused = (): void => {
+    const el = input.value;
+    if (el !== undefined && el.ownerDocument.activeElement === el) {
+        el.select();
+    }
+};
+
 // Focusing selects the whole address, so a click then Ctrl+C copies it, and typing replaces it.
+const onFocus = (): void => {
+    if (editable) {
+        draft.value = shown.value;
+    }
+    holdMouseUp = true;
+    void nextTick(selectIfFocused);
+};
+
+const onMouseUp = (event: MouseEvent): void => {
+    if (holdMouseUp) {
+        holdMouseUp = false;
+        event.preventDefault();
+    }
+};
+
+const onBlur = (): void => {
+    holdMouseUp = false;
+    draft.value = undefined;
+};
+
 const focus = (): void => {
     if (editable) {
         draft.value = shown.value;
     }
     input.value?.focus();
-    void nextTick(() => input.value?.select());
+    void nextTick(selectIfFocused);
+};
+
+// Clicking the padlock or frame padding focuses and selects the address too, matching the frame affordance.
+const onBoxDown = (event: MouseEvent): void => {
+    const view = input.value?.ownerDocument.defaultView ?? window;
+    if (event.target instanceof view.Element && event.target.closest(`input, button, a`) === null) {
+        event.preventDefault();
+        focus();
+    }
 };
 
 const submit = (): void => {
@@ -79,7 +132,7 @@ defineExpose({ focus });
 
 <template>
     <!-- The shell draws the frame and takes the focus; the field inside is bare, as the design system's inline fields are. -->
-    <div class="ui-field-shell group flex min-w-0 items-center gap-1 py-px pl-2 pr-0.5">
+    <div class="ui-field-shell group flex min-w-0 items-center gap-1 py-px pl-2 pr-0.5" @mousedown="onBoxDown">
         <Icon
             v-if="secure !== undefined"
             :name="secure ? 'lock' : 'unlock'"
@@ -94,14 +147,15 @@ defineExpose({ focus });
             autocomplete="off"
             :readonly="!editable"
             :placeholder="placeholder"
-            :aria-label="placeholder || undefined"
+            :aria-label="placeholder || t(`ui.addressField.address`)"
             class="field-bare min-w-0 flex-1 truncate font-mono md:text-xs"
             :class="editable ? '' : 'text-muted focus:text-content'"
-            @focus="focus"
+            @focus="onFocus"
+            @mouseup="onMouseUp"
             @input="draft = ($event.target as HTMLInputElement).value"
             @keydown.enter.prevent="editable && submit()"
             @keydown.esc.prevent="revert"
-            @blur="draft = undefined"
+            @blur="onBlur"
         />
         <!-- In a bar meant for typing, copy stays out of the way until the pointer comes; where reading is the point it
              is always there. -->
@@ -114,8 +168,8 @@ defineExpose({ focus });
             v-tooltip.bottom="copyLabel ?? t(`ui.action.copy`)"
         />
         <a
-            v-if="openable && value"
-            :href="address"
+            v-if="openUrl !== undefined"
+            :href="openUrl"
             target="_blank"
             rel="noopener"
             :class="ui.iconButton({ tone: `subtle` }, `shrink-0`)"

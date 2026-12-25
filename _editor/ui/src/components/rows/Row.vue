@@ -1,6 +1,6 @@
 <!-- One row inside a <RowGroup> or <NavRail>: `#lead`, title + description, a `#meta` cluster of facts, and a `#control` cluster of actions. -->
 <script setup lang="ts">
-import { computed, useSlots } from "vue";
+import { computed, onBeforeUnmount, onUpdated, ref, useSlots, watch } from "vue";
 import { FACE_SIZES } from "../brand/roleFace.js";
 import type { IconName } from "../../icons/iconSets.js";
 import Icon from "../primitives/Icon.vue";
@@ -31,6 +31,8 @@ const {
     headlineGuard = false,
     href,
     description,
+    icon,
+    indent = false,
 } = defineProps<{
     icon?: IconName;
     title?: string;
@@ -74,8 +76,8 @@ const {
     // link can't leave this stale.
     headlineGuard?: boolean;
     // Starts `#below` under the row's title rather than at its edge, so a sub-block reads as belonging to this row
-    // by where it begins, with no rule drawn beside it. Width comes from a hidden second copy of the lead, never a
-    // typed number.
+    // by where it begins, with no rule drawn beside it. Measured directly off the single rendered lead rather than
+    // mounting `#lead` a second time.
     indent?: boolean;
 }>();
 
@@ -89,9 +91,59 @@ const described = useRowLines(() => (description !== undefined && description !=
 // On a group with no surface of its own (a dialog's), the row keeps its height and gives up its side inset.
 const flushInline = useRowFlushInline();
 
-// The two numbers a face changes, read once so the row and its `#below` mirror cannot disagree about either.
+// The two numbers a face changes, read once so the row's padding and mark size agree.
 const mark = computed(() => (lead === `face` ? FACE_SIZES.row : TIERS[tier.value].mark));
 const pad = computed(() => (lead === `face` ? TIERS[tier.value].facePad : TIERS[tier.value].pad));
+
+// Measures the exact inline-start offset of the title column from the row's header box so `#below` aligns under
+// the title without double-mounting `#lead` (which would duplicate SVGs, avatars, and CDN brand fetches).
+const headerEl = ref<HTMLElement>();
+const headlineEl = ref<HTMLElement>();
+const indentPx = ref(0);
+const measureIndent = (): void => {
+    const header = headerEl.value;
+    const headline = headlineEl.value;
+    if (!indent || header === undefined || headline === undefined) {
+        indentPx.value = 0;
+        return;
+    }
+    const hRect = header.getBoundingClientRect();
+    const tRect = headline.getBoundingClientRect();
+    const rtl = getComputedStyle(header).direction === `rtl`;
+    indentPx.value = Math.max(0, Math.round(rtl ? hRect.right - tRect.right : tRect.left - hRect.left));
+};
+let indentObserver: ResizeObserver | undefined;
+const syncIndentObserver = (): void => {
+    indentObserver?.disconnect();
+    indentObserver = undefined;
+    if (!indent || slots[`below`] === undefined) {
+        indentPx.value = 0;
+        return;
+    }
+    measureIndent();
+    if (headerEl.value !== undefined && headlineEl.value !== undefined && typeof ResizeObserver !== `undefined`) {
+        indentObserver = new ResizeObserver(measureIndent);
+        indentObserver.observe(headerEl.value);
+        indentObserver.observe(headlineEl.value);
+    }
+};
+watch(
+    () => [indent, tier.value, lead, icon] as const,
+    syncIndentObserver,
+    { flush: `post`, immediate: true },
+);
+onUpdated(() => {
+    if (indent && slots[`below`] !== undefined) {
+        if (indentObserver === undefined) {
+            syncIndentObserver();
+        } else {
+            measureIndent();
+        }
+    } else if (indentObserver !== undefined) {
+        syncIndentObserver();
+    }
+});
+onBeforeUnmount(() => indentObserver?.disconnect());
 
 // The header button eats its own click, or its press and the row's outer press (<DisclosureRow>) would
 // both fire and the row would toggle straight back.
@@ -113,7 +165,8 @@ const onHeadlineClick = (event: MouseEvent): void => {
         return;
     }
     const { target, currentTarget } = event;
-    if (!(target instanceof Element) || !(currentTarget instanceof Element)) {
+    const view = (currentTarget as Node | null)?.ownerDocument?.defaultView ?? window;
+    if (!(target instanceof view.Element) || !(currentTarget instanceof view.Element)) {
         return;
     }
     const control = target.closest(HEADLINE_CONTROLS);
@@ -154,6 +207,7 @@ const washes = computed(() => interactive || selected || href !== undefined || a
         <!-- The left region takes the free space (`grow`) rather than shrink-wrapping the title, so the gap after a short name is still part of the hit area. -->
         <component
             :is="headerButton ? `button` : `div`"
+            ref="headerEl"
             :type="headerButton ? `button` : undefined"
             :aria-expanded="headerButton ? headerExpanded : undefined"
             :aria-controls="headerButton ? headerControls : undefined"
@@ -181,7 +235,7 @@ const washes = computed(() => interactive || selected || href !== undefined || a
                 :class="[TIERS[tier].icon, selected && tone === `default` ? `text-link` : TONES[tone]]"
             />
             <!-- `break-words` so an address, a path or an id breaks instead of running out of its box and painting over the `#meta` cluster beside it. -->
-            <div class="min-w-0 flex-1 break-words" @click="onHeadlineClick">
+            <div ref="headlineEl" class="min-w-0 flex-1 break-words" @click="onHeadlineClick">
                 <!-- One line, whatever the title says: a name that runs long takes an ellipsis (and the whole of it on hover), never a
                      second line that makes this row taller than the ones beside it. A `#title` slot keeps to one line itself
                      (`min-w-0 truncate` on its text): clipping it here would also clip the hover wash, focus ring and touch
@@ -238,18 +292,14 @@ const washes = computed(() => interactive || selected || href !== undefined || a
                 />
             </slot>
         </div>
-        <!-- A line of its own under the headline: the wrap spaces it by `gap-y-2`, and its margin makes up the rest of the 0.75rem. -->
-        <!-- Indented, the box itself is the flex line of mirror + block, so the indent costs no wrapper of its own. -->
-        <div v-if="$slots[`below`]" class="mt-1 min-w-0 basis-full" :class="indent ? [`flex`, TIERS[tier].gap] : ``">
-            <!-- The lead, mirrored and hidden, so the block starts where the title does. -->
-            <template v-if="indent">
-                <span class="invisible flex shrink-0 items-center" :class="TIERS[tier].gap" inert aria-hidden="true">
-                    <slot name="lead" :mark="mark" :icon-class="TIERS[tier].icon" />
-                    <Icon v-if="icon !== undefined" :name="icon" :class="TIERS[tier].icon" />
-                </span>
-                <div class="min-w-0 flex-1"><slot name="below" /></div>
-            </template>
-            <slot v-else name="below" />
+        <!-- A line of its own under the headline: the wrap spaces it by `gap-y-2`, and its margin makes up the rest of the 0.75rem.
+             When indented, `padding-inline-start` matches the measured lead+gap width with zero duplicate lead DOM. -->
+        <div
+            v-if="$slots[`below`]"
+            class="mt-1 min-w-0 basis-full"
+            :style="indent && indentPx > 0 ? { paddingInlineStart: `${indentPx}px` } : undefined"
+        >
+            <slot name="below" />
         </div>
     </component>
 </template>

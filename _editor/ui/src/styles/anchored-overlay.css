@@ -2,7 +2,6 @@
 @layer components {
     .ui-anchored {
         position: fixed;
-        z-index: 1000; /* PrimeVue's own overlay tier, the floor: AnchoredOverlay raises it above its anchor's own layer (a modal) */
         display: flex;
         flex-direction: column;
         animation: ui-fade-in 0.12s ease-out both;
@@ -12,7 +11,8 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
-        overflow: hidden;
+        overflow-y: auto;
+        overflow-x: hidden;
         /* Floating, as every overlay floats (primeng.css): a hairline rather than a rule, lit along its top, on a wide drop. */
         border: 1px solid var(--ui-edge-line);
         border-radius: var(--ui-radius);

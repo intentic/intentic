@@ -108,6 +108,25 @@ it(`keeps the field open with the typed name when the write refuses, and floats 
     expect(document.activeElement).toBe(field(host));
 });
 
+it(`ignores Escape while a write is in flight so a subsequent refusal is still shown`, async () => {
+    const pending = Promise.withResolvers<void>();
+    const write = jest.fn<(next: string) => Promise<void>>().mockReturnValue(pending.promise);
+    const host = mount({ value: `radarsu-intentic`, write, failure: `Couldn't save.` });
+    name(host).click();
+    await nextTick();
+    await type(host, `workbench`);
+    await press(host, `Enter`);
+    expect(field(host).readOnly).toBe(true);
+
+    // Pressing Escape mid-flight must not unmount the field or drop the coming refusal.
+    await press(host, `Escape`);
+    expect(host.querySelector(`input`)).not.toBeNull();
+
+    pending.reject(new Error(`The sandbox is offline.`));
+    await waitFor(() => expect(document.body.querySelector<HTMLElement>(`[role="alert"]`)?.textContent).toBe(`The sandbox is offline.`));
+    expect(field(host).value).toBe(`workbench`);
+});
+
 // HELD: A FIELD THAT GOES BEFORE ITS WRITE ANSWERS (a refetch moved the row, the view changed) leaves the write, the typed
 // name and any refusal with the kit, under the key it was given, rather than in its own state, which goes with it.
 describe(`with a draft key`, () => {

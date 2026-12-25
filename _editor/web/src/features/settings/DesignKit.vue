@@ -619,8 +619,8 @@ const pickedTier = ref(`collaborator`);
                     <DiffStat :additions="128" :deletions="42" />
                     <Beacon />
                     <Beacon size="sm" />
-                    <ProgressRing :value="0.41" :size="24" />
-                    <ProgressRing :value="0.86" :size="24" />
+                    <ProgressRing :value="41" :size="24" />
+                    <ProgressRing :value="86" :size="24" />
                     <Avatar :size="28" name="Ada Lovelace" />
                     <BrandMark :size="28" name="GitHub" icon="github" />
                     <CopyButton text="copied from the design kit" label="Copy" />

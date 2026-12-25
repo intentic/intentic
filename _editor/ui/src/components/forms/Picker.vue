@@ -84,9 +84,10 @@ const toggle = (): void => {
     open.value = !open.value;
 };
 
-// Arrow keys open a closed picker (the native <select> gesture); once open, the panel owns the keyboard.
-const openFromKey = (): void => {
+// Arrow keys open a closed picker (the native <select> gesture); once open, leave them unswallowed if focus stays here (e.g. mobile sheet).
+const openFromKey = (event: KeyboardEvent): void => {
     if (!open.value) {
+        event.preventDefault();
         toggle();
     }
 };
@@ -97,9 +98,16 @@ const close = (): void => {
 };
 
 const applyPick = (option: PickerOption<T>): void => {
+    if (option.disabled === true) {
+        return;
+    }
     model.value = option.value;
     close();
 };
+
+const triggerText = computed(() => selected.value?.label ?? placeholder ?? t(`ui.picker.select`));
+// Combines field name with visible value so assistive tech hears both ("Model: Claude Sonnet 5") rather than replacing the value with only the field name.
+const buttonLabel = computed(() => (ariaLabel === undefined ? undefined : `${ariaLabel}: ${triggerText.value}`));
 
 // A dev build's agent reads the choices and picks one as a press on its row would (composables/agentControls.ts).
 useAgentControl({
@@ -142,10 +150,10 @@ useAgentControl({
         :disabled="disabled"
         aria-haspopup="listbox"
         :aria-expanded="open"
-        :aria-label="ariaLabel"
+        :aria-label="buttonLabel"
         @click="toggle"
-        @keydown.down.prevent="openFromKey"
-        @keydown.up.prevent="openFromKey"
+        @keydown.down="openFromKey"
+        @keydown.up="openFromKey"
     >
         <template v-if="selected !== undefined">
             <slot name="icon" :option="selected">
@@ -161,7 +169,7 @@ useAgentControl({
             :class="[selected === undefined ? `text-subtle` : ``, selected?.mono === true ? `font-mono` : ``, labelClass]"
             v-tooltip.bottom.overflow="selected?.label"
         >
-            {{ selected?.label ?? placeholder ?? t(`ui.picker.select`) }}
+            {{ triggerText }}
         </span>
         <Icon name="chevron-down" class="shrink-0 text-subtle" :class="variant === `ghost` ? `text-4xs` : `text-2xs`" aria-hidden="true" />
     </button>

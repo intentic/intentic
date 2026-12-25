@@ -247,6 +247,22 @@ describe(`<SkeletonSnapshot>`, () => {
         expect(host.querySelector(`[data-skeleton-snapshot]`)).toBeNull();
         expect(host.querySelector(`.fallback`)).not.toBeNull();
     });
+
+    it(`keeps a labeled ghost announced on the root while marking remembered children inert`, async () => {
+        configureSkeletonSnapshots({ scope: () => `sandbox-a` });
+        rememberImprint(`sandbox-a`, `list`, imprintOfList());
+        const host = mount(() => h(SkeletonSnapshot, { of: `list`, label: `Loading list` }, { default: FALLBACK }));
+        await nextTick();
+
+        const ghost = host.querySelector(`[data-skeleton-snapshot]`)!;
+        expect(ghost.getAttribute(`role`)).toBe(`status`);
+        expect(ghost.getAttribute(`aria-busy`)).toBe(`true`);
+        expect(ghost.getAttribute(`aria-label`)).toBe(`Loading list`);
+        expect(ghost.hasAttribute(`inert`)).toBe(false);
+        const child = ghost.querySelector(`li`)!;
+        expect(child.hasAttribute(`inert`)).toBe(true);
+        expect(child.getAttribute(`aria-hidden`)).toBe(`true`);
+    });
 });
 
 describe(`v-skeleton-source`, () => {

@@ -8,6 +8,7 @@ import { loadChunk } from "../../lib/loadChunk.js";
 // flip can't land between them, and lazy-imports the megabyte library.
 
 let ids = 0;
+let iconPackRegistered = false;
 let queue: Promise<unknown> = Promise.resolve();
 
 // Deadline so a hung import or layout can't strand the diagram in "not yet" or block the queue behind it.
@@ -34,17 +35,20 @@ const bounded = async (work: Promise<string>): Promise<string> => {
 export const renderMermaid = (code: string, scheme: "light" | "dark", font: string): Promise<string> => {
     const work = async (): Promise<string> => {
         const mermaid = (await loadChunk(() => import(`mermaid`))).default;
-        mermaid.registerIconPacks([
-            {
-                name: `intentic`,
-                icons: {
-                    prefix: `intentic`,
-                    width: 24,
-                    height: 24,
-                    icons: Object.fromEntries(Object.entries(ICONS).map(([name, glyph]) => [name, { body: glyphBody(glyph) }])),
+        if (!iconPackRegistered) {
+            mermaid.registerIconPacks([
+                {
+                    name: `intentic`,
+                    icons: {
+                        prefix: `intentic`,
+                        width: 24,
+                        height: 24,
+                        icons: Object.fromEntries(Object.entries(ICONS).map(([name, glyph]) => [name, { body: glyphBody(glyph) }])),
+                    },
                 },
-            },
-        ]);
+            ]);
+            iconPackRegistered = true;
+        }
         mermaid.initialize({ startOnLoad: false, securityLevel: `strict`, suppressErrorRendering: true, ...mermaidTheme(scheme, font) });
         // Renders into a clipped offscreen container so mermaid measuring doesn't attach to body and cause viewport scrollbar flicker.
         const offscreen = typeof document !== `undefined` ? document.createElement(`div`) : undefined;

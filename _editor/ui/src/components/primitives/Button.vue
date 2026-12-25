@@ -51,7 +51,7 @@ const drawn = computed(() => {
     const label = wordOf(own[`label`]);
     const icon = wordOf(own[`icon`]);
     const loading = isOn(own[`loading`]) || working.value;
-    const held = isOn(disabled) || locked.value;
+    const held = isOn(disabled) || loading || locked.value;
     const as = (own[`as`] ?? `button`) as string | Component;
     const native = as === `button` || as === `BUTTON`;
     const glyph = icon !== undefined || slots[`icon`] !== undefined;

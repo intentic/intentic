@@ -83,4 +83,25 @@ describe(`useRailMemory`, () => {
         expect(choice.value as string | undefined).toBe(`intentic`);
         stop();
     });
+
+    it(`remembers and restores an empty-string workspace-root repository when offered`, async () => {
+        const choice = ref<string | undefined>(undefined);
+        const options = () => [``, `intentic`];
+        const { picked, stop } = mount(choice, options);
+        await nextTick();
+
+        picked.value = ``;
+        await nextTick();
+        expect(choice.value).toBe(``);
+
+        choice.value = undefined;
+        await nextTick();
+        expect(choice.value as string | undefined).toBe(``);
+
+        // Picking undefined ("All") clears the remembered root selection.
+        picked.value = undefined;
+        await nextTick();
+        expect(choice.value).toBeUndefined();
+        stop();
+    });
 });

@@ -4,13 +4,13 @@ import { defineAsyncComponent } from "vue";
 import { loadChunk } from "../../lib/loadChunk.js";
 import type { Figure } from "../../markdown/figures.js";
 import BarChart from "./BarChart.vue";
-import MermaidDiagram from "./MermaidDiagram.vue";
 import StatStrip from "./StatStrip.vue";
 
 defineProps<{ figure: Figure }>();
 
-/* The dag is the one branch that is not imported with the rest: it draws on a graph canvas (Vue Flow, dagre and a stylesheet). */
+/* Heavy diagram renderers load on demand so prose-only surfaces never pay for mermaid or Vue Flow/dagre up front. */
 const DagFigure = defineAsyncComponent(() => loadChunk(() => import("./DagFigure.vue")));
+const MermaidDiagram = defineAsyncComponent(() => loadChunk(() => import("./MermaidDiagram.vue")));
 </script>
 
 <template>

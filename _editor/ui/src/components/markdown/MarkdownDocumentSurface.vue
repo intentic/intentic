@@ -138,14 +138,14 @@ const putSelection = (start: number, end: number): void => {
 const putCaret = (offset: number): void => putSelection(offset, offset);
 
 // A closed ```mermaid block draws its diagram at rest, as the reader does; every rebuild ends in markActive, so drawing
-// there reaches each new holder. The scheme is part of the look: it moves the tokens the palette is painted from.
-const { scheme } = useTheme();
+// there reaches each new holder. Both scheme and skin move the CSS tokens the diagram's palette is baked from.
+const { scheme, skinVersion } = useTheme();
 const drawDiagrams = (): void => {
     if (host.value !== undefined) {
-        drawFigures(host.value, scheme.value, scheme.value, t(`ui.markdownDocumentSurface.drawingDiagram`));
+        drawFigures(host.value, scheme.value, `${scheme.value}:${skinVersion.value}`, t(`ui.markdownDocumentSurface.drawingDiagram`));
     }
 };
-watch(scheme, drawDiagrams);
+watch(() => [scheme.value, skinVersion.value], drawDiagrams);
 
 // Blocks drawn as their rendering at rest (raw HTML, pictures, inline tags; sourceDom.ts), filled here with what the
 // rendered document would draw. `definitions` is the document's link reference definitions, which a block rendered on
@@ -182,10 +182,12 @@ const onFigurePress = (event: MouseEvent): void => {
     if (onRenderedPress(event)) {
         return;
     }
-    const block = event.target instanceof Element ? event.target.closest(`.${FIGURE_HOLDER}`)?.parentElement : undefined;
-    const index = block === undefined || block === null ? -1 : blockElements().indexOf(block);
+    const view = host.value?.ownerDocument.defaultView ?? window;
+    const holder = event.target instanceof view.Element ? event.target.closest(`.${FIGURE_HOLDER}`) : null;
+    const index = holder === null ? -1 : blockElements().findIndex((element) => element.contains(holder));
+    const block = blockElements()[index];
     const start = blockStarts()[index];
-    if (block === undefined || block === null || start === undefined) {
+    if (block === undefined || start === undefined) {
         return;
     }
     event.preventDefault();
@@ -773,7 +775,44 @@ const placeOf = (start: number, end: number): { readonly block: HTMLElement; rea
     return { block, range };
 };
 
-defineExpose({ text, placeOf, focus: (): void => host.value?.focus() });
+// Focuses the editor; given viewport coordinates (from clicking a reading view), places the caret at that point.
+const focus = (point?: { readonly x: number; readonly y: number }): void => {
+    const root = host.value;
+    if (root === undefined) {
+        return;
+    }
+    root.focus(point === undefined ? undefined : { preventScroll: true });
+    if (point === undefined) {
+        return;
+    }
+    const doc = root.ownerDocument as Document & {
+        caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+        caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    };
+    let node: Node | undefined;
+    let offset = 0;
+    const pos = doc.caretPositionFromPoint?.(point.x, point.y);
+    if (pos !== null && pos !== undefined) {
+        node = pos.offsetNode;
+        offset = pos.offset;
+    } else {
+        const range = doc.caretRangeFromPoint?.(point.x, point.y);
+        if (range !== null && range !== undefined) {
+            node = range.startContainer;
+            offset = range.startOffset;
+        }
+    }
+    if (node === undefined || !root.contains(node)) {
+        return;
+    }
+    const sourceAt = sourceOffsetOf(node, offset);
+    if (sourceAt !== undefined) {
+        putCaret(sourceAt);
+        markActive();
+    }
+};
+
+defineExpose({ text, placeOf, focus });
 </script>
 
 <template>

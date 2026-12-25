@@ -872,6 +872,11 @@
     animation: none;
 }
 
+/* Cutout ring reads `--ui-beacon-ring` (inherited, defaulting to canvas) because Tailwind v4's `--tw-ring-color` is non-inherited. */
+.ui-beacon-dot {
+    --tw-ring-color: var(--ui-beacon-ring, var(--color-canvas));
+}
+
 :root[data-motion="reduced"] .ui-beacon-dot {
     --tw-ring-color: color-mix(in oklab, var(--color-primary-500) 40%, transparent);
 }

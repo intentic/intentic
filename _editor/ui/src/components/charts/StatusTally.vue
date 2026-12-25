@@ -38,6 +38,7 @@ const { items = [], skeleton = 0 } = defineProps<{
     /** How many placeholder tallies to draw while the counts are still being fetched. */
     skeleton?: number;
 }>();
+const visibleItems = (list: readonly TallyItem[]): readonly TallyItem[] => list.filter((item) => item.value > 0 || item.always === true);
 </script>
 
 <template>
@@ -48,10 +49,12 @@ const { items = [], skeleton = 0 } = defineProps<{
             <span class="skeleton h-3 w-2.5"></span>
             <span class="skeleton h-3" :class="SKELETON_LABELS[(index - 1) % SKELETON_LABELS.length]"></span>
         </span>
-        <template v-for="item in items" :key="item.label">
-            <span v-if="item.value > 0 || item.always === true" class="flex items-center gap-1.5">
-                <span class="h-2 w-2 shrink-0 rounded-full" :class="DOT[item.variant]"></span>
+        <template v-for="(item, index) in visibleItems(items)" :key="item.label">
+            <span v-if="index > 0" class="sr-only">{{ ` · ` }}</span>
+            <span class="flex items-center gap-1.5">
+                <span class="h-2 w-2 shrink-0 rounded-full" :class="DOT[item.variant]" aria-hidden="true"></span>
                 <span class="text-sm font-semibold" :class="TEXT[item.variant]">{{ item.value }}</span>
+                <span class="sr-only">{{ ` ` }}</span>
                 <span class="text-xs text-muted">{{ item.label }}</span>
             </span>
         </template>

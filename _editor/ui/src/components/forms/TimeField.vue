@@ -27,15 +27,17 @@ const {
 const time = defineModel<string>({ required: true });
 
 // What the box holds as typed: read on every keystroke, tidied to "09:30" once the reader moves on. Follows a time set
-// from outside unless it already says the same thing.
+// from outside unless it already says the same thing. Error rim waits until blur/Enter (`settled`) so typing "9:" or "93"
+// doesn't flash red mid-entry; settling on an unreadable string clears the model so a parent never saves a stale clock.
 const typed = ref(time.value);
+const settled = ref(true);
 watch(time, (next) => {
     if (parseClock(typed.value) !== parseClock(next)) {
         typed.value = next;
     }
 });
 const minutes = computed(() => parseClock(typed.value));
-const unreadable = computed(() => typed.value.trim() !== `` && minutes.value === undefined);
+const unreadable = computed(() => settled.value && typed.value.trim() !== `` && minutes.value === undefined);
 const write = (text: string): void => {
     typed.value = text;
     const parsed = parseClock(text);
@@ -46,8 +48,11 @@ const write = (text: string): void => {
     }
 };
 const tidy = (): void => {
+    settled.value = true;
     if (minutes.value !== undefined) {
         typed.value = clockText(minutes.value);
+    } else if (typed.value.trim() !== ``) {
+        time.value = ``;
     }
 };
 
@@ -58,15 +63,20 @@ const anchor = ref<HTMLElement>();
 const list = ref<HTMLElement>();
 const open = ref(false);
 const slots = computed(() => clockSlots(step));
+const safeStep = computed(() => (Number.isFinite(step) && step > 0 ? step : 30));
 // The row the list stands on: the time picked, else the nearest one before it, so the list opens where the reader is.
 const current = computed(() => {
     const at = minutes.value;
-    return at === undefined ? undefined : Math.floor(at / step) * step;
+    return at === undefined ? undefined : Math.floor(at / safeStep.value) * safeStep.value;
 });
+// Scrolls only the listbox itself (never ancestors, unlike scrollIntoView).
 const reveal = async (): Promise<void> => {
     await nextTick();
-    const row = list.value?.querySelector<HTMLElement>(`[data-minutes="${current.value ?? 9 * 60}"]`);
-    row?.scrollIntoView({ block: `center` });
+    const container = list.value;
+    const row = container?.querySelector<HTMLElement>(`[data-minutes="${current.value ?? 9 * 60}"]`);
+    if (container !== undefined && row !== null && row !== undefined) {
+        container.scrollTop = Math.max(0, row.offsetTop - (container.clientHeight - row.offsetHeight) / 2);
+    }
 };
 const show = (): void => {
     if (mobile.value || disabled || open.value) {
@@ -76,6 +86,7 @@ const show = (): void => {
     void reveal();
 };
 const choose = (slot: number): void => {
+    settled.value = true;
     write(clockText(slot));
     open.value = false;
 };
@@ -84,7 +95,12 @@ const field = ref<HTMLInputElement>();
 // Focusing selects what it holds, so typing a time replaces the one there rather than running into it; after the press
 // that focused it, which would otherwise put the caret back where it landed.
 const onFocus = (): void => {
-    requestAnimationFrame(() => field.value?.select());
+    settled.value = false;
+    requestAnimationFrame(() => {
+        if (field.value !== undefined && field.value.ownerDocument.activeElement === field.value) {
+            field.value.select();
+        }
+    });
     show();
 };
 const onBlur = (): void => {
@@ -92,10 +108,17 @@ const onBlur = (): void => {
     open.value = false;
 };
 const onInput = (event: Event): void => {
+    settled.value = false;
     // SAFETY: bound on the time box's own input event.
     write((event.target as HTMLInputElement).value);
 };
 const onKey = (event: KeyboardEvent): void => {
+    if (event.key === `Escape` && open.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        open.value = false;
+        return;
+    }
     if (event.key === `Enter`) {
         // A time is not a form's submit: Enter settles what was typed.
         event.preventDefault();
@@ -105,7 +128,9 @@ const onKey = (event: KeyboardEvent): void => {
     }
     if (event.key === `ArrowUp` || event.key === `ArrowDown`) {
         event.preventDefault();
-        write(clockText(stepClock(minutes.value ?? 9 * 60, event.key === `ArrowUp` ? 1 : -1)));
+        const next = minutes.value === undefined ? 9 * 60 : stepClock(minutes.value, event.key === `ArrowUp` ? 1 : -1);
+        settled.value = true;
+        write(clockText(next));
         void reveal();
     }
 };

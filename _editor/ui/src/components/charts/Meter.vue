@@ -41,7 +41,7 @@ const TONES: Record<MeterTone, { readonly track: string; readonly fill: string }
     warning: { track: `bg-warning/15`, fill: `bg-warning` },
 };
 
-const percent = computed(() => (value === undefined ? undefined : Math.round(Math.min(1, Math.max(0, value)) * 100)));
+const percent = computed(() => (value === undefined || !Number.isFinite(value) ? undefined : Math.round(Math.min(1, Math.max(0, value)) * 100)));
 </script>
 
 <template>
@@ -56,26 +56,16 @@ const percent = computed(() => (value === undefined ? undefined : Math.round(Mat
                       'aria-label': label,
                       'aria-valuemin': 0,
                       'aria-valuemax': 100,
-                      'aria-valuenow': percent,
+                      'aria-valuenow': percent ?? 0,
                       'aria-valuetext': valuetext,
                   }
         "
     >
-        <!-- Growing, the recipe moves the width too: a utility's transition list would outrank it and drop the growth. -->
+        <!-- Full-width fill slid left behind the track's clip so both growth and live updates run on the compositor with zero layout reflow. -->
         <div
-            v-if="grow"
-            class="ui-grow-x h-full rounded-full"
-            :class="TONES[tone].fill"
-            :style="{ width: `${percent ?? 0}%`, '--ui-grow-i': growStep }"
-        />
-        <!-- Otherwise a full-width fill slid left behind the track's clip, so a new value glides on the compositor. A
-             width that glides lays the whole page out again every frame it moves, and a meter fed every few seconds (a
-             sandbox's CPU beside its name) kept the page laying out most of the time it was on screen. -->
-        <div
-            v-else
-            class="h-full w-full rounded-full transition-transform duration-500"
-            :class="TONES[tone].fill"
-            :style="{ transform: `translateX(${(percent ?? 0) - 100}%)` }"
+            class="h-full w-full rounded-full"
+            :class="[TONES[tone].fill, grow ? `ui-grow-slide` : `transition-transform duration-500`]"
+            :style="{ transform: `translateX(${(percent ?? 0) - 100}%)`, ...(grow ? { '--ui-grow-i': growStep } : {}) }"
         />
     </div>
 </template>

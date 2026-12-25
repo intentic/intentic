@@ -7,16 +7,16 @@ import Icon from "../primitives/Icon.vue";
 // Pinned to the nearest positioned ancestor, so the screen that owns it decides where it floats: over its own scroller,
 // never over the tab bar below. That screen leaves room at the end of its list for it (a `pb-24`), or the last row sits
 // under the press.
-const { labelled = false } = defineProps<{
+const { labelled = false, onClick } = defineProps<{
     /** The press's name: drawn beside the icon when `labelled`, otherwise its accessible name only. */
     label: string;
     icon: IconName;
     /** Spells the label out, for a press whose glyph alone does not say what it makes (a plus makes anything). */
     labelled?: boolean;
     disabled?: boolean;
+    /** Passed directly to <Button> so returning a promise triggers Button's async press lock and spinner. */
+    onClick?: (event: MouseEvent) => unknown;
 }>();
-
-defineEmits<{ click: [event: MouseEvent] }>();
 </script>
 
 <template>
@@ -34,7 +34,7 @@ defineEmits<{ click: [event: MouseEvent] }>();
             :class="labelled ? `gap-2 px-5 text-sm font-semibold` : `w-14 px-0`"
             :disabled="disabled"
             :aria-label="labelled ? undefined : label"
-            @click="$emit(`click`, $event)"
+            v-bind="onClick === undefined ? {} : { onClick }"
         >
             <Icon :name="icon" class="text-xl" />
             <span v-if="labelled">{{ label }}</span>

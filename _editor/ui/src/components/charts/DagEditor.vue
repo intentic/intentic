@@ -3,7 +3,7 @@
 import { Handle, Panel, Position, VueFlow } from "@vue-flow/core";
 import type { Connection, Edge, Node, VueFlowStore } from "@vue-flow/core";
 import "@vue-flow/core/dist/style.css";
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
 import { type DagEdge, type DagNode, layoutDag, layoutSignature } from "./dagLayout.js";
 import Icon from "../primitives/Icon.vue";
 import { useT } from "../../i18n/index.js";
@@ -47,39 +47,50 @@ const flowId = useId();
 
 // Kept locally, not modelled: an edge selection is transient, unlike a node selection which drives an inspector.
 const pickedEdge = ref<string>();
-const edgeKey = (from: string, to: string): string => `${from}>${to}`;
 
-const flowNodes = computed<Node<DagNode<T>>[]>(() => {
-    const { nodes: positions } = layoutDag(nodes as readonly DagNode<never>[], edges, { direction, nodeWidth, nodeHeight });
-    return nodes.map((node) => ({
+const signature = computed(() => layoutSignature(nodes as readonly DagNode<never>[], edges, { direction, nodeWidth, nodeHeight }));
+const placement = shallowRef(layoutDag(nodes as readonly DagNode<never>[], edges, { direction, nodeWidth, nodeHeight }));
+watch(signature, () => {
+    placement.value = layoutDag(nodes as readonly DagNode<never>[], edges, { direction, nodeWidth, nodeHeight });
+});
+
+const flowNodes = computed<Node<DagNode<T>>[]>(() =>
+    nodes.map((node) => ({
         id: node.id,
         type: `card`,
-        position: positions.get(node.id) ?? { x: 0, y: 0 },
+        position: placement.value.nodes.get(node.id) ?? { x: 0, y: 0 },
         data: node,
-        style: { width: `${nodeWidth}px`, height: `${nodeHeight}px` },
-    }));
-});
+        style: { width: `${node.width ?? nodeWidth}px`, height: `${node.height ?? nodeHeight}px` },
+    })),
+);
 
 const flowEdges = computed<Edge[]>(() => {
     const ids = new Set(nodes.map((node) => node.id));
+    const seen = new Map<string, number>();
     return edges
         .filter((edge) => ids.has(edge.from) && ids.has(edge.to))
-        .map((edge) => ({
-            id: `${edge.from}>${edge.to}${edge.kind !== undefined ? `:${edge.kind}` : ``}`,
-            source: edge.from,
-            target: edge.to,
-            // Fatter than DagGraph's: a 1.5px stroke is too thin to click, so `interactionWidth` adds an invisible hit
-            // area.
-            interactionWidth: 20,
-            class: [
-                edge.accent !== undefined ? `${edge.accent} dag-accent` : ``,
-                edge.dashed === true ? `dag-dashed` : ``,
-                edge.dimmed === true ? `dag-dimmed` : ``,
-                pickedEdge.value === edgeKey(edge.from, edge.to) ? `dag-picked` : ``,
-            ]
-                .filter((cls) => cls !== ``)
-                .join(` `),
-        }));
+        .map((edge) => {
+            const baseId = `${edge.from}>${edge.to}${edge.kind !== undefined ? `:${edge.kind}` : ``}`;
+            const count = seen.get(baseId) ?? 0;
+            seen.set(baseId, count + 1);
+            const id = count === 0 ? baseId : `${baseId}#${count}`;
+            return {
+                id,
+                source: edge.from,
+                target: edge.to,
+                // Fatter than DagGraph's: a 1.5px stroke is too thin to click, so `interactionWidth` adds an invisible hit
+                // area.
+                interactionWidth: 20,
+                class: [
+                    edge.accent !== undefined ? `${edge.accent} dag-accent` : ``,
+                    edge.dashed === true ? `dag-dashed` : ``,
+                    edge.dimmed === true ? `dag-dimmed` : ``,
+                    pickedEdge.value === id ? `dag-picked` : ``,
+                ]
+                    .filter((cls) => cls !== ``)
+                    .join(` `),
+            };
+        });
 });
 
 const sourcePosition = computed(() => (direction === `LR` ? Position.Right : Position.Bottom));
@@ -90,7 +101,7 @@ const targetPosition = computed(() => (direction === `LR` ? Position.Left : Posi
 // `padding` is a viewport fraction per side; 0.08 leaves room to breathe without shrinking labels illegible.
 const FIT = { padding: 0.08, maxZoom: 1 } as const;
 
-const flow = ref<VueFlowStore>();
+const flow = shallowRef<VueFlowStore>();
 
 // `@move-start` fires only on a real gesture; once held, nothing auto-fits over where the reader panned to.
 let held = false;
@@ -106,18 +117,22 @@ const refit = (): void => {
 };
 
 let observer: ResizeObserver | undefined;
-onBeforeUnmount(() => observer?.disconnect());
+let refitFrame = 0;
+onBeforeUnmount(() => {
+    observer?.disconnect();
+    if (refitFrame !== 0) {
+        cancelAnimationFrame(refitFrame);
+        refitFrame = 0;
+    }
+});
 
 // Refits on a real layout change (keyed on signature, not node count), and releases any hold: an edit changes the
 // picture, so a new node landing outside the viewport must not look like the click did nothing.
-watch(
-    () => layoutSignature(nodes as readonly DagNode<never>[], edges, { direction, nodeWidth, nodeHeight }),
-    async () => {
-        held = false;
-        await nextTick();
-        refit();
-    },
-);
+watch(signature, async () => {
+    held = false;
+    await nextTick();
+    refit();
+});
 
 // Not `fit-view-on-init` (that uses Vue Flow's own magnifying default); fits on ready instead, plus
 // `nodes-initialized` (fitView no-ops before nodes are measured) and a resize observer for the inspector opening.
@@ -127,7 +142,15 @@ const onReady = async (store: VueFlowStore): Promise<void> => {
     refit();
     const element = store.vueFlowRef.value;
     if (element !== null) {
-        observer = new ResizeObserver(() => refit());
+        observer?.disconnect();
+        observer = new ResizeObserver(() => {
+            if (refitFrame === 0) {
+                refitFrame = requestAnimationFrame(() => {
+                    refitFrame = 0;
+                    refit();
+                });
+            }
+        });
         observer.observe(element);
     }
 };
@@ -144,7 +167,7 @@ const onConnect = (connection: Connection): void => {
 };
 
 const onEdgeClick = (edge: Edge): void => {
-    pickedEdge.value = edgeKey(edge.source, edge.target);
+    pickedEdge.value = edge.id;
     emit(`selectEdge`, edge.source, edge.target);
 };
 
@@ -155,7 +178,11 @@ const onPaneClick = (): void => {
 };
 
 // Fit is the only button needed: Vue Flow already gives wheel/pinch zoom and drag-to-pan for free.
-const fit = (): void => void flow.value?.fitView(FIT);
+// Clears any manual pan hold so subsequent container resizes keep the graph fitted again.
+const fit = (): void => {
+    held = false;
+    void flow.value?.fitView(FIT);
+};
 </script>
 
 <template>
@@ -169,6 +196,7 @@ const fit = (): void => void flow.value?.fitView(FIT);
         :nodes-draggable="false"
         :nodes-connectable="true"
         :elements-selectable="true"
+        :delete-key-code="null"
         :zoom-on-double-click="false"
         :connection-radius="30"
         @pane-ready="onReady"

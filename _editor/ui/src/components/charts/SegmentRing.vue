@@ -81,7 +81,7 @@ const sealOpacity = computed(() => (seal === `active` && !asking ? HELD : 1));
 </script>
 
 <template>
-    <svg :width="size" :height="size" :viewBox="`0 0 ${size} ${size}`" class="-rotate-90 shrink-0" aria-hidden="true">
+    <svg :width="size" :height="size" :viewBox="`0 0 ${size} ${size}`" class="-rotate-90 shrink-0 overflow-visible" aria-hidden="true">
         <circle
             data-part="track"
             :cx="size / 2"

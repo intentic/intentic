@@ -1,7 +1,8 @@
 <!-- Inline (i) affordance revealing a hover/focus card, teleported and positioned via placeAnchored so it escapes ancestor overflow clipping. -->
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, reactive, ref } from "vue";
+import { nextTick, onBeforeUnmount, reactive, ref, useId } from "vue";
 import { placeAnchored } from "../../lib/anchorPlacement.js";
+import Icon from "../primitives/Icon.vue";
 
 // The card draws its idea rather than telling it: a headline of a few words, then a figure (a miniature of the thing, a
 // flow of tiles, a before and after) and at most a few icon-led words. A card of sentences is the shape the owner sends
@@ -15,11 +16,14 @@ const WIDE = 416;
 const GAP = 8;
 const EDGE = 8;
 
+const tipId = useId();
 const trigger = ref<HTMLElement>();
 const card = ref<HTMLElement>();
 const open = ref(false);
 const width = ref(NARROW);
 const pos = reactive({ top: 0, left: 0 });
+let hovered = false;
+let focused = false;
 
 // Placement's height comes from the rendered card, so this can't happen in one pass; placeAnchored handles flip/clamp,
 // this handles the slide. A too-tall card pins to the top and overflows the bottom rather than mis-measuring.
@@ -47,8 +51,17 @@ const place = (): void => {
     pos.top = height === 0 ? placement.top : Math.max(EDGE, Math.min(placement.top, view.innerHeight - height - EDGE));
 };
 
-// Listener pair while the card is up, remembered by doc/view so it disarms even after the trigger moves away.
+// Listener set while the card is up, remembered by doc/view so it disarms even after the trigger moves away.
 let armed: { readonly doc: Document; readonly view: Window } | undefined;
+
+const onKeydown = (event: KeyboardEvent): void => {
+    if (event.key === `Escape`) {
+        event.stopPropagation();
+        hovered = false;
+        focused = false;
+        hide();
+    }
+};
 
 const disarm = (): void => {
     if (armed === undefined) {
@@ -56,6 +69,7 @@ const disarm = (): void => {
     }
     // Capture phase: the scroll container is <main>, not the window, so a bubbling listener would not fire.
     armed.doc.removeEventListener(`scroll`, place, true);
+    armed.doc.removeEventListener(`keydown`, onKeydown, true);
     armed.view.removeEventListener(`resize`, place);
     armed = undefined;
 };
@@ -76,6 +90,7 @@ const show = (): void => {
         return;
     }
     doc.addEventListener(`scroll`, place, true);
+    doc.addEventListener(`keydown`, onKeydown, true);
     view.addEventListener(`resize`, place);
     armed = { doc, view };
 };
@@ -85,13 +100,43 @@ const hide = (): void => {
     disarm();
 };
 
+const onMouseEnter = (): void => {
+    hovered = true;
+    show();
+};
+const onMouseLeave = (): void => {
+    hovered = false;
+    if (!focused) {
+        hide();
+    }
+};
+const onFocusIn = (): void => {
+    focused = true;
+    show();
+};
+const onFocusOut = (event: FocusEvent): void => {
+    const view = trigger.value?.ownerDocument.defaultView ?? window;
+    const next = event.relatedTarget;
+    if (next instanceof view.Node && trigger.value?.contains(next) === true) {
+        return;
+    }
+    focused = false;
+    if (!hovered) {
+        hide();
+    }
+};
+
 onBeforeUnmount(hide);
 </script>
 
 <template>
-    <span ref="trigger" class="relative inline-flex" @mouseenter="show" @mouseleave="hide" @focusin="show" @focusout="hide">
+    <span ref="trigger" class="relative inline-flex" @mouseenter="onMouseEnter" @mouseleave="onMouseLeave" @focusin="onFocusIn" @focusout="onFocusOut">
         <!-- `-m-1.5 p-1.5`: bigger tap target around the icon at no layout cost; padding is what a tap must land in. -->
-        <span class="-m-1.5 inline-flex cursor-help items-center gap-1.5 p-1.5 text-muted transition-colors hover:text-content" tabindex="0">
+        <span
+            class="-m-1.5 inline-flex cursor-help items-center gap-1.5 p-1.5 text-muted transition-colors hover:text-content"
+            tabindex="0"
+            :aria-describedby="open ? tipId : undefined"
+        >
             <!-- `#trigger` replaces the glyph with what the hint explains (a status pill), for a state whose reasons belong behind it. -->
             <slot name="trigger">
                 <Icon name="info-circle" role="img" :aria-label="label" />
@@ -103,6 +148,7 @@ onBeforeUnmount(hide);
             <!-- z-[1200], the tooltip tier: a hint inside an overlay (1000) or modal must still paint above it. -->
             <span
                 v-if="open"
+                :id="tipId"
                 ref="card"
                 role="tooltip"
                 class="pointer-events-none fixed z-[1200] rounded-xl border border-line-strong bg-overlay p-4 text-left shadow-xl shadow-black/30"

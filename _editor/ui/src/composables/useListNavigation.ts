@@ -4,8 +4,25 @@ import { computed, nextTick, ref, watch, type Ref } from "vue";
 // arrow movement that keeps it scrolled into view. Rows register their elements by key (`:ref`) so v-for
 // churn stays correct. `home` is where the highlight rests when the rows change: the first row, unless the caller
 // names another (a picker's current value, the option a listbox opens on); -1 falls back to the first row.
-export function useListNavigation<T>(rows: Ref<readonly T[]>, keyOf: (row: T) => string, home: (rows: readonly T[]) => number = () => 0) {
-    const rest = (): number => Math.max(0, home(rows.value));
+export function useListNavigation<T>(
+    rows: Ref<readonly T[]>,
+    keyOf: (row: T) => string,
+    home: (rows: readonly T[]) => number = () => 0,
+    isDisabled?: (row: T) => boolean,
+) {
+    const rest = (): number => {
+        const preferred = home(rows.value);
+        if (preferred >= 0 && preferred < rows.value.length && isDisabled?.(rows.value[preferred]!) !== true) {
+            return preferred;
+        }
+        if (isDisabled !== undefined) {
+            const first = rows.value.findIndex((row) => !isDisabled(row));
+            if (first >= 0) {
+                return first;
+            }
+        }
+        return Math.max(0, preferred);
+    };
     const activeIndex = ref(rest());
     const rowEls = new Map<string, HTMLElement>();
 
@@ -30,7 +47,18 @@ export function useListNavigation<T>(rows: Ref<readonly T[]>, keyOf: (row: T) =>
         if (count === 0) {
             return;
         }
-        activeIndex.value = (activeIndex.value + delta + count) % count;
+        if (delta === 0) {
+            activeIndex.value = ((activeIndex.value % count) + count) % count;
+        } else {
+            const step = delta > 0 ? 1 : -1;
+            let next = (activeIndex.value + delta + count) % count;
+            if (isDisabled !== undefined) {
+                for (let tries = 0; tries < count && isDisabled(rows.value[next]!); tries += 1) {
+                    next = (next + step + count) % count;
+                }
+            }
+            activeIndex.value = next;
+        }
         const row = rows.value[activeIndex.value];
         if (row === undefined) {
             return;

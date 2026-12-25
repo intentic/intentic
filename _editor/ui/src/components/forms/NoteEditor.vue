@@ -49,13 +49,15 @@ const surface = ref<HTMLElement | null>(null);
 const doc = ref<InstanceType<typeof MarkdownDocument>>();
 
 // A press that followed a link, pressed a button or selected words is reading, not asking to write.
+// Passes the click coordinates so the editor puts the caret on the word the reader pressed rather than at offset 0.
 const pressToWrite = (event: MouseEvent): void => {
     const target = event.target instanceof Element ? event.target : undefined;
     if (!writable || editing || window.getSelection()?.toString() || target?.closest(`a, button, [data-kb]`)) {
         return;
     }
+    const point = { x: event.clientX, y: event.clientY };
     emit(`edit`);
-    void nextTick(() => doc.value?.focus());
+    void nextTick(() => doc.value?.focus(point));
 };
 // The keyboard's way in: Enter on the note itself.
 const keyToWrite = (event: KeyboardEvent): void => {
@@ -96,7 +98,7 @@ const escape = (): void => {
         <!-- The same actions whether the note is being read or written: nothing in the frame moves when the caret arrives. -->
         <template #actions>
             <slot name="actions" />
-            <CopyButton :text="raw" v-tooltip.top="t(`ui.noteEditor.copyMarkdown`)" />
+            <CopyButton :text="editing ? source : raw" v-tooltip.top="t(`ui.noteEditor.copyMarkdown`)" />
             <button
                 type="button"
                 :class="ui.iconButton({ size: `md`, tone: `danger` })"
@@ -154,7 +156,7 @@ const escape = (): void => {
                 :placeholder="t(`ui.noteEditor.writeNote`)"
                 class="px-4 py-3"
                 @save="emit(`save`, true)"
-                @keydown.esc.prevent="escape"
+                @keydown.esc.prevent.stop="escape"
             />
             <slot v-else>
                 <MarkdownDocument :model-value="source" :label="t(`ui.noteEditor.note2`)" class="px-4 py-3" />

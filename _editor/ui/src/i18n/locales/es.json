@@ -60,6 +60,9 @@
         "update": "Actualizar",
         "viewLogs": "Ver los registros"
     },
+    "addressField": {
+        "address": "Dirección"
+    },
     "agentRunButton": {
         "atTime": "{label} · {when}",
         "booked": "Empieza cuando se renueve la cuota",
@@ -273,7 +276,7 @@
     },
     "pickerPanel": {
         "noMatches": "Sin coincidencias.",
-        "options": "{count} opciones"
+        "options": "{count} opción | {count} opciones"
     },
     "projectChip": {
         "clickShowsAll": "Clic para ver todo",

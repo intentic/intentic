@@ -79,4 +79,12 @@ describe(`a panel opened beside its anchor`, () => {
 
         expect([placed.side, placed.maxHeight, placed.top]).toEqual([`right`, phone.height - 16, avatar.top + avatar.height - 395]);
     });
+
+    it(`clamps horizontal left/right placement inside viewport margins rather than going negative`, () => {
+        const narrow = { width: 320, height: 600 };
+        const middle = { left: 140, top: 200, width: 40, height: 32 };
+        const placed = placeAnchored({ anchor: middle, box: { width: 240, height: 120 }, view: narrow, side: `left`, cross: `center`, gap: 8, edge: 8 });
+        expect(placed.left).toBeGreaterThanOrEqual(8);
+        expect(placed.left + 240).toBeLessThanOrEqual(narrow.width - 8);
+    });
 });

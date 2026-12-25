@@ -28,3 +28,13 @@ it.each([
     expect(host.querySelector(`img`) !== null).toBe(artwork);
     expect(host.textContent?.trim()).toBe(text);
 });
+
+it(`falls through from broken artwork to the tier beneath on img error`, async () => {
+    const host = await mount({ art: MARK });
+    const img = host.querySelector(`img`);
+    expect(img).not.toBeNull();
+    img!.dispatchEvent(new Event(`error`));
+    await nextTick();
+    expect(host.querySelector(`img`)).toBeNull();
+    expect(host.textContent?.trim()).toBe(`IE`);
+});

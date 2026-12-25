@@ -1,6 +1,6 @@
 <!-- A person, in a circle: one avatar for every face in the app (roster, member list, account control, profile, pipeline author). -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { basePx } from "../../composables/useTextSize.js";
 import { initialsOf } from "../../lib/format.js";
 import Icon from "../primitives/Icon.vue";
@@ -29,11 +29,14 @@ const {
 // Shared with <BrandMark>: same monogram rule whether drawing a person or a product.
 const initials = computed<string | undefined>(() => initialsOf(name ?? ``));
 
-// Hides the <img> rather than clearing `src`, so a dead picture reveals the tier beneath without retrying on
-// re-render.
-const hideBrokenImage = (event: Event): void => {
-    (event.target as HTMLImageElement).style.display = `none`;
-};
+// Tracked reactively rather than mutating style.display on the DOM element, so changing `src` to a working URL shows it again.
+const broken = ref(false);
+watch(
+    () => src,
+    () => {
+        broken.value = false;
+    },
+);
 </script>
 
 <template>
@@ -55,12 +58,12 @@ const hideBrokenImage = (event: Event): void => {
         <Icon v-else name="user" />
         <!-- Layered over the fallback tier, so a failed load reveals it rather than leaving a hole. -->
         <img
-            v-if="src !== undefined && src !== null"
+            v-if="src !== undefined && src !== null && src !== `` && !broken"
             :src="src"
             alt=""
             referrerpolicy="no-referrer"
             class="absolute inset-0 h-full w-full object-cover"
-            @error="hideBrokenImage"
+            @error="broken = true"
         />
     </span>
 </template>

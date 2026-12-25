@@ -1,9 +1,10 @@
 <!-- A row's or a card's own presses: an icon button each where a pointer can hover them, one ⋯ opening them as an <ActionSheet> on a phone. -->
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { useDevice } from "../../composables/useDevice.js";
 import { useT } from "../../i18n/index.js";
 import { ui } from "../../lib/ui.js";
+import type { TooltipValue } from "../../lib/tooltip.js";
 import Icon from "../primitives/Icon.vue";
 import ActionSheet from "./ActionSheet.vue";
 import type { ActionItem } from "./actionItem.js";
@@ -32,6 +33,20 @@ const { mobile } = useDevice();
 const sheetOpen = ref(false);
 const more = ref<HTMLElement>();
 const t = useT();
+
+// Clear `sheetOpen` whenever the phone sheet branch unmounts (widening past mobile or dropping to <=1 action) so
+// returning to the sheet branch never remounts it unexpectedly open.
+watch(
+    () => !mobile.value || actions.length <= 1,
+    (unfolded) => {
+        if (unfolded && sheetOpen.value) {
+            sheetOpen.value = false;
+        }
+    },
+);
+
+const tipFor = (action: ActionItem): TooltipValue =>
+    action.hint ?? (action.note !== undefined ? { title: action.label, note: action.note } : action.label);
 </script>
 
 <template>
@@ -41,10 +56,10 @@ const t = useT();
             v-for="action in actions"
             :key="action.id"
             type="button"
-            :class="buttonClass"
+            :class="[buttonClass, action.danger === true && `hover:text-danger`]"
             :disabled="action.disabled"
             :aria-label="action.label"
-            v-tooltip.top="action.hint ?? action.label"
+            v-tooltip.top="tipFor(action)"
             @click.stop="action.run($event.currentTarget as HTMLElement)"
         >
             <Icon :name="action.icon" :class="iconClass" />

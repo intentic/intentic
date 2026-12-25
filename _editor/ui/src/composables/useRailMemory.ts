@@ -13,8 +13,11 @@ import { settingKeys, storedValue, storeValue } from "../lib/browserStorage";
 const railKey = settingKeys(`intentic.rail.`);
 const keyOf = (id: string): string => railKey(id);
 
-// `` and undefined both mean unnarrowed (a Picker has no undefined to offer).
-const isEmpty = (value: string | undefined): value is `` | undefined => value === undefined || value === ``;
+// Stored marker when an empty string is a real offered option (a workspace-root repository) rather than "no filter".
+const EMPTY_OPTION = `\u0000empty`;
+
+const isUnnarrowed = (value: string | undefined, values: readonly string[]): boolean =>
+    value === undefined || (value === `` && !values.includes(``));
 
 // Storage may be unavailable (private mode): the rail opens on its default, and a choice still holds for this visit.
 const read = (id: string): string | undefined => storedValue(keyOf(id));
@@ -32,19 +35,24 @@ export function useRailMemory<T extends string | undefined>(id: string, choice: 
     watch(
         choice,
         (value) => {
-            if (!isEmpty(value)) {
-                write(id, value);
+            const values = options();
+            if (!isUnnarrowed(value, values)) {
+                write(id, value === `` ? EMPTY_OPTION : (value as string));
             }
         },
         { immediate: true },
     );
 
     watch(
-        [() => isEmpty(choice.value), options],
-        ([empty, values]) => {
+        [choice, options],
+        ([current, values]) => {
             const held = read(id);
-            if (empty && !isEmpty(held) && values.includes(held)) {
-                choice.value = held as T;
+            if (held === undefined || held === `` || !isUnnarrowed(current, values)) {
+                return;
+            }
+            const decoded = held === EMPTY_OPTION ? `` : held;
+            if (values.includes(decoded)) {
+                choice.value = decoded as T;
             }
         },
         { immediate: true },
@@ -53,7 +61,8 @@ export function useRailMemory<T extends string | undefined>(id: string, choice: 
     return computed<T>({
         get: () => choice.value,
         set: (value) => {
-            write(id, value ?? ``);
+            const values = options();
+            write(id, isUnnarrowed(value, values) ? `` : value === `` ? EMPTY_OPTION : (value as string));
             choice.value = value;
         },
     });

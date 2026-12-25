@@ -41,16 +41,18 @@ const navGroups = computed<NavGroup<RepoRailRow>[]>(() => shown.value.map((group
 // Asked of the split above, not the screen: the board beside this rail is only as wide as the workspace pane.
 const compact = useCompact();
 
+// Not ``: a workspace-root repository is spelled ``, so "all" needs a value no repository can have.
+const ALL = `\u0000all`;
+
 // The same model as options, with each row's number as the quiet right-hand annotation.
 const options = computed<PickerOptions<string>>(() => [
-    { options: [{ value: ``, label: t(`ui.repoPicker.allRepositories`), description: all.meta, icon: all.icon }] },
+    { options: [{ value: ALL, label: t(`ui.repoPicker.allRepositories`), description: all.meta, icon: all.icon }] },
     ...shown.value.map((group): PickerGroup<string> => ({
         label: group.label,
         options: group.rows.map((row) => ({ value: row.value, label: row.label, description: row.meta, icon: row.icon, mono: row.mono })),
     })),
 ]);
-// Picker models a string, and `` is its spelling of "no filter".
-const picked = computed<string>({ get: () => selected.value ?? ``, set: (value) => (remembered.value = value === `` ? undefined : value) });
+const picked = computed<string>({ get: () => selected.value ?? ALL, set: (value) => (remembered.value = value === ALL ? undefined : value) });
 </script>
 
 <template>

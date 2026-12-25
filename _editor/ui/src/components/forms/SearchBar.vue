@@ -69,6 +69,10 @@ const rootClass = computed(() =>
 );
 
 const searching = computed(() => query.value !== ``);
+const isDisabled = computed(() => {
+    const value = attrs[`disabled`];
+    return value === `` || (value !== undefined && value !== null && value !== false);
+});
 
 const input = ref<HTMLInputElement | null>(null);
 /** Focus the field: `true` selects what is in it, `"end"` puts the caret after it (a prefix the next key must keep). */
@@ -108,7 +112,7 @@ const onPageKey = (event: KeyboardEvent): void => {
     if (event.key !== shortcut || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target) || isOverlayTarget(event.target)) {
         return;
     }
-    if (event.defaultPrevented || input.value === null || input.value.getClientRects().length === 0) {
+    if (event.defaultPrevented || input.value === null || input.value.disabled || input.value.getClientRects().length === 0) {
         return;
     }
     event.preventDefault();
@@ -152,7 +156,7 @@ onBeforeUnmount(() => listen(false));
             v-model="query"
             type="text"
             :placeholder="placeholder ?? t(`ui.action.filter`)"
-            class="field-bare h-full min-w-0 flex-1 self-stretch md:text-xs"
+            class="field-bare h-full min-w-0 flex-1 md:text-xs"
             :class="variant === `panel` ? `py-2.5` : ``"
             role="searchbox"
             enterkeyhint="search"
@@ -180,26 +184,31 @@ onBeforeUnmount(() => listen(false));
                 {{ t(`ui.searchBar.aa`) }}
             </button>
         </div>
-        <!-- The clear chip keeps its place while it is hidden, so the words never reflow under the caret as the query comes and goes. -->
-        <button
-            v-if="clearable"
-            v-show="searching"
-            type="button"
-            class="ui-search-clear"
-            v-tooltip.bottom="{ title: t(`ui.action.clear`), keys: keyCap(`escape`) }"
-            :aria-label="t(`ui.action.clearFilter`)"
-            @mousedown.prevent
-            @click="clear"
-        >
-            <Icon name="times" />
-        </button>
-        <!-- A keycap, drawn as a key: shown only while the field is idle (not focused, nothing typed) and never on a touch
-             screen, which has no key to press. It says what it is for on hover; the field says it to assistive tech. -->
-        <kbd
-            v-if="shortcut !== undefined && !searching"
-            class="ui-keycap mr-1 group-focus-within/search:hidden max-md:hidden pointer-coarse:hidden"
-            v-tooltip.bottom="{ title: t(`ui.searchBar.search`), keys: shortcut }"
-            >{{ shortcut }}</kbd
-        >
+        <!-- Clear chip and idle shortcut keycap share one cell so the clear button keeps its layout space (`invisible`,
+             not `display: none`) and words never jump under the caret as the query comes and goes. -->
+        <span v-if="clearable || (shortcut !== undefined && !isDisabled)" class="grid shrink-0 place-items-center">
+            <button
+                v-if="clearable"
+                type="button"
+                class="[grid-area:1/1] ui-search-clear"
+                :class="searching ? `` : `invisible pointer-events-none`"
+                :tabindex="searching ? undefined : -1"
+                :aria-hidden="!searching || undefined"
+                v-tooltip.bottom="{ title: t(`ui.action.clear`), keys: keyCap(`escape`) }"
+                :aria-label="t(`ui.action.clearFilter`)"
+                @mousedown.prevent
+                @click="clear"
+            >
+                <Icon name="times" />
+            </button>
+            <!-- A keycap, drawn as a key: shown only while the field is idle (not focused, nothing typed, not disabled) and never on a touch
+                 screen, which has no key to press. It says what it is for on hover; the field says it to assistive tech. -->
+            <kbd
+                v-if="shortcut !== undefined && !searching && !isDisabled"
+                class="[grid-area:1/1] ui-keycap mr-1 group-focus-within/search:hidden max-md:hidden pointer-coarse:hidden"
+                v-tooltip.bottom="{ title: t(`ui.searchBar.search`), keys: shortcut }"
+                >{{ shortcut }}</kbd
+            >
+        </span>
     </div>
 </template>

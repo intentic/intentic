@@ -70,6 +70,39 @@ const atNatural = computed(() => Math.abs(scale.value - 1) < 0.005);
 
 const clampScale = (value: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 
+// Coalesce high-frequency pointermove / wheel view publishes to one per animation frame so a synced two-pane diff
+// never re-renders both panes synchronously on every raw input event.
+let publishFrame = 0;
+let pendingView: ImageViewState | undefined;
+const cancelPendingPublish = (): void => {
+    if (publishFrame !== 0) {
+        cancelAnimationFrame(publishFrame);
+        publishFrame = 0;
+    }
+    pendingView = undefined;
+};
+const publishView = (state: ImageViewState, immediate = false): void => {
+    if (view === undefined) {
+        return;
+    }
+    if (immediate) {
+        cancelPendingPublish();
+        emit(`update:view`, state);
+        return;
+    }
+    pendingView = state;
+    if (publishFrame === 0) {
+        publishFrame = requestAnimationFrame(() => {
+            publishFrame = 0;
+            const next = pendingView;
+            pendingView = undefined;
+            if (next !== undefined) {
+                emit(`update:view`, next);
+            }
+        });
+    }
+};
+
 // The single writer of the view: clamps scale and keeps the image reachable, centred where it's smaller
 // than the pane, flush to the edges where it's bigger. `publish=false` for the pane's own moves (fit, resize).
 const place = (nextScale: number, x: number, y: number, publish = true): void => {
@@ -80,14 +113,23 @@ const place = (nextScale: number, x: number, y: number, publish = true): void =>
     const value = clampScale(nextScale);
     const w = size.w * value;
     const h = size.h * value;
+    const nextX = w <= box.value.w ? (box.value.w - w) / 2 : Math.min(0, Math.max(box.value.w - w, x));
+    const nextY = h <= box.value.h ? (box.value.h - h) / 2 : Math.min(0, Math.max(box.value.h - h, y));
+    const moved = value !== scale.value || nextX !== offset.value.x || nextY !== offset.value.y;
     scale.value = value;
-    offset.value = {
-        x: w <= box.value.w ? (box.value.w - w) / 2 : Math.min(0, Math.max(box.value.w - w, x)),
-        y: h <= box.value.h ? (box.value.h - h) / 2 : Math.min(0, Math.max(box.value.h - h, y)),
-    };
-    if (publish && view !== undefined) {
-        emit(`update:view`, { fit: false, scale: value, x: offset.value.x, y: offset.value.y });
+    offset.value = { x: nextX, y: nextY };
+    if (!publish) {
+        return;
     }
+    // A no-op drag or arrow on a fitted picture must not break fit mode or push `{ fit: false }` to a sibling diff pane;
+    // a pan that actually moved a 2%-clamped fit leaves fit mode so the next resize doesn't discard the pan.
+    if (!moved && fitted.value) {
+        return;
+    }
+    if (moved && fitted.value) {
+        fitted.value = false;
+    }
+    publishView({ fit: false, scale: value, x: nextX, y: nextY });
 };
 
 // Fitting publishes as `fit: true`, not the computed scale: a sibling with a differently sized image has
@@ -96,7 +138,7 @@ const fit = (publish = true): void => {
     place(fitScale.value, 0, 0, false);
     fitted.value = true;
     if (publish && view !== undefined && !view.fit) {
-        emit(`update:view`, { fit: true });
+        publishView({ fit: true }, true);
     }
 };
 
@@ -207,6 +249,10 @@ const onDoubleClick = (event: MouseEvent): void => {
 };
 
 const onKeyDown = (event: KeyboardEvent): void => {
+    // Never hijack browser or OS modifier shortcuts (Ctrl+1 tab switch, Alt+Arrow navigation, Cmd+± page zoom).
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+    }
     if (event.key.startsWith(`Arrow`)) {
         event.preventDefault();
         const nudge = event.shiftKey ? 200 : 60;
@@ -225,10 +271,14 @@ const onKeyDown = (event: KeyboardEvent): void => {
             step(-1);
             break;
         case `0`:
-            fit();
+            if (!fitted.value) {
+                fit();
+            }
             break;
         case `1`:
-            zoomCentre(1);
+            if (!atNatural.value) {
+                zoomCentre(1);
+            }
             break;
         default:
             return;
@@ -290,7 +340,10 @@ watch(
 );
 
 let observer: ResizeObserver | undefined;
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => {
+    observer?.disconnect();
+    cancelPendingPublish();
+});
 watch(viewport, (element) => {
     observer?.disconnect();
     if (element === undefined) {

@@ -162,6 +162,11 @@
         clip-path: inset(0 0 0 0);
         transition: clip-path var(--motion-grow) var(--ease-smooth) var(--ui-grow-delay);
     }
+    /* Compositor-only fill slide for <Meter grow>: starts at -100% and glides via transform without laying out. */
+    .ui-grow-slide {
+        --ui-grow-delay: calc(min(var(--ui-grow-i, 0), 20) * var(--motion-grow-step));
+        transition: transform var(--motion-grow) var(--ease-smooth) var(--ui-grow-delay);
+    }
 
     @starting-style {
         .ui-enter {
@@ -179,6 +184,9 @@
         }
         .ui-grow-wipe {
             clip-path: inset(0 100% 0 0);
+        }
+        .ui-grow-slide {
+            transform: translateX(-100%);
         }
     }
 }

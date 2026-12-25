@@ -33,3 +33,30 @@ it(`keeps a menu opened near the bottom inside the room above it, where PrimeVue
     const list = await openAt(700);
     expect(list.style.maxHeight).toBe(`692px`);
 });
+
+it(`renders submenu check gutters, aria-checked, and clamps minWidth to the viewport`, async () => {
+    const nested: MenuItem[] = [
+        { label: `Plain root` },
+        { label: `Options`, items: [{ label: `Enabled`, checked: true }] },
+    ];
+    const menu = ref<{ show: (event: Event) => void } | undefined>();
+    draw(() => h(ContextMenu, { ref: menu, model: nested }), {}, { plugins: [(app) => app.use(PrimeVue)] });
+    menu.value?.show(new MouseEvent(`click`, { bubbles: true, clientY: 40 }));
+    await nextTick();
+    await nextTick();
+    const root = document.querySelector<HTMLElement>(`[data-area="menu"]`)!;
+    expect(root.style.minWidth).toContain(`min(13rem`);
+    // Root row reserves the gutter even though only a submenu item carried `checked`.
+    const rootRow = [...document.querySelectorAll<HTMLAnchorElement>(`a`)].find((a) => a.textContent?.includes(`Plain root`))!;
+    expect(rootRow.querySelector(`.w-3\\.5`)).not.toBeNull();
+
+    // A checkable item exposes menuitemcheckbox role and aria-checked state.
+    const checkedMenu = ref<{ show: (event: Event) => void } | undefined>();
+    draw(() => h(ContextMenu, { ref: checkedMenu, model: [{ label: `Show hidden`, checked: true }] }), {}, { plugins: [(app) => app.use(PrimeVue)] });
+    checkedMenu.value?.show(new MouseEvent(`click`, { bubbles: true, clientY: 40 }));
+    await nextTick();
+    await nextTick();
+    const checkedRow = [...document.querySelectorAll<HTMLAnchorElement>(`a`)].find((a) => a.textContent?.includes(`Show hidden`))!;
+    expect(checkedRow.getAttribute(`role`)).toBe(`menuitemcheckbox`);
+    expect(checkedRow.getAttribute(`aria-checked`)).toBe(`true`);
+});

@@ -619,7 +619,6 @@
 
 /* Centered, width-constrained page shell. The cap is the content's (tokens.css, --container-page): the gutters are added to it. */
     .ui-page {
-        display: block;
         width: 100%;
         max-width: calc(var(--container-page) + 2 * var(--ui-page-gutter));
         margin-inline: auto;

@@ -29,11 +29,13 @@ const described = computed(() => description !== undefined && description !== ``
          Always the same distance above the body, with or without a description, so every view's first row starts at the
          same height. `ui-page-header` is how the desktop app's window buttons find the row that meets their corner (web's
          workbench/window/controlsReserve.ts). -->
-    <header v-if="!named || described || $slots['description'] || $slots['info'] || $slots['actions']" class="ui-page-header flex shrink-0 flex-col gap-1.5" :class="named ? `mb-4` : `mb-6`">
+    <header v-if="!named || described || $slots['description'] || $slots['info'] || $slots['actions']" class="flex shrink-0 flex-col gap-1.5" :class="named ? `mb-4` : `mb-6`">
         <!-- THE TITLE OUTRANKS THE ACTIONS: when both no longer fit one line, the actions take a line of their own under it
              rather than cutting the page's name down to "Workfl…", which on a phone was every page with a button. The row
-             is as tall as a control (`min-h-8`), so a view with none starts its body where a view with one does. -->
-        <div v-if="!named || $slots['info'] || $slots['actions']" class="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+             is as tall as a control (`min-h-8`), so a view with none starts its body where a view with one does.
+             `ui-page-header` lives on this top row (not the outer column) so frameless window button reserve pads only
+             the row that meets the buttons and leaves the description below full width. -->
+        <div v-if="!named || $slots['info'] || $slots['actions']" class="ui-page-header flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <!-- THE TITLE CLUSTER TAKES THE ROW'S LEFTOVER WIDTH, and asks for its own content's first (`flex-auto`, a basis of its content), which is what sends the actions to the next line instead of squeezing the title. It wraps too, for the same reason: an `#info` that no longer fits beside the name goes under it. -->
             <div class="flex min-w-0 flex-auto flex-wrap items-center gap-x-4 gap-y-1">
                 <!-- The way back and the name never part: a title longer than the whole row truncates here, beside its arrow. -->

@@ -60,6 +60,9 @@
         "update": "Mettre à jour",
         "viewLogs": "Voir les journaux"
     },
+    "addressField": {
+        "address": "Adresse"
+    },
     "agentRunButton": {
         "atTime": "{label} · {when}",
         "booked": "Démarre quand le quota se rouvre",
@@ -273,7 +276,7 @@
     },
     "pickerPanel": {
         "noMatches": "Aucune correspondance.",
-        "options": "{count} options"
+        "options": "{count} option | {count} options"
     },
     "projectChip": {
         "clickShowsAll": "Cliquer pour tout voir",

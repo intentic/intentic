@@ -98,7 +98,7 @@ const step = (event: KeyboardEvent): void => {
                 :aria-checked="pick === option.value"
                 :tabindex="stop === option.value ? 0 : -1"
                 :disabled="disabled || option.disabled === true"
-                class="ui-row-select flex w-full min-w-0 items-start gap-3 rounded-lg px-2.5 py-2 text-left disabled:cursor-default max-md:py-2.5"
+                class="ui-row-select ui-off flex w-full min-w-0 items-start gap-3 rounded-lg px-2.5 py-2 text-left text-sm max-md:py-2.5"
                 :class="{ 'ui-row-select-on': pick === option.value }"
                 :data-choice="option.value"
                 @click="press(option)"

@@ -60,6 +60,9 @@
         "update": "Update",
         "viewLogs": "View logs"
     },
+    "addressField": {
+        "address": "Address"
+    },
     "agentRunButton": {
         "atTime": "{label} · {when}",
         "booked": "Starts when the allowance reopens",
@@ -273,7 +276,7 @@
     },
     "pickerPanel": {
         "noMatches": "No matches.",
-        "options": "{count} options"
+        "options": "{count} option | {count} options"
     },
     "projectChip": {
         "clickShowsAll": "Click to show all",

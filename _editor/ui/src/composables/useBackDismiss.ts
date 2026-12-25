@@ -66,14 +66,26 @@ export const overlayBackSettled = (): Promise<void> | undefined => traversing;
 
 export const useBackDismiss = (open: Ref<boolean>): void => {
     let ticket: number | undefined;
+    let claimedPosition: number | undefined;
 
     const release = (): void => {
         removeEventListener(`popstate`, onPop);
         ticket = undefined;
+        claimedPosition = undefined;
     };
 
     function onPop(): void {
         if (ticket === undefined) {
+            return;
+        }
+        const state = history.state as Record<string, unknown> | null;
+        // If our own entry is still current (e.g. a sheet stacked above us popped back down to us) or history is
+        // still at/ahead of our position (e.g. a route stacked above us), stay open.
+        if (state?.[TICKET] === ticket) {
+            return;
+        }
+        const currentPos = typeof state?.[`position`] === `number` ? state[`position`] : undefined;
+        if (claimedPosition !== undefined && currentPos !== undefined && currentPos >= claimedPosition) {
             return;
         }
         release();
@@ -84,6 +96,7 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
         ticket = ++issued;
         const state = (history.state ?? {}) as Record<string, unknown>;
         const position = typeof state[`position`] === `number` ? state[`position`] + 1 : 0;
+        claimedPosition = position;
         history.pushState({ ...state, position, [TICKET]: ticket }, ``);
         addEventListener(`popstate`, onPop);
     };
@@ -98,13 +111,17 @@ export const useBackDismiss = (open: Ref<boolean>): void => {
         }
     };
 
-    watch(open, (isOpen) => {
-        if (isOpen && ticket === undefined) {
-            claim();
-        } else if (!isOpen && ticket !== undefined) {
-            spend();
-        }
-    });
+    watch(
+        open,
+        (isOpen) => {
+            if (isOpen && ticket === undefined) {
+                claim();
+            } else if (!isOpen && ticket !== undefined) {
+                spend();
+            }
+        },
+        { immediate: true },
+    );
 
     onScopeDispose(() => {
         if (ticket !== undefined) {

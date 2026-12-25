@@ -1,7 +1,7 @@
 <!-- The app's one centred, dismissable box; forms, confirms and documents are all built on it. Its anatomy and why is dialog.css. -->
 <script setup lang="ts">
 import Dialog from "primevue/dialog";
-import { computed, inject, nextTick, provide, ref, useId, useSlots, type VNode } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, provide, ref, useId, useSlots, type VNode } from "vue";
 import { useBackDismiss } from "../../composables/useBackDismiss.js";
 import { type ControlActions, EXTRA_CONTROL_ACTIONS, useAgentControl } from "../../composables/agentControls.js";
 import { useDevice } from "../../composables/useDevice.js";
@@ -219,6 +219,7 @@ const onHide = (): void => {
     unwatchEdges();
     emit(`hide`);
 };
+onBeforeUnmount(unwatchEdges);
 
 // An attribute that is `undefined` is left off the element, and a `style` merges with the inline one PrimeVue lays out
 // the box with. The two aria names are attributes on <Dialog> in the template instead: PrimeVue lays a component's own

@@ -65,20 +65,40 @@ const model = defineModel<T>({ required: true });
 const track = ref<HTMLElement>();
 const tabStop = computed(() => Math.max(0, options.findIndex((option) => option.value === model.value)));
 
-// One tab stop per group. Arrow keys select and focus the adjacent tab; Home and End reach its edges.
+// One tab stop per group. Arrow keys skip disabled options and wrap; Home and End land on the first/last enabled option.
 const navigate = (event: KeyboardEvent, index: number): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || options.length === 0) {
         return;
     }
-    const target = event.key === `ArrowRight` ? (index + 1) % options.length
-        : event.key === `ArrowLeft` ? (index + options.length - 1) % options.length
-            : event.key === `Home` ? 0 : event.key === `End` ? options.length - 1 : undefined;
-    const option = target === undefined ? undefined : options[target];
-    if (option === undefined || target === undefined) {
+    const count = options.length;
+    let target: number | undefined;
+    if (event.key === `ArrowRight` || event.key === `ArrowLeft`) {
+        const step = event.key === `ArrowRight` ? 1 : -1;
+        for (let offset = 1; offset <= count; offset += 1) {
+            const candidate = (index + step * offset + count) % count;
+            if (options[candidate]?.disabled !== true) {
+                target = candidate;
+                break;
+            }
+        }
+    } else if (event.key === `Home`) {
+        const first = options.findIndex((option) => option.disabled !== true);
+        if (first >= 0) {
+            target = first;
+        }
+    } else if (event.key === `End`) {
+        for (let at = count - 1; at >= 0; at -= 1) {
+            if (options[at]?.disabled !== true) {
+                target = at;
+                break;
+            }
+        }
+    } else {
         return;
     }
     event.preventDefault();
-    if (option.disabled === true) {
+    const option = target === undefined ? undefined : options[target];
+    if (option === undefined || target === undefined) {
         return;
     }
     model.value = option.value;
@@ -97,7 +117,7 @@ useAgentControl({
             takes: `choice`,
             run: (choice) => {
                 const option = options.find((each) => each.value === choice.value);
-                if (option !== undefined) {
+                if (option !== undefined && option.disabled !== true) {
                     model.value = option.value;
                 }
             },
@@ -109,11 +129,15 @@ useAgentControl({
 // pill leaves it to `touch-target`'s CSS overlay; the underline tab reads this and grows for real (see below).
 const { coarse } = useDevice();
 
-// Accessible name folds the hover hint in, since a phone never sees the tooltip; always prefixed with the visible
-// label, absent when there's no hint.
-const nameOf = (option: { label: string; title?: TooltipValue; markTitle?: TooltipValue; mark?: unknown }): string | undefined => {
+// Accessible name folds the hover hint (and any visible count badge) in, since a phone never sees the tooltip; always
+// prefixed with the visible label, absent when there's no hint.
+const nameOf = (option: { label: string; badge?: number; title?: TooltipValue; markTitle?: TooltipValue; mark?: unknown }): string | undefined => {
     const hint = tipText(option.mark === undefined ? option.title : (option.markTitle ?? option.title));
-    return hint === undefined ? undefined : `${option.label} · ${hint}`;
+    if (hint === undefined) {
+        return undefined;
+    }
+    const count = option.mark === undefined && option.badge !== undefined && option.badge > 0 ? ` (${countBadgeText(option.badge)})` : ``;
+    return `${option.label}${count} · ${hint}`;
 };
 
 // Square-ish at one digit and a lozenge past that, like the rail's; `tabular-nums` so a ticking count doesn't

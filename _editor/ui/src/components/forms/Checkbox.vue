@@ -41,19 +41,29 @@ const emit = defineEmits<{
 }>();
 
 // Its own copies, so a press shows at once wherever the answer has to travel first; what the caller says next wins.
+// Watches membership rather than deep-traversing the whole array, and costs nothing on a boolean model.
 const model = ref<unknown>(modelValue);
 const partly = ref(indeterminate);
 watch(
-    () => modelValue,
-    (next) => {
-        model.value = next;
+    () => (binary ? modelValue : Array.isArray(modelValue) ? modelValue.includes(value) : modelValue),
+    () => {
+        model.value = modelValue;
     },
-    { deep: true },
 );
 watch(
     () => indeterminate,
     (next) => {
         partly.value = next;
+    },
+);
+// Reconciles optimistic state once an async save finishes disabling the box without changing the parent's model.
+watch(
+    () => disabled,
+    (now, was) => {
+        if (was && !now) {
+            model.value = modelValue;
+            partly.value = indeterminate;
+        }
     },
 );
 
@@ -68,8 +78,18 @@ watchPostEffect(() => {
     }
 });
 
+// HTML checkboxes ignore `readonly`, so block clicks/Space before the browser mutates `input.checked`.
+const onClick = (event: MouseEvent): void => {
+    if (disabled || readonly) {
+        event.preventDefault();
+    }
+};
+
 const flip = (event: Event): void => {
     if (disabled || readonly) {
+        const target = event.target as HTMLInputElement;
+        target.checked = ticked.value;
+        target.indeterminate = partly.value;
         return;
     }
     const on = partly.value || !ticked.value;
@@ -111,6 +131,7 @@ const flip = (event: Event): void => {
             :aria-labelledby="ariaLabelledby"
             :aria-label="ariaLabel"
             :aria-invalid="invalid || undefined"
+            @click="onClick"
             @focus="emit(`focus`, $event)"
             @blur="emit(`blur`, $event)"
             @change="flip"

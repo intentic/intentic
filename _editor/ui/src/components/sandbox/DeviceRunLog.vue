@@ -1,6 +1,7 @@
 <!-- A device's live output while it updates, verbatim and unsummarised, plus the tail once it's done. -->
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from "vue";
+import Icon from "../primitives/Icon.vue";
 import { useT } from "../../i18n/index.js";
 
 const t = useT();

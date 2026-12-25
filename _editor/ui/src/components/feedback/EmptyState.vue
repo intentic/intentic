@@ -13,9 +13,9 @@ const block = tv({
     slots: {
         root: `flex flex-col items-center justify-center px-6 text-center`,
         icon: ``,
-        text: `flex flex-col items-center`,
-        title: ``,
-        line: ``,
+        text: `flex min-w-0 max-w-full flex-col items-center`,
+        title: `max-w-full break-words`,
+        line: `max-w-full break-words`,
     },
     variants: {
         size: {
@@ -73,10 +73,11 @@ const attrs = useAttrs();
 const look = computed(() => block({ size, tone }));
 const rootClass = (): string => look.value.root({ class: attrs[`class`] as string | undefined });
 const shownIcon = computed(() => icon ?? (tone === `danger` ? `exclamation-triangle` : undefined));
+const statusRole = computed(() => (attrs[`role`] as string | undefined) ?? (spin ? `status` : undefined));
 </script>
 
 <template>
-    <div v-bind="{ ...attrs, class: undefined }" :class="rootClass()">
+    <div v-bind="{ ...attrs, class: undefined, ...(spin ? { role: statusRole, 'aria-busy': true } : {}) }" :class="rootClass()">
         <slot name="icon">
             <Icon v-if="shownIcon !== undefined" :name="shownIcon" :spin="spin" :class="look.icon()" aria-hidden="true" />
         </slot>

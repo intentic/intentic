@@ -30,8 +30,24 @@ watch(
         on.value = value === true;
     },
 );
+// Reconciles optimistic state if an async save finishes (releasing `disabled`) without changing the parent's model.
+watch(
+    () => disabled,
+    (now, was) => {
+        if (was && !now) {
+            on.value = modelValue === true;
+        }
+    },
+);
+// HTML checkboxes ignore `readonly`, so block clicks/Space before the browser mutates `input.checked`.
+const onClick = (event: MouseEvent): void => {
+    if (disabled || readonly) {
+        event.preventDefault();
+    }
+};
 const flip = (event: Event): void => {
     if (disabled || readonly) {
+        (event.target as HTMLInputElement).checked = on.value;
         return;
     }
     on.value = !on.value;
@@ -61,6 +77,7 @@ const flip = (event: Event): void => {
             :aria-labelledby="ariaLabelledby"
             :aria-label="ariaLabel"
             :aria-invalid="invalid || undefined"
+            @click="onClick"
             @focus="emit(`focus`, $event)"
             @blur="emit(`blur`, $event)"
             @change="flip"

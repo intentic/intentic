@@ -95,6 +95,8 @@ export interface SlicedHighlight {
     readonly from: `start` | `end`;
     // True once the caller no longer wants this answer; checked between slices, so an outdated input stops early.
     readonly stale: () => boolean;
+    // False drops Shiki's default `tabindex="0"` on `<pre>`, for an overlay `<pre>` sitting behind a real `<textarea>`.
+    readonly tabindex?: false;
 }
 
 const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
@@ -163,6 +165,9 @@ const highlightSliced = async (code: string, lang: string, options: SlicedHighli
     const newline = { type: `text` as const, value: `\n` };
     const before = lines.slice(0, first).flatMap((line) => [plainLine(line), newline]);
     const after = lines.slice(first + count).flatMap((line) => [newline, plainLine(line)]);
+    if (options.tabindex === false) {
+        delete (root.children[0] as HastElement).properties[`tabindex`];
+    }
     codeOf(root).children = [...before, ...(body as HastElement[`children`]), ...after];
     return (await shikiCore()).hastToHtml(root);
 };

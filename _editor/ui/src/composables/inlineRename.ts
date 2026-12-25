@@ -127,6 +127,9 @@ export const createInlineRename = (
         editing.value = true;
     };
     const cancel = (): void => {
+        if (isBusy()) {
+            return; // A write is in flight; closing now would drop a refusal while the save still completes.
+        }
         editing.value = false;
         clearRefusal();
     };

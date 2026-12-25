@@ -60,6 +60,9 @@
         "update": "Aktualisieren",
         "viewLogs": "Protokolle ansehen"
     },
+    "addressField": {
+        "address": "Adresse"
+    },
     "agentRunButton": {
         "atTime": "{label} · {when}",
         "booked": "Startet, wenn das Kontingent wieder frei ist",
@@ -273,7 +276,7 @@
     },
     "pickerPanel": {
         "noMatches": "Keine Treffer.",
-        "options": "{count} Optionen"
+        "options": "{count} Option | {count} Optionen"
     },
     "projectChip": {
         "clickShowsAll": "Klicken zeigt alle",

@@ -35,7 +35,7 @@ const height = computed(() => Math.min(30, Math.max(12, figure.nodes.length * 3.
         <figcaption v-if="figure.title !== undefined" class="text-xs font-medium text-content">{{ figure.title }}</figcaption>
         <!-- DagGraph requires its parent to size it (single root, h-full w-full). -->
         <div class="w-full rounded-lg bg-content/[0.04]" :style="{ height: `${height}rem` }">
-            <DagGraph :nodes="nodes" :edges="edges" :direction="figure.direction" :node-height="56">
+            <DagGraph :nodes="nodes" :edges="edges" :direction="figure.direction" :node-height="56" :wheel-zoom="false">
                 <template #node="{ node }">
                     <div class="flex h-full items-center gap-2 px-2.5">
                         <!-- The node identity swatch is separate from the text color for contrast. -->

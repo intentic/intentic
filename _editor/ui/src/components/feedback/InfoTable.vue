@@ -4,7 +4,7 @@ defineProps<{ headers?: string[]; rows: string[][] }>();
 </script>
 
 <template>
-    <table class="w-full border-collapse text-left align-top text-2xs">
+    <table class="w-full border-collapse text-left text-2xs">
         <thead v-if="headers !== undefined">
             <tr>
                 <th
@@ -21,7 +21,7 @@ defineProps<{ headers?: string[]; rows: string[][] }>();
                 <td
                     v-for="(cell, index) in row"
                     :key="index"
-                    class="py-1.5 pr-3 align-top last:pr-0"
+                    class="py-1.5 pr-3 align-top wrap-anywhere last:pr-0"
                     :class="index === 0 ? `font-medium text-content` : `text-muted`"
                 >
                     {{ cell }}

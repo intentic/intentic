@@ -11,7 +11,11 @@ withDefaults(
 
 <template>
     <!-- `primary-500` rather than a fixed hex: the site's mark is one orange because a site has one brand colour, and this app lets a person pick theirs. -->
-    <span class="inline-flex items-center gap-2.5 text-primary-500" aria-label="intentic">
+    <span
+        class="inline-flex items-center gap-2.5 text-primary-500"
+        :role="shape === `mark` ? `img` : undefined"
+        :aria-label="shape === `mark` ? `intentic` : undefined"
+    >
         <!-- `-1.3` on the viewBox's y is the site's own framing: the drawing sits low in its square. -->
         <svg class="brand-lotus" viewBox="0 -1.3 32 32" fill="currentColor" aria-hidden="true">
             <path d="M8.4 25.6c-3.2 0-5.6-1-7.2-3 3.6-1.2 6.6-.7 9 1.4z" opacity=".42" />

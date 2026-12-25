@@ -1,7 +1,7 @@
 <!-- Mobile action sheet: a PrimeVue Drawer docked to the bottom edge, the touch replacement for Popover/ContextMenu. -->
 <script setup lang="ts">
 import Drawer from "primevue/drawer";
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { FLING, SETTLE, springTiming } from "../../motion/spring.js";
 import { commits, lockAxis, rubberBand, velocityTracker } from "../../motion/swipe.js";
 import { useBackDismiss } from "../../composables/useBackDismiss.js";
@@ -9,6 +9,8 @@ import { provideSurfaceGround } from "../overlays/surfaceGround.js";
 
 // `headerId` names the title, for content that labels a group after it (ResponsiveOverlay's `titleId`).
 const { header, headerId } = defineProps<{ header?: string; headerId?: string }>();
+const fallbackId = useId();
+const titleId = computed(() => (header ? (headerId ?? fallbackId) : undefined));
 
 // A popover and a sheet are a surface: what lies on them draws none of its own (surfaceGround.ts).
 provideSurfaceGround();
@@ -167,8 +169,11 @@ const end = (at: number, ended: boolean): void => {
     }
 };
 
-// The grab handle and the header move the sheet, by any pointer: drawn but inert, a handle reads as broken.
+// The grab handle and the header move the sheet, by any primary pointer: drawn but inert, a handle reads as broken.
 const onDown = (event: PointerEvent): void => {
+    if (event.pointerType === `mouse` && event.button !== 0) {
+        return;
+    }
     if (start(event.clientY, event.timeStamp, grip.value)) {
         grip.value?.setPointerCapture(event.pointerId);
     }
@@ -189,9 +194,18 @@ let pulling: { readonly id: number; readonly x: number; readonly y: number } | u
 let decided = false;
 const touchOf = (event: TouchEvent): Touch | undefined => [...event.changedTouches].find((touch) => touch.identifier === pulling?.id);
 const onTouchStart = (event: TouchEvent): void => {
+    // A second finger during an active pull cancels the drag cleanly instead of leaving `dragging` and transform stuck.
+    if (event.touches.length !== 1) {
+        if (pulling !== undefined && decided) {
+            end(event.timeStamp, false);
+        }
+        pulling = undefined;
+        decided = false;
+        return;
+    }
     const touch = event.changedTouches[0];
     pulling =
-        event.touches.length === 1 && touch !== undefined && (scroller.value?.scrollTop ?? 1) <= 0
+        touch !== undefined && (scroller.value?.scrollTop ?? 1) <= 0
             ? { id: touch.identifier, x: touch.clientX, y: touch.clientY }
             : undefined;
     decided = false;
@@ -240,7 +254,11 @@ onBeforeUnmount(() => {
         :show-close-icon="false"
         :block-scroll="true"
         class="!h-auto !max-h-panel-xl !rounded-t-2xl !border-x-0 !border-b-0 !border-t !border-line !bg-card"
-        :pt="{ root: { 'data-area': `sheet` }, header: { class: `!hidden` }, content: { class: `flex min-h-0 flex-col !overflow-hidden !p-0` } }"
+        :pt="{
+            root: { 'data-area': `sheet`, 'aria-labelledby': titleId },
+            header: { class: `!hidden` },
+            content: { class: `flex min-h-0 flex-col !overflow-hidden !p-0` },
+        }"
     >
         <!-- `touch-none`: the browser must not read the drag as a scroll, or the sheet never sees the move. The handle bar
      is its `::before`: drawn, never in the accessibility tree. -->
@@ -252,7 +270,7 @@ onBeforeUnmount(() => {
             @pointerup="onUp"
             @pointercancel="onUp"
         >
-            <div v-if="header" :id="headerId" class="px-4 pt-3 text-sm font-semibold text-content">{{ header }}</div>
+            <div v-if="header" :id="titleId" class="px-4 pt-3 text-sm font-semibold text-content">{{ header }}</div>
         </div>
         <!-- THE ONE SCROLLER IN THE SHEET. It must be the element that overflows: `overscroll-behavior: contain` on a scroll
      container that cannot scroll swallows the finger instead of chaining to whatever can, which is how every tall

@@ -1,14 +1,17 @@
 <!-- The index column: a filter, pinned rows, grouped selectable rows, a footnote. -->
 <script setup lang="ts" generic="T">
+import { computed } from "vue";
 import type { NavGroup } from "./navRail.js";
 import SearchBar from "../forms/SearchBar.vue";
 import { ListFill } from "../rows/fill/listFill.js";
-import { ROW_TIERS } from "../rows/row.js";
+import { provideRowDensity, ROW_TIERS } from "../rows/row.js";
 import SectionHeader from "../rows/SectionHeader.vue";
 import { seriesColor } from "../charts/seriesAccent.js";
 import { useT } from "../../i18n/index.js";
 
 const t = useT();
+// Publishes the rail's dense tier so a <RowNote> in `#empty` matches the rail instead of falling back to comfortable.
+provideRowDensity(computed(() => `dense`));
 
 const { filterable = false, placeholder } = defineProps<{
     groups: readonly NavGroup<T>[];

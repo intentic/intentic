@@ -13,7 +13,7 @@ const open = ref(false);
 <template>
     <button
         type="button"
-        class="inline-flex items-center text-subtle transition-colors hover:text-content"
+        class="inline-flex cursor-pointer items-center text-subtle transition-colors hover:text-content"
         :aria-label="title"
         v-tooltip.top="title"
         @click="open = true"

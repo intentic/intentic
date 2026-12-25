@@ -18,7 +18,7 @@ const { size = `md` } = defineProps<{
     <span class="pointer-events-none inline-flex shrink-0" :class="size === 'sm' ? 'size-2' : 'size-2.5'" aria-hidden="true">
         <span class="relative inline-flex size-full">
             <span class="absolute inset-0 rounded-full bg-primary-500 opacity-60 ui-beacon-ripple" />
-            <span class="relative inline-flex size-full rounded-full bg-primary-500 ring-2 ring-canvas ui-beacon-dot" />
+            <span class="relative inline-flex size-full rounded-full bg-primary-500 ring-2 ui-beacon-dot" />
         </span>
     </span>
 </template>

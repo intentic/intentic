@@ -162,8 +162,6 @@ const langId = (fence: string): string | undefined => {
  * fence's info string, not a grammar id. Shared with the editing surface, which colours the same blocks.
  */
 export const highlightedCode = (code: string, info: string): string | undefined => {
-    // Read unconditionally, since a computed only re-runs on a dependency it actually read.
-    void highlightVersion.value;
     const lang = langId(info);
     if (lang === undefined || code.split(`\n`).length > MAX_HIGHLIGHT_LINES) {
         return undefined;
@@ -175,6 +173,9 @@ export const highlightedCode = (code: string, info: string): string | undefined 
         cache.set(key, hit);
         return hit === `` ? undefined : hit;
     }
+    // Subscribe to `highlightVersion` ONLY on a cache miss so already-coloured documents never re-render when
+    // another document's highlight batch lands.
+    void highlightVersion.value;
     if (!inFlight.has(key)) {
         inFlight.add(key);
         enqueue(() =>
@@ -205,19 +206,50 @@ export const highlightedCode = (code: string, info: string): string | undefined 
     return undefined;
 };
 
-// Which block shows "Copied", held as the copied text rather than written onto the button: a streaming
-// re-render replaces the block's DOM wholesale and would erase a DOM-poked flash. A ref, so setting it
-// invalidates the markdown computeds that display it.
+// Which block shows "Copied": updated directly on the clicked button (zero v-html teardown, so focus and selection
+// stay intact and other documents never re-render) while also kept in `copiedCode` so a streaming re-render that
+// swaps the block's DOM carries the "Copied" state across frames.
 const COPIED_MS = 1500;
-const copiedVersion = ref(0);
 let copiedCode: string | undefined;
+let copiedButton: HTMLElement | undefined;
+let copiedDoc: Document | undefined;
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-const markCopied = (code: string | undefined): void => {
-    copiedCode = code;
-    copiedVersion.value += 1;
+const restoreCopyButton = (button: HTMLElement): void => {
+    button.classList.remove(`md-code-copied`);
+    button.textContent = t(`ui.action.copy`);
+    const label = button.dataset[`copyLabel`];
+    if (label !== undefined) {
+        button.setAttribute(`aria-label`, label);
+    }
+};
+
+const clearCopied = (): void => {
     clearTimeout(copiedTimer);
-    copiedTimer = code === undefined ? undefined : setTimeout(() => markCopied(undefined), COPIED_MS);
+    copiedTimer = undefined;
+    copiedCode = undefined;
+    if (copiedButton?.isConnected === true) {
+        restoreCopyButton(copiedButton);
+    } else if (copiedDoc !== undefined) {
+        for (const button of copiedDoc.querySelectorAll<HTMLElement>(`.md-code-copy.md-code-copied`)) {
+            restoreCopyButton(button);
+        }
+    }
+    copiedButton = undefined;
+    copiedDoc = undefined;
+};
+
+const markCopied = (code: string, button: HTMLElement): void => {
+    clearCopied();
+    copiedCode = code;
+    copiedButton = button;
+    copiedDoc = button.ownerDocument;
+    if (button.isConnected) {
+        button.classList.add(`md-code-copied`);
+        button.textContent = t(`ui.action.copied`);
+        button.setAttribute(`aria-label`, t(`ui.action.copied`));
+    }
+    copiedTimer = setTimeout(clearCopied, COPIED_MS);
 };
 
 // One code block's markup. `colour=false` skips highlighting a streaming tail (still changing every frame) to
@@ -228,16 +260,15 @@ export const codeBlockHtml = (block: CodeBlock, index: number, colour: boolean):
     const body = shiki ?? `<pre class="shiki"><code>${escapeHtml(block.code)}</code></pre>`;
     const named = block.lang.trim();
     const lang = escapeHtml(named);
-    // Read unconditionally, so the block that isn't copied today re-renders once it is.
-    void copiedVersion.value;
     const copied = block.code === copiedCode;
     const copyLabel = escapeHtml(named === `` ? t(`ui.code.copyCode`) : t(`ui.code.copyLangCode`, { lang: named }));
+    const shownLabel = copied ? escapeHtml(t(`ui.action.copied`)) : copyLabel;
     return (
         // The track spans the block's height so the actions inside it can stick while a tall block scrolls past.
         `<div class="ui-code md-code">` +
         `<div class="md-code-track"><div class="md-code-actions">${
             lang === `` ? `` : `<span class="md-code-lang">${lang}</span>`
-        }<button type="button" class="md-code-copy${copied ? ` md-code-copied` : ``}" aria-label="${copyLabel}">${escapeHtml(
+        }<button type="button" class="md-code-copy${copied ? ` md-code-copied` : ``}" data-copy-label="${copyLabel}" aria-label="${shownLabel}">${escapeHtml(
             copied ? t(`ui.action.copied`) : t(`ui.action.copy`),
         )}</button>` +
         `</div></div>${body}</div>`
@@ -252,15 +283,15 @@ export const copyCodeFromEvent = (event: Event): void => {
     if (`button` in event && event.button !== 0) {
         return;
     }
-    const button = (event.target as HTMLElement | null)?.closest(`.md-code-copy`);
+    const button = (event.target as HTMLElement | null)?.closest<HTMLElement>(`.md-code-copy`);
     const code = button?.closest(`.md-code`)?.querySelector(`code`)?.textContent;
-    if (code === null || code === undefined || code === copiedCode) {
+    if (button === null || button === undefined || code === null || code === undefined || code === copiedCode) {
         return;
     }
     void clipboardOf(button)
         .writeText(code)
         .then(
-            () => markCopied(code),
+            () => markCopied(code, button),
             () => undefined, // Clipboard unavailable (insecure context); the text is still selectable.
         );
 };

@@ -77,9 +77,11 @@ export const placeAnchored = ({ anchor, box, view, side, cross, gap, edge }: Pla
               edge,
               view.width - box.width - edge,
           )
-        : chosen === `left`
-          ? anchor.left - gap - box.width
-          : anchor.left + anchor.width + gap;
+        : clamp(
+              chosen === `left` ? anchor.left - gap - box.width : anchor.left + anchor.width + gap,
+              edge,
+              view.width - box.width - edge,
+          );
     const top = vertical
         ? chosen === `top`
             ? anchor.top - gap - height

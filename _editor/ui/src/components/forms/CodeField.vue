@@ -33,10 +33,11 @@ const TAIL = `​`;
 const empty = computed(() => value.value === ``);
 const shown = computed(() => (empty.value ? placeholder : value.value) + TAIL);
 
-const { highlight } = useHighlighter();
+const { highlightSliced } = useHighlighter();
 const html = ref<string | undefined>(undefined);
 
-// v-html trusts Shiki's escaped output (only `<span style>` tokens); a stale result is dropped if outdated.
+// v-html trusts Shiki's escaped output (only `<span style>` tokens); sliced so large edits never stall the main thread,
+// with `tabindex: false` so the painted overlay never becomes a second tab stop behind the textarea.
 const latest = useLatest();
 watch(
     () => [shown.value, lang] as const,
@@ -46,11 +47,18 @@ watch(
             html.value = undefined;
             return;
         }
-        void highlight(text, grammar).then((out) => {
-            if (isLatest()) {
-                html.value = out;
-            }
-        });
+        void highlightSliced(text, grammar, { from: `start`, stale: () => !isLatest(), tabindex: false }).then(
+            (out) => {
+                if (isLatest()) {
+                    html.value = out;
+                }
+            },
+            () => {
+                if (isLatest()) {
+                    html.value = undefined;
+                }
+            },
+        );
     },
     { immediate: true },
 );
@@ -62,9 +70,10 @@ defineExpose({ field });
 
 <template>
     <div class="ui-code-field grid" :class="[attrs.class, { 'ui-code-field-placeholder': empty }]">
-        <!-- `[grid-area:1/1]`, not absolute: staying in flow is what gives the row its height. -->
-        <div v-if="html" class="ui-code-field-html [grid-area:1/1] min-w-0" v-html="html"></div>
-        <pre v-else class="ui-code-field-box [grid-area:1/1] min-w-0">{{ shown }}</pre>
+        <!-- `[grid-area:1/1]`, not absolute: staying in flow is what gives the row its height. Hidden from assistive tech
+             so the textarea remains the single text representation. -->
+        <div v-if="html" class="ui-code-field-html [grid-area:1/1] min-w-0" aria-hidden="true" v-html="html"></div>
+        <pre v-else class="ui-code-field-box [grid-area:1/1] min-w-0" aria-hidden="true">{{ shown }}</pre>
         <!-- Takes the keystrokes; transparent text over the colored `<pre>`, contributing only caret and selection. -->
         <textarea
             ref="field"
@@ -72,6 +81,7 @@ defineExpose({ field });
             v-model="value"
             spellcheck="false"
             :readonly="readonly"
+            :aria-placeholder="placeholder || undefined"
             :class="[
                 `field-bare ui-code-field-box ui-code-field-input [grid-area:1/1] min-w-0 resize-none overflow-hidden`,
                 readonly ? `caret-transparent` : ``,

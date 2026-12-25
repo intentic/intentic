@@ -1,6 +1,6 @@
 <!-- The sandbox's own picture or monogram: no plate, no border, so it reads quietly on whatever sits behind it. -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { basePx } from "../../composables/useTextSize.js";
 import Icon from "../primitives/Icon.vue";
 import { logoStyleImage, readLogoStyle } from "./logoStyle.js";
@@ -51,6 +51,10 @@ const box = computed(() =>
               fontSize: basePx(Math.max(10, size * 0.45)),
           },
 );
+const broken = ref(false);
+watch(src, () => {
+    broken.value = false;
+});
 </script>
 
 <template>
@@ -59,7 +63,7 @@ const box = computed(() =>
         :style="{ width: box.width, height: box.height, ...(box.fontSize === undefined ? {} : { fontSize: box.fontSize }) }"
         aria-hidden="true"
     >
-        <img v-if="src" :src="src" alt="" class="h-full w-full object-contain" draggable="false" />
+        <img v-if="src && !broken" :src="src" alt="" class="h-full w-full object-contain" draggable="false" @error="broken = true" />
         <span v-else-if="letter !== undefined" class="font-semibold uppercase leading-none text-content">{{ letter }}</span>
         <Icon v-else name="server" :style="{ fontSize: size === undefined ? `1.125rem` : basePx(size * 0.55) }" />
     </span>

@@ -10,8 +10,9 @@ const { value, size = 14, stroke = 2, tintTrack = false } = defineProps<{ value:
 
 const radius = computed(() => (size - stroke) / 2);
 const circumference = computed(() => 2 * Math.PI * radius.value);
-// Clamp 0-100 so a stray out-of-range value can't invert the arc.
-const offset = computed(() => circumference.value * (1 - Math.min(100, Math.max(0, value)) / 100));
+// Clamp 0-100 so a stray out-of-range or NaN value can't invert or break the arc.
+const safe = computed(() => (Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0));
+const offset = computed(() => circumference.value * (1 - safe.value / 100));
 </script>
 
 <template>

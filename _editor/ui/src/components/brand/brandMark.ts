@@ -21,8 +21,13 @@ export const artSrc = (art: string | undefined): string | undefined => {
         return undefined;
     }
     const svg = art.trim();
-    // Requires the closing `</svg>` tag, to catch truncated input and reject a self-closed empty (but valid) root.
+    // Requires the closing `</svg>` tag and non-empty body, to catch truncated input and reject an empty root.
     if (!svg.startsWith(`<`) || !/<svg[\s>]/iu.test(svg) || !svg.endsWith(`</svg>`) || /<script[\s>]/iu.test(svg)) {
+        return undefined;
+    }
+    const openEnd = svg.indexOf(`>`, svg.search(/<svg[\s>]/iu));
+    const closeStart = svg.lastIndexOf(`</svg>`);
+    if (openEnd === -1 || closeStart <= openEnd || svg.slice(openEnd + 1, closeStart).trim() === ``) {
         return undefined;
     }
     return `data:image/svg+xml,${encodeURIComponent(svg)}`;

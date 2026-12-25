@@ -118,12 +118,38 @@ const end = (event: PointerEvent): void => {
 };
 
 // A drag interrupted by the pane unmounting must not leave the document uncursored and unselectable, nor a preview drawn.
+// Only clear document styles when THIS seam is actively resizing so an idle seam unmounting never breaks another drag.
 onBeforeUnmount(() => {
     if (resizing.value) {
         commit();
+        releaseDocument();
     }
-    releaseDocument();
 });
+
+// Keyboard resizing on the window splitter: Arrow keys move by 16px (64px with Shift), Home/End hit bounds, Enter resets.
+const onKeydown = (event: KeyboardEvent): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+    }
+    const step = event.shiftKey ? 64 : 16;
+    const sign = pane === `before` ? 1 : -1;
+    let next: number | undefined;
+    if (axis === `x` && (event.key === `ArrowRight` || event.key === `ArrowLeft`)) {
+        next = clamp(size.value + (event.key === `ArrowRight` ? step : -step) * sign);
+    } else if (axis === `y` && (event.key === `ArrowDown` || event.key === `ArrowUp`)) {
+        next = clamp(size.value + (event.key === `ArrowDown` ? step : -step) * sign);
+    } else if (event.key === `Home`) {
+        next = min;
+    } else if (event.key === `End`) {
+        next = max;
+    } else if (event.key === `Enter` && reset !== undefined) {
+        next = clamp(reset);
+    }
+    if (next !== undefined) {
+        event.preventDefault();
+        size.value = next;
+    }
+};
 
 // Full literal classes, never composed, so Tailwind's scanner sees them; `edge` derives its side from props.
 const SHAPE = {
@@ -142,13 +168,18 @@ const shape = computed<string>(() => (place === `between` ? SHAPE[`between-${axi
     <!-- `between`: 6px to hit, 0px to lay out—the negative margin cancels the width so a seam never moves the panes. -->
     <div
         role="separator"
+        tabindex="0"
         :aria-orientation="axis === `x` ? `vertical` : `horizontal`"
-        class="z-20 touch-none transition-colors hover:bg-primary-500/35"
+        :aria-valuemin="min"
+        :aria-valuemax="max"
+        :aria-valuenow="Math.round(size)"
+        class="z-20 touch-none transition-colors hover:bg-primary-500/35 focus-visible:bg-primary-500/45 focus-visible:outline-none"
         :class="[shape, resizing ? `bg-primary-500/35` : ``]"
         @pointerdown="start"
         @pointermove="move"
         @pointerup="end"
         @pointercancel="end"
+        @keydown="onKeydown"
         @dblclick="reset !== undefined && (size = reset)"
     ></div>
 </template>

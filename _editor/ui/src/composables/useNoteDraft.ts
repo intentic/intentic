@@ -120,13 +120,21 @@ export function useNoteDraft({ draft, raw, save, remove, note, onLeave, onRemove
         return next;
     };
 
-    const forget = async (): Promise<void> => {
-        if (removing.value || !(await attempt(removing, remove))) {
-            return;
+    const forget = (): Promise<void> => {
+        if (removing.value) {
+            return queue;
         }
-        draft.value = undefined;
-        confirming.value = false;
-        onRemoved?.();
+        // Joins the save queue so a delete triggered right after a blur-save waits for that write instead of racing it.
+        const next = queue.then(async () => {
+            if (removing.value || !(await attempt(removing, remove))) {
+                return;
+            }
+            draft.value = undefined;
+            confirming.value = false;
+            onRemoved?.();
+        });
+        queue = next;
+        return next;
     };
 
     return { source, editing, confirming, error, saving, removing, startEdit, cancelEdit, saveDraft, forget };

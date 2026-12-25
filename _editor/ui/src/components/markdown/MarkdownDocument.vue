@@ -164,7 +164,7 @@ const text = (): string => surface.value?.text() ?? doc.value;
 /** Where the source between two offsets is drawn, while the document is one to type in; undefined otherwise. */
 const placeOf = (start: number, end: number): ReturnType<NonNullable<typeof surface.value>[`placeOf`]> | undefined => surface.value?.placeOf(start, end);
 
-defineExpose({ text, commit, placeOf, focus: (): void => surface.value?.focus(), dirty, status });
+defineExpose({ text, commit, placeOf, focus: (point?: { readonly x: number; readonly y: number }): void => surface.value?.focus(point), dirty, status });
 </script>
 
 <template>

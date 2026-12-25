@@ -45,6 +45,9 @@ export function usePointerResize(onMove: (event: PointerEvent) => void, onStart?
     return {
         resizing,
         start: (event) => {
+            if (event.button !== 0) {
+                return;
+            }
             // Or the browser starts a text selection / native drag under the handle instead of a resize.
             event.preventDefault();
             onStart?.(event);

@@ -7,6 +7,16 @@ export type SchemeChoice = "system" | ColorScheme;
 
 const STORAGE_KEY = `ui-color-scheme`;
 const DARK_ATTRIBUTE = `data-mode`;
+const SKIN_ATTRIBUTE = `data-skin`;
+
+// Skin flips inside dark mode (e.g. sanctum <-> silver) keep `scheme` at "dark" while changing the CSS tokens
+// baked into rendered SVGs (Mermaid diagrams). One shared observer tracks `data-skin` changes for the whole app.
+const skinVersion = ref(0);
+if (typeof document !== `undefined` && typeof MutationObserver !== `undefined`) {
+    new MutationObserver(() => {
+        skinVersion.value += 1;
+    }).observe(document.documentElement, { attributes: true, attributeFilter: [SKIN_ATTRIBUTE] });
+}
 
 // The scheme is an account preference, live in every window at once. It flips `data-mode` on <html>, the selector both the
 // PrimeVue dark preset and role tokens key off. There is no personal accent colour since 2026-11-24, and no per-sandbox
@@ -73,5 +83,5 @@ const toggle = (): void => {
 };
 
 export function useTheme() {
-    return { scheme, choice, handed, set, hand, toggle };
+    return { scheme, choice, handed, set, hand, toggle, skinVersion };
 }

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useT } from "../../i18n/index.js";
-import { addDays, dayOf, type MonthDay, monthOf, monthWeeks } from "../../lib/clock.js";
+import { addDays, addMonths, dayOf, type MonthDay, monthOf, monthWeeks } from "../../lib/clock.js";
 import { formatDayLong, formatMonthYear, formatWeekday, weekStart } from "../../lib/format.js";
 import { ui } from "../../lib/ui.js";
 import Icon from "../primitives/Icon.vue";
@@ -28,9 +28,18 @@ const pickable = (cell: number): boolean => (firstDay.value === undefined || cel
 
 // The month on show: the picked day's, else the first pickable one's, else this one. Follows a day set from outside.
 const month = ref(monthOf(day.value ?? firstDay.value ?? now));
-watch(day, (picked) => {
-    if (picked !== undefined && monthOf(picked) !== month.value) {
+watch(day, async (picked) => {
+    if (picked === undefined) {
+        return;
+    }
+    const hadFocus = grid.value?.contains(grid.value.ownerDocument.activeElement) === true;
+    focusDay.value = clamp(picked);
+    if (monthOf(picked) !== month.value) {
         month.value = monthOf(picked);
+    }
+    if (hadFocus) {
+        await nextTick();
+        grid.value?.querySelector<HTMLButtonElement>(`[data-day="${tabStop.value}"]`)?.focus({ preventScroll: true });
     }
 });
 const weeks = computed(() => monthWeeks(month.value, firstWeekday, now));
@@ -78,9 +87,7 @@ const onKey = (event: KeyboardEvent): void => {
     const column = (new Date(from).getDay() - firstWeekday + 7) % 7;
     let target: number | undefined;
     if (event.key === `PageUp` || event.key === `PageDown`) {
-        const moved = new Date(from);
-        moved.setMonth(moved.getMonth() + (event.key === `PageUp` ? -1 : 1));
-        target = moved.getTime();
+        target = addMonths(from, event.key === `PageUp` ? -1 : 1);
     } else if (event.key === `Home` || event.key === `End`) {
         target = addDays(from, event.key === `Home` ? -column : 6 - column);
     } else {
@@ -96,7 +103,9 @@ const onKey = (event: KeyboardEvent): void => {
 
 const dayClass = (cell: MonthDay): string => {
     if (cell.day === day.value) {
-        return `bg-primary-fill font-semibold text-fill-content`;
+        return pickable(cell.day)
+            ? `bg-primary-fill font-semibold text-fill-content`
+            : `cursor-default bg-primary-fill font-semibold text-fill-content opacity-40`;
     }
     if (!pickable(cell.day)) {
         return `cursor-default text-subtle opacity-40`;

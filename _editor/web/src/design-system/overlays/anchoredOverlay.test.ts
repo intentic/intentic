@@ -132,3 +132,25 @@ it(`keeps an Escape pressed inside it from reaching the modal it was opened from
         document.removeEventListener(`keydown`, modalHeard);
     }
 });
+
+it(`places and arms when mounted already open, and blocks Escape on the trigger from reaching a modal below`, async () => {
+    const modalHeard = jest.fn();
+    document.addEventListener(`keydown`, modalHeard);
+    try {
+        open.value = true;
+        mountPicker({ layer: 1101 });
+        await settle();
+
+        const box = document.body.querySelector<HTMLElement>(`.ui-anchored`)!;
+        expect(box.style.pointerEvents).not.toBe(`none`);
+        expect(box.style.left).not.toBe(``);
+
+        // Escape dispatched from the trigger (outside the panel) closes the panel without notifying the modal underneath.
+        anchor.value!.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape`, bubbles: true }));
+        await settle();
+        expect(open.value).toBe(false);
+        expect(modalHeard).not.toHaveBeenCalled();
+    } finally {
+        document.removeEventListener(`keydown`, modalHeard);
+    }
+});

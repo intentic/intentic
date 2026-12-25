@@ -43,9 +43,26 @@ const {
     plain?: boolean;
 }>();
 
-const drawing = computed(() => artSrc(art));
+const artFailed = ref(false);
+const faviconFailed = ref(false);
+watch(
+    () => art,
+    () => {
+        artFailed.value = false;
+    },
+);
+watch(
+    () => favicon,
+    () => {
+        faviconFailed.value = false;
+    },
+);
+
+const drawing = computed(() => (artFailed.value ? undefined : artSrc(art)));
+const usableFavicon = computed(() => (faviconFailed.value ? undefined : favicon));
 const glyph = computed(() => (icon !== undefined && isIconName(icon) ? icon : undefined));
 const initials = computed(() => initialsOf(name));
+const initialsPx = computed(() => Math.min(Math.max(7, size * 0.375), Math.max(5, (size - 2) * 0.5)));
 
 // Skips the fetch once art has won, so an unpainted mark doesn't still tell a CDN who's looking.
 const logoUrl = computed(() => (drawing.value === undefined ? brandUrl(logo) : undefined));
@@ -112,15 +129,23 @@ const palette = computed(() => brand.value?.palette ?? (drawing.value === undefi
         <!-- `object-cover`, not `contain`: this is a tile, not a framed picture, so it should meet the rounded corners like an app icon.
              Out of flow, so it fills the box without sizing it: in flow, a flush mark (whose size comes from the row it stretches
              along) takes the drawing's own pixel size instead, and a 512px SVG turns a tile's band into a giant square. -->
-        <img v-if="drawing !== undefined" :src="drawing" alt="" class="absolute inset-0 h-full w-full object-cover" draggable="false" />
+        <img
+            v-if="drawing !== undefined"
+            :src="drawing"
+            alt=""
+            class="absolute inset-0 h-full w-full object-cover"
+            draggable="false"
+            @error="artFailed = true"
+        />
         <!-- Whole, at the size a brand's glyph takes: a site draws its icon for a browser's tab, in its own colours and shape. -->
         <img
-            v-else-if="brand === undefined && favicon !== undefined"
-            :src="favicon"
+            v-else-if="brand === undefined && usableFavicon !== undefined"
+            :src="usableFavicon"
             alt=""
             class="rounded-md object-contain"
             :style="{ width: basePx(size * 0.625), height: basePx(size * 0.625) }"
             draggable="false"
+            @error="faviconFailed = true"
         />
         <template v-else-if="brand === undefined">
             <Icon
@@ -129,7 +154,7 @@ const palette = computed(() => brand.value?.palette ?? (drawing.value === undefi
                 :class="tinted === undefined ? undefined : `brand-ink`"
                 :style="{ fontSize: basePx(size * (plain ? 0.625 : 0.5)) }"
             />
-            <span v-else-if="initials !== undefined" class="font-semibold leading-none" :style="{ fontSize: basePx(Math.max(7, size * 0.375)) }">
+            <span v-else-if="initials !== undefined" class="font-semibold leading-none" :style="{ fontSize: basePx(initialsPx) }">
                 {{ initials }}
             </span>
         </template>

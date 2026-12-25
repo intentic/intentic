@@ -717,7 +717,7 @@ onBeforeUnmount(() => {
                 class="absolute inset-0"
                 icon="eye-slash"
                 :title="t(`local.browser.privateTitle`)"
-                :description="t(`local.browser.privateNote`)"
+                :line="t(`local.browser.privateNote`)"
             />
             <LocalNewTab v-else-if="drawn === `newTab`" @open="go" />
             <ReadingView v-else-if="drawn === `reading` && active" :host="host" :tab="active" @open-tab="(url) => act({ do: `open`, url })" />

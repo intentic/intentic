@@ -22,6 +22,14 @@ export const monthOf = (at: number, months = 0): number => {
     return new Date(date.getFullYear(), date.getMonth() + months, 1).getTime();
 };
 
+/** `day` moved by whole calendar months, clamping the day of month to the target month's last day (Jan 31 + 1 -> Feb 28/29). */
+export const addMonths = (day: number, months: number): number => {
+    const date = new Date(day);
+    const targetMonth = date.getMonth() + months;
+    const lastDay = new Date(date.getFullYear(), targetMonth + 1, 0).getDate();
+    return new Date(date.getFullYear(), targetMonth, Math.min(date.getDate(), lastDay)).getTime();
+};
+
 /** Minutes past local midnight. */
 export const minuteOfDay = (at: number): number => {
     const date = new Date(at);
@@ -103,8 +111,10 @@ export const stepClock = (minutes: number, direction: 1 | -1): number => {
 };
 
 /** Every time of day `step` minutes apart, from midnight: what a time field's list offers. */
-export const clockSlots = (step: number): readonly number[] =>
-    Array.from({ length: Math.ceil(MINUTES_PER_DAY / step) }, (_, index) => index * step);
+export const clockSlots = (step: number): readonly number[] => {
+    const safe = Number.isFinite(step) && step > 0 ? step : 30;
+    return Array.from({ length: Math.ceil(MINUTES_PER_DAY / safe) }, (_, index) => index * safe);
+};
 
 /**
  * An instant as the reader's own wall clock with no zone attached ("2026-10-28T09:00"), which is how a person means "3pm";

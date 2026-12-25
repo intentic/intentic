@@ -118,3 +118,49 @@ it(`closing a sheet opened over another leaves the one underneath open`, async (
         }
     });
 });
+
+it(`one Back press closes only the top sheet and keeps the lower sheet open`, async () => {
+    await withRouter(async () => {
+        const outer = ref(false);
+        const inner = ref(false);
+        const scope = effectScope();
+        scope.run(() => {
+            useBackDismiss(outer);
+            useBackDismiss(inner);
+        });
+        try {
+            outer.value = true;
+            await nextTick();
+            inner.value = true;
+            await nextTick();
+
+            history.back();
+            await settle(40);
+            expect(inner.value).toBe(false);
+            expect(outer.value).toBe(true);
+
+            history.back();
+            await settle(40);
+            expect(outer.value).toBe(false);
+        } finally {
+            scope.stop();
+        }
+    });
+});
+
+it(`claims a history entry when mounted already open`, async () => {
+    await withRouter(async () => {
+        const before = position();
+        const open = ref(true);
+        const scope = effectScope();
+        scope.run(() => useBackDismiss(open));
+        try {
+            expect(position()).toBe(before + 1);
+            history.back();
+            await settle(40);
+            expect(open.value).toBe(false);
+        } finally {
+            scope.stop();
+        }
+    });
+});

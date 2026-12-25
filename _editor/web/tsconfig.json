@@ -35,6 +35,9 @@
             "@intentic/ui/recipes": ["../ui/src/lib/ui.ts"],
             "@intentic/ui/button": ["../ui/src/components/primitives/button.ts"],
             "@intentic/ui/path": ["../../_editor/ui/src/lib/path.ts"],
+            "@intentic/ui/preference": ["../../_editor/ui/src/composables/preference.ts"],
+            "@intentic/ui/motion": ["../../_editor/ui/src/motion/index.ts"],
+            "@intentic/ui/testing": ["../../_editor/ui/src/testing.ts"],
             "@intentic/ui/series": ["../ui/src/components/charts/seriesAccent.ts"],
             "@intentic/ui/text-size": ["../../_editor/ui/src/composables/useTextSize.ts"],
             "@intentic/ui/theme": ["../../_editor/ui/src/composables/useTheme.ts"],
@@ -42,6 +45,7 @@
             "@intentic/ui/event-target": ["../../_editor/ui/src/lib/input/eventTarget.ts"],
             "@intentic/ui/keys": ["../../_editor/ui/src/lib/input/keys.ts"],
             "@intentic/ui/reload-reason": ["../../_editor/ui/src/lib/reloadReason.ts"],
+            "@intentic/testing/dom": ["../../_tools/testing/src/dom.ts"],
             "@intentic/api-contract/ingress": ["../../_shared/api-contract/src/ingress/index.ts"],
             "@intentic/api-contract": ["../../_shared/api-contract/src/index.ts"]
         }

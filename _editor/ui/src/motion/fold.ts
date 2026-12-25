@@ -1,4 +1,4 @@
-import { type Ref, watch } from "vue";
+import { getCurrentScope, onScopeDispose, type Ref, watch } from "vue";
 import { lessMotion } from "./choice.js";
 
 // HOW A TRAY FOLDS, AND HOW WHAT STANDS BELOW IT MAKES ROOM. Only transform-family properties and opacity animate off the
@@ -207,15 +207,32 @@ const slideAway = (list: HTMLElement, was: ListBefore, kept: ReadonlySet<HTMLEle
 export const useListFold = (list: Readonly<Ref<HTMLElement | null | undefined>>, open: () => boolean): void => {
     let before: ListBefore | undefined;
     let sizing: Animation | undefined;
+    let followFrame = 0;
+    const lifted: HTMLElement[] = [];
+    const clearFollow = (): void => {
+        if (followFrame !== 0) {
+            cancelAnimationFrame(followFrame);
+            followFrame = 0;
+        }
+    };
     const rest = (el: HTMLElement): void => {
         sizing = undefined;
+        clearFollow();
         el.style.overflow = ``;
         el.removeAttribute(FOLDS_TO);
         el.querySelector(`:scope > [${PICTURE}]`)?.remove();
+        for (const row of lifted.splice(0)) {
+            row.style.position = ``;
+            row.style.zIndex = ``;
+        }
     };
     const follow = (el: HTMLElement, to: number, run: Animation): void => {
-        requestAnimationFrame(() => {
-            if (sizing !== undefined && sizing !== run) {
+        followFrame = requestAnimationFrame(() => {
+            followFrame = 0;
+            if (sizing !== run || !el.isConnected) {
+                if (sizing === run) {
+                    rest(el);
+                }
                 return;
             }
             keepInSight(el, `instant`, to, to === 0 ? 1 : el.offsetHeight / to);
@@ -224,6 +241,19 @@ export const useListFold = (list: Readonly<Ref<HTMLElement | null | undefined>>,
             }
         });
     };
+
+    if (getCurrentScope() !== undefined) {
+        onScopeDispose(() => {
+            clearFollow();
+            const run = sizing;
+            const el = list.value;
+            sizing = undefined;
+            if (canAnimate(el)) {
+                rest(el);
+            }
+            run?.cancel();
+        });
+    }
 
     watch(
         open,
@@ -260,7 +290,14 @@ export const useListFold = (list: Readonly<Ref<HTMLElement | null | undefined>>,
             }
             if (was === undefined) {
                 // Less motion: the rows are simply there, once whatever makes room for them is.
-                requestAnimationFrame(() => requestAnimationFrame(() => opened && keepInSight(el, `instant`)));
+                followFrame = requestAnimationFrame(() => {
+                    followFrame = requestAnimationFrame(() => {
+                        followFrame = 0;
+                        if (opened && el.isConnected) {
+                            keepInSight(el, `instant`);
+                        }
+                    });
+                });
                 return;
             }
             const timing = { duration: FOLD_MS, easing: FOLD_EASE };
@@ -270,10 +307,18 @@ export const useListFold = (list: Readonly<Ref<HTMLElement | null | undefined>>,
             for (const row of rows) {
                 const from = was.tops.get(row);
                 if (from === undefined) {
-                    const hidden = Math.min(0, was.height - to);
-                    row.animate([{ translate: `0 ${hidden}px`, opacity: to === 0 ? 0 : was.height / to }, { translate: `0 0`, opacity: 1 }], timing);
-                } else if (from !== row.offsetTop) {
-                    slideFrom(row, from - row.offsetTop);
+                    // Reveal from the head: new rows fade in from slightly tucked behind their own top edge without
+                    // shifting the tail into the opening slice or painting over kept rows.
+                    const shift = Math.min(0, -Math.min(row.offsetHeight, Math.max(0, to - was.height)));
+                    row.animate([{ translate: `0 ${shift}px`, opacity: 0 }, { translate: `0 0`, opacity: 1 }], timing);
+                } else {
+                    // Keep already-visible rows painted above newly revealed siblings while sliding into place.
+                    row.style.position = `relative`;
+                    row.style.zIndex = `1`;
+                    lifted.push(row);
+                    if (from !== row.offsetTop) {
+                        slideFrom(row, from - row.offsetTop);
+                    }
                 }
             }
             el.setAttribute(FOLDS_TO, String(to));
@@ -281,9 +326,17 @@ export const useListFold = (list: Readonly<Ref<HTMLElement | null | undefined>>,
             const run = el.animate([{ height: `${was.height}px` }, { height: `${to}px` }], timing);
             sizing = run;
             run.finished.then(
-                () => rest(el),
-                // Pressed again on the way: the next fold has the list now.
-                () => {},
+                () => {
+                    if (sizing === run) {
+                        rest(el);
+                    }
+                },
+                // Pressed again on the way already cleared `sizing`; external cancel (detach) still cleans up here.
+                () => {
+                    if (sizing === run) {
+                        rest(el);
+                    }
+                },
             );
             if (opened) {
                 follow(el, to, run);

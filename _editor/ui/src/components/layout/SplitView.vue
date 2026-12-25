@@ -1,6 +1,6 @@
 <!-- SplitView folds below its measured width. -->
 <script setup lang="ts">
-import { computed, onBeforeUpdate, ref, useSlots } from "vue";
+import { computed, nextTick, onBeforeUpdate, ref, useSlots, watch } from "vue";
 import Page from "./Page.vue";
 import PageHeader from "./PageHeader.vue";
 import { usePageBack } from "./pageBack.js";
@@ -114,6 +114,24 @@ const viewport = computed(() => (docked.value && scroll === `page` && scrollport
 // ones without. The one body without it is a document that heads itself.
 const headsItself = computed(() => detailHeads && detailOpen && mobileMode === `swap`);
 const hasDescription = computed(() => description !== undefined && description !== ``);
+
+// In folded swap mode, moving between the list and detail unmounts the old pane; if focus fell to <body>, land it on the newly shown pane.
+const foldedRailEl = ref<HTMLElement>();
+const foldedDetailEl = ref<HTMLElement>();
+watch(
+    () => [narrow.value, mobileMode === `swap`, detailOpen] as const,
+    ([isNarrow, isSwap, isOpen], previous) => {
+        if (!isNarrow || !isSwap || previous === undefined || previous[2] === isOpen) {
+            return;
+        }
+        void nextTick(() => {
+            const doc = root.value?.ownerDocument;
+            if (doc !== undefined && (doc.activeElement === doc.body || doc.activeElement === null)) {
+                (isOpen ? foldedDetailEl.value : foldedRailEl.value)?.focus({ preventScroll: true });
+            }
+        });
+    },
+);
 </script>
 
 <template>
@@ -224,13 +242,33 @@ const hasDescription = computed(() => description !== undefined && description !
 
             <!-- Folded: the rail above the body, full width (`collapse`), or one of the two at a time (`swap`). -->
             <div class="flex flex-col gap-4" :class="scroll === `panes` ? `min-h-0 flex-1` : ``">
-                <!-- Nothing to index means no rail at all; with room and a rail, the docked arrangement above draws it. -->
-                <div v-if="showRail" class="flex min-w-0 shrink-0 flex-col" :class="scroll === `panes` ? `min-h-0` : ``">
+                <!-- Nothing to index means no rail at all; with room and a rail, the docked arrangement above draws it.
+                     In `panes` mode without `#compact`, let a lone rail take the full scrollport (`flex-1`) and bound a
+                     collapsed rail (`max-h-[45%]`) so `NavRail` can scroll instead of being clipped by the root. -->
+                <div
+                    v-if="showRail"
+                    ref="foldedRailEl"
+                    tabindex="-1"
+                    class="flex min-w-0 flex-col focus:outline-none"
+                    :class="
+                        scroll === `panes` && !$slots[`compact`]
+                            ? showDetail
+                                ? `max-h-[45%] min-h-0 shrink-0`
+                                : `min-h-0 flex-1`
+                            : `shrink-0`
+                    "
+                >
                     <slot v-if="$slots[`compact`]" name="compact" />
                     <slot v-else name="rail" />
                 </div>
                 <!-- `compact` is passed as a slot prop too, since an inline caller body sits above this component's injection and can't read it directly. -->
-                <div v-if="showDetail" class="flex min-w-0 flex-1 flex-col" :class="scroll === `panes` ? `min-h-0` : ``">
+                <div
+                    v-if="showDetail"
+                    ref="foldedDetailEl"
+                    tabindex="-1"
+                    class="flex min-w-0 flex-1 flex-col focus:outline-none"
+                    :class="scroll === `panes` ? `min-h-0` : ``"
+                >
                     <slot name="detail" :compact="narrow" />
                 </div>
             </div>

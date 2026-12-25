@@ -194,4 +194,37 @@ describe(`<ResizeSeam>`, () => {
         expect(seam.writes).toEqual([340]);
         expect(layoutResizing.value).toBe(false);
     });
+
+    it(`ignores non-primary mouse buttons, supports keyboard resizing, and does not clear document styles when an idle seam unmounts`, () => {
+        const seam = mountSeam({});
+        const idle = mountSeam({});
+        try {
+            const el = document.querySelector<HTMLElement>(`[role=separator]`)!;
+            // Right-click must not start a drag.
+            el.dispatchEvent(new PointerEvent(`pointerdown`, { clientX: 100, pointerId: 2, button: 2, bubbles: true }));
+            expect(layoutResizing.value).toBe(false);
+
+            // Start a real primary drag on the first seam, then unmount the idle seam.
+            seam.pointer(`pointerdown`, 100);
+            expect(document.body.style.cursor).toBe(`col-resize`);
+            expect(document.body.style.userSelect).toBe(`none`);
+            idle.done();
+            expect(document.body.style.cursor).toBe(`col-resize`);
+            expect(document.body.style.userSelect).toBe(`none`);
+            seam.pointer(`pointerup`, 100);
+            expect(document.body.style.cursor).toBe(``);
+
+            // Keyboard arrows and bounds resize the separator.
+            expect(el.getAttribute(`tabindex`)).toBe(`0`);
+            el.dispatchEvent(new KeyboardEvent(`keydown`, { key: `ArrowRight`, bubbles: true }));
+            expect(seam.model.value).toBe(316);
+            el.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Home`, bubbles: true }));
+            expect(seam.model.value).toBe(200);
+            el.dispatchEvent(new KeyboardEvent(`keydown`, { key: `End`, bubbles: true }));
+            expect(seam.model.value).toBe(800);
+        } finally {
+            seam.done();
+            idle.done();
+        }
+    });
 });

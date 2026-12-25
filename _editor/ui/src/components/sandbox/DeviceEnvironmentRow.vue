@@ -128,7 +128,7 @@ const menuItems = computed(() => menu.map(menuRow));
         :flush="masthead"
         :heading="masthead ? 2 : undefined"
         :density="masthead ? `comfortable` : undefined"
-        :spine="!masthead"
+        :indent="!masthead"
         :title="masthead ? undefined : kind"
     >
         <!-- The masthead's mark is a plaque rather than a bare glyph: it outranks every row under it. A list row's is the

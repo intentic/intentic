@@ -1,6 +1,6 @@
 <!-- Renders a ```mermaid fence as a diagram; mermaid.js loads lazily on the first document that holds one. -->
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { codeBlockHtml } from "../../markdown/code.js";
 import { MERMAID_LANG } from "../../markdown/figures.js";
 import { renderMermaid } from "./mermaidRender.js";
@@ -8,7 +8,7 @@ import { useTheme } from "../../composables/useTheme.js";
 
 const { code } = defineProps<{ code: string }>();
 
-const { scheme } = useTheme();
+const { scheme, skinVersion } = useTheme();
 
 const host = ref<HTMLElement>();
 const drawn = ref<string>();
@@ -60,6 +60,7 @@ const isDragging = ref(false);
 let startX = 0;
 let scrollStart = 0;
 let moved = false;
+let clearMovedTimer: ReturnType<typeof setTimeout> | undefined;
 
 const updateOverflow = (): void => {
     const el = scroller.value;
@@ -76,6 +77,7 @@ const onPointerDown = (event: PointerEvent): void => {
     if (el === undefined) {
         return;
     }
+    clearTimeout(clearMovedTimer);
     startX = event.clientX;
     scrollStart = el.scrollLeft;
     moved = false;
@@ -102,19 +104,46 @@ const endDrag = (event: PointerEvent): void => {
     if (scroller.value?.hasPointerCapture(event.pointerId)) {
         scroller.value.releasePointerCapture(event.pointerId);
     }
+    if (event.type === `pointercancel`) {
+        moved = false;
+        return;
+    }
+    // If no click fires right after pointerup (e.g. pointer left the diagram), clear `moved` so the next real click isn't eaten.
+    if (moved) {
+        clearTimeout(clearMovedTimer);
+        clearMovedTimer = setTimeout(() => {
+            moved = false;
+        }, 0);
+    }
 };
 
 const onClickCapture = (event: MouseEvent): void => {
     // When a drag gesture took place, suppress child link clicks or selection events.
     if (moved) {
+        clearTimeout(clearMovedTimer);
         event.stopPropagation();
         event.preventDefault();
         moved = false;
     }
 };
 
-// Accent is watched too: it moves the same tokens the diagram was painted from.
-watch(() => [code, scheme.value], draw, { immediate: true });
+let resizeObserver: ResizeObserver | undefined;
+watch(scroller, (el) => {
+    resizeObserver?.disconnect();
+    resizeObserver = undefined;
+    if (el === undefined || typeof ResizeObserver === `undefined`) {
+        return;
+    }
+    resizeObserver = new ResizeObserver(updateOverflow);
+    resizeObserver.observe(el);
+});
+onBeforeUnmount(() => {
+    resizeObserver?.disconnect();
+    clearTimeout(clearMovedTimer);
+});
+
+// Scheme and skin are both watched: switching skins inside dark mode moves the same CSS tokens baked into the SVG.
+watch(() => [code, scheme.value, skinVersion.value], draw, { immediate: true });
 watch(drawn, () => void nextTick(floorWidth));
 </script>
 

@@ -24,9 +24,9 @@ const TAIL = `​`;
 // Two tiers, both at or above prose.css's floor (0.875rem, ~1.7 leading), a writing surface's minimum.
 // `max-md:text-base` raises the floor on mobile: iOS Safari zooms a page when a field under 16px takes focus.
 const BOX = {
-    heading: `[grid-area:1/1] whitespace-pre-wrap break-words px-2 py-0.5 text-lg font-semibold leading-snug tracking-tight`,
-    prose: `[grid-area:1/1] whitespace-pre-wrap break-words px-2 py-1 text-sm leading-[1.7] max-md:text-base`,
-    post: `[grid-area:1/1] whitespace-pre-wrap break-words px-2 py-1 text-sm leading-[1.7] max-md:text-base`,
+    heading: `[grid-area:1/1] min-w-0 whitespace-pre-wrap break-words px-2 py-0.5 text-lg font-semibold leading-snug tracking-tight`,
+    prose: `[grid-area:1/1] min-w-0 whitespace-pre-wrap break-words px-2 py-1 text-sm leading-[1.7] max-md:text-base`,
+    post: `[grid-area:1/1] min-w-0 whitespace-pre-wrap break-words px-2 py-1 text-sm leading-[1.7] max-md:text-base`,
 };
 
 // Exposes the element, not a focus() wrapper: callers reaching for this are placing a caret.
@@ -35,7 +35,7 @@ defineExpose({ field });
 </script>
 
 <template>
-    <div class="grid" :class="attrs.class">
+    <div class="grid min-w-0" :class="attrs.class">
         <!-- The invisible half. `visibility: hidden` still occupies its cell, which is the whole point. -->
         <div :class="[BOX[variant], `pointer-events-none invisible`]">{{ value || placeholder }}{{ TAIL }}</div>
         <textarea

@@ -115,8 +115,7 @@ const tier = useRowDensity(() => density);
 // A drawer in a group with no surface (a dialog's) starts where its row's text does.
 const flushInline = useRowFlushInline();
 
-// Read from <Row>'s own tier table, so the hidden mirror below stays in step with what it mirrors.
-const gap = computed(() => ROW_TIERS[tier.value].gap);
+// Read from <Row>'s own tier table.
 const mark = computed(() => (lead === `face` ? FACE_SIZES.row : ROW_TIERS[tier.value].mark));
 const chevronTurn = computed(() => [ROW_TOGGLE_SIZES[tier.value], open ? `rotate-90` : ``]);
 
@@ -166,10 +165,11 @@ const wrapperBleed = computed(() => (flushInline && (wrapperSelect.value !== `` 
             :header-expanded="disabled ? undefined : open"
             :header-controls="disabled ? undefined : bodyId"
             :headline-guard="hit === `pair`"
+            :indent="open && body === `rail`"
             @header-click="onRowClick"
             @click="onRowClick"
         >
-            <template #lead>
+            <template v-if="$slots[`lead`]" #lead>
                 <!-- The tier's mark size, forwarded so a disclosure row's lead is written exactly like a plain row's. -->
                 <slot name="lead" :mark="mark" :icon-class="ROW_TIERS[tier].icon" />
             </template>
@@ -197,20 +197,11 @@ const wrapperBleed = computed(() => (flushInline && (wrapperSelect.value !== `` 
                 <Icon v-else name="chevron-right" class="shrink-0 text-subtle transition group-hover:text-muted" :class="chevronTurn" aria-hidden="true" />
             </template>
 
-            <!-- The rail: inside <Row>'s padding so it aligns with the row above, offset by a hidden copy of the lead so it starts
-                 flush under the title. No rule beside it: the open row's wash and that indent already say whose evidence it is. -->
+            <!-- The rail: indented by <Row indent> under the title without mounting `#lead` a second time. -->
             <template v-if="open && body === `rail`" #below>
-                <div class="flex" :class="gap">
-                    <!-- The lead, mirrored and hidden, so the block starts where the title does. None when the row has no lead:
-                         an empty mirror still took the gap beside it and set the block in from the title. -->
-                    <span v-if="$slots[`lead`] || icon !== undefined" class="invisible flex shrink-0 items-center" :class="gap" inert aria-hidden="true">
-                        <slot name="lead" :mark="mark" :icon-class="ROW_TIERS[tier].icon" />
-                        <Icon v-if="icon !== undefined" :name="icon" :class="ROW_TIERS[tier].icon" />
-                    </span>
-                    <!-- `.stop`: this sits inside <Row>, whose row-wide handler would otherwise read a press on the evidence as "close what you just opened.". -->
-                    <div :id="bodyId" class="min-w-0 flex-1 cursor-auto" @click.stop>
-                        <slot name="below" />
-                    </div>
+                <!-- `.stop`: this sits inside <Row>, whose row-wide handler would otherwise read a press on the evidence as "close what you just opened.". -->
+                <div :id="bodyId" class="min-w-0 cursor-auto" @click.stop>
+                    <slot name="below" />
                 </div>
             </template>
         </Row>

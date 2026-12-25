@@ -60,3 +60,40 @@ it(`leaves mid-save without losing what came after, and still closes`, async () 
     expect(note.editing.value).toBe(false);
     scope.stop();
 });
+
+it(`waits for an in-flight save before running remove`, async () => {
+    const order: string[] = [];
+    const raw = ref(`a`);
+    const draft = ref<string | undefined>(undefined);
+    let landSave: (() => void) | undefined;
+    const scope = effectScope();
+    const note = scope.run(() =>
+        useNoteDraft({
+            draft,
+            raw: () => raw.value,
+            save: () =>
+                new Promise<void>((resolve) => {
+                    order.push(`save:start`);
+                    landSave = () => {
+                        order.push(`save:done`);
+                        resolve();
+                    };
+                }),
+            remove: async () => {
+                order.push(`remove`);
+            },
+        }),
+    )!;
+    note.startEdit();
+    draft.value = `ab`;
+    const saving = note.saveDraft();
+    await settle();
+    const removing = note.forget();
+    await settle();
+    expect(order).toEqual([`save:start`]);
+
+    landSave?.();
+    await Promise.all([saving, removing]);
+    expect(order).toEqual([`save:start`, `save:done`, `remove`]);
+    scope.stop();
+});

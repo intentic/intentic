@@ -33,6 +33,7 @@ it.each([
     [`a document truncated mid-attribute`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect fill="#6C`],
     [`a document truncated just short of its close`, `<svg xmlns="http://www.w3.org/2000/svg"><rect width="32" height="32"/>`],
     [`an empty root, which paints an invisible tile`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"/>`],
+    [`an empty paired root, which also paints an invisible tile`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">   </svg>`],
     [`markup that is not SVG`, `<html><body>nope</body></html>`],
     [`a mark carrying script`, `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`],
 ])(`artSrc leaves the tier below to draw for %s`, (_label, value) => {

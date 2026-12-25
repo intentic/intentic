@@ -4,6 +4,7 @@ import PrimeButton from "primevue/button";
 import { computed, useAttrs, useSlots } from "vue";
 import Icon from "./Icon.vue";
 import { type ButtonTier, type ButtonTone, primeLook } from "./button.js";
+import { isOn } from "./ownProps.js";
 import { usePress } from "../../lib/pressLock.js";
 
 defineOptions({ inheritAttrs: false });
@@ -45,17 +46,20 @@ const passthrough = computed(() => {
 });
 const listener = computed(() => attrs[`onClick`]);
 
-// `disabled` carries the instant lock (and PrimeVue's own dimming); `loading` carries the drawn wait.
-const held = computed(() => attrs[`disabled`] === true || attrs[`disabled`] === `` || locked.value);
-const shown = computed(() => attrs[`loading`] === true || working.value);
+// `disabled` carries the instant lock (and PrimeVue's own dimming, including while `loading`); `loading` carries the drawn wait.
+const shown = computed(() => isOn(attrs[`loading`]) || working.value);
+const held = computed(() => isOn(attrs[`disabled`]) || shown.value || locked.value);
+const asChild = computed(() => isOn(attrs[`asChild`]) || isOn(attrs[`as-child`]));
 
-// Slots pass through except `default` (wrapped for the spinner) and `loadingicon` (defaults to our own glyph). Read while
-// rendering, never cached: slots are not reactive, so a computed would keep the first render's set and drop a slot a
-// caller adds later (an `#icon` that appears once a change needs a passkey).
+// Slots pass through except `default` (wrapped for the spinner, except under `asChild` where the child owns the root)
+// and `loadingicon` (defaults to our own glyph unless a caller supplied `loadingIcon` prop or `#loadingicon` slot).
+// Read while rendering, never cached: slots are not reactive, so a computed would keep the first render's set and drop
+// a slot a caller adds later (an `#icon` that appears once a change needs a passkey).
 const OWN = new Set([`default`, `loadingicon`]);
 const wrapped = (): boolean => slots[`default`] !== undefined;
 const forwarded = (): string[] => Object.keys(slots).filter((name) => !OWN.has(name));
-const ownSpinner = (): boolean => slots[`loadingicon`] === undefined;
+const ownSpinner = (): boolean =>
+    slots[`loadingicon`] === undefined && attrs[`loadingIcon`] === undefined && attrs[`loading-icon`] === undefined;
 </script>
 
 <template>
@@ -64,21 +68,22 @@ const ownSpinner = (): boolean => slots[`loadingicon`] === undefined;
         :disabled="held"
         :loading="shown"
         :aria-busy="shown || undefined"
-        :class="wrapped() ? `relative` : ``"
+        :class="wrapped() && !asChild ? `relative` : ``"
         @click="press(listener, $event)"
     >
         <template v-for="name in forwarded()" #[name]="slotProps" :key="name"><slot :name="name" v-bind="slotProps ?? {}" /></template>
         <template v-if="ownSpinner()" #loadingicon><Icon name="spinner" spin /></template>
-        <template v-else #loadingicon="slotProps"><slot name="loadingicon" v-bind="slotProps ?? {}" /></template>
-        <template v-if="wrapped()" #default>
+        <template v-else-if="slots[`loadingicon`]" #loadingicon="slotProps"><slot name="loadingicon" v-bind="slotProps ?? {}" /></template>
+        <template v-if="wrapped()" #default="slotProps">
+            <slot v-if="asChild" v-bind="slotProps ?? {}" :on-click="(event: Event) => press(listener, event)" />
             <!-- While the spinner shows: `visibility` hides the content so the button doesn't resize, and `display: contents` keeps
                  the children direct flex items. Only for that wait, so a button at rest holds its content and nothing else. -->
-            <template v-if="shown">
-                <span class="contents invisible"><slot /></span>
+            <template v-else-if="shown">
+                <span class="contents invisible"><slot v-bind="slotProps ?? {}" /></span>
                 <!-- Absolutely centred over the button (its 1em box, `m-auto` between `inset-0`) so the hidden content keeps its width; `ui-press-spinner` is now only the press-lock tests' hook, not a style. -->
                 <Icon name="spinner" spin class="ui-press-spinner absolute inset-0 m-auto" />
             </template>
-            <slot v-else />
+            <slot v-else v-bind="slotProps ?? {}" />
         </template>
     </PrimeButton>
 </template>

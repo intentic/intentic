@@ -40,6 +40,6 @@ const t = useT();
 .os-sign-in-beacon {
     top: -1px;
     right: -1px;
-    --tw-ring-color: var(--ui-tile-ground);
+    --ui-beacon-ring: var(--ui-tile-ground);
 }
 </style>

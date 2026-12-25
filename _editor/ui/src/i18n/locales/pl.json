@@ -60,6 +60,9 @@
         "update": "Zaktualizuj",
         "viewLogs": "Zobacz dzienniki"
     },
+    "addressField": {
+        "address": "Adres"
+    },
     "agentRunButton": {
         "atTime": "{label} · {when}",
         "booked": "Rusza, gdy limit się odnowi",
@@ -273,7 +276,7 @@
     },
     "pickerPanel": {
         "noMatches": "Brak dopasowań.",
-        "options": "Opcje: {count}"
+        "options": "{count} opcja | {count} opcje | {count} opcji"
     },
     "projectChip": {
         "clickShowsAll": "Kliknij, by pokazać wszystko",

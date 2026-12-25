@@ -63,8 +63,10 @@ const emit = defineEmits<{ hide: [] }>();
 const menu = ref<{ show: (event: Event) => void; hide: () => void } | undefined>();
 
 // One column for both marks: an item is never both checked and icon-bearing, and reserving two gutters for
-// the union would indent every label past a space nothing can occupy.
-const hasGutter = computed(() => model.some((item) => item[`icon`] !== undefined || `checked` in item));
+// the union would indent every label past a space nothing can occupy. Walks submenus too since one slot renders every level.
+const anyGutter = (items: readonly MenuItem[]): boolean =>
+    items.some((item) => item[`icon`] !== undefined || `checked` in item || (item.items !== undefined && anyGutter(item.items)));
+const hasGutter = computed(() => anyGutter(model));
 
 /** px kept between the menu and the viewport edge; a menu is never wider than the screen less one on each side, so a
  * long hint on a phone truncates instead of pushing the page sideways. */
@@ -123,14 +125,23 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
         @show="watchForClosing"
         @hide="closed"
         :pt="{
-            root: { class: `!text-xs !border-line-subtle`, style: { minWidth: `${minWidth}rem`, maxWidth: `calc(100vw - ${2 * edgeGap}px)` }, 'data-area': `menu` },
+            root: {
+                class: `!text-xs !border-line-subtle`,
+                style: { minWidth: `min(${minWidth}rem, calc(100vw - ${2 * edgeGap}px))`, maxWidth: `calc(100vw - ${2 * edgeGap}px)` },
+                'data-area': `menu`,
+            },
             rootList: { class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`], style: { maxHeight } },
             itemLink: `!flex !items-center !gap-2 !rounded !px-2 !py-1 !text-xs`,
             separator: `!my-1 !border-line-subtle`,
         }"
     >
         <template #item="{ item, props }">
-            <a v-bind="props.action" :href="item.url" :target="item.target" @click="onRowClick($event, item as MenuItem)">
+            <a
+                v-bind="`checked` in item ? { ...props.action, role: `menuitemcheckbox`, 'aria-checked': Boolean(item['checked']) } : props.action"
+                :href="item.url"
+                :target="item.target"
+                @click="onRowClick($event, item as MenuItem)"
+            >
                 <span v-if="hasGutter" class="flex w-3.5 shrink-0 justify-center">
                     <!-- Checkable rows reserve the gutter even when unchecked so labels do not shift. -->
                     <Icon v-if="`checked` in item" v-show="item['checked'] === true" name="check" class="text-sm text-muted" />

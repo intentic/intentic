@@ -58,7 +58,13 @@ const hinted = computed(() => flat.value.some((option) => option.hint !== undefi
 // It also buys the face its box out of the rows' own padding, so a faced list is no taller than `min-h-10` already made it.
 const faced = computed(() => flat.value.some((option) => option.face !== undefined));
 
-const { activeIndex, activeRow, move, setRowEl } = useListNavigation(flat, (option) => option.value);
+const { activeIndex, activeRow, move, setRowEl } = useListNavigation(
+    flat,
+    (option) => option.value,
+    (rows) => rows.findIndex((option) => option.value === selectedValue),
+    (option) => option.disabled === true,
+);
+const activeDescendant = computed(() => (flat.value.length > 0 ? `${panelId}-opt-${activeIndex.value}` : undefined));
 // A long list (every time zone) is drawn a screenful first, and always as far down as the highlight, which it scrolls to.
 const leastOf = (rows: readonly { index: number }[]): number => activeIndex.value - (rows[0]?.index ?? 0) + 1;
 
@@ -117,21 +123,22 @@ onMounted(() => {
 </script>
 
 <template>
-    <div class="flex min-w-0 flex-col" @keydown="onKeydown">
+    <div class="flex min-h-0 min-w-0 flex-col" @keydown="onKeydown">
         <SearchBar
             v-if="searchable"
             ref="searchInput"
             v-model="query"
             :aria-controls="`${panelId}-list`"
-            :aria-activedescendant="flat.length > 0 ? `${panelId}-opt-${activeIndex}` : undefined"
+            :aria-activedescendant="activeDescendant"
         />
         <div
             :id="`${panelId}-list`"
             ref="listEl"
             role="listbox"
             :aria-label="listLabel"
+            :aria-activedescendant="!searchable ? activeDescendant : undefined"
             tabindex="-1"
-            class="max-h-72 min-w-0 overflow-y-auto py-1 focus:outline-none"
+            class="max-h-72 min-h-0 min-w-0 overflow-y-auto py-1 focus:outline-none"
         >
             <template v-for="group in shown" :key="group.key">
                 <SectionHeader v-if="group.label !== undefined" :label="group.label" density="dense" class="px-3 pb-1 pt-2" role="presentation" />
@@ -143,6 +150,7 @@ onMounted(() => {
                         :ref="(el) => setRowEl(row.option.value, el)"
                         type="button"
                         role="option"
+                        tabindex="-1"
                         :aria-selected="row.option.value === selectedValue"
                         class="ui-row-select ui-off flex w-full gap-2 px-3 text-left max-md:min-h-11"
                         :class="[
@@ -152,7 +160,7 @@ onMounted(() => {
                         ]"
                         :disabled="row.option.disabled === true"
                         @click="pick(row.option)"
-                        @mouseenter="activeIndex = row.index"
+                        @mouseenter="row.option.disabled !== true && (activeIndex = row.index)"
                     >
                         <slot name="icon" :option="row.option">
                             <!-- A row naming a person wears their face, bigger than the trigger's: a form field must not grow, a panel row can. -->
@@ -191,6 +199,6 @@ onMounted(() => {
             </template>
             <p v-if="flat.length === 0" class="px-3 py-3 text-center text-2xs text-subtle">{{ t(`ui.pickerPanel.noMatches`) }}</p>
         </div>
-        <div class="sr-only" aria-live="polite">{{ t(`ui.pickerPanel.options`, { count: flat.length }) }}</div>
+        <div class="sr-only" aria-live="polite">{{ t(`ui.pickerPanel.options`, { count: flat.length }, flat.length) }}</div>
     </div>
 </template>

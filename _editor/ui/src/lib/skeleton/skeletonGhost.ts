@@ -67,7 +67,7 @@ const barOf = (width: number, height: number, narrowest = width, indent = 0): VN
 
 // A line of text, or several, in a wrapper so the line keeps its parent's line-height (in a flex row a bare bar would be
 // a flex item only as tall as itself), with a break between lines so each bar is one line long.
-const textOf = (node: ImprintText): VNode => {
+const textOf = (node: ImprintText, hidden = false): VNode => {
     const bars = node.w.map((width, index) => barOf(width, node.h, node.m, node.d?.[index]));
     const [first, ...rest] = bars;
     // Words that wrapped fill the box that made them wrap, not only their longest line: the first line stands in a box as
@@ -80,7 +80,7 @@ const textOf = (node: ImprintText): VNode => {
                   { class: `inline-grid max-w-full align-baseline`, style: { gridTemplateColumns: `minmax(${px(node.m ?? 0)}, ${px(node.f)})` } },
                   [h(PART, { class: `block` }, [first])],
               );
-    return h(LINES, null, [opening, ...rest.flatMap((bar) => [h(`br`), bar])]);
+    return h(LINES, hidden ? { "aria-hidden": `true` } : null, [opening, ...rest.flatMap((bar) => [h(`br`), bar])]);
 };
 
 const isStyled = (name: string | undefined): name is `data-${string}` | `aria-${string}` | `dir` =>
@@ -155,13 +155,14 @@ const insideOf = (node: ImprintBlock): string | VNode[] | undefined => {
     return node.u?.map(dotOf) ?? (node.t === 1 ? BASELINE : undefined);
 };
 
-const blockOf = (node: ImprintBlock, table: Table): VNode => {
+const blockOf = (node: ImprintBlock, table: Table, inert = false): VNode => {
     const attributes = placed(node, table);
     return h(
         node.e ?? PART,
         {
             ...attributes,
             ...unfocused(node.e),
+            ...(inert ? { inert: ``, "aria-hidden": `true` } : {}),
             class: [`skeleton-block`, node.i === 1 ? `skeleton-block-inline` : undefined, paintOf(node), ...(attributes.class ?? [])],
             style: [attributes.style, sizedAs(node, table)],
         },
@@ -187,7 +188,7 @@ const scrolledAs = (node: ImprintElement, element: unknown): void => {
     }
 };
 
-const elementOf = (node: ImprintElement, table: Table, root: GhostAttributes = {}): VNode => {
+const elementOf = (node: ImprintElement, table: Table, root: GhostAttributes = {}, hideChildren = false): VNode => {
     const attributes: GhostAttributes = { ...placed(node, table), ...unfocused(node.e), ...root };
     attributes.class = [
         ...(node.c === undefined ? [] : [table[node.c]]),
@@ -207,11 +208,11 @@ const elementOf = (node: ImprintElement, table: Table, root: GhostAttributes = {
     return h(
         node.e,
         attributes,
-        node.k?.map((child) => nodeOf(child, table)),
+        node.k?.map((child) => nodeOf(child, table, hideChildren)),
     );
 };
 
-const nodeOf = (node: ImprintNode, table: Table): VNodeChild => {
+const nodeOf = (node: ImprintNode, table: Table, inert = false): VNodeChild => {
     if (node === 0) {
         return ` `;
     }
@@ -219,15 +220,15 @@ const nodeOf = (node: ImprintNode, table: Table): VNodeChild => {
         return h(PART, { hidden: `` });
     }
     if (isImprintText(node)) {
-        return textOf(node);
+        return textOf(node, inert);
     }
     if (isImprintBlock(node)) {
-        return blockOf(node, table);
+        return blockOf(node, table, inert);
     }
     if (isImprintSheet(node)) {
         return h(`style`, table[node.css]);
     }
-    return elementOf(node, table);
+    return elementOf(node, table, inert ? { inert: ``, "aria-hidden": `true` } : {});
 };
 
 interface GhostProps {
@@ -249,5 +250,7 @@ const rootOf = (label: string | undefined): GhostAttributes => {
     return root;
 };
 
-export const SkeletonGhost: FunctionalComponent<GhostProps> = ({ imprint, label }) => elementOf(imprint.root, imprint.t, rootOf(label));
+// A labeled ghost keeps `role="status"` on the root and marks its direct children inert + aria-hidden so remembered
+// headings and controls stay out of the accessibility tree while loading.
+export const SkeletonGhost: FunctionalComponent<GhostProps> = ({ imprint, label }) => elementOf(imprint.root, imprint.t, rootOf(label), label !== undefined);
 SkeletonGhost.props = [`imprint`, `label`];

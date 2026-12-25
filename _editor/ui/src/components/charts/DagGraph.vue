@@ -113,22 +113,28 @@ const flowNodes = computed<Node<DagNode<T>>[]>(() =>
 
 const flowEdges = computed<Edge[]>(() => {
     const ids = new Set(nodes.map((node) => node.id));
+    const seen = new Map<string, number>();
     return edges
         .filter((edge) => ids.has(edge.from) && ids.has(edge.to))
-        .map((edge) => ({
-            id: `${edge.from}>${edge.to}${edge.kind !== undefined ? `:${edge.kind}` : ``}`,
-            source: edge.from,
-            target: edge.to,
-            type: edgeShape === `curve` ? `default` : `lane`,
-            data: { lane: placement.value.lanes.get(laneKey(edge.from, edge.to)) ?? [] },
-            class: [
-                edge.accent !== undefined ? `${edge.accent} dag-accent` : ``,
-                edge.dashed === true ? `dag-dashed` : ``,
-                edge.dimmed === true ? `dag-dimmed` : ``,
-            ]
-                .filter((cls) => cls !== ``)
-                .join(` `),
-        }));
+        .map((edge) => {
+            const baseId = `${edge.from}>${edge.to}${edge.kind !== undefined ? `:${edge.kind}` : ``}`;
+            const count = seen.get(baseId) ?? 0;
+            seen.set(baseId, count + 1);
+            return {
+                id: count === 0 ? baseId : `${baseId}#${count}`,
+                source: edge.from,
+                target: edge.to,
+                type: edgeShape === `curve` ? `default` : `lane`,
+                data: { lane: placement.value.lanes.get(laneKey(edge.from, edge.to)) ?? [] },
+                class: [
+                    edge.accent !== undefined ? `${edge.accent} dag-accent` : ``,
+                    edge.dashed === true ? `dag-dashed` : ``,
+                    edge.dimmed === true ? `dag-dimmed` : ``,
+                ]
+                    .filter((cls) => cls !== ``)
+                    .join(` `),
+            };
+        });
 });
 
 const sourcePosition = computed(() => (direction === `LR` ? Position.Right : Position.Bottom));
@@ -292,6 +298,7 @@ const toggle = (id: string): void => {
             :nodes-draggable="false"
             :nodes-connectable="false"
             :elements-selectable="true"
+            :delete-key-code="null"
             :zoom-on-double-click="false"
             :pan-on-drag="gestures"
             :zoom-on-pinch="gestures"

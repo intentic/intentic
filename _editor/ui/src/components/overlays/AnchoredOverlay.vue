@@ -16,7 +16,7 @@ const {
     beside,
 } = defineProps<{
     // The element the panel hangs off: also the window it opens in, and the click that never dismisses it.
-    anchor: HTMLElement | undefined;
+    anchor: HTMLElement | null | undefined;
     side?: Side;
     cross?: Cross;
     gap?: number;
@@ -80,7 +80,7 @@ const style = computed<CSSProperties>(() =>
 const reposition = (): void => {
     const el = box.value;
     const view = anchor?.ownerDocument.defaultView;
-    if (el === undefined || anchor === undefined || view === null || view === undefined) {
+    if (el === undefined || anchor === undefined || anchor === null || view === null || view === undefined) {
         return;
     }
     const rect = anchor.getBoundingClientRect();
@@ -104,25 +104,35 @@ const reposition = (): void => {
 let armed: { readonly doc: Document; readonly view: Window; readonly observer: ResizeObserver } | undefined;
 
 const onPointerDown = (event: Event): void => {
+    const view = anchor?.ownerDocument.defaultView ?? window;
     const target = event.target;
-    if (!(target instanceof Node)) {
+    if (!(target instanceof view.Node)) {
         return;
     }
     // Excludes the anchor so its own click still toggles, rather than dismissing right before it reopens.
     if (nest.holds(target) || anchor?.contains(target) === true) {
         return;
     }
-    if (beside !== undefined && target instanceof Element && target.closest(beside) !== null) {
+    if (beside !== undefined && target instanceof view.Element && target.closest(beside) !== null) {
         return;
     }
     open.value = false;
 };
 
+// Capture-phase Escape for keys pressed OUTSIDE the panel (e.g. while focus is still on the trigger): closes this panel
+// and stops propagation before an underlying modal's document listener hears it. Keys pressed INSIDE the panel pass
+// through to the panel's own controls first (e.g. PickerPanel clearing its search query) and are stopped by `onOwnEscape`.
 const onKeydown = (event: KeyboardEvent): void => {
-    // The newest panel's Escape: a picker open inside this popover closes, and the popover stays.
-    if (event.key === `Escape` && !nest.covered()) {
-        open.value = false;
+    if (event.key !== `Escape` || nest.covered()) {
+        return;
     }
+    const view = anchor?.ownerDocument.defaultView ?? window;
+    if (event.target instanceof view.Node && nest.holds(event.target)) {
+        return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    open.value = false;
 };
 
 // An Escape pressed INSIDE the panel ends here, before it reaches the document: a modal the panel was opened from
@@ -147,7 +157,7 @@ const disarm = (): void => {
         return;
     }
     armed.doc.removeEventListener(`pointerdown`, onPointerDown, true);
-    armed.doc.removeEventListener(`keydown`, onKeydown);
+    armed.doc.removeEventListener(`keydown`, onKeydown, true);
     armed.doc.removeEventListener(`scroll`, reposition, true);
     armed.view.removeEventListener(`resize`, reposition);
     armed.view.removeEventListener(`blur`, onBlur);
@@ -164,7 +174,7 @@ const arm = (): void => {
     }
     // Capture phase: a panel that stops its own clicks can't also block this from dismissing or repositioning.
     doc.addEventListener(`pointerdown`, onPointerDown, true);
-    doc.addEventListener(`keydown`, onKeydown);
+    doc.addEventListener(`keydown`, onKeydown, true);
     doc.addEventListener(`scroll`, reposition, true);
     view.addEventListener(`resize`, reposition);
     view.addEventListener(`blur`, onBlur);
@@ -178,7 +188,8 @@ const arm = (): void => {
 
 watch(
     [open, () => anchor],
-    async ([isOpen], [wasOpen]) => {
+    async ([isOpen], previous) => {
+        const wasOpen = previous?.[0];
         disarm();
         placement.value = undefined;
         if (!isOpen) {
@@ -193,21 +204,34 @@ watch(
             }
             return;
         }
-        if (anchor !== undefined) {
-            layer.value = layerAbove(anchor);
+        if (anchor === undefined || anchor === null) {
+            return;
         }
+        layer.value = layerAbove(anchor);
         await nextTick(); // The box exists, and has a size, only after this render.
+        if (!open.value || anchor === undefined || anchor === null) {
+            return;
+        }
         reposition();
         arm();
     },
-    { flush: `post` },
+    { flush: `post`, immediate: true },
+);
+
+watch(
+    () => [side, cross, gap, edge] as const,
+    () => {
+        if (open.value) {
+            reposition();
+        }
+    },
 );
 
 onBeforeUnmount(disarm);
 </script>
 
 <template>
-    <Teleport v-if="open && anchor !== undefined" :to="anchor.ownerDocument.body">
+    <Teleport v-if="open && anchor !== undefined && anchor !== null" :to="anchor.ownerDocument.body">
         <div
             ref="box"
             class="ui-anchored"

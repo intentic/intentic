@@ -113,12 +113,19 @@ watch(
             return;
         }
         // Sliced, so a log tail of any size never holds the page; a tail spends its colour on its newest lines.
-        void highlightSliced(nextCode, nextLang, { from: tail || scrollBottom ? `end` : `start`, stale: () => !isLatest() }).then((out) => {
-            if (isLatest()) {
-                // A wrapped block's lines carry their indent, which code.css hangs a wrapped line's rest under.
-                html.value = out !== undefined && wrap ? withLineIndents(out, nextCode) : out;
-            }
-        });
+        void highlightSliced(nextCode, nextLang, { from: tail || scrollBottom ? `end` : `start`, stale: () => !isLatest() }).then(
+            (out) => {
+                if (isLatest()) {
+                    // A wrapped block's lines carry their indent, which code.css hangs a wrapped line's rest under.
+                    html.value = out !== undefined && wrap ? withLineIndents(out, nextCode) : out;
+                }
+            },
+            () => {
+                if (isLatest()) {
+                    html.value = undefined;
+                }
+            },
+        );
     },
     { immediate: true },
 );

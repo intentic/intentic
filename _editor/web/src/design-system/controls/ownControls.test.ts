@@ -142,3 +142,66 @@ it(`ticks a box over a list of values, and takes a half-ticked one to on`, async
     expect(lists).toEqual([[`a`, `b`], [`a`], true]);
     expect([half.checked, half.indeterminate]).toEqual([true, false]);
 });
+
+it(`disables clicks while loading on both Button and PrimeButton, and forwards PrimeButton asChild slot props`, async () => {
+    const clicks = jest.fn();
+    const root = mount(() => [
+        h(Button, { label: `Delete`, tier: `accent`, loading: true, onClick: clicks }),
+        h(PrimeButton, { label: `Delete`, tier: `accent`, loading: ``, onClick: clicks }),
+        h(
+            PrimeButton,
+            { asChild: true, tier: `boring` },
+            {
+                default: (slotProps: { class?: unknown; a11yAttrs?: Record<string, unknown> }) =>
+                    h(`a`, { class: slotProps.class, "data-a11y": String(slotProps.a11yAttrs !== undefined) }, `Custom`),
+            },
+        ),
+    ]);
+    const buttons = [...root.querySelectorAll(`button`)];
+    expect(buttons[0]!.disabled).toBe(true);
+    expect(buttons[1]!.disabled).toBe(true);
+    expect(buttons[1]!.getAttribute(`aria-busy`)).toBe(`true`);
+    buttons[0]!.click();
+    buttons[1]!.click();
+    expect(clicks).not.toHaveBeenCalled();
+
+    const custom = root.querySelector(`a`)!;
+    expect(custom.className).toContain(`p-button`);
+    expect(custom.getAttribute(`data-a11y`)).toBe(`true`);
+});
+
+it(`enforces readonly and reconciles ToggleSwitch and Checkbox when a refused async save clears disabled`, async () => {
+    const on = ref(false);
+    const saving = ref(false);
+    const root = mount(() => [
+        h(ToggleSwitch, {
+            modelValue: on.value,
+            disabled: saving.value,
+            "aria-label": `Async switch`,
+            "onUpdate:modelValue": () => {
+                // Simulates a save that starts (disabled=true) then throws without flipping `on`.
+                saving.value = true;
+            },
+        }),
+        h(ToggleSwitch, { modelValue: false, readonly: true, "aria-label": `Locked switch` }),
+        h(Checkbox, { modelValue: false, binary: true, readonly: true, "aria-label": `Locked check` }),
+    ]);
+    const [asyncInput, roSwitch, roCheck] = [...root.querySelectorAll<HTMLInputElement>(`input`)];
+    asyncInput!.click();
+    await nextTick();
+    expect(asyncInput!.checked).toBe(true);
+    expect(saving.value).toBe(true);
+    // Save fails and re-enables the switch while `on` stayed false -> snaps back to false.
+    saving.value = false;
+    await nextTick();
+    expect(asyncInput!.checked).toBe(false);
+    expect(asyncInput!.getAttribute(`aria-checked`)).toBe(`false`);
+
+    // Readonly switch and checkbox stay unchecked on click.
+    roSwitch!.click();
+    roCheck!.click();
+    await nextTick();
+    expect(roSwitch!.checked).toBe(false);
+    expect(roSwitch!.getAttribute(`aria-checked`)).toBe(`false`);
+    expect(roCheck!.checked).toBe(false);
+});
