@@ -23,8 +23,11 @@ import { retryBooking } from "./retry-booking.js";
 // conversation's answer to the memory wall.
 const ROOM_REFUSALS: ReadonlySet<string> = new Set(["sandbox-memory-low", "workspace-setup"]);
 
+/** Whether a refusal is one that room alone clears, by its code. */
+export const roomRefusal = (code: string | undefined): boolean => code !== undefined && ROOM_REFUSALS.has(code);
+
 /** Whether the turn a conversation last tried was turned away for room, as its stored ending says. */
-export const roomRefused = (ending: Ending | undefined): boolean => ending?.kind === "failed" && ending.code !== undefined && ROOM_REFUSALS.has(ending.code);
+export const roomRefused = (ending: Ending | undefined): boolean => ending?.kind === "failed" && roomRefusal(ending.code);
 
 /** The conversation's answers to the walls whose holds go by themselves: its own, else the sandbox's. */
 export interface WallAnswers {

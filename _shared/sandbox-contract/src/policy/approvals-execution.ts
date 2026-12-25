@@ -3,6 +3,15 @@
 // The row's "Start now" skips it (ApprovalsView.vue). Was 60 s until 2026-12-17: a minute with no way past it was friction.
 export const APPROVAL_HOLD_MS = 10_000;
 
+/** What the conversation of every turn the approvals queue starts is named with. */
+export const APPROVAL_RUN_PREFIX = "approvals-";
+
+/**
+ * Whether a conversation is one the approvals queue opened to carry out what the owner approved. The daemon re-reads the
+ * queue as its turns end, and a window opening it does not ask for a plan first: the yes was already given.
+ */
+export const isApprovalRun = (conversationId: string): boolean => conversationId.startsWith(APPROVAL_RUN_PREFIX);
+
 // The workspace-relative directory both prompts below name, spelled once.
 const APPROVALS_DIR = ".intentic/config/approvals";
 

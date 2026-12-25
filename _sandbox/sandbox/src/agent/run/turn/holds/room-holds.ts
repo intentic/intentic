@@ -47,6 +47,20 @@ export const ROOM_SETTLE_MS = 30_000;
 // turn ending (which nudges the pass), so this keeps the pass's old beat for the rest (2026-10-20).
 const ROOM_LOOK_MS = 5_000;
 
+/* A TURN NOBODY WAITS ON IS ADMITTED BEFORE IT IS LET GO (2026-12-25). It needs more room than a person's: a person's turn
+   beside its own cost, and what the agents running here may still grow into (resource-budget.ts). Memory free enough for a
+   person says none of that, so one let go on it waited ten more minutes at the door and was turned away again, a notice in
+   its chat each time round. Asked here instead, the admission is kept for the door (`forTurn`), and one with no room yet
+   stays held, saying so on its card, while the next hold is looked at. */
+const roomForIt = async (services: Pick<Services, "resources">, hold: RoomHold): Promise<boolean> =>
+    hold.kind === "queue" ||
+    hold.held.input.unattended !== true ||
+    (await services.resources.admit({ workload: "agentRuntime", attended: false, owner: hold.conversationId, forTurn: true })).verdict === "run";
+
+// Whether a hold may go by itself now: the conversation's answer to its wall is to send it, and no spent allowance holds it too.
+const goesByItself = async (services: Services, hold: RoomHold, now: number): Promise<boolean> =>
+    breakArmed(await breakPolicyFor(services, hold.conversationId, hold.kind === "killed" ? "memoryKill" : "memory")) && !(await waitsOnAllowance(services, hold, now));
+
 // Lets one low-memory hold go, once memory has stayed free for ROOM_SETTLE_MS, and only where the conversation's answer to
 // the memory wall (for a turn memory killed, to a memory kill) is to send it then. One a pass, longest waiting first: the next is judged on a reading that counts the
 // room the first one took (resource-budget.ts reservations), where letting them all go into one good reading would have
@@ -59,25 +73,34 @@ export const releaseRoomHolds = async (services: Services, now: number, due: Due
         return;
     }
     let next: RoomHold | undefined;
+    let settled = false;
+    let short = false;
     for (const hold of holds) {
         // Its own run still unwinding, or a rewind: nothing could start there yet, and the end of either wakes the pass.
-        if (services.conversations.state(hold.conversationId)?.phase.kind !== "idle") {
+        // Room is not all it may wait for: on a spent account it waits for the reopen too, and the next hold gets the room.
+        if (services.conversations.state(hold.conversationId)?.phase.kind !== "idle" || !(await goesByItself(services, hold, now))) {
             continue;
         }
-        // Room is not all it may wait for: on a spent account it waits for the reopen too, and the next hold gets the room.
-        const answer = await breakPolicyFor(services, hold.conversationId, hold.kind === "killed" ? "memoryKill" : "memory");
-        if (breakArmed(answer) && !(await waitsOnAllowance(services, hold, now))) {
+        if (!settled) {
+            const since = await services.resources.roomSince();
+            // The settle window's end is a known instant; memory still short has none, so it is looked at again on the beat.
+            if (since === undefined || now - since < ROOM_SETTLE_MS) {
+                due(since === undefined ? now + ROOM_LOOK_MS : since + ROOM_SETTLE_MS);
+                return;
+            }
+            settled = true;
+        }
+        if (await roomForIt(services, hold)) {
             next = hold;
             break;
         }
+        short = true;
+    }
+    // Room for a person's turn and not for one of these is no event either, so it is looked for on the same beat.
+    if (short) {
+        due(now + ROOM_LOOK_MS);
     }
     if (next === undefined) {
-        return;
-    }
-    const since = await services.resources.roomSince();
-    // The settle window's end is a known instant; memory still short has none, so it is looked at again on the beat.
-    if (since === undefined || now - since < ROOM_SETTLE_MS) {
-        due(since === undefined ? now + ROOM_LOOK_MS : since + ROOM_SETTLE_MS);
         return;
     }
     const { conversationId } = next;

@@ -11,6 +11,7 @@ import {
     type ApprovalSummary,
     type PostApprovalSummary,
 } from "@intentic/sandbox-contract/schemas/approvals";
+import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
 import type { Services } from "../composition.js";
 import type { InstalledExtension } from "../capabilities/extension-inventory/installed-extensions.js";
 import { recordApproval, type SpentApproval } from "./approval-decisions.js";
@@ -53,7 +54,7 @@ jest.doMock("./approval-performers.js", () => ({
     publishApprovedPost: (services: Services, extension: string, item: PublishedPost, yes: SpentApproval) => publishByExtension(services, extension, item, yes),
 }));
 
-const { createApprovalsExecutor, isApprovalTurn, nextDueAt } = await import("./approvals-executor.js");
+const { createApprovalsExecutor, nextDueAt } = await import("./approvals-executor.js");
 
 const NOW = 1_700_000_000_000;
 
@@ -86,6 +87,7 @@ const turnOf = (call: number): { prompt: string; actsAs?: string; conversationId
 const servicesWith = async (...seed: ApprovalSummary[]) => {
     const rows = new Map(seed.map((entry) => [entry.id, entry]));
     const started: { prompt: string }[] = [];
+    const conversationsAt = new Map<string, unknown>();
     const roots = { historyRoot: mkdtempSync(join(tmpdir(), "approvals-history-")), workspaceRoot: mkdtempSync(join(tmpdir(), "approvals-work-")) };
     await Promise.all(seed.filter((entry) => entry.status === "approved").map((entry) => recordApproval(roots, entry, "owner@example.com")));
     return {
@@ -116,9 +118,13 @@ const servicesWith = async (...seed: ApprovalSummary[]) => {
                 return startTurn(...(args as []));
             },
         },
+        // What each run's conversation is doing, as its actor says: none here has one but those a test puts there.
+        conversations: { state: (id: string) => conversationsAt.get(id) },
+        conversationsAt,
         rows,
         started,
     } as unknown as Services & {
+        conversationsAt: Map<string, unknown>;
         rows: Map<string, ApprovalSummary>;
         roots: { historyRoot: string; workspaceRoot: string };
         started: { prompt: string }[];
@@ -486,11 +492,37 @@ test("what waits behind a turn that died goes once that turn counts as dead, and
     expect(alive.started).toEqual([]);
 });
 
-test("the conversations it opens are the ones whose end re-reads the queue", async () => {
+// Two approved actions turned away for memory (2026-12-25) are kept and sent again once there is room, however long that
+// takes. Called dead after half an hour, such an item offers a retry, and the retry and the kept run would both do it.
+test.each([
+    ["is still running", { phase: { kind: "running" }, resume: {} }, "running"],
+    ["is kept to be sent once there is memory", { phase: { kind: "idle" }, resume: { held: { fired: false } } }, "running"],
+    ["is over, its kept turn sent and gone", { phase: { kind: "idle" }, resume: { held: { fired: true } } }, "failed"],
+    ["is over", { phase: { kind: "idle" }, resume: {} }, "failed"],
+    ["is not known here", undefined, "failed"],
+] as const)("an item whose run %s after half an hour", async (_case, state, status) => {
+    const now = Date.now();
+    const item = action({ id: "act", actsAs: "travel", status: "running", startedAt: now - 31 * 60_000, conversationId: "approvals-action-x-1" });
+    const services = await servicesWith(item, action({ id: "next", actsAs: "travel", scheduledAt: now - 1 }));
+    services.conversationsAt.set("approvals-action-x-1", state);
+    const listed = jest.spyOn(services.approvals, "list");
+    const executor = createApprovalsExecutor(services);
+    await executor.arm();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    executor.stop();
+    expect(services.rows.get("act")).toMatchObject({ status });
+    // What waits behind it goes only once it is over, and until then is not looked at in a loop.
+    expect(services.started.map(({ prompt }) => prompt.includes("next.json"))).toEqual(status === "failed" ? [true] : []);
+    expect(listed.mock.calls.length).toBeLessThan(6);
+});
+
+test("an item names the conversation carrying it out, one whose end re-reads the queue", async () => {
     const services = await servicesWith(action({ id: "act", actsAs: "travel" }));
     await createApprovalsExecutor(services).runDue(NOW);
-    expect(isApprovalTurn(turnOf(0).conversationId)).toBe(true);
-    expect(isApprovalTurn("rug-rgwp")).toBe(false);
+    const { conversationId } = turnOf(0);
+    expect(services.rows.get("act")).toMatchObject({ status: "running", conversationId });
+    expect(isApprovalRun(conversationId)).toBe(true);
+    expect(isApprovalRun("rug-rgwp")).toBe(false);
 });
 
 // An office act an extension carries out itself: the item names it as `performer` with the digest of what it will do.

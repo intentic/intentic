@@ -365,7 +365,10 @@ describe("the record", () => {
         expect(refused.run.rows.map((row) => row.role)).toEqual(["notice"]);
 
         const held: string[] = [];
-        const holdTurnedAway: RunOptions["holdTurnedAway"] = ({ run }) => void held.push(run);
+        const holdTurnedAway: RunOptions["holdTurnedAway"] = async ({ run }) => {
+            held.push(run);
+            return false;
+        };
         const keeping = start("c-kept", { transcript, holdTurnedAway });
         const { entries } = keeping.run.attach(fellBehind);
         await keeping.ends(REFUSED_AT_THE_DOOR);
@@ -381,6 +384,21 @@ describe("the record", () => {
         // A refusal after the turn had spoken ended a turn that happened: there is nothing to hold for a press.
         await start("c-spoke", { holdTurnedAway }).ends(delta("on it"), REFUSED_AT_THE_DOOR);
         expect(held).toHaveLength(1);
+    });
+
+    // Whoever handed the work over (another sandbox, a lead) reads this to know whether to hand it over again.
+    it.each([
+        [true, {}],
+        [false, undefined],
+    ])("says of a kept turn whether the sandbox sends it again by itself: %p", async (again, rerun) => {
+        const events = createDomainEvents(() => {});
+        const heard: DomainEventMap["run.settled"][] = [];
+        events.subscribe("run.settled", (settled) => heard.push(settled));
+        const asked = jest.fn(async () => again);
+        await starter({ conversations: memoryFleet().conversations, events })("c-again", { holdTurnedAway: asked }).ends(REFUSED_AT_THE_DOOR);
+        expect(asked).toHaveBeenCalledWith(expect.objectContaining({ code: "sandbox-memory-low" }));
+        await waitFor(() => expect(heard).toHaveLength(1));
+        expect(heard[0]?.rerun).toEqual(rerun);
     });
 });
 

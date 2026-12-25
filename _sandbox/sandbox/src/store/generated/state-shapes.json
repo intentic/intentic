@@ -1557,6 +1557,10 @@
     {
       "type": "{ actsAs?: string; content: string; createdAt?: number; error?: string; finishedAt?: number; kind: \"post\"; media?: string[]; platform: string; result?: string; scheduledAt?: number; startedAt?: number; status?: \"proposed\" | \"approved\" | \"running\" | \"done\" | \"failed\" | \"blocked\"; target?: string; title?: string } | { actsAs?: string; cosign?: \"offered\" | \"required\"; createdAt?: number; details?: string; error?: string; finishedAt?: number; instructions: string; kind: \"action\"; performer?: { action?: string; digest: string; extension: string }; result?: string; scheduledAt?: number; startedAt?: number; status?: \"proposed\" | \"approved\" | \"running\" | \"done\" | \"failed\" | \"blocked\"; summary: string }",
       "since": "v1.471.0"
+    },
+    {
+      "type": "{ actsAs?: string; content: string; conversationId?: string; createdAt?: number; error?: string; finishedAt?: number; kind: \"post\"; media?: string[]; platform: string; result?: string; scheduledAt?: number; startedAt?: number; status?: \"proposed\" | \"approved\" | \"running\" | \"done\" | \"failed\" | \"blocked\"; target?: string; title?: string } | { actsAs?: string; conversationId?: string; cosign?: \"offered\" | \"required\"; createdAt?: number; details?: string; error?: string; finishedAt?: number; instructions: string; kind: \"action\"; performer?: { action?: string; digest: string; extension: string }; result?: string; scheduledAt?: number; startedAt?: number; status?: \"proposed\" | \"approved\" | \"running\" | \"done\" | \"failed\" | \"blocked\"; summary: string }",
+      "since": "unreleased"
     }
   ],
   "workspace:.intentic/config/areas.json": [

@@ -4,6 +4,9 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import { createCredentialGrants } from "../../../secrets/credential-grants.js";
 import { conversationAfter } from "../../../conversations/registry/agents-store.testing.js";
+import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
+import { claimRun } from "../../../conversations/actor/conversation-holdings.js";
+import { TurnRun } from "../turn/turn-runs.js";
 import type { TurnContext } from "../../providers/adapter.js";
 import { base, budgetOn, context, memoryReading, servicesWith, turn } from "../turn/turn-plan.testing.js";
 import { type AdmittedTurnFacts, gatherTurnFacts, type TurnFacts } from "./turn-facts.js";
@@ -28,17 +31,43 @@ const conversationAt = (turns: number): Services["agents"] => unstubbed<Services
 
 const GIB = 1024 ** 3;
 
-// Every seam but the memory gate's is left to name itself, so a read past the hold fails by that seam's name.
-test("a held turn reads nothing past the memory gate", async () => {
-    const services = unstubbed<Services>("services", { resources: budgetOn(memoryReading(16, 15), { waitDeadlineMs: 20 }) });
+// A run live on a conversation, whose status lines a follower of its chat would read.
+const waitingRun = () => {
+    const { conversations } = memoryFleet();
+    const run = new TurnRun([]);
+    expect(claimRun(conversations, "c-waiting", run)).toBe("claimed");
+    const { entries } = run.attach(() => new Error("fell behind"));
+    const said = async (): Promise<(string | null)[]> => {
+        run.finish();
+        run.recordedNow();
+        return (await Array.fromAsync(entries)).flatMap((entry) => (entry.kind === "fact" && entry.fact.kind === "agent_status" ? [entry.fact.text] : []));
+    };
+    return { conversations, said };
+};
 
-    expect(await gatherTurnFacts(services, turn({ unattended: true }), context)).toEqual({
+// Every seam but the memory gate's is left to name itself, so a read past the hold fails by that seam's name.
+test("a held turn reads nothing past the memory gate, and its chat says what it waits for until it stops waiting", async () => {
+    const { conversations, said } = waitingRun();
+    const services = unstubbed<Services>("services", { conversations, resources: budgetOn(memoryReading(16, 15), { waitDeadlineMs: 20 }) });
+
+    expect(await gatherTurnFacts(services, turn({ conversationId: "c-waiting", unattended: true }), context)).toEqual({
         held: {
             message:
                 "Sandbox memory is low: 15.0 GiB of 16.0 GiB used. This background work waited 1 minute for room and did not start: work people send gets the room first.",
             memory: { limitBytes: 16 * GIB, residentBytes: 15 * GIB, swapBytes: 0 },
         },
     });
+    expect(await said()).toEqual([expect.stringMatching(/^Waiting for memory: .+ It starts by itself as soon as there is room\.$/), null]);
+});
+
+// The press on a kept turn's card says "send anyway": it goes now, where the same turn unpressed would wait at the door
+// for ten minutes and be turned away again.
+test("a background turn a person pressed to send starts on short memory, without waiting", async () => {
+    const { conversations, said } = waitingRun();
+    const services = servicesWith({ conversations, resources: budgetOn(memoryReading(16, 15), { waitDeadlineMs: 60_000 }) });
+
+    admitted(await gatherTurnFacts(services, turn({ conversationId: "c-waiting", unattended: true, pressed: true }), context));
+    expect(await said()).toEqual([]);
 });
 
 const resumed: TurnContext = { ...context, base: { ...base, spec: { ...base.spec, sessionId: "session-1" } } };

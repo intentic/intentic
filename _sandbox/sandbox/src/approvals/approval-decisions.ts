@@ -57,7 +57,7 @@ export const ledgerOf = (historyRoot: string): Ledger => openApprovalLedger(appr
 
 // The queue's own bookkeeping, which the executor and the turn carrying an item out write as they go. Everything else
 // in an item is what gets done, so a field the executor learns to act on later is covered without being listed here.
-const BOOKKEEPING: ReadonlySet<string> = new Set(["id", "status", "createdAt", "startedAt", "finishedAt", "result", "error"]);
+const BOOKKEEPING: ReadonlySet<string> = new Set(["id", "status", "createdAt", "startedAt", "conversationId", "finishedAt", "result", "error"]);
 
 // A media file as its bytes, since a post attaches whatever the path holds when it runs: a picture swapped after the
 // yes is a change like an edited word. Only a regular file inside the workspace is read, and opened without blocking,

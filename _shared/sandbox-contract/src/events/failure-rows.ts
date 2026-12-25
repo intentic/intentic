@@ -22,7 +22,8 @@ const failedRow = (event: ErrorFrame): FailureRow => ({
 
 // The row a refusal that ran nothing leaves when the conversation's queue holds the words (heldRow). A turn somebody typed
 // is held in its conversation's queue for another press; a turn that started itself (an automation, a loop, a watch wake)
-// has no typed message and nobody watching, so promising a resend there names a composer the reader is not looking at.
+// has no typed message and nobody watching, so promising a resend there names a composer the reader is not looking at. A
+// turn like that the sandbox itself kept is no such row: heldRow says it is held, and offers to send it.
 // Neither version promises a retry: whether one comes is the scheduler's decision, not this row's to state.
 const undeliveredRow = (said: FailureSaid, unattended: boolean): FailureRow => ({
     role: "notice",
@@ -64,13 +65,14 @@ const stoppedPartwayRow = (said: FailureSaid, switchModel: boolean): FailureRow 
 const memoryPress = (event: ErrorFrame): "sendAnyway" | "sandboxMemory" => (event.memory === undefined ? "sendAnyway" : "sandboxMemory");
 
 // A memory hold is asked once and never again that spell (resource-budget.ts), so the next send always runs. A turn the
-// sandbox started itself (a fix press, a peer's message, a re-run) was never in a composer: its message stays above, and
-// the press asks the sandbox to run the turn it kept rather than sending a queue that holds nothing.
+// sandbox started itself (a fix press, a peer's message, an approved action, a re-run) was never in a composer: its
+// message stays above, and the press asks the sandbox to run the turn it kept rather than sending a queue that holds
+// nothing. So for one nobody watches too, as long as the sandbox kept it (`held`); one it did not is over.
 const heldRow = (event: ErrorFrame): FailureRow => {
     const unattended = event.unattended === true;
     const memory = event.code === "sandbox-memory-low";
     const said = failureOf(event);
-    if (event.held !== undefined && !unattended) {
+    if (event.held !== undefined) {
         return {
             role: "notice",
             text: memory

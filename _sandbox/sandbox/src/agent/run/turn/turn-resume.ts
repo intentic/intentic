@@ -29,7 +29,9 @@ import { type HeldRecord, windowShut } from "../../../conversations/actor/conver
 import { heldReopen, sendableAt } from "../../../conversations/actor/limit-booking.js";
 import { climbsLadder, heldProvider, outageRetryAt, stopRungAt } from "../../../conversations/actor/next/retry-booking.js";
 import { carryingOn, liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { roomRefusal } from "../../../conversations/actor/next/conversation-next.js";
 import { opt } from "../../../opt.js";
+import { parentOf } from "../../subagents/child-records.js";
 import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { spentRung } from "../../models/role-model-quota.js";
 import { recordInterrupted } from "./recovery/interrupted-ledger.js";
@@ -61,9 +63,10 @@ import { type AuthWatches, runAuthHold, stillHeld } from "./holds/auth-hold.js";
 // Destructure-then-add so a press onto another runtime leaves none of the old runtime's fields standing. A hand pick is
 // this press's own word or nobody's: the held copy's (`accountPicked`) is the word of the press that was refused, and
 // carried into the re-run it would send a plain Continue straight back onto the account that had just refused it
-// (turn-facts.ts accountRouteOf), so only a press naming the account by hand forces it again.
+// (turn-facts.ts accountRouteOf), so only a press naming the account by hand forces it again. Nor is the held copy's
+// `pressed` this re-run's: fireHeldResume and carryOnTurn say it anew for a person's.
 const reroutedInput = (input: ConversationTurn, routing: ResumeRouting | undefined): ConversationTurn => {
-    const { accountPicked: _picked, ...held } = input;
+    const { accountPicked: _picked, pressed: _pressed, ...held } = input;
     if (routing === undefined) {
         return held;
     }
@@ -175,12 +178,13 @@ export const fireHeldResume = async (
     services: Pick<Services, "conversations" | "turns">,
     conversationId: string,
     routing?: ResumeRouting,
+    byPerson?: true,
 ): Promise<StartedRun | undefined> => {
     const held = services.conversations.state(conversationId)?.resume.held;
     if (held === undefined || held.reason === "auth" || held.reason === "outage") {
         return undefined;
     }
-    const started = await services.turns.start(rerunOf(services.conversations, held, routing));
+    const started = await services.turns.start({ ...rerunOf(services.conversations, held, routing), ...opt("pressed", byPerson) });
     return typeof started === "string" ? undefined : started;
 };
 
@@ -195,6 +199,7 @@ export const carryOnTurn = async (
     services: Pick<Services, "agents" | "conversations" | "turns">,
     turn: ConversationTurn,
     how: Pick<ResumeRouting, "carry" | "handoff"> = {},
+    byPerson?: true,
 ): Promise<StartedRun | undefined> => {
     const { conversationId } = turn;
     if (services.conversations.state(conversationId)?.phase.kind === "closing") {
@@ -208,7 +213,7 @@ export const carryOnTurn = async (
     const started = await services.turns.start(
         held === undefined
             ? { ...rest, prompt: CONTINUATION_NOTE, resume: "continued", ...opt("sessionId", sessionFor(services, turn)) }
-            : rerunOf(services.conversations, held, { ...routingAsked(turn), ...how }),
+            : { ...rerunOf(services.conversations, held, { ...routingAsked(turn), ...how }), ...opt("pressed", byPerson) },
     );
     return started === "busy" || started === "archived" ? undefined : started;
 };
@@ -244,6 +249,9 @@ export const startConversationTurn = async (
     { attempts = 0, senderKeeps = false, continues }: StartOptions & Pick<RunOptions, "continues"> = {},
 ): Promise<TurnRun | BeginRefusal> => {
     const { conversationId, prompt } = sent;
+    // A subagent's turn nobody watches is its parent's to send again: the parent hears its ending as it always has, and a
+    // turn kept here would run a task the parent had already given to another.
+    const parentKeeps = sent.unattended === true && parentOf(services.conversations, conversationId) !== undefined;
     const run = startTurnRun(services, body, sent, {
         ...conversationRun(services, sent, { ...opt("continues", continues) }),
         journalled: true,
@@ -252,11 +260,13 @@ export const startConversationTurn = async (
             awaiting: (awaiting, requestId) => services.events.publish("turn.awaiting", { conversationId, awaiting, requestId }),
             settled: (outcome, closing) => services.events.publish("turn.finished", { conversationId, prompt, speaker: sent.speaker, closing, outcome }),
         },
-        ...(senderKeeps
+        ...(senderKeeps || parentKeeps
             ? {}
             : {
-                  holdTurnedAway: ({ input, run: turnedAway }) => {
+                  holdTurnedAway: async ({ input, run: turnedAway, code }) => {
                       services.conversations.send(conversationId, { kind: "turn-held", held: { input, reason: "door", ran: false, run: turnedAway } });
+                      // The one door the pass goes back through by itself (releaseRoomHolds), on the conversation's answer to it.
+                      return roomRefusal(code) && breakArmed(await breakPolicyFor(services, conversationId, "memory"));
                   },
               }),
     });

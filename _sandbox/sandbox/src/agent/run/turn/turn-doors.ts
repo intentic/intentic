@@ -123,7 +123,7 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
     const admission = createAdmission(services, start);
     return {
         start,
-        resume: (conversationId, routing) => fireHeldResume(services(), conversationId, routing),
+        resume: (conversationId, routing, pressed) => fireHeldResume(services(), conversationId, routing, pressed),
         run: (sent, options) => {
             const daemon = services();
             const run = startTurnRun(daemon, body, sent, { ...conversationRun(daemon, sent, options), journalled: options?.journalled === true });

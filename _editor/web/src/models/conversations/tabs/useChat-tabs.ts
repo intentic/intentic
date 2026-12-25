@@ -187,7 +187,7 @@ export const active = computed<Conversation>(() => {
 // stopped-turn offer itself doesn't restore here; only the daemon knows if it's still held (useChat-sessions).
 const restoredPicks = (tab: StoredTab): Partial<Picks> => ({
     // Posture isn't part of the snapshot; a restored tab starts from its tree's mode, like a fresh one.
-    modePick: startingMode(tab.isolated),
+    modePick: startingMode(tab.isolated, tab.conversationId),
     ...(tab.harness === undefined ? {} : { harness: tab.harness }),
     ...(tab.provider === undefined
         ? {}

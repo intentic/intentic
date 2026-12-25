@@ -1326,14 +1326,20 @@ describe(`a refusal that ran nothing`, () => {
             expect(row?.text).toBe(`${lowMemory.message} Nothing ran; send the message above anyway to start it.`);
             expect(row).toMatchObject({ noticeAction: `sandboxMemory`, sandboxHeld: true });
         });
+
+        // Two approved actions turned away for memory (2026-12-25) read "this run started on its own", with nothing to
+        // press: the sandbox holds a run nobody watches as it does any other it started, and its row says the same.
+        it(`says and offers the same for a run nobody watches`, () => {
+            expect(foldOf(`land it`, [{ ...kept, unattended: true }])).toEqual(foldOf(`land it`, [kept]));
+        });
     });
 
     // Asked by whoever keeps the words before the frame is folded, so it has to agree with the fold's own reading.
     describe(`turned away at the door`, () => {
-        it(`is a refusal before anything was said, with somebody watching`, () => {
+        it(`is a refusal before anything was said, whether or not anybody watches`, () => {
             const fold = new TranscriptFold(openingOf(`land it`));
             expect(fold.turnedAway(REFUSED)).toBe(true);
-            expect(fold.turnedAway({ ...REFUSED, unattended: true })).toBe(false);
+            expect(fold.turnedAway({ ...REFUSED, unattended: true })).toBe(true);
             expect(fold.turnedAway({ kind: `error`, code: `rate_limit`, message: `Usage limit reached.` })).toBe(false);
         });
 

@@ -30,7 +30,8 @@ import { childActor, supervisorOf } from "../auth/principal.js";
 import { opt } from "../opt.js";
 import { passwordWakeOf } from "../needs/password-wake.js";
 import { startWatchers } from "../agent/verification/watchers.js";
-import { approvalsExecutorFor, isApprovalTurn } from "../approvals/approvals-executor.js";
+import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
+import { approvalsExecutorFor } from "../approvals/approvals-executor.js";
 import { createAutomationsScheduler } from "../automations/scheduler.js";
 import { startAccountOutbox } from "../account-routing/account-outbox.js";
 import { registerReportKind } from "../account-routing/messages/report-kind.js";
@@ -423,7 +424,7 @@ const startApprovals = ({ role, services, logger, shutdown }: Pick<BootPhase, "r
             void approvalsExecutor.arm().catch((error: unknown) => logger.warn({ err: error }, "approvals executor not armed"));
         inBackground("approvals", arm);
         // What waits behind the items a turn was carrying out goes once that turn ends.
-        shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => (isApprovalTurn(conversationId) ? arm() : undefined)));
+        shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => (isApprovalRun(conversationId) ? arm() : undefined)));
         // Its deadline is a timer, which a machine that slept rings late: armed again from the wall clock as it wakes.
         shutdown.push(onMachineWoke(arm));
     }

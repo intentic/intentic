@@ -3,7 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ApprovedActionOutcome } from "@intentic/extension-api/runtime";
 import { type ActionApprovalSummary, type ApprovalSummary, type PostApprovalSummary, waitsBehind } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import { actionTurnPrompt, publishTurnPrompt } from "@intentic/sandbox-contract/policy/approvals-execution";
+import { actionTurnPrompt, APPROVAL_RUN_PREFIX, publishTurnPrompt } from "@intentic/sandbox-contract/policy/approvals-execution";
 import type { Services } from "../composition.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { type ApprovalStanding, approvalStandings, type SpentApproval, spendApprovals } from "./approval-decisions.js";
@@ -25,9 +25,6 @@ import { BUILT_IN_ROLES, NO_ACCOUNTS_ROLE } from "@intentic/sandbox-contract/sch
 // How long a turn may sit before another pass reconsiders it; else a dead turn leaves `running` forever.
 const RUNNING_STALE_MS = 30 * 60_000;
 
-// What the conversation of every turn started here is named with.
-const TURN_PREFIX = `approvals`;
-
 // An item waiting behind its lane's running or blocked one (schemas/approvals.ts `waitsBehind`) is not due, whatever its date says: it
 // goes with the next pass once that one is out of the way.
 const canGo = (item: ApprovalSummary, items: readonly ApprovalSummary[]): boolean => item.status === `approved` && waitsBehind(item, items) === undefined;
@@ -40,10 +37,26 @@ export const nextDueAt = (items: readonly ApprovalSummary[], now: number): numbe
     return due.length === 0 ? undefined : Math.min(...due);
 };
 
-// When the running item something waits behind counts as dead, so the ones behind it do not wait on it for ever.
+const outlasted = (item: ApprovalSummary, now: number): boolean => now - (item.startedAt ?? now) > RUNNING_STALE_MS;
+
+// When the running item something waits behind counts as dead, so the ones behind it do not wait on it for ever. One past
+// that and still under way is looked at again as long after now: its own end re-reads the queue, and this is for one that
+// goes without saying so.
 const nextStaleAt = (items: readonly ApprovalSummary[], now: number): number | undefined => {
     const holders = items.map((item) => waitsBehind(item, items)).filter((holder) => holder?.status === `running`);
-    return holders.length === 0 ? undefined : Math.min(...holders.map((holder) => (holder?.startedAt ?? now) + RUNNING_STALE_MS + 1));
+    return holders.length === 0
+        ? undefined
+        : Math.min(...holders.map((holder) => (holder === undefined || outlasted(holder, now) ? now : (holder.startedAt ?? now)) + RUNNING_STALE_MS + 1));
+};
+
+/* A RUN THE SANDBOX STILL HOLDS IS NOT A DEAD ONE (2026-12-25). Two approved actions were turned away for memory before a
+   model read a word, and are now kept and sent again once there is room (agent/run/turn/holds/room-holds.ts), which may
+   take longer than RUNNING_STALE_MS; so may a run waiting on a card only the owner answers. Failed meanwhile, the item
+   offers a retry, and the retry and the kept run would each carry it out. So its conversation is asked: a turn of its is
+   under way, or one is held there and not yet sent. */
+const stillUnderWay = (services: Pick<Services, "conversations">, item: ApprovalSummary): boolean => {
+    const state = item.conversationId === undefined ? undefined : services.conversations.state(item.conversationId);
+    return state !== undefined && (state.phase.kind !== `idle` || state.resume.held?.fired === false);
 };
 
 // The wake the queue promises, for whoever must not sleep through it (bootstrap/promised-wakes.ts): the soonest approved item,
@@ -206,7 +219,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
     // `running` goes on before the turn starts for the same reason the direct path does: a detached turn can die, and
     // `approved` would be redone by the next pass.
     const startTurn = async (items: readonly ApprovalSummary[], turn: AgentTurn & { conversationId: string }): Promise<void> => {
-        await Promise.all(items.map((item) => mark(item, { status: `running`, startedAt: Date.now() })));
+        await Promise.all(items.map((item) => mark(item, { status: `running`, startedAt: Date.now(), conversationId: turn.conversationId })));
         void services.turns.start(turn).catch((error: unknown) => services.logger.error({ err: error }, `approval turn failed to start`));
     };
 
@@ -266,7 +279,7 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
 
             let batch = 0;
             // Short by construction: a role id may run 60 chars, a conversation id 64, so a counter names the turn.
-            const conversationId = (kind: string): string => `${TURN_PREFIX}-${kind}-${now.toString(36)}-${(batch += 1).toString(36)}`;
+            const conversationId = (kind: string): string => `${APPROVAL_RUN_PREFIX}${kind}-${now.toString(36)}-${(batch += 1).toString(36)}`;
 
             for (const [actsAs, wearing] of byRole(posts)) {
                 await startTurn(wearing, {
@@ -309,9 +322,9 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
 
         // An item left `running` by a dead turn is unreachable: not approved, so no pass retries it and nothing writes
         // its outcome.
-        // After long enough that no live turn could still be working it, it's put back to failed, visible and
-        // retryable, never silently redone.
-        const dead = listed.filter((item) => item.status === `running` && now - (item.startedAt ?? now) > RUNNING_STALE_MS);
+        // After that long, with no turn of its conversation under way or held to be sent, it's put back to failed, visible
+        // and retryable, never silently redone.
+        const dead = listed.filter((item) => item.status === `running` && outlasted(item, now) && !stillUnderWay(services, item));
         for (const item of dead) {
             await fail(
                 item,
@@ -340,10 +353,6 @@ export const createApprovalsExecutor = (services: Services): ApprovalsExecutor =
         runDue,
     };
 };
-
-// Whether a conversation is one this executor opened, so its end is worth another look at the queue: what waited behind
-// its items goes then. The turn writes their outcome as files, which nothing here is told of.
-export const isApprovalTurn = (conversationId: string): boolean => conversationId.startsWith(`${TURN_PREFIX}-`);
 
 // One executor per sandbox, keyed to the services object that owns the queue: two instances would both arm a timer for
 // the same deadline and double-post.

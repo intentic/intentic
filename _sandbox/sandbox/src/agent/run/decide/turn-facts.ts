@@ -37,6 +37,7 @@ import { pinnedAccount } from "../../../conversations/registry/agents-store.js";
 import type { ConversationTurn, RoutedTurn } from "../../../seams/turn-starter.js";
 import type { TurnContext } from "../../providers/adapter.js";
 import type { PrivacyRefusal } from "@intentic/sandbox-contract/schemas/privacy-egress";
+import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { opt } from "../../../opt.js";
 import { armKeyOf, type ConversationEntry, notesDue, type TurnPremise, type TurnRuntime, premiseOf, turnRuntime } from "./turn-premise.js";
 import type { HarnessProfileFacts } from "@intentic/sandbox-contract/models/harness/harness-profile";
@@ -430,18 +431,39 @@ const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promis
           };
 };
 
-// Work nobody is waiting on is held here until there is room; a child the budget already admitted is not judged again. A
-// turn due at a moment (an automation's fire) waits until its own latest moment rather than the door's ten minutes.
-const admitTurn = (services: Pick<TurnFactsDeps, "resources">, input: RoutedTurn, context: TurnContext): ReturnType<TurnFactsDeps["resources"]["admit"]> => {
+// The status line a turn waiting at the door for memory shows, up to ten minutes that read as a turn doing nothing before.
+const ROOM_WAIT_STATUS = "memory-wait";
+
+// Work nobody is waiting on is held here until there is room, its chat saying so; a child the budget already admitted is
+// not judged again. A turn due at a moment (an automation's fire) waits until its own latest moment rather than the
+// door's ten minutes. One a person pressed to send goes now, with what room there is: they read what it risks on the press.
+const admitTurn = async (
+    services: Pick<TurnFactsDeps, "conversations" | "resources">,
+    input: RoutedTurn,
+    context: TurnContext,
+): ReturnType<TurnFactsDeps["resources"]["admit"]> => {
+    const asked = { workload: "agentRuntime", owner: input.conversationId, actor: input.actor, ...opt("dueAt", input.due?.at) } as const;
+    if (input.unattended !== true) {
+        return services.resources.admit({ ...asked, attended: true });
+    }
+    if (input.pressed === true) {
+        const admission = await services.resources.admit({ ...asked, attended: false, wait: { deadlineMs: 0, startsShort: () => true } });
+        return admission.verdict === "refuse" && admission.startedShort === true ? { verdict: "run", waitedMs: admission.waitedMs } : admission;
+    }
     const deadlineMs = input.due === undefined ? undefined : Math.max(0, input.due.latestAt - Date.now());
-    return services.resources.admit({
-        workload: "agentRuntime",
-        attended: input.unattended !== true,
-        owner: input.conversationId,
-        actor: input.actor,
-        ...(input.unattended === true ? { wait: { signal: context.base.signal, ...opt("deadlineMs", deadlineMs) } } : {}),
-        ...opt("dueAt", input.due?.at),
-    });
+    const say = (text: string | null): void => liveRunOf(services.conversations, input.conversationId)?.push({ kind: "agent_status", key: ROOM_WAIT_STATUS, text });
+    let waited = false;
+    const onShort = (diagnosis: string): void => {
+        waited = true;
+        say(`Waiting for memory: ${diagnosis}. It starts by itself as soon as there is room.`);
+    };
+    try {
+        return await services.resources.admit({ ...asked, attended: false, wait: { signal: context.base.signal, onShort, ...opt("deadlineMs", deadlineMs) } });
+    } finally {
+        if (waited) {
+            say(null);
+        }
+    }
 };
 
 export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn, context: TurnContext): Promise<TurnFacts> => {

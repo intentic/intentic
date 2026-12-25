@@ -46,6 +46,9 @@ const envelope = {
         .describe(
             "When it started being carried out, in milliseconds. Needed to tell a run that is under way from one whose turn died mid-flight, which the scheduled time cannot.",
         ),
+    // Stamped with status "running" beside it (2026-12-25): whether that run is still under way, or kept to be sent again
+    // once there is memory, is asked of its conversation, never guessed from `startedAt` alone.
+    conversationId: z.string().optional().describe("The conversation carrying it out, for an item an agent turn carries out."),
     finishedAt: z.number().optional().describe("When it was done, in milliseconds."),
     // What came back, when something did; a URL renders as a link, anything else as the plain sentence it is.
     result: z

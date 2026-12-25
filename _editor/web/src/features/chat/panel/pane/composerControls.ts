@@ -93,7 +93,7 @@ const situationOf = (host: ControlsHost, facts: PaneFacts): ComposerControlSitua
     const conversation = host.conversation();
     return {
         mode: host.mode.value,
-        startingMode: startingMode(conversation.isolated.value),
+        startingMode: startingMode(conversation.isolated.value, conversation.conversationId),
         placementOffered: facts.placementShown,
         placed: placedElsewhere(conversation),
         placementFixed: conversation.registered.value,

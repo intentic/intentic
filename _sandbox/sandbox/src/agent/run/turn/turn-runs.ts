@@ -321,8 +321,9 @@ export interface RunOptions extends RecordPorts {
     readonly attempts?: number;
     // Keeps a turn turned away at the door when no sender keeps its words: the refusal goes out marked held, so its
     // message stays in the record, and this is handed the turn to hold for a press. Absent, the sender keeps them (the
-    // composer behind POST /agent), and the refusal hands them back instead.
-    readonly holdTurnedAway?: (turnedAway: { readonly input: ConversationTurn; readonly run: string }) => void;
+    // composer behind POST /agent), and the refusal hands them back instead. Answers whether the sandbox sends the turn
+    // again by itself, which the run's settle then says (`rerun`), as for a wall whose own frame books a re-run.
+    readonly holdTurnedAway?: (turnedAway: { readonly input: ConversationTurn; readonly run: string; readonly code: string | undefined }) => Promise<boolean>;
 }
 
 // Where a run is filed and announced: its conversation's actor holds it, and its settle is told to whoever reacts.
@@ -485,13 +486,14 @@ export function startTurnRun(
             journalEntry();
         }
     };
-    // Held before it is folded, so the fold keeps the message a refusal at the door would otherwise take back.
-    const kept = (frame: AgentEvent): AgentEvent => {
-        if (holdTurnedAway === undefined || !run.turnedAway(frame)) {
-            return frame;
+    // Held before it is folded, so the fold keeps the message a refusal at the door would otherwise take back. `again`:
+    // the sandbox sends what it held by itself.
+    const kept = async (frame: AgentEvent): Promise<{ readonly event: AgentEvent; readonly again: boolean }> => {
+        if (holdTurnedAway === undefined || frame.kind !== "error" || !run.turnedAway(frame)) {
+            return { event: frame, again: false };
         }
-        holdTurnedAway({ input, run: run.id });
-        return heldWhole(frame);
+        const again = await holdTurnedAway({ input, run: run.id, code: frame.code });
+        return { event: heldWhole(frame), again };
     };
     void (async () => {
         // Set by the error frame below (or a provider emitting one mid-stream), read once at settle.
@@ -503,7 +505,7 @@ export function startTurnRun(
             await before;
             await routed();
             for await (const frame of turnFn(input, run.signal)) {
-                const event = kept(frame);
+                const { event, again } = await kept(frame);
                 // Every provider republishes its slash commands each turn; cache the latest (agent-commands.ts).
                 if (event.kind === "commands") {
                     recordCommands(commandListOf(input.agent, input.harness), event.items);
@@ -522,7 +524,7 @@ export function startTurnRun(
                 }
                 if (event.kind === "error") {
                     failure = event.message;
-                    rerun = bookedRerun(event);
+                    rerun = bookedRerun(event) ?? (again ? {} : undefined);
                 }
                 run.push(event);
                 if (event.kind === "session") {

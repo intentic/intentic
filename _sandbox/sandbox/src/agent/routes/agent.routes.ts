@@ -220,6 +220,7 @@ export const sayAtAgentDoor = async (services: Services, received: OrpcContext, 
                 ...opt("runAs", runAsOf(context.principal)),
             },
             { ...opt("carry", carry), ...opt("handoff", handoff) },
+            true,
         );
         if (started === undefined) {
             throw new ORPCError("CONFLICT", { message: "a turn is already running in that conversation" });
@@ -276,7 +277,7 @@ export const createAgentRoutes = (services: Services) => {
             drive(context, input.conversationId);
             // A person's press, which reopens an archived conversation at this door: the engine refuses every archived one.
             await services.agents.clearArchived([input.conversationId]);
-            const run = await services.turns.resume(input.conversationId, input.routing);
+            const run = await services.turns.resume(input.conversationId, input.routing, true);
             // A live turn already owns it (the resume pass's re-run, another window): the caller follows it, not re-sends.
             if (run === undefined && services.conversations.state(input.conversationId)?.phase.kind === "running") {
                 throw new ORPCError("CONFLICT", { message: "a turn is already running in that conversation" });

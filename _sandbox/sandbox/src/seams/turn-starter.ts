@@ -75,6 +75,9 @@ export type TurnInput = AgentTurn & {
     // A turn due at a moment, set by an automation's fire alone (run-fire.ts): when it fell due, and until when it waits for
     // memory at the door before it is turned away, in place of the door's ten minutes (resource-budget.ts dueAt).
     readonly due?: { readonly at: number; readonly latestAt: number };
+    // A person pressed to send this held turn now (agent.routes.ts): one nobody watches then goes past the memory door it
+    // would otherwise wait at again (turn-facts.ts admitTurn). That one press's word, so a later re-run drops it.
+    readonly pressed?: true | undefined;
     // Set by POST /agent alone, once it verified the id is the speaker's own home conversation (agent.routes.ts homeTurn);
     // read only by the turn that opens the conversation.
     readonly home?: true;
@@ -186,8 +189,8 @@ export interface TurnStarter {
     // an archived conversation first (`agents.clearArchived`), at the door that carries their words.
     readonly start: (turn: ConversationTurn, options?: StartOptions) => Promise<StartedRun | BeginRefusal>;
     // Re-runs the turn a wall holds for the conversation, re-routed where `routing` names it; undefined when none is held
-    // or its start was refused.
-    readonly resume: (conversationId: string, routing?: ResumeRouting) => Promise<StartedRun | undefined>;
+    // or its start was refused. `pressed`: a person asked for it now (TurnInput.pressed).
+    readonly resume: (conversationId: string, routing?: ResumeRouting, pressed?: true) => Promise<StartedRun | undefined>;
     // A detached run its starter reads, recorded to the conversation but neither pinned nor announced, and started at once
     // so its starter follows it from its first frame (the run routes its model itself, before the provider is asked).
     // Unjournalled unless `journalled`: a loop and an automation's fire keep those books themselves (the run is marked

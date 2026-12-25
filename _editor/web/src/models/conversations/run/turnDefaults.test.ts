@@ -4,7 +4,7 @@
 // the watcher that repoints an open chat (useChat-accounts.ts) went on to the endpoints.
 import "@intentic/testing/dom";
 import { receivePreferenceChange } from "@intentic/ui/preference";
-import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememberHarness, turnDefaults } from "./turnDefaults";
+import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememberHarness, startingMode, turnDefaults } from "./turnDefaults";
 import { advertisedLoops } from "../../providers/offeredLoops";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "../../providers/providerAccounts";
 import {
@@ -35,6 +35,16 @@ beforeEach(() => {
     endpointProviders.value = [];
     accountsLoaded.value = false;
     endpointsLoaded.value = false;
+});
+
+// "Go for it", typed into a run the approvals queue had started for something already approved, came back as a plan to
+// approve (2026-12-25): the run works in the main tree, where a chat a person opens starts by planning.
+it.each([
+    [`its own worktree`, true, `quiet-heron-abcd`, `bypassPermissions`],
+    [`the main tree`, false, `quiet-heron-abcd`, `plan`],
+    [`the main tree, for something the owner already approved`, false, `approvals-action-my2a4wwt-1`, `bypassPermissions`],
+] as const)(`starts a conversation working in %s in its mode`, (_case, isolated, conversationId, mode) => {
+    expect(startingMode(isolated, conversationId)).toBe(mode);
 });
 
 it(`opens a chat on an API key when that is all this sandbox can run`, () => {

@@ -42,6 +42,7 @@ import type { Said, StartedRun, TurnInput, TurnStarter } from "../../../../seams
 import type { BeginRefusal } from "../../../../conversations/actor/conversation-decide.js";
 import { sendableAt } from "../../../../conversations/actor/limit-booking.js";
 import { claudeLimitRefusal } from "../../../providers/claude/claude-usage.testing.js";
+import { CHILDREN } from "../../../subagents/child-records.js";
 import { createTurnResumeScheduler, fireHeldResume, startConversationTurn } from "../turn-resume.js";
 import { resumeInterruptedTurns } from "../recovery/cut-turns.testing.js";
 import { nudgeResumesOn } from "../holds/resume-nudges.js";
@@ -1375,6 +1376,35 @@ test("a turn the sandbox started is kept when the door turns it away, its messag
     await at.record({ ...turn, conversationId: "sent" }, { senderKeeps: true });
     expect(heldTurn(at.services, "sent")).toBeUndefined();
     expect(await at.rows("sent")).toEqual([]);
+});
+
+// Two approved actions turned away for memory (2026-12-25) sat for forty-five minutes with room free: nobody watched
+// those turns, so nothing had kept them, and the card had nothing to send and no way to ask.
+test("a turn nobody watches is kept too, but for a subagent's, which its parent sends again", async () => {
+    const refused: AgentEvent = { kind: "error", code: "sandbox-memory-low", message: "Sandbox memory is low.", unattended: true };
+    const at = await bootOver([], {}, [refused, DONE]);
+    const turn = { prompt: "dismiss the alerts", isolated: false, unattended: true } as const;
+    await at.record({ ...turn, conversationId: "approved" });
+    expect(heldTurn(at.services, "approved")).toMatchObject({ reason: "door", ran: false, input: { prompt: "dismiss the alerts", unattended: true } });
+    expect((await at.rows("approved")).at(-1)).toMatchObject({ role: "notice", noticeAction: "sendAnyway", sandboxHeld: true });
+
+    at.services.conversations.holdings(CHILDREN).hold("lead", "child", unstubbed("child", {}));
+    await at.record({ ...turn, conversationId: "child" });
+    expect(heldTurn(at.services, "child")).toBeUndefined();
+});
+
+// The re-run carries whose it is, so the memory gate lets a person's press through at once (turn-facts.ts admitTurn); the
+// pass's own, and a later re-run of the pressed turn, are nobody's press.
+test("a kept turn sent by a person's press says so, and says it once", async () => {
+    const services = fakeServices();
+    const { turns, driven } = driving(services);
+    const held = (pressed: Pick<HeldTurn["input"], "pressed">): HeldTurn => ({ reason: "door", input: input({ unattended: true, ...pressed }), ran: false, run: "run-first" });
+    for (const [kept, byPerson] of [[held({}), true], [held({ pressed: true }), undefined]] as const) {
+        hold(services, kept);
+        await fireHeldResume(driven, "c1", undefined, byPerson);
+        await settle(services, "c1");
+    }
+    expect(turns.map((turn) => [turn.unattended, turn.pressed])).toEqual([[true, true], [true, undefined]]);
 });
 
 // Whether to go past a memory hold, a dead credential or a missing model is a person's call, never a clock's; and whether

@@ -1,6 +1,7 @@
 import { parseJsonOr } from "@intentic/base/json";
 import { type AgentHarness, AgentHarnessSchema, type AgentProvider, type PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import { isEndpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import { definePreference } from "@intentic/ui/preference";
 import { accessKnown, firstReadyProvider, providerRunnable } from "../../providers/access";
@@ -177,9 +178,12 @@ export const startsIsolated = (): boolean => localFace() === undefined;
 // leak one agent's escalation onto the next agent's start. On this computer, outside every sandbox, nothing contains the
 // agent, so a conversation starts by asking until the reader has once picked otherwise in the mode menu, and then as they
 // picked: whether agents may act unasked on this computer is about the computer and the reader, not about one task.
-export const startingMode = (isolated: boolean): PermissionMode => {
+//
+// A run carrying out what the owner approved works in the main tree and has its yes already, so a message in it goes on
+// doing it rather than asking for a second one (2026-12-25: "Go for it", sent to an approved action, came back as a plan).
+export const startingMode = (isolated: boolean, conversationId?: string): PermissionMode => {
     if (localFace() !== undefined) {
         return turnDefaults.computerMode.value;
     }
-    return isolated ? `bypassPermissions` : `plan`;
+    return isolated || (conversationId !== undefined && isApprovalRun(conversationId)) ? `bypassPermissions` : `plan`;
 };

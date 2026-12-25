@@ -384,14 +384,15 @@ export class TranscriptFold {
     }
 
     /**
-     * Whether this frame turns the whole turn away at the door: a refusal before the model saw a word, with somebody
-     * watching and nothing yet said or steered in. Asked before the frame is applied, by whoever keeps the words.
+     * Whether this frame turns the whole turn away at the door: a refusal before the model saw a word, with nothing yet
+     * said or steered in. Asked before the frame is applied, by whoever keeps the words. Whether anybody watches is not
+     * asked (2026-12-25): a run nobody watches is the one whose words no composer holds, and answering false for it lost
+     * two approved actions turned away for memory, with nothing left to send them again.
      */
     turnedAway(event: AgentEvent): boolean {
         return (
             event.kind === "error" &&
             turnedAwayCode(event.code) &&
-            event.unattended !== true &&
             !this.rows.some((row) => row.role === "assistant") &&
             !this.steeredIn
         );
@@ -399,9 +400,9 @@ export class TranscriptFold {
 
     // Attended refusals only: the conversation's queue holds those words for another press, so a bubble left standing
     // repeats them once per press. Splicing is safe because nothing ran — no open bubble, no parked card, no steer above
-    // it. A turn the sandbox kept (`held`) keeps its message and is recorded: no queue holds a copy of it.
+    // it. A turn the sandbox kept (`held`), or one nobody watches, keeps its message and is recorded: no queue holds a copy.
     private retract(event: Extract<AgentEvent, { kind: "error" }>): TranscriptPatch[] {
-        if (!this.turnedAway(event) || event.held !== undefined) {
+        if (!this.turnedAway(event) || event.held !== undefined || event.unattended === true) {
             return [];
         }
         this.unrun = true;
