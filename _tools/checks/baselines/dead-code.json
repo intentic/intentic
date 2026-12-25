@@ -274,10 +274,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/automations/watch/watch-condition.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/bootstrap/state-boot.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/bootstrap/working-now.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/browser/sessions/owner-browser.ts": {
         "count": 3,
@@ -306,8 +302,6 @@
     "_sandbox/sandbox/src/compliance/facts.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/compliance/preset.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/conversations/actor/card-deps.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/conversations/land/agent-changes.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/conversations/land/land-by-hand.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/conversations/land/lockfile-reconcile.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/conversations/produced-files.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/conversations/registry/agents-registry.ts": {
@@ -339,20 +333,8 @@
     "_sandbox/sandbox/src/extensions/extension-settings.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/git-identity.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/git/changes/code-counts.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/git/changes/ignored-outputs.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/git/ops/commit-message.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/git/ops/git-gc.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/git/ops/stale-git-locks.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/harness/passkey-authenticator.testing.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/history/large-files.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/hosts/desktop-sync-ssh.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/invariants/invariants.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/links/link-tasks.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/links/linked-children.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/logs/log-files.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/logs/log-read.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/migrations/adapter-shared.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/migrations/scan-policy.ts": "standing when the check arrived (2026-10-16)",
@@ -360,13 +342,6 @@
     "_sandbox/sandbox/src/needs/kinds/grant-need.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/needs/needs-store.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/needs/standing-grants.testing.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/offload/offload.routes.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/org/org-policy.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
-    },
-    "_sandbox/sandbox/src/peers/peer-store.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/peers/redeem-codes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/portability/bundle-arrival.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/ports/established.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/gateway/protocols/responses-request.ts": {
@@ -396,18 +371,12 @@
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/processes/service-processes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/roles/role-kit.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/runners/fleet-facts.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runners/runner-identity.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/acp/acp-mcp-proxy.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/claude/claude-warm.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/codex/codex-agent.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/codex/codex-hooks.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/cursor/cursor-events.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/cursor/cursor-hooks.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/cursor/cursor-shield.ts": "standing when the check arrived (2026-10-16)",
@@ -415,10 +384,7 @@
     "_sandbox/sandbox/src/runtimes/devin/models/devin-catalog.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/gemini/gemini-models.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/grok/grok-provider.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/minted/meta-login.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/minted/minted-credentials.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/minted/minted-provider.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/minted/zai-login.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/muse/muse-adapter.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/muse/muse-host.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/muse/muse-settings.ts": "standing when the check arrived (2026-10-16)",
@@ -436,7 +402,6 @@
     },
     "_sandbox/sandbox/src/runtimes/pi/pi-adapter.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/vendor-cli/vendor-cli-turn.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/seams/frame-backlog.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/secrets/credential-gates.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/secrets/credential-reach.ts": {
         "count": 2,
@@ -454,15 +419,7 @@
     },
     "_sandbox/sandbox/src/store/evolution/passthrough.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/store/evolution/state-journal.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/boot/announce.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/boot/boot-failure.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/boot/generation-sweep.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/boot/restarts/daemon-stop.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/platform-client.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/resources/daemon-cgroup.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/system/resources/process-scan.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/resources/queue/queue-slots.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/system/resources/resource-metrics.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/terminal/tmux-server.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/tunnel/net-probe.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/wallet/wallet-ledger.ts": "standing when the check arrived (2026-10-16)",
