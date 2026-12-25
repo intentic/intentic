@@ -1,13 +1,14 @@
 <!-- Fills the VPN add-form from a FortiClient export file read in this tab; only its text is sent, since the daemon cannot reach the user's filesystem. -->
 <script setup lang="ts">
 import type { ForticlientConnection } from "@intentic/sandbox-contract/schemas/vpn";
-import { type NoticeModel, RowGroup, RowNote, ui } from "@intentic/ui";
+import { type NoticeModel, RowGroup, RowNote, ui, useDevice } from "@intentic/ui";
 import { noticeFrom, noticeOf } from "@intentic/ui/async";
 import { ref } from "vue";
 import { importForticlient } from "../../../models/sandbox/devices/useLiveLinks";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
+const { mobile } = useDevice();
 
 const emit = defineEmits<{
     /** The connection to fill the form with. */
@@ -86,7 +87,8 @@ const protocolOf = (connection: ForticlientConnection): string => (connection.pr
 </script>
 
 <template>
-    <RowGroup :label="t(`capabilities.forticlientImport.importForticlientOptional`)">
+    <!-- Not on a phone: the file is what FortiClient saves on a computer, and the import stood over the fields it fills. -->
+    <RowGroup v-if="!mobile" :label="t(`capabilities.forticlientImport.importForticlientOptional`)">
         <RowNote variant="block">
             <div class="flex flex-col gap-2">
                 <p class="text-2xs text-muted">

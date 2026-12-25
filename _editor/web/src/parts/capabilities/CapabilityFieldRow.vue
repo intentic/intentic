@@ -2,7 +2,7 @@
      label: the form shows only what to answer. -->
 <script setup lang="ts">
 import type { CapabilityField } from "@intentic/extension-manifest";
-import { SegmentedControl, StatusBadge, ToggleSwitch, ui } from "@intentic/ui";
+import { Picker, SegmentedControl, StatusBadge, ToggleSwitch, ui, useDevice } from "@intentic/ui";
 import type { ConfSummary } from "../../models/capabilities/normalize";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -34,6 +34,23 @@ const { field, values } = defineProps<{
 }>();
 
 const emit = defineEmits<{ edited: []; pasted: [event: ClipboardEvent]; left: []; fix: [] }>();
+
+// A phone's width holds two or three short words side by side. Longer choices broke onto a second line there, where the
+// last one stood alone and read as a caption, so they open as a sheet instead.
+const { mobile } = useDevice();
+const ROW_LETTERS = 28;
+const listsOptions = computed(
+    () => mobile.value && (field.options ?? []).reduce((letters, option) => letters + option.label.length, 0) > ROW_LETTERS,
+);
+
+// The keyboard a phone brings up for it. What these boxes take is a name, an address or a key, never a sentence, so none
+// starts with a capital or is corrected into a word.
+const KEYBOARDS: readonly (readonly [RegExp, `numeric` | `email` | `url`])[] = [
+    [/^port$|Port$/, `numeric`],
+    [/email/i, `email`],
+    [/url$/i, `url`],
+];
+const keyboard = computed(() => KEYBOARDS.find(([key]) => key.test(field.key))?.[1]);
 
 // A field naming another connection lists the ones it may name (models/capabilities/tiles.ts `withConnectionPickers`),
 // plus the name it already holds when that is none of them (a connection since renamed or removed), so an edit never
@@ -118,6 +135,15 @@ const pickConnection = (event: Event): void => {
                 {{ t(`capabilities.capabilityFieldRow.noneToPick`) }}
             </span>
         </template>
+        <Picker
+            v-else-if="field.options && listsOptions"
+            :model-value="values[field.key] ?? ''"
+            :options="field.options.map((option) => ({ value: option.value, label: option.label }))"
+            :header="field.label"
+            :aria-label="field.label"
+            class="w-full"
+            @update:model-value="values[field.key] = $event ?? ''"
+        />
         <SegmentedControl
             v-else-if="field.options"
             wrap
@@ -131,6 +157,8 @@ const pickConnection = (event: Event): void => {
             :placeholder="placeholder"
             rows="6"
             spellcheck="false"
+            autocapitalize="off"
+            autocorrect="off"
             :class="[ui.input('font-mono resize-y'), alarm ? 'ui-field-error-box' : '']"
             @input="emit('edited')"
             @paste="emit('pasted', $event)"
@@ -141,6 +169,10 @@ const pickConnection = (event: Event): void => {
             v-model="values[field.key]"
             :type="field.secret ? 'password' : 'text'"
             :autocomplete="field.secret ? 'off' : undefined"
+            :inputmode="keyboard"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
             :placeholder="placeholder"
             :class="[ui.input(), alarm ? 'ui-field-error-box' : '']"
             @input="emit('edited')"

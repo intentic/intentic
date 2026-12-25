@@ -3,10 +3,24 @@
      what it may take, runners in a row of their own, and the folders it keeps for sandboxes running elsewhere; at its foot
      its room, the memory bar cut per sandbox so a plate and its slice light together. On its right edge, its ports: what
      it lends this sandbox (screen and terminals, sound, cameras), lit or dim as its card allows. Everything on it is a
-     press that opens that part in the inspector beside it. -->
+     press that opens that part in the inspector beside it.
+     A phone has no hover to name a glyph and no width for an edge: the ports lie over the frame there, each with its word. -->
 <script setup lang="ts">
 import { isWslDevice } from "@intentic/sandbox-contract/schemas/devices";
-import { BrandMark, Button, countBadgePlate, countBadgeText, distroMark, type DeviceSandboxGroup, Icon, isUntitled, type Tip, toneInk, ui } from "@intentic/ui";
+import {
+    BrandMark,
+    Button,
+    countBadgePlate,
+    countBadgeText,
+    distroMark,
+    type DeviceSandboxGroup,
+    Icon,
+    isUntitled,
+    type Tip,
+    toneInk,
+    ui,
+    useDevice,
+} from "@intentic/ui";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -20,6 +34,7 @@ import MapTile from "./MapTile.vue";
 import type { MapPort } from "./useMachinePorts";
 
 const t = useT();
+const { mobile } = useDevice();
 
 const {
     machine,
@@ -128,7 +143,31 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
 
 <template>
     <!-- The ports stand out of the frame's right edge, so the frame leaves them their width. -->
-    <div class="relative min-w-0 pr-9">
+    <div class="relative min-w-0" :class="mobile ? `flex flex-col gap-3` : `pr-9`">
+        <!-- ITS PORTS, on a phone: what somebody away from the computer opens it for, so before what it is made of. -->
+        <div v-if="mobile && ports.length > 0" class="grid auto-cols-fr grid-flow-col gap-2" data-map-ports>
+            <button
+                v-for="port in ports"
+                :key="port.kind"
+                type="button"
+                class="ui-card ui-card-press flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-1.5 py-3"
+                :aria-label="port.count ? `${port.label} · ${port.count.label}` : port.label"
+                @click="emit(`open`, { kind: port.kind })"
+            >
+                <span class="relative">
+                    <Icon :name="port.icon" class="text-lg" :class="port.lit ? `text-content` : `text-subtle opacity-50`" aria-hidden="true" />
+                    <span
+                        v-if="port.count"
+                        class="absolute -right-4 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
+                        :class="countBadgePlate(port.count.tone)"
+                        aria-hidden="true"
+                        >{{ countBadgeText(port.count.value) }}</span
+                    >
+                </span>
+                <span class="max-w-full truncate text-2xs" :class="port.lit ? `text-content` : `text-subtle`">{{ port.label }}</span>
+            </button>
+        </div>
+
         <div class="ui-card @container flex min-w-0 flex-col gap-3">
             <!-- THE SIDES. -->
             <div class="flex min-w-0 flex-wrap gap-2">
@@ -174,13 +213,14 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
             <!-- THE ENGINE every side shares, and the containers in it. -->
             <div class="flex min-w-0 flex-col gap-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <span class="text-xs font-medium text-content">{{ t(`ui.devicePage.sandboxes`) }}</span>
-                    <span class="text-2xs text-subtle">{{ counted }}</span>
+                    <span class="text-xs font-medium text-content">{{ mobile ? counted : t(`ui.devicePage.sandboxes`) }}</span>
+                    <span v-if="!mobile" class="text-2xs text-subtle">{{ counted }}</span>
                     <span class="flex-1" />
                     <div class="flex flex-wrap items-center justify-end gap-1">
                         <slot name="engine" />
+                        <!-- Rows under the picture on a phone (DevicePage.vue). -->
                         <Button
-                            v-if="backups"
+                            v-if="backups && !mobile"
                             size="small"
                             tier="quiet"
                             :label="t(`sandbox.deviceBackups.heading`)"
@@ -191,6 +231,7 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
                             <template #icon><Icon name="history" /></template>
                         </Button>
                         <Button
+                            v-if="!mobile"
                             size="small"
                             tier="quiet"
                             :label="t(`sandbox.machineMap.runnersPart`)"
@@ -308,7 +349,7 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
         </div>
 
         <!-- ITS PORTS, out of its right edge. -->
-        <div v-if="ports.length > 0" class="absolute right-0 top-6 flex w-9 flex-col gap-1.5">
+        <div v-if="!mobile && ports.length > 0" class="absolute right-0 top-6 flex w-9 flex-col gap-1.5">
             <button
                 v-for="port in ports"
                 :key="port.kind"

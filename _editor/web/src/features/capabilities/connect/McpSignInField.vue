@@ -106,6 +106,9 @@ const granted = computed(() => {
             <input
                 v-if="needsClient"
                 v-model="clientId"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck="false"
                 :placeholder="t(`capabilities.mcpSignInField.clientId`)"
                 :aria-label="t(`capabilities.mcpSignInField.clientId`)"
                 :class="ui.input()"

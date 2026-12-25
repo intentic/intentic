@@ -12,7 +12,7 @@ import { SETTINGS_DEFAULT_SECTION, settingsGroups, settingsPartHosts, settingsSe
 // them. `rail` is how many rows each of the index's groups holds, read from the hub's own nav table where it has one.
 // `head` says what heads the real index, so its rows land where the outline's bars were: the hubs' settings search
 // (HubLayout's `search`), the rows pinned above its groups, the groups' headings, and whether its page takes the wide
-// column.
+// column. `plain` is for a page whose index a phone gives a screen of its own.
 export const hubOutline = (
     title: () => string,
     description: () => string,
@@ -20,7 +20,13 @@ export const hubOutline = (
     {
         labels,
         ...head
-    }: { readonly search?: boolean; readonly pinned?: number; readonly labels?: () => readonly string[]; readonly wide?: boolean } = {},
+    }: {
+        readonly search?: boolean;
+        readonly pinned?: number;
+        readonly labels?: () => readonly string[];
+        readonly wide?: boolean;
+        readonly plain?: boolean;
+    } = {},
 ): FunctionalComponent => {
     return () => h(SplitViewOutline, { title: title(), description: description(), rail: rail(), labels: labels?.() ?? [], ...head });
 };

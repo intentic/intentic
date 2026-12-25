@@ -99,7 +99,7 @@ onBeforeUnmount(() => {
                 </button>
             </span>
         </template>
-        <div v-else class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div v-else class="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-md:flex-col max-md:items-start">
             <Button
                 :label="stored ? t(`capabilities.sshKeyField.generateNewKey`) : t(`capabilities.sshKeyField.generateKey`)"
                 size="small"
@@ -109,7 +109,7 @@ onBeforeUnmount(() => {
             >
                 <template #icon><Icon name="key" /></template>
             </Button>
-            <span class="min-w-0 flex-1 text-2xs text-muted">
+            <span class="min-w-0 text-2xs text-muted md:flex-1">
                 {{ stored ? t(`capabilities.sshKeyField.holdsKey`) : t(`capabilities.sshKeyField.sandboxMakesPair`) }}
             </span>
         </div>

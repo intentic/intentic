@@ -1,9 +1,23 @@
 <script setup lang="ts">
-import { Button, ConfirmDialog, Icon, Row, RowGroup, RowNote, SandboxLogo, ToggleSwitch, toneInk } from "@intentic/ui";
+import {
+    Button,
+    ConfirmDialog,
+    ContextMenu,
+    Icon,
+    Row,
+    RowGroup,
+    RowNote,
+    SandboxLogo,
+    ToggleSwitch,
+    toneInk,
+    ui,
+    useDevice,
+} from "@intentic/ui";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
+import type { MenuItem } from "primevue/menuitem";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import {
     type BackupRow,
@@ -35,6 +49,7 @@ import { useDeviceBackups } from "./useDeviceBackups";
 // (`backup-drive`); restoring needs `restore-create` as well. Linked to as `#backups` from a sandbox's Overview.
 
 const t = useT();
+const { mobile } = useDevice();
 
 const { machine, readAt } = defineProps<{
     machine: MachineRow;
@@ -78,6 +93,21 @@ const dialog = (which: `backup` | `kit` | `restore`) =>
 const backupOpen = dialog(`backup`);
 const kitOpen = dialog(`kit`);
 const restoreOpen = dialog(`restore`);
+// A phone's header has room for the first act beside the heading; the other two open from its ⋯.
+const menu = ref<InstanceType<typeof ContextMenu>>();
+const menuItems = computed<MenuItem[]>(() => [
+    { label: t(`sandbox.deviceBackups.kit.open`), icon: `key`, disabled: offline.value, command: () => (asking.value = `kit`) },
+    ...(door.value?.restore === true
+        ? [
+              {
+                  label: t(`sandbox.deviceBackups.restore.open`),
+                  icon: `undo`,
+                  disabled: offline.value || busy.value,
+                  command: () => (asking.value = `restore`),
+              },
+          ]
+        : []),
+]);
 const kitSaved = ref<string | undefined>(undefined);
 
 // A sandbox's backup on this disk deleted, asked first with the space it gives back; its row then reads again. The
@@ -132,11 +162,28 @@ onMounted(async () => {
                     >
                         <template #icon><Icon name="download" /></template>
                     </Button>
-                    <Button size="small" tier="boring" :label="t(`sandbox.deviceBackups.kit.open`)" :disabled="offline" @click="asking = `kit`">
+                    <button
+                        v-if="mobile"
+                        type="button"
+                        :class="ui.iconButton({ size: `md` })"
+                        :aria-label="t(`ui.action.moreActions`)"
+                        aria-haspopup="menu"
+                        @click="(event) => menu?.show(event)"
+                    >
+                        <Icon name="ellipsis" class="text-sm" />
+                    </button>
+                    <Button
+                        v-if="!mobile"
+                        size="small"
+                        tier="boring"
+                        :label="t(`sandbox.deviceBackups.kit.open`)"
+                        :disabled="offline"
+                        @click="asking = `kit`"
+                    >
                         <template #icon><Icon name="key" /></template>
                     </Button>
                     <Button
-                        v-if="door.restore"
+                        v-if="door.restore && !mobile"
                         size="small"
                         tier="boring"
                         :label="t(`sandbox.deviceBackups.restore.open`)"
@@ -180,15 +227,16 @@ onMounted(async () => {
                     <SandboxLogo :image="logoOf(row.slug)" :name="row.name" :size="mark" />
                 </template>
                 <template #description>
-                    <span class="flex min-w-0 items-baseline gap-1.5">
+                    <!-- A phone gives where it is a line of its own: beside the rest it was cut to its drive letter. -->
+                    <span class="flex min-w-0 items-baseline gap-1.5 max-md:flex-wrap max-md:gap-y-0.5">
                         <span class="shrink-0" :class="saidOf(row.slug).warn ? toneInk(`warning`) : ``">{{ saidOf(row.slug).when }}</span>
                         <template v-if="row.bytes !== undefined">
                             <span aria-hidden="true">·</span>
                             <span class="shrink-0 tabular-nums">{{ formatBinaryBytes(row.bytes) }}</span>
                         </template>
                         <template v-if="saidOf(row.slug).where">
-                            <span aria-hidden="true">·</span>
-                            <span class="min-w-0 truncate font-mono" :title="saidOf(row.slug).where">{{ saidOf(row.slug).where }}</span>
+                            <span class="max-md:hidden" aria-hidden="true">·</span>
+                            <span class="min-w-0 truncate font-mono max-md:basis-full" :title="saidOf(row.slug).where">{{ saidOf(row.slug).where }}</span>
                         </template>
                     </span>
                 </template>
@@ -210,6 +258,7 @@ onMounted(async () => {
             <RowNote v-if="rows.length === 0" variant="empty">{{ t(`sandbox.deviceBackups.empty`, { name: machine.label }) }}</RowNote>
         </RowGroup>
 
+        <ContextMenu v-if="mobile" ref="menu" :model="menuItems" :header="t(`sandbox.deviceBackups.heading`)" :min-width="14" />
         <BackupToFolderDialog v-model:open="backupOpen" :door="door" :name="machine.label" :count="rows.length" :seed="backups.lastFolder.value" @start="startBackup" />
         <ConfirmDialog
             :open="deleting !== undefined"

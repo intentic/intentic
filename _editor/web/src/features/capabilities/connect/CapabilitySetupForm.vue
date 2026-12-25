@@ -191,6 +191,9 @@ const credentialLink = computed(() => {
                 </span>
                 <input
                     v-model="name"
+                    autocapitalize="off"
+                    autocorrect="off"
+                    spellcheck="false"
                     placeholder="my-tool"
                     :class="[ui.input(), nameHeld.taken || (attempted && nameProblem) ? 'ui-field-error-box' : '']"
                     @input="nameEdited = true"

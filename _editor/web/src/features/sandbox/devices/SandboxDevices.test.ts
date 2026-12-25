@@ -8,6 +8,7 @@ import type { RouteLocationRaw } from "vue-router";
 import PrimeVue from "primevue/config";
 import { waitFor } from "@intentic/testing/bun";
 import { type App, computed, createApp, defineComponent, h, nextTick, reactive, ref } from "vue";
+import * as actualUi from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
 import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
@@ -22,6 +23,11 @@ import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 // One desktop-sync enrollment on a row: which half it holds, and a live `seenAt` so rows read as active by
 // default.
 const paired = (mode: `sync` | `mirror` = `sync`, machine = `laptop`): Device[`sync`] => ({ machine, mode, seenAt: Date.now() });
+
+// Whether the page is on a phone, which gives its parts the screen in turn.
+const phone = ref(false);
+const realUi = { ...actualUi };
+jest.doMock(`@intentic/ui`, () => ({ ...realUi, useDevice: () => ({ ...realUi.useDevice(), mobile: phone }) }));
 
 const devices = ref<Device[]>([]);
 // Device keys no card holds, which the daemon lists beside the rows, and the ones this page was asked to withdraw.
@@ -532,6 +538,33 @@ describe(`the address of the page`, () => {
         await nextTick();
         expect(words(el)).toContain(`rog`);
         expect(words(el)).not.toContain(`other-pc`);
+    });
+});
+
+describe(`on a phone`, () => {
+    beforeEach(() => (phone.value = true));
+    afterEach(() => (phone.value = false));
+
+    it(`keeps the board over a fleet of one, with no filter and no second face over its tile`, async () => {
+        const el = mount([managed()]);
+        await nextTick();
+        expect(route.query).toEqual({});
+        expect(labels(el)).toContain(`Add a device`);
+        expect(labels(el)).not.toContain(`Placement`);
+        expect(el.querySelector(`input`)).toBeNull();
+    });
+
+    it(`gives the picture and each part of the computer the screen in turn`, async () => {
+        const el = mount([mirrored()], { device: `host-1` });
+        await nextTick();
+        // Each door out of the computer says its name, which a pointer reads off a glyph by resting on it.
+        expect([...el.querySelectorAll(`[data-map-ports] button`)].map(words).join(` `)).toMatch(/Remote access/u);
+        expect(route.query).toEqual({ device: `host-1` });
+
+        await openTile(el, `work`);
+        expect(route.query).toMatchObject({ device: `host-1`, part: expect.stringMatching(/^sandbox:/u) });
+        expect(el.querySelector(`[data-map-tile]`)).toBeNull();
+        expect(words(el)).toContain(`work`);
     });
 });
 

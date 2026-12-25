@@ -445,7 +445,7 @@ class MoreView(
             Place(R.string.shared_terminal, R.drawable.glyph_terminal, "/terminal"),
             Place(R.string.sandbox_words_devices_section, R.drawable.glyph_desktop, DEVICES, floor = "maintainer"),
             Place(R.string.shared_browsers, R.drawable.glyph_browsers, "/browsers"),
-            Place(R.string.shared_capabilities, R.drawable.glyph_plug, CAPABILITIES),
+            Place(R.string.shared_capabilities, R.drawable.glyph_plug, CAPABILITIES, floor = "maintainer"),
             Place(R.string.sandbox_access_profiles_sandbox, R.drawable.glyph_cog, SETTINGS, floor = "guest"),
         )
 

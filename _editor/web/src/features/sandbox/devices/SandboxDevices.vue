@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDevice } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AddDeviceDialog from "./AddDeviceDialog.vue";
@@ -52,8 +53,10 @@ const selected = computed(() => {
 });
 
 // One machine means nothing to choose between, so the tab opens on it. Done as a redirect the first time
-// the list settles rather than as a fallback, so the board stays reachable once asked for.
-const chosen = ref(false);
+// the list settles rather than as a fallback, so the board stays reachable once asked for. Not on a phone, whose way
+// back from the computer would then step over the board: its Add and the owner's phones are there.
+const { mobile } = useDevice();
+const chosen = ref(mobile.value);
 watch(
     [rows, listed],
     ([known, read]) => {
@@ -102,11 +105,11 @@ watch(
 
 <template>
     <div class="flex flex-col gap-6">
-        <!-- Setup faults qualify both device and sandbox screens. -->
-        <ContainerHealthCard />
+        <!-- Setup faults qualify both device and sandbox screens; a phone, which has one screen for each, says them on the board. -->
+        <ContainerHealthCard v-if="!mobile || !selected" />
 
         <!-- Two live computers under one identity: above the machines, since the board below draws them as one. -->
-        <SharedIdentities :identities="sharedIdentities" />
+        <SharedIdentities v-if="!mobile || !selected" :identities="sharedIdentities" />
 
         <DevicePage
             v-if="selected"
@@ -122,7 +125,7 @@ watch(
 
         <!-- Connections no device card holds, left behind by a removed or renamed device: housekeeping, so under the
              machines rather than above them, and on both screens, since a one-machine fleet opens on its page. -->
-        <CardlessKeys :keys="cardlessHosts" :machines="rows" :refetch="refetch" />
+        <CardlessKeys v-if="!mobile || !selected" :keys="cardlessHosts" :machines="rows" :refetch="refetch" />
 
         <AddDeviceDialog v-model:open="adding" />
     </div>

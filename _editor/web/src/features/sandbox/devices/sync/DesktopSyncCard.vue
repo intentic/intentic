@@ -122,11 +122,6 @@ const showFootprint = ref(false);
     <div class="@container">
         <div class="flex flex-col gap-4">
             <template v-if="available">
-                <!-- States where status went, since this card no longer reports anything itself. -->
-                <p class="text-2xs text-subtle">
-                    {{ t(`sandbox.desktopSyncCard.pairAnotherDeviceSandbox`) }}
-                    <b>{{ t(`sandbox.words.devicesSection`) }}</b> {{ t(`sandbox.desktopSyncCard.boardFolderPortsSwitches`) }}
-                </p>
                 <!-- Names the device being taken over, since taking over ends its sync. -->
                 <p v-if="takeover" class="text-2xs text-warning">
                     {{ t(`sandbox.desktopSyncCard.takesOverFrom`, { device: holder?.label ?? t(`sandbox.desktopSyncCard.theOtherDevice`) }) }}
@@ -191,7 +186,7 @@ const showFootprint = ref(false);
                         <button
                             v-if="canOperate && !takeover && !mirrorOnly && holder"
                             type="button"
-                            class="text-2xs text-link hover:underline"
+                            class="touch-target text-2xs text-link hover:underline"
                             @click="startTakeover"
                         >
                             {{ t(`sandbox.desktopSyncCard.syncDifferentDeviceInstead`) }}
@@ -199,7 +194,7 @@ const showFootprint = ref(false);
                         <button
                             v-if="canOperate && !takeover && !mirrorOnly"
                             type="button"
-                            class="text-2xs text-link hover:underline"
+                            class="touch-target text-2xs text-link hover:underline"
                             @click="startMirror"
                         >
                             {{ t(`sandbox.desktopSyncCard.mirrorPortsOnlySkip`) }}
@@ -207,7 +202,7 @@ const showFootprint = ref(false);
                         <button
                             v-else-if="canOperate && (mirrorOnly || takeover)"
                             type="button"
-                            class="text-2xs text-link hover:underline"
+                            class="touch-target text-2xs text-link hover:underline"
                             @click="
                                 mirrorOnly = false;
                                 takeover = false;
@@ -269,10 +264,10 @@ const showFootprint = ref(false);
                     />
                     <!-- The command is kept until put away, since closing the dialog is not the same as having pasted it. -->
                     <p class="flex flex-wrap items-center gap-3 text-2xs text-subtle">
-                        <button type="button" class="text-link hover:underline" @click="showFootprint = !showFootprint">
+                        <button type="button" class="touch-target text-link hover:underline" @click="showFootprint = !showFootprint">
                             {{ t(`sandbox.desktopSyncCard.whatStaysOnDevice`) }}
                         </button>
-                        <button type="button" class="text-link hover:underline" @click="forget">{{ t(`ui.action.done`) }}</button>
+                        <button type="button" class="touch-target text-link hover:underline" @click="forget">{{ t(`ui.action.done`) }}</button>
                     </p>
                     <ul v-if="showFootprint" class="flex list-disc flex-col gap-1 rounded-lg bg-canvas py-2.5 pl-7 pr-3 text-2xs text-subtle">
                         <li>{{ t(`sandbox.desktopSyncCard.agentMutagenCloudflaredUnder`) }} <span class="font-mono">~/.intentic/machine</span>.</li>

@@ -2,7 +2,7 @@
      to the computer, what is heard or seen, whether it still runs, and its Stop while it does. The line under the name is
      the caller's. -->
 <script setup lang="ts">
-import { Button, Icon, Row, StatusBadge, ui } from "@intentic/ui";
+import { Button, Icon, PageHeader, Row, StatusBadge, ui, useDevice } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -21,17 +21,20 @@ const { machineKey, icon, running, liveLabel, stopping } = defineProps<{
 const emit = defineEmits<{ stop: [] }>();
 
 const t = useT();
+// A phone's screen is headed by the session's name, with the way back beside it.
+const { mobile } = useDevice();
 const back = computed(() => (machineKey === undefined ? boardRoute() : deviceRoute(machineKey)));
 </script>
 
 <template>
     <div class="flex flex-col gap-3">
-        <RouterLink :to="back" :class="ui.textButton({ size: `xs` }, `inline-flex w-fit items-center`)">
+        <PageHeader v-if="mobile" :title="name ?? ``" />
+        <RouterLink v-else :to="back" :class="ui.textButton({ size: `xs` }, `inline-flex w-fit items-center`)">
             <Icon name="chevron-right" class="rotate-180 text-2xs" aria-hidden="true" />
             {{ machineKey === undefined ? t(`ui.devicePage.allDevices`) : t(`sandbox.listeningTranscript.back`) }}
         </RouterLink>
         <Row v-if="name !== undefined" :flush="true" :heading="2" :icon="icon">
-            <template #title>{{ name }}</template>
+            <template v-if="!mobile" #title>{{ name }}</template>
             <template #description><slot /></template>
             <template #meta>
                 <StatusBadge

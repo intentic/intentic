@@ -48,6 +48,9 @@ const unchanged = computed(() => renamed.value === props.id);
                 <!-- Autofocused: the dialog exists to change one field, so the caret starts in it. -->
                 <input
                     v-model="name"
+                    autocapitalize="off"
+                    autocorrect="off"
+                    spellcheck="false"
                     autofocus
                     :class="[ui.input(`font-mono`), touched && problem ? `ui-field-error-box` : ``]"
                     @blur="touched = true"

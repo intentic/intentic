@@ -2,14 +2,16 @@
      slice as the connections themselves. -->
 <script setup lang="ts">
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
-import { Button, FilterBar, Section, toneTint, ui } from "@intentic/ui";
+import { Button, FilterBar, Section, toneTint, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { computed } from "vue";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
 import CatalogTile from "../../../components/catalog/CatalogTile.vue";
 import { entryDescription, entryName } from "../../../models/capabilities/catalogCopy";
 import type { ConnectRun } from "../../../models/capabilities/connect/connectRun";
 import { entryIcon } from "../../../models/capabilities/tiles";
 import type { useCapabilityCatalog } from "../capabilityCatalog";
+import { paneScroll, PHONE_FILTER_FLOOR } from "../phoneScreens";
 import CapabilityConnections from "./connected/CapabilityConnections.vue";
 import CapabilityEffects from "./CapabilityEffects.vue";
 
@@ -27,6 +29,12 @@ const search = defineModel<string>({ required: true });
 const emit = defineEmits<{ pick: [entry: CapabilityCatalogEntry]; open: [entry: string, connection: string]; setup: [] }>();
 
 const { activeScope, inCategory, groupedCatalog, connectionGroups, showingConnections, nothingMatches, badgeEffects } = catalog;
+
+const { mobile } = useDevice();
+// On a phone a filter over a handful of connections is the screen's tallest row, over a list already read whole.
+const filterable = computed(
+    () => !mobile.value || !showingConnections.value || search.value !== `` || (activeScope.value.total ?? 0) > PHONE_FILTER_FLOOR,
+);
 </script>
 
 <template>
@@ -38,7 +46,7 @@ const { activeScope, inCategory, groupedCatalog, connectionGroups, showingConnec
                 <div class="text-sm text-content">
                     {{ t(`capabilities.capabilities.workspaceAsksFor`, { count: walkCount }, walkCount) }}
                 </div>
-                <div class="text-xs text-muted">
+                <div v-if="!mobile" class="text-xs text-muted">
                     {{ t(`capabilities.capabilities.eachOneSomethingOwn`) }}
                 </div>
             </div>
@@ -49,6 +57,7 @@ const { activeScope, inCategory, groupedCatalog, connectionGroups, showingConnec
 
         <!-- Bar sits on the grid it narrows, spanning it; picking the slice is the rail's job, not repeated here. -->
         <FilterBar
+            v-if="filterable"
             v-model="search"
             :placeholder="
                 showingConnections ? t(`capabilities.capabilities.filterByNameHost`) : t(`capabilities.capabilities.filterByNameWhat`)
@@ -56,7 +65,7 @@ const { activeScope, inCategory, groupedCatalog, connectionGroups, showingConnec
         />
 
         <!-- `pr-2` keeps tiles clear of the scrollbar; the reserved gutter stops the grid shifting when a filter removes the last row. -->
-        <div class="scrollbar-stable @container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-2">
+        <div class="@container flex flex-col gap-6" :class="paneScroll(mobile)">
             <!-- The one slice that isn't a shorter catalog: it answers "what have I got" with the connections themselves, named and stated. -->
             <CapabilityConnections v-if="showingConnections" :groups="connectionGroups" :icons="icons" @open="(entry, connection) => emit(`open`, entry, connection)" />
 
@@ -108,7 +117,8 @@ const { activeScope, inCategory, groupedCatalog, connectionGroups, showingConnec
                                 >
                                     <Icon name="sparkles" />
                                 </span>
-                                <CapabilityEffects :effects="badgeEffects(tile.entry)" :compact="true" />
+                                <!-- Glyphs whose words are a hover's: a phone reads them on the entry's own screen. -->
+                                <CapabilityEffects v-if="!mobile" :effects="badgeEffects(tile.entry)" :compact="true" />
                             </template>
                         </CatalogTile>
                     </CatalogGrid>

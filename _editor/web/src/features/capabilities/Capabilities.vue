@@ -6,17 +6,19 @@ import {
     ConfirmDialog,
     Notice,
     type NoticeModel,
+    PageAction,
     Row,
     RowGroup,
     SplitView,
     StatusBadge,
     ui,
     useDevice,
+    useScrollPlaces,
 } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { isPeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
-import { computed, onBeforeUnmount, onMounted, ref, type VNode, watch } from "vue";
+import { type ComponentPublicInstance, computed, onBeforeUnmount, onMounted, ref, type VNode, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import LiveLinkRows from "./LiveLinkRows.vue";
 import { useExtensions } from "../../models/extensions/useExtensions";
@@ -67,7 +69,8 @@ import { machinesOf } from "@intentic/sandbox-contract/schemas/devices";
 import { usePageDetail } from "../../parts/sandbox/pageDetail";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
 import { listedRegion } from "./model/listedRegion";
-import { ADVANCED_CATEGORIES, MACHINES } from "./model/slices";
+import { ADVANCED_CATEGORIES, ALL, CONNECTED, MACHINES, RECOMMENDED } from "./model/slices";
+import { paneScroll, usePhoneScreens } from "./phoneScreens";
 import { isExtensionKind } from "../../models/capabilities/connections";
 
 // THE CONNECTIONS PAGE (Capabilities until 2026-12-19): every account, service, machine and sandbox this one is
@@ -190,7 +193,7 @@ const activeScope = computed(() =>
 // it, so its page goes back there rather than to a slice of the catalog that does not list it.
 const installsExtension = computed(() => selected.value !== undefined && isExtensionKind(selected.value.kind));
 // A git install's tile is an extension's, which no slice of this page describes or lists.
-const description = computed(() => (onDevices.value || installsExtension.value ? `` : sliceDescription.value));
+const sliceWords = computed(() => (onDevices.value || installsExtension.value ? `` : sliceDescription.value));
 const railActive = computed(() => (installsExtension.value ? `` : activeScope.value.key));
 // The rail's pick as the address spells it (`` for none, which the page resolves to Connected or All): the Devices row
 // goes to the board's own address, and any other row from there comes back to this page's, with that slice in its query.
@@ -218,6 +221,23 @@ watch(
         }
     },
     { immediate: true },
+);
+
+// On a phone the page is one screen at a time (phoneScreens.ts): the list, the catalog, or an entry.
+const { screen, title: screenTitle } = usePhoneScreens({ mobile, tile, selected, scope: page.scope, reading: computed(() => listed.value.state === `waiting`), showingConnections });
+// There the catalog's sentence is said only while nothing is connected yet, which is when it is news.
+const description = computed(() =>
+    screen.value === undefined || (screen.value === `catalog` && !pinnedScopes.value.some((scope) => scope.key === CONNECTED)) ? sliceWords.value : ``,
+);
+// Its menu names what there is to add; what is connected and the Devices board are screens of their own.
+const railPinned = computed(() => (screen.value === undefined ? pinnedScopes.value : pinnedScopes.value.filter((scope) => scope.key === RECOMMENDED)));
+const railShown = computed(() => screen.value === undefined || screen.value === `catalog`);
+const openCatalog = (): void => void router.push(here(pages.capabilities(undefined, { query: { category: ALL } }), route));
+const view = ref<ComponentPublicInstance>();
+useScrollPlaces(
+    computed(() => (view.value?.$el instanceof HTMLElement ? view.value.$el : undefined)),
+    () => (screen.value === undefined ? `` : `${screen.value}:${tile.value}`),
+    (left) => !left.startsWith(`entry:`),
 );
 const { walkQueue, leaveTile, onwardFrom, startSetup, skip, dismiss } = useSetupWalk({
     tiles,
@@ -261,6 +281,11 @@ const form = useCapabilityForm({
     advanced: detail.advanced,
 });
 const { savedName, values, liveEffects } = form;
+// Where the switch changes something a phone's entry shows: a computer's every access switch, a connector's background
+// process. A form's own fields have their fold. The catalog has it beside its menu, and the list is the same at either level.
+const detailShown = computed(
+    () => screen.value === undefined || (screen.value === `entry` && (selected.value?.kind === `device` || cardProcesses.value.length > 0)),
+);
 const probe = useCapabilityProbe({ selected, form, editing, contributionOf });
 const standIns = useFieldStandIns({ selected, editing, values, kept: form.keptSecrets, alarm: form.fieldAlarm });
 
@@ -397,10 +422,11 @@ onBeforeUnmount(() => {
 <template>
     <!-- A phone scrolls the page, not the catalog inside it: clamped, the title, the scope and the filter held a third of the
          screen still while the tiles scrolled in what was left, under a second scrollbar. -->
-    <SplitView :title="t(`shared.capabilities`)" :description="description" width="wide" :scroll="mobile ? `page` : `panes`">
-        <!-- The page's one Simple | Advanced switch, in the corner every view keeps its controls in. -->
-        <template #actions>
-            <DetailSwitch v-model="detail.level.value" page :label="t(`shared.capabilities`)" />
+    <SplitView ref="view" :title="screenTitle" :description="description" width="wide" :scroll="mobile ? `page` : `panes`">
+        <!-- The page's one Simple | Advanced switch, in the corner every view keeps its controls in; on a phone's list, the way to the catalog. -->
+        <template v-if="detailShown || screen === `list`" #actions>
+            <PageAction v-if="screen === `list`" icon="plus" :label="t(`capabilities.capabilityRail.add`)" @click="openCatalog" />
+            <DetailSwitch v-else v-model="detail.level.value" page :label="t(`shared.capabilities`)" />
         </template>
 
         <template #strips>
@@ -408,17 +434,21 @@ onBeforeUnmount(() => {
         </template>
 
         <!-- The rail narrows the grid rather than replacing it, so on mobile <SplitView> folds it above the grid (`mobile="collapse"`, the default). -->
-        <template #rail>
+        <template v-if="railShown" #rail>
             <Await :of="listed" imprint="connections.rail">
                 <template #fallback><RailOutline :pinned="2" :groups="[10]" :labels="[t(`capabilities.capabilityRail.add`)]" /></template>
-                <CapabilityRail
-                    v-model="railScope"
-                    :active="railActive"
-                    :pinned="pinnedScopes"
-                    :all="allScope"
-                    :categories="categoryScopes"
-                    :remembered="rememberedScope"
-                />
+                <div :class="screen === `catalog` ? `flex items-center gap-3` : `contents`">
+                    <CapabilityRail
+                        v-model="railScope"
+                        :active="railActive"
+                        :pinned="railPinned"
+                        :all="allScope"
+                        :categories="categoryScopes"
+                        :remembered="rememberedScope"
+                    />
+                    <!-- Beside the kinds it lists more of, rather than on a line of its own over them. -->
+                    <DetailSwitch v-if="screen === `catalog`" v-model="detail.level.value" class="shrink-0" page :label="t(`shared.capabilities`)" />
+                </div>
             </Await>
         </template>
 
@@ -432,10 +462,11 @@ onBeforeUnmount(() => {
             <Await v-else :of="listed" :imprint="listedImprint">
                 <template #fallback><ConnectionsOutline v-bind="listedOutline" /></template>
                 <!-- Capability configuration and apply share the tile layout. -->
-                <div v-if="selected" class="scrollbar-stable min-h-0 flex-1 overflow-y-auto pr-2">
+                <div v-if="selected" :class="paneScroll(mobile)">
                     <!-- Back to the slice the tile was picked from, named rather than a generic "All"; an extension's git install
-                         goes back to the Extensions it is added from. -->
+                         goes back to the Extensions it is added from. A phone's screen is headed by the entry, way back included. -->
                     <CatalogDetail
+                        :headed="screen === `entry`"
                         :back="installsExtension ? t(`sandbox.sandboxNav.extensions`) : activeScope.label"
                         :name="entryName(selected)"
                         :description="entryDescription(selected)"

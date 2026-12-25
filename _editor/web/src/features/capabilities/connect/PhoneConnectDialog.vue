@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { phonePairingCode, phonePairingLink, watchPairingLink } from "@intentic/sandbox-contract/protocol/doors/phone-links";
-import { Button, Code, formatElapsed, Notice, useDevice, useNow } from "@intentic/ui";
+import { Button, Code, formatElapsed, Notice, ui, useDevice, useNow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui/icons";
 import { renderSVG } from "uqr";
@@ -51,6 +51,9 @@ const code = computed(() => (pairing.value === undefined ? `` : phonePairingCode
 // code drawn light-on-dark in dark mode is one many phones will not scan.
 const qr = computed(() => (link.value === `` ? `` : renderSVG(link.value, { border: 2, whiteColor: `#ffffff`, blackColor: `#000000` })));
 const showCode = ref(false);
+// A phone can hold the code up to another one's camera too: whoever keeps a child's or a spare phone has only this one.
+const another = ref(false);
+const pairsThisOne = computed(() => mobile.value && !another.value);
 
 // What the reader does, in order, each a glyph and a few words. The app's link rides the step it is needed for: on a
 // phone, opening the scanned link (the page it lands on offers the app too); on a watch, installing it there first.
@@ -90,6 +93,7 @@ pairWhileOpen(props, peers, {
     connected: () => emit(`connected`),
     closed: () => {
         showCode.value = false;
+        another.value = false;
     },
 });
 </script>
@@ -122,7 +126,7 @@ pairWhileOpen(props, peers, {
             </div>
 
             <!-- On the phone itself there is nothing to scan: the same link opens the app (which, for a watch, sends it on). -->
-            <div v-else-if="mobile" class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div v-else-if="pairsThisOne" class="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <a :href="link">
                     <Button
                         tier="accent"
@@ -139,6 +143,9 @@ pairWhileOpen(props, peers, {
                 <a v-if="install !== `` && !pairsHere" :href="install" target="_blank" rel="noreferrer" class="text-xs text-muted underline hover:text-content">{{
                     t(`capabilities.phoneConnectDialog.getApp`)
                 }}</a>
+                <button v-if="!forWatch" type="button" :class="ui.textButton({ tone: `quiet` })" @click="another = true">
+                    {{ t(`capabilities.phoneConnectDialog.anotherPhone`) }}
+                </button>
             </div>
 
             <div v-else class="flex flex-wrap items-start gap-x-8 gap-y-4" data-phone-pairing>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Loaded } from "@intentic/extension-api";
-import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, SegmentedControl, ui } from "@intentic/ui";
+import { Await, FilterBar, Icon, ListFill, Notice, type NoticeModel, PageAction, PageHeader, SegmentedControl, ui, useDevice } from "@intentic/ui";
 import { computed, ref } from "vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
@@ -57,6 +57,14 @@ const statusOptions = computed(() => [
     { value: `attention` as const, label: t(`sandbox.deviceBoard.attention`), badge: counts.value.attention },
     { value: `offline` as const, label: t(`sandbox.deviceBoard.offline`), badge: counts.value.offline },
 ]);
+// A phone's board is the computers and the way to one: which sandbox belongs on which is a desk's work over the whole
+// fleet, and moving one is on its own computer's screen. An address that asks for the placement still opens it, with the
+// pill to leave it by.
+const { mobile } = useDevice();
+const facing = computed(() => !mobile.value || placing.value);
+// A handful of tiles is read faster than it is narrowed, and each says for itself what it wants.
+const PHONE_FILTER_FLOOR = 8;
+const filterable = computed(() => (mobile.value ? rows.length > PHONE_FILTER_FLOOR : showFilter(rows) || mixed.value || loaded.state === `waiting`));
 // The pills only say something once the fleet holds two states; a board all of one verdict has nothing to narrow.
 const mixed = computed(() => Object.values(counts.value).filter((count) => count > 0).length > 1);
 
@@ -76,109 +84,112 @@ const inDesktopApp = desktopApp() !== undefined;
 </script>
 
 <template>
-    <PageHeader :title="t(`sandbox.words.devicesSection`)">
-        <template #actions>
-            <!-- Standing while the board is read, as the filter below: the reader may already want the other face. -->
-            <SegmentedControl
-                v-if="rows.length > 0 || loaded.state === `waiting`"
-                v-model="shownView"
-                :options="views"
-                size="xs"
-                :aria-label="t(`sandbox.deviceBoard.showAs`)"
-            />
-            <PageAction icon="plus" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
-        </template>
-    </PageHeader>
+    <!-- One box, so the header alone keeps its distance from the board: a gap of the page's stood on top of it. -->
+    <div>
+        <PageHeader :title="t(`sandbox.words.devicesSection`)">
+            <template #actions>
+                <!-- Standing while the board is read, as the filter below: the reader may already want the other face. -->
+                <SegmentedControl
+                    v-if="facing && (rows.length > 0 || loaded.state === `waiting`)"
+                    v-model="shownView"
+                    :options="views"
+                    size="xs"
+                    :aria-label="t(`sandbox.deviceBoard.showAs`)"
+                />
+                <PageAction icon="plus" :label="t(`sandbox.words.addDevice`)" @click="emit(`add`)" />
+            </template>
+        </PageHeader>
 
-    <!-- Same `gap-6` rhythm as other sandbox views (Extensions, Roles, …): one band per RowGroup, not nested in the fleet grid's `gap-3`. -->
-    <div class="flex flex-col gap-6">
-        <!-- The cards bring their own surfaces: nothing is drawn around them. -->
-        <div class="flex flex-col gap-3">
-            <p v-if="inDesktopApp && !placing" class="flex items-center gap-2 px-1 text-xs text-muted">
-                <Icon name="desktop" class="shrink-0" aria-hidden="true" />
-                <span>
-                    {{ t(`sandbox.deviceBoard.devicesOwnSandboxesAlso`) }} <b>{{ t(`sandbox.deviceBoard.device`) }}</b
-                    >{{ t(`sandbox.deviceBoard.intenticIconInTray`) }}
-                </span>
-            </p>
+        <!-- Same `gap-6` rhythm as other sandbox views (Extensions, Roles, …): one band per RowGroup, not nested in the fleet grid's `gap-3`. -->
+        <div class="flex flex-col gap-6">
+            <!-- The cards bring their own surfaces: nothing is drawn around them. -->
+            <div class="flex flex-col gap-3">
+                <p v-if="inDesktopApp && !placing" class="flex items-center gap-2 px-1 text-xs text-muted">
+                    <Icon name="desktop" class="shrink-0" aria-hidden="true" />
+                    <span>
+                        {{ t(`sandbox.deviceBoard.devicesOwnSandboxesAlso`) }} <b>{{ t(`sandbox.deviceBoard.device`) }}</b
+                        >{{ t(`sandbox.deviceBoard.intenticIconInTray`) }}
+                    </span>
+                </p>
 
-            <!-- Shown only once there's something to search; ports are matched too. The fleet's counts sit beside it as the
-                 other half of the same narrowing, once there is more than one verdict to tell apart. Standing while the
-                 board is read, as it does for the fleets that need one, so the tiles do not land under a field that drops in. -->
-            <FilterBar
-                v-if="!placing && (showFilter(rows) || mixed || loaded.state === `waiting`)"
-                v-model="query"
-                :placeholder="t(`sandbox.deviceBoard.filterByDeviceSandbox`)"
-                :aria-label="t(`sandbox.deviceBoard.filterDevices`)"
-                :clearable="true"
-            >
-                <template v-if="mixed" #controls>
-                    <SegmentedControl v-model="status" :options="statusOptions" size="xs" :aria-label="t(`sandbox.deviceBoard.byState`)" />
-                </template>
-            </FilterBar>
+                <!-- Shown only once there's something to search; ports are matched too. The fleet's counts sit beside it as the
+                     other half of the same narrowing, once there is more than one verdict to tell apart. Standing while the
+                     board is read, as it does for the fleets that need one, so the tiles do not land under a field that drops in. -->
+                <FilterBar
+                    v-if="!placing && filterable"
+                    v-model="query"
+                    :placeholder="t(`sandbox.deviceBoard.filterByDeviceSandbox`)"
+                    :aria-label="t(`sandbox.deviceBoard.filterDevices`)"
+                    :clearable="true"
+                >
+                    <template v-if="mixed" #controls>
+                        <SegmentedControl v-model="status" :options="statusOptions" size="xs" :aria-label="t(`sandbox.deviceBoard.byState`)" />
+                    </template>
+                </FilterBar>
 
-            <Notice v-if="notice" :of="notice" />
-            <!-- Drawn as the board last looked in this sandbox; until it has been seen once, two tiles in the board's own grid,
-                 each the tile's own plate with a mark and a name over a facts line, so the board does not jump when they land. -->
-            <!-- Each face is remembered apart: they share nothing below the header. -->
-            <Await
-                :of="loaded"
-                :imprint="placing ? `sandbox.devices.placement` : `sandbox.devices.board`"
-                :label="t(`sandbox.deviceBoard.readingDevices`)"
-            >
-                <template #fallback>
-                    <div v-if="placing" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
-                        <PlacementOutline />
-                    </div>
-                    <div v-else class="@container" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
-                        <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3" aria-hidden="true">
-                            <div v-for="width in [`w-24`, `w-32`]" :key="width" class="ui-card flex items-start gap-3 rounded-xl px-4 py-3.5">
-                                <span class="skeleton block size-10 shrink-0 rounded-lg" />
-                                <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                                    <span class="flex h-6 items-center"><span class="skeleton block h-3.5" :class="width" /></span>
-                                    <span class="flex h-[1lh] items-center text-xs"><span class="skeleton block h-2.5 w-44 max-w-full" /></span>
-                                </span>
+                <Notice v-if="notice" :of="notice" />
+                <!-- Drawn as the board last looked in this sandbox; until it has been seen once, two tiles in the board's own grid,
+                     each the tile's own plate with a mark and a name over a facts line, so the board does not jump when they land. -->
+                <!-- Each face is remembered apart: they share nothing below the header. -->
+                <Await
+                    :of="loaded"
+                    :imprint="placing ? `sandbox.devices.placement` : `sandbox.devices.board`"
+                    :label="t(`sandbox.deviceBoard.readingDevices`)"
+                >
+                    <template #fallback>
+                        <div v-if="placing" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
+                            <PlacementOutline />
+                        </div>
+                        <div v-else class="@container" role="status" aria-busy="true" :aria-label="t(`sandbox.deviceBoard.readingDevices`)">
+                            <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3" aria-hidden="true">
+                                <div v-for="width in [`w-24`, `w-32`]" :key="width" class="ui-card flex items-start gap-3 rounded-xl px-4 py-3.5">
+                                    <span class="skeleton block size-10 shrink-0 rounded-lg" />
+                                    <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                                        <span class="flex h-6 items-center"><span class="skeleton block h-3.5" :class="width" /></span>
+                                        <span class="flex h-[1lh] items-center text-xs"><span class="skeleton block h-2.5 w-44 max-w-full" /></span>
+                                    </span>
+                                </div>
                             </div>
                         </div>
+                    </template>
+                    <template #failed="{ error }"><Notice :of="unread(error)" /></template>
+
+                    <p v-if="rows.length === 0" :class="ui.emptyState()">{{ t(`sandbox.deviceBoard.noDevicePairedSandbox`) }}</p>
+
+                    <!-- Which computer runs which sandbox, and a sandbox dragged to the one that suits it. -->
+                    <PlacementBoard v-else-if="placing" :rows="rows" :own-slug="ownSlug" :read-at="readAt" />
+
+                    <!-- One box for the tiles. A grid on the board's width: one column on a phone or a narrow pane, two at the
+                         page's width, three where the window gives the room. Rows of a grid share a height, so the plates of
+                         a row end on one line. -->
+                    <div v-else class="@container">
+                        <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
+                            <ListFill :pitch="60">
+                                <DeviceBoardCard
+                                    v-for="row in shown"
+                                    :key="row.key"
+                                    :machine="row"
+                                    :needle="needle"
+                                    :own-slug="ownSlug"
+                                    :read-at="readAt"
+                                />
+                            </ListFill>
+                        </div>
+
+                        <!-- A filter that matched nothing says so, rather than leaving a board that looks empty by accident. -->
+                        <p v-if="shown.length === 0" :class="ui.emptyState()" role="status">
+                            {{
+                                needle === ``
+                                    ? t(`sandbox.deviceBoard.noneAtState`, { state: statusWord })
+                                    : t(`sandbox.deviceBoard.noDeviceSandboxHere`, { query })
+                            }}
+                        </p>
                     </div>
-                </template>
-                <template #failed="{ error }"><Notice :of="unread(error)" /></template>
+                </Await>
+            </div>
 
-                <p v-if="rows.length === 0" :class="ui.emptyState()">{{ t(`sandbox.deviceBoard.noDevicePairedSandbox`) }}</p>
-
-                <!-- Which computer runs which sandbox, and a sandbox dragged to the one that suits it. -->
-                <PlacementBoard v-else-if="placing" :rows="rows" :own-slug="ownSlug" :read-at="readAt" />
-
-                <!-- One box for the tiles. A grid on the board's width: one column on a phone or a narrow pane, two at the
-                     page's width, three where the window gives the room. Rows of a grid share a height, so the plates of
-                     a row end on one line. -->
-                <div v-else class="@container">
-                    <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
-                        <ListFill :pitch="60">
-                            <DeviceBoardCard
-                                v-for="row in shown"
-                                :key="row.key"
-                                :machine="row"
-                                :needle="needle"
-                                :own-slug="ownSlug"
-                                :read-at="readAt"
-                            />
-                        </ListFill>
-                    </div>
-
-                    <!-- A filter that matched nothing says so, rather than leaving a board that looks empty by accident. -->
-                    <p v-if="shown.length === 0" :class="ui.emptyState()" role="status">
-                        {{
-                            needle === ``
-                                ? t(`sandbox.deviceBoard.noneAtState`, { state: statusWord })
-                                : t(`sandbox.deviceBoard.noDeviceSandboxHere`, { query })
-                        }}
-                    </p>
-                </div>
-            </Await>
+            <!-- The owner's phones: no folders or sandboxes on them, so a row each rather than a machine's card. -->
+            <PhoneRows v-if="!placing" />
         </div>
-
-        <!-- The owner's phones: no folders or sandboxes on them, so a row each rather than a machine's card. -->
-        <PhoneRows v-if="!placing" />
     </div>
 </template>

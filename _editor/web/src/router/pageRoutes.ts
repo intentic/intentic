@@ -80,12 +80,14 @@ const agentsView = asyncView(() => import(`../features/agents/fleet/Agents.vue`)
 
 // The Connections page before its code, Devices being one of its filters: what is here (Connected, Devices), over the
 // catalog (All and the categories Simple lists). Drawn as one run of nine rows until 2026-12-23, every one of them off.
-const connectionsOutline = hubOutline(
-    () => t(`shared.capabilities`),
-    () => t(`capabilities.slices.catalogDescription`),
-    () => [10],
-    { pinned: 2, labels: () => [t(`capabilities.capabilityRail.add`)], wide: true },
-);
+// A phone has the list alone there, and Devices under its own name.
+const connectionsOutline = (title: () => string) =>
+    hubOutline(
+        title,
+        () => t(`capabilities.slices.catalogDescription`),
+        () => [10],
+        { pinned: 2, labels: () => [t(`capabilities.capabilityRail.add`)], wide: true, plain: true },
+    );
 
 // In-shell routes wrap in asyncView so a click never blocks on a chunk download; only first-paint entry routes (login,
 // setup, invite, the shell) stay bare lazy imports. `mobile` ranks a view in a phone's idle prefetch: `first` where its
@@ -124,7 +126,7 @@ const SANDBOX_VIEWS = {
                     () => t(`sandbox.words.devicesSection`),
                     `capabilities.list`,
                 ),
-            connectionsOutline,
+            connectionsOutline(() => (useDevice().mobile.value ? t(`sandbox.words.devicesSection`) : t(`shared.capabilities`))),
         ),
     },
     // A paired phone's rules, for whoever manages it and for whoever carries it, who may be a guest with a home and nothing
@@ -140,7 +142,7 @@ const SANDBOX_VIEWS = {
         component: asyncView(
             async () =>
                 heldView((await import(`../features/capabilities/Capabilities.vue`)).default, () => t(`shared.capabilities`), `capabilities.list`),
-            connectionsOutline,
+            connectionsOutline(() => t(`shared.capabilities`)),
         ),
     },
     extension: { component: asyncView(() => import(`../features/extensions/ExtensionHost.vue`)) },

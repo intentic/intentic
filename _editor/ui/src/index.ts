@@ -427,7 +427,7 @@ export { useListNavigation } from "./composables/useListNavigation.js";
 export { afterResize, beginResizeGesture, layoutResizing, noteResizeMove, RESIZE_REST_MS } from "./composables/resizeGesture.js";
 // Resets a page-scrolling surface's scroll position when the shown document changes; otherwise the old offset
 // points into the new content.
-export { useScrollReset } from "./composables/useScrollReset.js";
+export { useScrollPlaces, useScrollReset } from "./composables/useScrollReset.js";
 // A list that can reach the thousands (a folder's entries): only the rows on screen are drawn. A shorter one is a <ListFill>.
 export { useRowWindow, useUniformRows } from "./windowing/useRowWindow.js";
 export { scrollToShow, uniformRows, variableRows, windowOf } from "./windowing/rowWindow.js";
