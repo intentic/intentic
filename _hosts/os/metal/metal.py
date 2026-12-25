@@ -64,9 +64,10 @@ class Pc:
     # ---- reaching it
 
     def ssh(self, *options):
+        # Some ways to a PC (a NAT, a busy Wi-Fi) refuse connections for seconds on end, so each is tried for a while.
         port = str(self.facts.get("port", 22))
         return ["ssh", "-q", "-i", str(self.key), "-p", port, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "HostKeyAlias=pc",
-                "-o", f"UserKnownHostsFile={self.known}", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5",
+                "-o", f"UserKnownHostsFile={self.known}", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", "-o", "ConnectionAttempts=40",
                 "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=4", *options, f"root@{self.facts.get('host', '')}"]
 
     def run(self, command, send=b"", timeout=120, check=True):
@@ -100,8 +101,8 @@ class Pc:
             return False
         hosts = [str(h) for h in ipaddress.ip_network(net).hosts()]
         key = self.known.read_text().split()[2]
-        r = subprocess.run(["ssh-keyscan", "-T", "3", "-t", "ed25519", *hosts], capture_output=True, text=True)
-        for line in r.stdout.splitlines():
+        scan = ["ssh-keyscan", "-T", "3", "-t", "ed25519", *hosts]
+        for line in (l for _ in range(3) for l in subprocess.run(scan, capture_output=True, text=True).stdout.splitlines()):
             if key in line and line.split()[0] != self.facts.get("host"):
                 self.save(host=line.split()[0])
                 say(f"the PC is at {self.facts['host']}")
@@ -137,7 +138,9 @@ class Pc:
             return who
         if who:
             say("leaving the system on the disk")
-            self.run("touch /run/metal/leave", check=False)
+            # In use, the rescue would go straight on to the disk again.
+            if self.run("cd /run/metal/stick/metal; if [ -e boot ]; then echo yes; rm -f boot; sync; fi; touch /run/metal/leave", check=False):
+                say("from now on the PC waits in the rescue whenever it starts; `use` lets it start its disk by itself again")
         back = self.wait(300, who and who[1], "rescue")
         if not back:
             self.need("rescue")
@@ -424,7 +427,21 @@ is 'a network with an address' "os network | grep '\"online\":true'"
 is 'names on the internet' 'nslookup cache.nixos.org'
 is 'the clock is right' '[ $(date +%Y) -ge 2026 ]'
 is 'a hang restarts it' "dmesg | grep 'watchdog: the machine restarts itself'"
-is 'no driver lacks its firmware' "! dmesg | grep -iE 'firmware.*(fail|not found|missing)|failed to load.*(ucode|firmware)'"
+# Bluetooth is not in the system yet (../README.md), and neither is its firmware.
+is 'no driver lacks its firmware' "! dmesg | grep -v 'Bluetooth: ' | grep -iE 'firmware.*(fail|not found|missing)|failed to load.*(ucode|firmware)'"
+# A program that waits for what is always there: more than half a processor for four seconds, by hundredths of a second, and
+# no data moved, as the engine does that fetches the first sandbox's image; and still so half a minute later.
+spent() { cat /proc/[0-9]*/stat 2> /dev/null | sed 's/ (.*) / x /' | awk '{ print $1, $14 + $15 }'; }
+moved() { cat /proc/$1/io 2> /dev/null | awk '/^[rw]char/ { s += $2 } END { printf "%.0f", s }'; }
+spins() {
+  spent > /tmp/spent; sleep 4
+  spent | awk 'NR == FNR { was[$1] = $2; next } $1 in was && $2 - was[$1] > 200 { print $1 }' /tmp/spent - | while read -r p; do
+    before=$(moved $p); sleep 1
+    [ $(($(moved $p) - before)) -gt 1000000 ] || echo "$p $(tr '\0' ' ' < /proc/$p/cmdline)"
+  done
+}
+calm() { for _ in 1 2 3 4 5 6 7 8; do said=$(spins); [ -n "$said" ] || return 0; done; echo "$said"; return 1; }
+is 'nothing keeps a processor busy' calm
 is 'no kernel fault' "! dmesg | grep -E 'BUG:|WARNING:|Call Trace|Oops'"
 mkdir -p /tmp/c/bin && cp /usr/bin/busybox /tmp/c/bin/ && ln -sf busybox /tmp/c/bin/sh
 tar -C /tmp/c -c . | docker import - tiny > /dev/null 2>&1

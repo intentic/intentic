@@ -27,7 +27,7 @@ pub fn slots(disk: str) -> Vec<Slot> needs { Kernel } {
         let note: Option<SlotNote> = try { std.json.decode<SlotNote>(read_text(note_path(label)) ?? "")? }.ok()
         let starts = false
         for e in entries {
-            if e.file != kernel_file(label) { continue }
+            if !same_file(e.file, kernel_file(label)) { continue }
             starts = match next { .Some(n) => n == e.id, .None => order.len() > 0 && order[0] == e.id }
         }
         let hash = match note { .Some(n) => n.hash.clone(), .None => "" }

@@ -42,17 +42,23 @@ log=$!
 (while sleep 1; do sync -f "$metal" 2> /dev/null || sync; done) &
 
 # ---- the way back: installing and keeping an update both put the disk first in the firmware's order
-words() { od -An -v -tx1 -j4 "$vars/$1-$global" 2> /dev/null | tr -d ' \n' | sed 's/\(..\)\(..\)/\2\1 /g'; }
+# Four bytes of flags come first. Nothing can be skipped in these files, only read.
+words() { tail -c +5 "$vars/$1-$global" 2> /dev/null | od -An -v -tx1 | tr -d ' \n' | sed 's/\(..\)\(..\)/\2\1 /g'; }
 rescue_first() {
-    local want first rest='' w bytes='\x07\x00\x00\x00'
+    local want order rest w bytes
     want=$(tr 'A-F' 'a-f' < "$metal/entry" 2> /dev/null) || return 1
-    for w in $(words BootOrder); do [ "$w" = "$want" ] || rest="$rest $w"; done
-    first=$(words BootOrder); first=${first%% *}
-    [ "$first" != "$want" ] || return 0
-    for w in $want $rest; do bytes="$bytes\\x${w:2:2}\\x${w:0:2}"; done
-    chattr -i "$vars/BootOrder-$global" 2> /dev/null
+    while :; do
+        order=$(words BootOrder)
+        [ "${order%% *}" != "$want" ] || return 0
+        rest=''; for w in $order; do [ "$w" = "$want" ] || rest="$rest $w"; done
+        bytes='\x07\x00\x00\x00'; for w in $want $rest; do bytes="$bytes\\x${w:2:2}\\x${w:0:2}"; done
+        printf "$bytes" > $me/order
+        chattr -i "$vars/BootOrder-$global" 2> /dev/null
+        # The installer may have added its own meanwhile, and would be written over.
+        [ "$(words BootOrder)" != "$order" ] || break
+    done
     # One write is one update.
-    printf "$bytes" > $me/order && dd if=$me/order of="$vars/BootOrder-$global" bs=4096 2> /dev/null
+    dd if=$me/order of="$vars/BootOrder-$global" bs=4096 2> /dev/null
 }
 
 # ---- signing in

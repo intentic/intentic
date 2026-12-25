@@ -4,6 +4,9 @@
 The PC is made like a laptop somebody hands over: one NVMe disk with a Windows on it, a stick with one FAT partition, a
 security chip, a watchdog, and a firmware that keeps its own order of what it starts. <images> is what make-images.sh
 made. The driver is the real one, over SSH, and is told nothing it would not know of a real PC.
+
+An overloaded machine can lose the signal that starts a virtual processor, and OVMF waits for that processor for ever:
+"BdsDxe: starting" is then the console's last line, and `info registers -a` shows a processor at f000:fff0. Run it again.
 """
 import os, pathlib, re, shutil, subprocess, sys, threading, time
 
@@ -176,6 +179,10 @@ def part_use(pc):
     while metal("sh", "cat /run/metal/stick/metal/boot").strip().splitlines()[-1].strip() != "use 0":
         assert time.time() < until, "a start that worked still counts against it"
         time.sleep(3)
+    # It can be had back, and then stays.
+    metal("rescue")
+    assert "the rescue answers" in answers()
+    metal("use")
     for n in range(3):
         # The power goes as soon as the disk is started, before anything could work.
         seen = len(pc.starts())

@@ -117,13 +117,13 @@ go)
       fi ;;
     disk)
       d=$(disk "$4"); to=
-      ids=$(lsblk -nro PARTUUID "$d")
-      # The first in the order of those on this disk: the one the system there wants started.
+      ids=$(lsblk -nro PARTUUID "$d" | grep . || echo none)
+      mine=$(entries | grep -i '[\]EFI[\]intentic[\]' | grep -iF "$ids" | cut -d' ' -f1 || true)
+      # The first in the order of those on this disk: the one the system there wants started. Or the only one, in the order or not.
       for e in $(efibootmgr | sed -n 's/^BootOrder: //p' | tr , ' '); do
-        line=$(entries | grep "^$e" || true)
-        echo "$line" | grep -qi '[\]EFI[\]intentic[\]' || continue
-        for u in $ids; do if echo "$line" | grep -qi "$u"; then to=$e; break 2; fi; done
-      done ;;
+        if echo "$mine" | grep -qx "$e"; then to=$e; break; fi
+      done
+      [ -n "$to" ] || [ "$(echo "$mine" | grep -c .)" != 1 ] || to=$mine ;;
     again) to=$(cat $metal/entry) ;;
     new)
       order=$(efibootmgr | sed -n 's/^BootOrder: //p')
@@ -147,9 +147,10 @@ forget) rm -rf $metal/runs $metal/crashes; settle ;;
 # room for only so many.
 tidy)
   all=$(lsblk -nro PARTUUID)
-  entries | grep -i '\\EFI\\intentic\\\|under test' | while read -r e line; do
-    id=$(echo "$line" | grep -oiE 'GPT,[0-9a-f-]{36}' | cut -d, -f2)
-    [ -n "$id" ] && ! echo "$all" | grep -qi "$id" && efibootmgr -q -b "$e" -B && echo "forgot $e"
+  entries | grep '^[0-9A-F]* Intentic OS' | while read -r e line; do
+    # Some firmwares leave no more than the name of one whose partition is gone.
+    id=$(echo "$line" | grep -oiE 'GPT,[0-9a-f-]{36}' | cut -d, -f2 || true)
+    { [ -z "$id" ] || ! echo "$all" | grep -qi "$id"; } && efibootmgr -q -b "$e" -B && echo "forgot $e"
   done || true
   ;;
 # The Windows that was here, from the drive its backup is on (restore.sh there asks before it writes).

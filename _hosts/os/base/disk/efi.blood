@@ -88,7 +88,7 @@ pub fn boot_entries() -> Vec<BootEntry> needs { Kernel } {
         let .Some(b) = unhex(f[4..8].clone()) else { continue }
         let id = (b[0].to_u64() << 8) | b[1].to_u64()
         let .Some(v) = efi_get(f[0..8].clone()) else { continue }
-        if read_entry(id, v) is .Some(e) { if e.file.starts_with("\\EFI\\intentic\\") { out.push(e) } }
+        if read_entry(id, v) is .Some(e) { if e.file.lower().starts_with("\\efi\\intentic\\") { out.push(e) } }
     }
     out
 }
@@ -144,13 +144,30 @@ pub fn write_entry(title: str, number: u64, first: u64, blocks: u64, partition: 
     b
 }
 
-/// Adds an entry, or replaces the one that starts the same file from the same partition, and answers
-/// its number.
+/// The entry that starts this file from this partition, made or put right if it has to be. Answers its number.
 pub fn add_boot_entry(title: str, number: u64, first: u64, blocks: u64, partition: str, file: str) -> u64 needs { Kernel } fails { std.os.Errno } {
+    let want = write_entry(title, number, first, blocks, partition, file)
     let id: u64 = 0
     let found = false
-    for e in boot_entries() { if e.partition == partition && e.file == file { id = e.id; found = true } }
+    for e in boot_entries() {
+        if e.partition != partition || !same_file(e.file, file) { continue }
+        // One is enough: of two the firmware may start either.
+        if found { efi_unset(entry_name(e.id)) } else { id = e.id; found = true }
+    }
     while !found && exists("$VARS/${entry_name(id)}-$GLOBAL") { id += 1 }
-    efi_set(entry_name(id), write_entry(title, number, first, blocks, partition, file))?
+    // A firmware goes over what was written to it at its next start, so what is right already is left alone.
+    if !found || !same_entry(efi_get(entry_name(id)) ?? [], want) { efi_set(entry_name(id), want)? }
     id
 }
+
+/// Some firmwares write our entries anew in capitals. To them and to the file system it is the same file.
+pub fn same_file(a: str, b: str) -> bool { a.lower() == b.lower() }
+
+/// Whether two entries say the same, in capitals or not.
+pub fn same_entry(a: [u8], b: [u8]) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len { if small(a[i]) != small(b[i]) { return false } }
+    true
+}
+
+priv fn small(c: u8) -> u8 { if c >= 65 && c <= 90 { c + 32 } else { c } }

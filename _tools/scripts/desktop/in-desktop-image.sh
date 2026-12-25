@@ -5,10 +5,11 @@
 # with `intentic.rust` in its Nix profile is the second case, and the `os` run target (.intentic/run.json) builds its
 # .rpm through here so it works in both.
 #
-# The image is private on GHCR, so a missing one is built from _tools/ci-base and _tools/ci-desktop, once (minutes).
+# The image is private on GHCR, so it is built here from _tools/ci-base and _tools/ci-desktop (minutes), and again when
+# either has changed since: a tool a build script came to need is in the recipe, and not in the image from before it.
 # The checkout is mounted at its own path (from wherever the daemon sees it), and so is its git directory when `.git` is a worktree's pointer file:
-# stage-desktop-scripts.sh runs `git archive`. Cargo's registry, target directory and Tauri's tool cache live in
-# named volumes, so the next run rebuilds only what changed and leaves the host's own target/ alone.
+# stage-desktop-scripts.sh runs `git archive`. Cargo's registry, target directory, Tauri's tool cache and what Blood
+# keeps live in named volumes, so the next run rebuilds only what changed and leaves the host's own target/ alone.
 #
 #   bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only
 set -euo pipefail
@@ -34,13 +35,14 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 IMAGE=ghcr.io/intentic/ci-desktop:latest
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-    if ! docker image inspect ghcr.io/intentic/ci-base:latest >/dev/null 2>&1; then
-        echo "==> building ghcr.io/intentic/ci-base:latest (once)"
-        docker build -t ghcr.io/intentic/ci-base:latest "$ROOT/_tools/ci-base"
-    fi
-    echo "==> building $IMAGE (once)"
-    docker build -t "$IMAGE" "$ROOT/_tools/ci-desktop"
+recipe="$(find "$ROOT/_tools/ci-base" "$ROOT/_tools/ci-desktop" -type f -print0 | sort -z | xargs -0 cat | sha256sum | cut -d' ' -f1)"
+built="$(docker image inspect -f '{{.Id}} {{index .Config.Labels "intentic.recipe"}}' "$IMAGE" 2>/dev/null || true)"
+if [ "${built#* }" != "$recipe" ]; then
+    echo "==> building $IMAGE (minutes): $([ -n "$built" ] && echo "its recipe changed" || echo "there is none yet")"
+    docker build -t ghcr.io/intentic/ci-base:latest "$ROOT/_tools/ci-base"
+    docker build --label "intentic.recipe=$recipe" -t "$IMAGE" "$ROOT/_tools/ci-desktop"
+    # 7 GB that nothing names any more. One a container still runs from stays.
+    [ -z "$built" ] || docker image rm "${built%% *}" >/dev/null 2>&1 || true
 fi
 
 # WHERE THE DAEMON SEES THIS CHECKOUT. A sandbox's dockerd runs in the container's own mount namespace, where /work is
@@ -122,6 +124,7 @@ docker run --rm "${mounts[@]}" -w "$ROOT" \
     -v intentic-desktop-cargo-git:/usr/local/cargo/git \
     -v intentic-desktop-target:/desktop-target \
     -v intentic-desktop-tool-cache:/root/.cache \
+    -v intentic-desktop-blood:/root/.blood \
     -e CARGO_TARGET_DIR=/desktop-target \
     -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
     -e TURBO_TELEMETRY_DISABLED=1 \

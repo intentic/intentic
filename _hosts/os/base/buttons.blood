@@ -3,11 +3,13 @@ namespace base
 
 const KEY_POWER: u64 = 116
 
+struct Button { name: str, fd: i32 }
+
 pub fn buttons_service() needs { Kernel } {
     let ep = epoll() catch { std.os.Errno { .. } => return () }
     let events = uevent_socket() catch { std.os.Errno { .. } => return () }
     epoll_add(ep, events, 0) catch { std.os.Errno { .. } => return () }
-    let heard: Vec<str> = []
+    let heard: Vec<Button> = []
     let buf = zeros(16384)
     find_buttons(ep, mut heard)
     while true {
@@ -20,7 +22,18 @@ pub fn buttons_service() needs { Kernel } {
                 continue
             }
             // `struct input_event`: two times of eight bytes, then type, code and value.
-            let n = read(tag.to_i32(), mut buf) catch { std.os.Errno { .. } => 0 }
+            let fd = tag.to_i32()
+            let gone = false
+            let n = read(fd, mut buf) catch { std.os.Errno { code } => { gone = code != EAGAIN && code != EINTR; 0 } }
+            if gone {
+                // Unplugged, or its driver let go of it, as some keyboards see when they start. It would be ready to be read
+                // for ever, and its name is the next one's.
+                close(fd)
+                let left: Vec<Button> = []
+                for h in move heard { if h.fd != fd { left.push(h) } }
+                heard = left
+                continue
+            }
             let at: u64 = 0
             while at + 24 <= n {
                 if le16(buf, at + 16) == 1 && le16(buf, at + 18).to_u64() == KEY_POWER && le32(buf, at + 20) == 1 {
@@ -33,15 +46,15 @@ pub fn buttons_service() needs { Kernel } {
     }
 }
 
-priv fn find_buttons(ep: i32, mut heard: Vec<str>) needs { Kernel } {
+priv fn find_buttons(ep: i32, mut heard: Vec<Button>) needs { Kernel } {
     for name in move list_dir("/sys/class/input") {
         if !name.starts_with("event") { continue }
         let known = false
-        for h in heard { if h == name { known = true } }
+        for h in heard { if h.name == name { known = true } }
         if known || !has_key(read_text("/sys/class/input/$name/device/capabilities/key") ?? "", KEY_POWER) { continue }
         let fd = open("/dev/input/$name", O_RDONLY | O_NONBLOCK, 0) catch { std.os.Errno { .. } => continue }
-        epoll_add(ep, fd, fd.to_u64()) catch { std.os.Errno { .. } => continue }
-        heard.push(name.clone())
+        epoll_add(ep, fd, fd.to_u64()) catch { std.os.Errno { .. } => { close(fd); continue } }
+        heard.push(Button { name: name.clone(), fd })
     }
 }
 

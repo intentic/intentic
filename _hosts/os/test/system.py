@@ -188,10 +188,25 @@ def test_settings():
         # The power button stops the machine in order.
         vm.qmp("system_powerdown")
         vm.ended()
-    with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
+    with VM(folder, [("main", folder / "disk.img", "nvme")], args=USB_ONLY) as vm:
         started(vm)
         assert vm.run("date +%Z") == "JST"
-        vm.os("off")
+        # So does a keyboard's, also one that was away and came back under its old name; and one that is away keeps nobody busy.
+        there = "ls /sys/class/input | grep event"
+        spent = "cat /proc/[0-9]*/stat 2> /dev/null | awk '$2 == \"(init)\" { s += $14 + $15 } END { print s }'"
+        for turn in range(2):
+            person.plug(vm, "usb-kbd", f"keyboard{turn}")
+            vm.until("grep -q 'QEMU USB Keyboard' /proc/bus/input/devices", 10)
+            time.sleep(1)
+            if turn == 0:
+                events = vm.run(there)
+                person.unplug(vm, "keyboard0")
+                vm.until("! grep -q 'QEMU USB Keyboard' /proc/bus/input/devices", 10)
+                before = int(vm.run(spent))
+                time.sleep(3)
+                assert int(vm.run(spent)) - before < 100
+        assert vm.run(there) == events
+        person.press(vm, "power")
         vm.ended()
 
 
@@ -935,14 +950,27 @@ def test_update():
         vm.ended()
 
 
+OURS = "cd /sys/firmware/efi/efivars; for f in Boot0*; do tr -d '\\0' < $f | grep -qi 'EFI.intentic' && echo $f; done; true"
+
+
+def capitals(vm):
+    """What the firmware of some PCs does to every entry at a start: the file's name is in capitals from then on."""
+    for entry in vm.run(OURS).split():
+        # The name comes last: four bytes, 20 letters of two bytes each, and four more that end the entry.
+        vm.run(f"cd /sys/firmware/efi/efivars; n=$(($(wc -c < {entry}) - 48)); cat {entry} > /tmp/e; (head -c $n /tmp/e; tail -c +$((n + 1)) /tmp/e | tr a-z A-Z) > /tmp/E; "
+               f"chattr -i {entry}; dd if=/tmp/E of={entry} bs=4096; tr -d '\\0' < {entry} | grep -q 'INTENTIC.[AB].EFI'")
+
+
 def failing(name, patience):
     folder = work / "stick"
     with VM(folder, [("main", folder / "disk.img", "nvme")]) as vm:
         started(vm)
         good = version(vm)
         fetch(vm, name)
+        capitals(vm)
         said = vm.os("stage", "/var/tmp/r", timeout=60, check=False)
         assert said == "Done", said
+        assert len(vm.run(OURS).split()) == 2, vm.run(OURS)
         began = time.time()
         vm.os("restart")
         if name == "bad":
