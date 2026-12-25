@@ -42,11 +42,6 @@
     "_devices/machine/src/keyring/keyring-testing.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
     "_devices/machine/src/sync/project/project-remote.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/sync/project/project-transfer.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/desktop-app/src/device/runs.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/desktop-app/src/device/title.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/desktop-app/src/dragWindow.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/desktop-app/src/host.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/desktop-app/src/onScreen.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/app/environments/desktopNotices.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/app/storage/browserStorage.ts": {
         "count": 3,
@@ -318,34 +313,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/speech/src/voice/voice-synth.ts": "standing when the check arrived (2026-10-16)",
-    "_site/demo/src/fixture/audit.ts": "standing when the check arrived (2026-10-16)",
-    "_site/demo/src/fixture/fleet.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_site/demo/src/fixture/specimen.ts": "standing when the check arrived (2026-10-16)",
-    "_site/demo/src/mode.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_site/site/scripts/readme/art.mjs": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_site/site/scripts/readme/capture.mjs": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_site/site/scripts/readme/compose.mjs": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_site/site/src/lib/live.ts": "standing when the check arrived (2026-10-16)",
-    "_site/site/src/lib/shiki-theme.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_site/site/src/lib/visit.ts": "standing when the check arrived (2026-10-16)",
     "_tools/checks/lib/allow.mjs": "standing when the check arrived (2026-10-16)",
     "_tools/checks/lib/workflows.mjs": "standing when the check arrived (2026-10-16)",
     "_tools/oxlint/anti-slop/shared/dictionary-types.ts": "standing when the check arrived (2026-10-16)",
