@@ -170,13 +170,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/definition/definition.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/endpoints/endpoint-catalog.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/endpoints/local-model-fit.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/endpoints/local-model-weights.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/engines/engine-descriptors.ts": {
-        "count": 4,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/environment/apt-cache-rule.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/extensions/backend/backend-tools.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/extensions/extension-settings.ts": "standing when the check arrived (2026-10-16)",
@@ -219,29 +212,10 @@
     },
     "_sandbox/sandbox/src/runners/fleet-facts.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/acp/acp-mcp-proxy.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/cursor/cursor-events.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/cursor/cursor-hooks.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/cursor/cursor-shield.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/devin/accounts/devin-credentials.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/devin/models/devin-catalog.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/gemini/gemini-models.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/grok/grok-provider.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/minted/minted-provider.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/muse/muse-adapter.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/muse/muse-host.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/muse/muse-settings.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/muse/muse-wire.ts": {
-        "count": 4,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/runtimes/opencode/hosted/opencode-routes.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/opencode/opencode-serve.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/opencode/opencode-subagents.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/opencode/opencode.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/runtimes/opencode/shell/opencode-shell.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/runtimes/pi/pi-adapter.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/vendor-cli/vendor-cli-turn.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/secrets/credential-reach.ts": {
