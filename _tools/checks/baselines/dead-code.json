@@ -102,11 +102,6 @@
     "_platform/api/src/repair/repair-turn-schema.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/repair/repair.routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/ocr/src/text-detection.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/bench/handoff-arms.ts": {
-        "count": 5,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/bench/map-corpus.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/context/conversation-context.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/pages/ui-server.ts": {
         "count": 2,
@@ -134,7 +129,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/agent/verification/agent-reach.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/audit/audit-store.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/auth/grants.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/automations-slice.testing.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/watch/watch-condition.ts": "standing when the check arrived (2026-10-16)",
@@ -158,13 +152,6 @@
     },
     "_sandbox/sandbox/src/capabilities/credentials/secret-stash.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/ci/main-line.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/compliance/compliance.routes.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/compliance/docx.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/compliance/facts.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/compliance/preset.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/conversations/actor/card-deps.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/conversations/land/lockfile-reconcile.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/conversations/produced-files.ts": "standing when the check arrived (2026-10-16)",
@@ -205,7 +192,6 @@
     "_sandbox/sandbox/src/needs/needs-store.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/needs/standing-grants.testing.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/portability/bundle-arrival.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/ports/established.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/gateway/protocols/responses-request.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
@@ -217,19 +203,13 @@
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/privacy/privacy-images.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/privacy-policy.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/privacy-shield.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/privacy/privacy-slice.testing.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/privacy-vault.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/privacy/token-glyphs.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/privacy/tokens.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
@@ -264,7 +244,6 @@
     },
     "_sandbox/sandbox/src/runtimes/pi/pi-adapter.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/runtimes/vendor-cli/vendor-cli-turn.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/secrets/credential-gates.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/secrets/credential-reach.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
@@ -282,8 +261,6 @@
     "_sandbox/sandbox/src/store/evolution/passthrough.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/store/evolution/state-journal.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/system/resources/process-scan.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/terminal/tmux-server.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/tunnel/net-probe.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/wallet/wallet-ledger.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/workflows/gate.routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/workload/domain/agent-domain-view.ts": "standing when the check arrived (2026-10-16)",
