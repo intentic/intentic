@@ -3,7 +3,7 @@
 // the change is built on) needs two things: a check's verdicts as data rather than output, and a throwaway worktree at
 // that earlier commit to run them in again. This is that pair.
 // turn-findings.mjs reads the two answers against each other; nothing here interprets them.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
     closeSync,
@@ -36,14 +36,21 @@ import { blindAtBase, findingCounts, problemLines } from "./turn-findings.mjs";
 // asks them about those files alone (run.mjs `--base`, `--paths`). `until` (epoch ms) is when the answer is needed: what
 // has not finished then comes back unmeasured (`--within`), and a runner from before that option is stopped a moment later.
 const STOP_GRACE_MS = 5_000;
+const verdictArgs = (only, { base, paths, until } = {}) => {
+    const withinMs = until === undefined ? undefined : Math.max(0, until - Date.now());
+    const within = withinMs === undefined ? undefined : String(Math.floor(withinMs / 1000));
+    const asked = Object.entries({ "--only": only?.join(","), "--base": base, "--paths": paths?.join(","), "--within": within }).flatMap(([flag, value]) =>
+        value === undefined ? [] : [flag, value],
+    );
+    return { withinMs, asked };
+};
+
 export const checkVerdicts = (at, only, { env = process.env, base, paths, until } = {}) => {
     const runner = join(at, "_tools/checks/run.mjs");
     if (!existsSync(runner)) {
         return undefined;
     }
-    const withinMs = until === undefined ? undefined : Math.max(0, until - Date.now());
-    const within = withinMs === undefined ? undefined : String(Math.floor(withinMs / 1000));
-    const asked = Object.entries({ "--only": only?.join(","), "--base": base, "--paths": paths?.join(","), "--within": within }).flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
+    const { withinMs, asked } = verdictArgs(only, { base, paths, until });
     const result = spawnSync(process.execPath, [runner, "--tidy=warn", "--json", ...asked], {
         cwd: at,
         encoding: "utf8",
@@ -57,6 +64,46 @@ export const checkVerdicts = (at, only, { env = process.env, base, paths, until 
         return undefined;
     }
 };
+
+// Async sibling of checkVerdicts so verify-turn can run per-file rules (editLane) alongside whole-tree checks
+// (checkPool) concurrently instead of paying their latencies back to back.
+export const checkVerdictsAsync = (at, only, { env = process.env, base, paths, until } = {}) =>
+    new Promise((resolve) => {
+        const runner = join(at, "_tools/checks/run.mjs");
+        if (!existsSync(runner)) {
+            resolve(undefined);
+            return;
+        }
+        const { withinMs, asked } = verdictArgs(only, { base, paths, until });
+        const child = spawn(process.execPath, [runner, "--tidy=warn", "--json", ...asked], {
+            cwd: at,
+            stdio: ["ignore", "pipe", "pipe"],
+            env,
+        });
+        let stdout = "";
+        child.stdout.on("data", (chunk) => {
+            stdout += String(chunk);
+        });
+        const timer =
+            withinMs === undefined
+                ? undefined
+                : setTimeout(() => {
+                      child.kill("SIGKILL");
+                  }, withinMs + STOP_GRACE_MS);
+        const done = () => {
+            clearTimeout(timer);
+            try {
+                resolve(JSON.parse(stdout));
+            } catch {
+                resolve(undefined);
+            }
+        };
+        child.on("error", () => {
+            clearTimeout(timer);
+            resolve(undefined);
+        });
+        child.on("close", done);
+    });
 
 // Every `node_modules` a checkout holds, repo-relative. A pnpm workspace puts one at the root and one in each member,
 // and a check resolves its parser from the package that declares the dependency, so the member's own has to be there

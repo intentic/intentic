@@ -19,18 +19,32 @@ const withDir = <T>(dir: string, use: (at: (name: string) => string) => T): T =>
     }
 };
 
+const writeInDir = (at: (name: string) => string, name: string, content: string, flags: number): void => {
+    const fd = openSync(at(name), constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | flags, 0o600);
+    try {
+        writeSync(fd, content);
+    } finally {
+        closeSync(fd);
+    }
+};
+
 const writeWith = (dir: string, name: string, content: string, flags: number): void =>
-    withDir(dir, (at) => {
-        const fd = openSync(at(name), constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | flags, 0o600);
-        try {
-            writeSync(fd, content);
-        } finally {
-            closeSync(fd);
-        }
-    });
+    withDir(dir, (at) => writeInDir(at, name, content, flags));
 
 /** Writes `name` in `dir`, replacing what it held; never through a link. */
 export const writeRunFile = (dir: string, name: string, content: string): void => writeWith(dir, name, content, constants.O_TRUNC);
+
+/** Writes several files in `dir` under one O_DIRECTORY|O_NOFOLLOW open, replacing what each held; never through a link. */
+export const writeRunFiles = (dir: string, files: readonly { readonly name: string; readonly content: string }[]): void => {
+    if (files.length === 0) {
+        return;
+    }
+    withDir(dir, (at) => {
+        for (const file of files) {
+            writeInDir(at, file.name, file.content, constants.O_TRUNC);
+        }
+    });
+};
 
 /** Appends to `name` in `dir`, creating it; never through a link. */
 export const appendRunFile = (dir: string, name: string, content: string): void => writeWith(dir, name, content, constants.O_APPEND);

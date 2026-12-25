@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { declaredNixPackages, NIX_PROFILE_BIN, nixProfileItems, nixProfileState, nixProvided, turnPathWithNix, withNixProfile } from "./nix-profile.js";
+import { createNixProvisionReader, declaredNixPackages, NIX_PROFILE_BIN, nixProfileItems, nixProfileState, nixProvided, turnPathWithNix, withNixProfile } from "./nix-profile.js";
 
 // Where the sandbox's Nix profile sits among a shell's dirs, what of the runtime-install ledger it answers, and the row the
 // Environment card shows for it.
@@ -55,6 +55,25 @@ describe("a runtime install the profile already answers", () => {
         bin("image", "cargo");
         expect(await nixProvided({ kind: "cargo", tool: "cargo-ndk" }, join(root, "profile"), [join(root, "image")])).toBe(false);
         expect(await nixProvided({ kind: "cargo", tool: "cargo-ndk" }, join(root, "none"), [])).toBe(false);
+    });
+
+    it("createNixProvisionReader agrees with nixProvided across profile commands, installers and missing profiles", async () => {
+        bin("profile", "rg");
+        bin("profile", "cargo");
+        bin("profile", "pip");
+        bin("image", "pip");
+        const image = [join(root, "image")];
+        const reader = await createNixProvisionReader(join(root, "profile"), image);
+        const missing = await createNixProvisionReader(join(root, "none"), image);
+        for (const entry of [
+            { kind: "apt", tool: "rg" },
+            { kind: "cargo", tool: "cargo-ndk" },
+            { kind: "pip", tool: "ruff" },
+            { kind: "apt", tool: "ffmpeg" },
+        ] as const) {
+            expect(await reader(entry)).toBe(await nixProvided(entry, join(root, "profile"), image));
+            expect(await missing(entry)).toBe(false);
+        }
     });
 });
 

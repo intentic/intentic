@@ -24,8 +24,15 @@ const CLOCK_TICKS_PER_SECOND = 100;
 // bornAt reads differ by clock-read jitter, so "same container" is a tolerance, not an equality.
 export const SAME_BIRTH_MS = 5_000;
 
+// PID 1's start time is immutable for the container's life, so cache the first successful reading instead of re-reading
+// /proc/1/stat and /proc/uptime on every GET /environment call.
+let bornAtCached: number | undefined;
+
 export const containerBornAtMs = async (): Promise<number> => {
-    const statLine = await readFile("/proc/1/stat", "utf8");
+    if (bornAtCached !== undefined) {
+        return bornAtCached;
+    }
+    const [statLine, uptimeLine] = await Promise.all([readFile("/proc/1/stat", "utf8"), readFile("/proc/uptime", "utf8")]);
     // comm field is parenthesised and may contain spaces; everything after the last ')' is fixed-format.
     const fields = statLine
         .slice(statLine.lastIndexOf(")") + 2)
@@ -33,11 +40,12 @@ export const containerBornAtMs = async (): Promise<number> => {
         .split(" ");
     // Field 22 of the full line; fields[0] here is field 3 (state), so starttime sits at index 19.
     const startTicks = Number(fields[19]);
-    const uptimeSeconds = Number((await readFile("/proc/uptime", "utf8")).split(" ")[0]);
+    const uptimeSeconds = Number(uptimeLine.split(" ")[0]);
     if (!Number.isFinite(startTicks) || !Number.isFinite(uptimeSeconds)) {
         throw new Error("unreadable /proc/1/stat or /proc/uptime");
     }
-    return Date.now() - Math.round((uptimeSeconds - startTicks / CLOCK_TICKS_PER_SECOND) * 1000);
+    bornAtCached = Date.now() - Math.round((uptimeSeconds - startTicks / CLOCK_TICKS_PER_SECOND) * 1000);
+    return bornAtCached;
 };
 
 // What "installed since" is read against: the container's birth, or the end of a live apply when one came later

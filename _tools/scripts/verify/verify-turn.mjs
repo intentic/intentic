@@ -13,7 +13,7 @@ import { repoRoot } from "../../constants/src/node.mjs";
 import { changesSince, git } from "../lib/git.mjs";
 import { indexWithNewFiles } from "../../checks/lib/new-files-index.mjs";
 import { movedSince } from "../../checks/lib/tree.mjs";
-import { checkVerdicts } from "./check-snapshot.mjs";
+import { checkVerdictsAsync } from "./check-snapshot.mjs";
 import { heldAt, sortJudged } from "./measure-change.mjs";
 import { judgeAgainstBase } from "./turn-findings.mjs";
 
@@ -172,7 +172,7 @@ export const turnReport = ({ base, verdicts, judged }) => {
     return { out, notes, code: 1 };
 };
 
-const note = (line) => process.stderr.write(`verify-turn: ${line}\n`);
+const defaultIo = { out: (text) => process.stdout.write(text), err: (text) => process.stderr.write(text) };
 
 // Why no base could be named.
 const noBase = (baseArg) =>
@@ -190,26 +190,30 @@ const unjudged = (root, base, changed) => {
     return changed !== undefined && changed.length === 0 ? `nothing changed since ${base.slice(0, 9)}` : undefined;
 };
 
-// What `plan` (checksFor) asks: the rules about the changed files, then the whole-tree checks it names; every check about
-// the whole tree when there is no plan. Undefined when a run did not answer, except that a whole-tree run that did not
-// comes back as its checks unfinished: what the rules found is an answer of its own.
-const askChecks = (root, base, plan, env, until) => {
+// What `plan` (checksFor) asks: the rules about the changed files (editLane) and the whole-tree checks it names
+// (checkPool) concurrently; every check about the whole tree when there is no plan. Undefined when a run did not answer,
+// except that a whole-tree run that did not comes back as its checks unfinished: what the rules found is an answer of its own.
+const askChecks = async (root, base, plan, env, until) => {
     if (plan === undefined) {
-        return checkVerdicts(root, undefined, { env, base });
+        return await checkVerdictsAsync(root, undefined, { env, base });
     }
-    const rules = plan.paths?.length === 0 ? [] : checkVerdicts(root, plan.rules, { env, base, paths: plan.paths, until: plan.paths === undefined ? until - BASE_MS : undefined });
-    const whole = rules === undefined || plan.whole.length === 0 ? [] : checkVerdicts(root, plan.whole, { env, until: until - BASE_MS });
+    const [rules, whole] = await Promise.all([
+        plan.paths?.length === 0
+            ? Promise.resolve([])
+            : checkVerdictsAsync(root, plan.rules, { env, base, paths: plan.paths, until: plan.paths === undefined ? until - BASE_MS : undefined }),
+        plan.whole.length === 0 ? Promise.resolve([]) : checkVerdictsAsync(root, plan.whole, { env, until: until - BASE_MS }),
+    ]);
     return rules === undefined ? undefined : [...rules, ...(whole ?? plan.whole.map((id) => ({ id, ok: false, measured: false, late: true, stdout: "", stderr: "" })))];
 };
 
 // The checks `plan` names, once on the tree as it stands, new files included (indexWithNewFiles), with the files the
 // change moved; undefined when the checks did not answer.
-const verdictsNow = (root, base, plan, until) => {
+const verdictsNow = async (root, base, plan, until) => {
     const scratch = mkdtempSync(join(tmpdir(), "verify-turn-"));
     try {
         const index = indexWithNewFiles(root, scratch);
         const env = index === undefined ? process.env : { ...process.env, GIT_INDEX_FILE: index };
-        const verdicts = askChecks(root, base, plan, env, until);
+        const verdicts = await askChecks(root, base, plan, env, until);
         return verdicts === undefined ? undefined : { verdicts, renames: movedSince(root, base, env).renames };
     } finally {
         rmSync(scratch, { recursive: true, force: true });
@@ -231,7 +235,8 @@ const judgeTree = async (root, base, verdicts, renames, until) => {
 
 // `root` and `args` are the checkout and the command line's arguments; exported so the whole run can be exercised in a
 // checkout of a test's own. Throws only for a fault of its own, which `runGuarded` answers.
-export const run = async (root, args) => {
+export const run = async (root, args, io = defaultIo) => {
+    const note = (line) => io.err(`verify-turn: ${line}\n`);
     const started = Date.now();
     const baseArg = args.includes("--base") ? (args[args.indexOf("--base") + 1] ?? "") : nonEmpty(process.env.INTENTIC_TURN_BASE);
     const base = baseOf(root, baseArg);
@@ -249,7 +254,7 @@ export const run = async (root, args) => {
         note(`asked ${plan.rules.length} rule(s) about ${plan.paths?.length ?? "all"} changed file(s) and ${plan.whole.length} whole-tree check(s); ${plan.skipped.length} read nothing this change touched`);
     }
     const until = plan === undefined ? undefined : started + ANSWER_MS;
-    const now = verdictsNow(root, base, plan, until);
+    const now = await verdictsNow(root, base, plan, until);
     if (now === undefined) {
         note("the checks did not answer (node _tools/checks/run.mjs --json), so nothing is judged");
         return 0;
@@ -259,7 +264,7 @@ export const run = async (root, args) => {
         note(line);
     }
     for (const line of out) {
-        process.stdout.write(`${line}\n`);
+        io.out(`${line}\n`);
     }
     return code;
 };
@@ -269,11 +274,11 @@ export const run = async (root, args) => {
  * could not look is no finding about the change, and exit 1 is the one answer that says there is one. An uncaught throw
  * would exit 1 with a stack trace the model is told to fix.
  */
-export const runGuarded = async (root, args) => {
+export const runGuarded = async (root, args, io = defaultIo) => {
     try {
-        return await run(root, args);
+        return await run(root, args, io);
     } catch (error) {
-        note(`could not judge the change (${error instanceof Error ? error.message : String(error)}), so nothing is judged`);
+        io.err(`verify-turn: could not judge the change (${error instanceof Error ? error.message : String(error)}), so nothing is judged\n`);
         return 0;
     }
 };

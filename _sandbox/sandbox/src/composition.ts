@@ -353,8 +353,18 @@ const createReaper = ({
             closeFor: closeBrowserSessionsFor,
         },
         browserUnderPressure: async () => {
-            const { reading, stallSustainedLimitPercent } = await whole().resources.snapshot();
-            return (reading.stallSustainedPercent ?? 0) >= stallSustainedLimitPercent;
+            const { reading, freeBytes, stallLimitPercent, stallSustainedLimitPercent, agents: agentRoom } = await whole().resources.snapshot();
+            if ((reading.stallSustainedPercent ?? 0) >= stallSustainedLimitPercent || reading.stallPercent >= stallLimitPercent) {
+                return true;
+            }
+            if (agentRoom?.fit === 0) {
+                return true;
+            }
+            return (
+                freeBytes !== undefined &&
+                reading.limitBytes !== undefined &&
+                freeBytes < Math.max(2 * 1024 ** 3, reading.limitBytes * 0.2)
+            );
         },
         ownerLive: (owner) => owner === DAEMON_OWNER || conversationBusy(conversations, owner),
         // A watch keeps the conversation for its wake; its finished turn's processes go regardless (2026-10-05).

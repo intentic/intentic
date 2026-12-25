@@ -110,6 +110,10 @@ export interface ConversationActors {
     // across the fleet; a machine mid-turn is never idle.
     readonly turnInFlight: (conversationId: string) => boolean;
     readonly activeTurnCount: () => number;
+    // Conversations with a turn in flight, and those showing a land lease, maintained incrementally so callers like
+    // working-now.ts never scan the whole persisted roster to find the handful that are active.
+    readonly inFlightIds: () => readonly string[];
+    readonly landingIds: () => readonly string[];
     // Every held turn, first recorded first (a re-record keeps its place); a snapshot, since the pass moves what it reads.
     readonly stranded: () => readonly Stranded[];
     // Every person's scheduled send waiting in a queue, one per message, with what it waits for: what the resume pass lets
@@ -273,11 +277,25 @@ export const createConversationActors = (books: ConversationBooks): Conversation
     const landChain = keyedLock<string>();
     // Conversations holding a turn, in first-recorded order, so the resume pass meets them oldest first.
     const strandedOrder = new Set<string>();
+    // Active turns and landing leases, maintained beside `strandedOrder` so O(1) counts and O(active) snapshots never
+    // walk the whole roster.
+    const inFlightOrder = new Set<string>();
+    const landingOrder = new Set<string>();
     const indexStranded = (id: string, state: ConversationState): void => {
         if (state.resume.held === undefined) {
             strandedOrder.delete(id);
         } else {
             strandedOrder.add(id);
+        }
+        if (turnInFlight(state)) {
+            inFlightOrder.add(id);
+        } else {
+            inFlightOrder.delete(id);
+        }
+        if (state.turn.landing) {
+            landingOrder.add(id);
+        } else {
+            landingOrder.delete(id);
         }
     };
 
@@ -389,7 +407,9 @@ export const createConversationActors = (books: ConversationBooks): Conversation
             return turn !== undefined;
         },
         turnInFlight: (id) => turnInFlight(actors.get(id)?.state),
-        activeTurnCount: () => [...actors.values()].filter((actor) => turnInFlight(actor.state)).length,
+        activeTurnCount: () => inFlightOrder.size,
+        inFlightIds: () => [...inFlightOrder],
+        landingIds: () => [...landingOrder],
         stranded: () =>
             [...strandedOrder].flatMap((conversationId) => {
                 const record = actors.get(conversationId)?.state.resume.held;
@@ -404,6 +424,8 @@ export const createConversationActors = (books: ConversationBooks): Conversation
             for (const id of ids) {
                 actors.delete(id);
                 strandedOrder.delete(id);
+                inFlightOrder.delete(id);
+                landingOrder.delete(id);
             }
             // Only once the actors are gone, so an owner letting go of an item meets none of them.
             for (const drop of owed) {

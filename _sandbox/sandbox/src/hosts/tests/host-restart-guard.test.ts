@@ -69,10 +69,21 @@ const setGuardrails = async (document: Partial<Guardrails>): Promise<void> => {
 const logged: string[] = [];
 const resumeAsks: number[] = [];
 
+const titledEntry = (id: string, title: string) =>
+    ({ id, social: { title: { text: title, source: "user" as const } } }) as ReturnType<Services["agents"]["entry"]>;
+
+const titledEntries = new Map([
+    [CALLER, titledEntry(CALLER, "ORCHESTRATOR")],
+    [OTHER, titledEntry(OTHER, "LEDGERLY")],
+    [IDLE, titledEntry(IDLE, "Done already")],
+    [SHIPPING, titledEntry(SHIPPING, "Shipping the docs")],
+]);
+
 const services = unstubbed<Services>("services", {
     conversations: fleet.conversations,
     agents: unstubbed<Services["agents"]>("agents", {
         list: () => [summary(CALLER, "ORCHESTRATOR"), summary(OTHER, "LEDGERLY"), summary(IDLE, "Done already"), summary(SHIPPING, "Shipping the docs")],
+        entry: (id: string) => titledEntries.get(id),
     }),
     hosts: unstubbed<Services["hosts"]>("hosts", { cardFor: (id: string) => id }),
     capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [deviceCard()] }),

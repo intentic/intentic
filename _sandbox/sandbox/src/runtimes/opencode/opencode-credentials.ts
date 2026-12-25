@@ -1,9 +1,7 @@
 import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
-import { openSqlite } from "@intentic/base/sqlite";
+import { Worker } from "node:worker_threads";
 import type { OpenCodeClient } from "@opencode/client";
-import { z } from "zod";
 import { discoveredCatalog } from "../../agent/models/model-catalog.js";
 import { idCatalog } from "../../agent/models/model-discovery.js";
 import { cacheFile } from "../../store/open-document.js";
@@ -35,57 +33,98 @@ export interface StoredCredential {
 const asCredential = (value: unknown): StoredCredential | undefined =>
     typeof value === "object" && value !== null ? (value as StoredCredential) : undefined;
 
-// What node:sqlite's errors carry of SQLite's own: the result code. SQLITE_BUSY (5) and SQLITE_LOCKED (6) are read by
-// their primary code, which an extended one (BUSY_RECOVERY, BUSY_SNAPSHOT) carries in its low byte.
-const SqliteFailureSchema = z.object({ errcode: z.number().int() });
-const BUSY_CODES = new Set([5, 6]);
+// What OpenCode's credential table returned off-thread: every integration's rows in one open, no credential table yet
+// (legacy auth.json applies), unreadable/damaged DB (not cached), or SQLITE_BUSY/LOCKED (rethrown with errcode).
+type TableRead =
+    | { readonly kind: "rows"; readonly byIntegration: ReadonlyMap<string, readonly StoredCredential[]> }
+    | { readonly kind: "no-table" }
+    | { readonly kind: "unreadable" };
 
-// The answer for a database this daemon cannot read: no credentials, and never kept (openCodeCredentials).
-const UNREADABLE: readonly StoredCredential[] = [];
+type WorkerReply =
+    | { readonly kind: "rows"; readonly rows: readonly { readonly integration_id: string; readonly value: string }[] }
+    | { readonly kind: "no-table" }
+    | { readonly kind: "unreadable" }
+    | { readonly kind: "busy"; readonly errcode: number; readonly message: string };
 
-// The table's rows for one integration, or undefined where there is no table yet (no OpenCode 2 boot has migrated this
-// directory), so the caller knows to read auth.json instead. An integration with several accounts lists the active one
-// first; OpenCode leaves `active` unset on a lone credential. Synchronous, as node:sqlite is, on the daemon's main thread.
-const credentialsInDatabase = (database: string, integrationID: string): readonly StoredCredential[] | undefined => {
-    let db: DatabaseSync | undefined;
-    try {
-        // Read-only, so nothing of OpenCode's is changed (no journal mode set), with a busy timeout: a read that meets
-        // OpenCode's own write waits it out instead of failing at once.
-        db = openSqlite(database, { readOnly: true });
-        const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'credential'").get();
-        if (table === undefined) {
-            return undefined;
-        }
-        const rows = db
-            .prepare("SELECT value FROM credential WHERE integration_id = ? ORDER BY active DESC, time_updated DESC")
-            .all(integrationID) as { value: string }[];
-        return rows.flatMap((row) => {
-            // A row this daemon cannot read is one it cannot use.
-            const parsed = asCredential(parseJsonOr(row.value, undefined));
-            return parsed === undefined ? [] : [parsed];
-        });
-    } catch (error) {
-        // Still locked after the wait says nothing about what is stored: answering "no credentials" would tell the caller
-        // the account was signed out. Any other failure (a damaged or foreign file) holds nothing this daemon can use.
-        const failure = SqliteFailureSchema.safeParse(error);
-        if (failure.success && BUSY_CODES.has(failure.data.errcode % 256)) {
-            throw error;
-        }
-        return UNREADABLE;
-    } finally {
-        db?.close();
+// Runs OpenCode's read-only SQLite open/prepare/query on a worker thread so opening its multi-GB store (which can take
+// ~1-3 s under I/O pressure when recovering a large WAL) never stalls the daemon's main event loop. Reads every
+// integration's credentials in one query instead of reopening the database per provider.
+const WORKER_SCRIPT = `
+const { parentPort, workerData } = require("node:worker_threads");
+const { DatabaseSync } = require("node:sqlite");
+let db;
+try {
+    db = new DatabaseSync(workerData.database, { readOnly: true });
+    db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'credential'").get();
+    if (table === undefined) {
+        parentPort.postMessage({ kind: "no-table" });
+    } else {
+        const rows = db.prepare("SELECT integration_id, value FROM credential ORDER BY active DESC, time_updated DESC").all();
+        parentPort.postMessage({ kind: "rows", rows });
     }
-};
+} catch (error) {
+    const code = typeof error?.errcode === "number" ? error.errcode : undefined;
+    if (code !== undefined && (code % 256 === 5 || code % 256 === 6)) {
+        parentPort.postMessage({ kind: "busy", errcode: code, message: String(error?.message ?? error) });
+    } else {
+        parentPort.postMessage({ kind: "unreadable" });
+    }
+} finally {
+    try { db?.close(); } catch {}
+}
+`;
 
-/* THE LAST ANSWER, KEPT WHILE THE DATABASE IS UNCHANGED (2026-11-06). Every ask opened OpenCode's database on the
-   daemon's main thread, and that database is OpenCode's whole store: sessions, messages, snapshots, 5.7 GB on the sandbox
-   measured, its schema read afresh on each open. Boot profiles caught the open holding the main thread 0.7-0.85 s under
-   I/O pressure (grok-provider's packs, through the overlay composer, and the health checks), with 25-50 ms of it spent
-   computing even when the disk answered. So an answer is kept with what stat said of the database and its write-ahead
-   log before it was read: inode, size, and modification and change times. Any write OpenCode makes moves one of them, a
-   row appended to the log or a checkpoint into the file, so the next ask reads afresh; and an answer is never kept past
-   KEPT_MS, which bounds the one blind spot, two writes in one clock tick leaving a log of the same size. Only a read
-   that succeeded is kept: a locked or failing one is asked again next time, as before. */
+const readCredentialsOffThread = (database: string): Promise<TableRead> =>
+    new Promise((resolve, reject) => {
+        const worker = new Worker(WORKER_SCRIPT, { eval: true, workerData: { database } });
+        let settled = false;
+        const finish = (fn: () => void): void => {
+            if (!settled) {
+                settled = true;
+                fn();
+                void worker.terminate();
+            }
+        };
+        worker.once("message", (reply: WorkerReply) =>
+            finish(() => {
+                if (reply.kind === "busy") {
+                    reject(Object.assign(new Error(reply.message), { errcode: reply.errcode }));
+                    return;
+                }
+                if (reply.kind !== "rows") {
+                    resolve(reply);
+                    return;
+                }
+                const byIntegration = new Map<string, StoredCredential[]>();
+                for (const row of reply.rows) {
+                    const parsed = asCredential(parseJsonOr(row.value, undefined));
+                    if (parsed === undefined) {
+                        continue;
+                    }
+                    const list = byIntegration.get(row.integration_id);
+                    if (list === undefined) {
+                        byIntegration.set(row.integration_id, [parsed]);
+                    } else {
+                        list.push(parsed);
+                    }
+                }
+                resolve({ kind: "rows", byIntegration });
+            }),
+        );
+        worker.once("error", () => finish(() => resolve({ kind: "unreadable" })));
+        worker.once("exit", () => finish(() => resolve({ kind: "unreadable" })));
+    });
+
+/* THE LAST ANSWER, KEPT WHILE THE DATABASE IS UNCHANGED (2026-11-06). Every ask opened OpenCode's database, and that
+   database is OpenCode's whole store: sessions, messages, snapshots, 5.7 GB on the sandbox measured, its schema read
+   afresh on each open. Boot profiles caught the open holding the main thread 0.7-2.9 s under I/O pressure (grok-provider's
+   packs, through the overlay composer, and the health checks). So every integration's rows are read together off the
+   main thread in one open, coalesced across concurrent callers, and kept with what stat said of the database and its
+   write-ahead log before it was read: inode, size, and modification and change times. Any write OpenCode makes moves
+   one of them, a row appended to the log or a checkpoint into the file, so the next ask reads afresh; and an answer is
+   never kept past KEPT_MS, which bounds the one blind spot, two writes in one clock tick leaving a log of the same size.
+   Only a read that succeeded is kept: a locked or failing one is asked again next time, as before. */
 const KEPT_MS = 5 * 60_000;
 
 // What stat says of one file, as one comparable string; undefined for a file not there.
@@ -94,34 +133,53 @@ const stampOf = async (path: string): Promise<string | undefined> => {
     return info === undefined ? undefined : `${String(info.ino)}:${String(info.size)}:${String(info.mtimeNs)}:${String(info.ctimeNs)}`;
 };
 
-interface KeptAnswer {
+interface KeptTable {
     readonly stamp: string;
     readonly at: number;
-    readonly rows: readonly StoredCredential[] | undefined;
+    readonly table: Exclude<TableRead, { readonly kind: "unreadable" }>;
 }
 
 export const openCodeCredentials = (opencodeDir: string) => {
     const authPath = join(opencodeDir, "auth.json");
     const databasePath = join(opencodeDir, "opencode.db");
-    // By integration: the last rows read from the database, and what the database looked like just before.
-    const kept = new Map<string, KeptAnswer>();
-    // The rows for one integration as the database holds them now; undefined when it holds no table or is not there.
-    const databaseRows = async (integrationID: string): Promise<readonly StoredCredential[] | undefined> => {
+    // The whole credential table as last read from the database, and any read currently in flight for the same stamp.
+    let kept: KeptTable | undefined;
+    let inFlight: { readonly stamp: string; readonly read: Promise<TableRead> } | undefined;
+    const readTable = async (): Promise<TableRead | undefined> => {
         const database = await stampOf(databasePath);
         if (database === undefined) {
             return undefined;
         }
         const stamp = `${database}|${(await stampOf(`${databasePath}-wal`)) ?? "no log"}`;
-        const last = kept.get(integrationID);
-        if (last !== undefined && last.stamp === stamp && Date.now() - last.at < KEPT_MS) {
-            return last.rows;
+        if (kept !== undefined && kept.stamp === stamp && Date.now() - kept.at < KEPT_MS) {
+            return kept.table;
+        }
+        if (inFlight?.stamp === stamp) {
+            return await inFlight.read;
         }
         const at = Date.now();
-        const rows = credentialsInDatabase(databasePath, integrationID);
-        if (rows !== UNREADABLE) {
-            kept.set(integrationID, { stamp, at, rows });
+        const read = readCredentialsOffThread(databasePath);
+        const active = { stamp, read };
+        inFlight = active;
+        try {
+            const table = await read;
+            if (table.kind !== "unreadable") {
+                kept = { stamp, at, table };
+            }
+            return table;
+        } finally {
+            if (inFlight === active) {
+                inFlight = undefined;
+            }
         }
-        return rows;
+    };
+    // The rows for one integration as the database holds them now; undefined when it holds no table or is not there.
+    const databaseRows = async (integrationID: string): Promise<readonly StoredCredential[] | undefined> => {
+        const table = await readTable();
+        if (table === undefined || table.kind === "no-table") {
+            return undefined;
+        }
+        return table.kind === "unreadable" ? [] : (table.byIntegration.get(integrationID) ?? []);
     };
     const legacy = async (providerID: string): Promise<StoredCredential | undefined> => {
         try {

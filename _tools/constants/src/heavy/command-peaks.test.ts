@@ -86,6 +86,20 @@ test("the queue's own wrappers come off: queue-run as bash runs it, then heavy-l
     expect(queuedCommand(["/usr/bin/bash", "/usr/local/bin/queue-run", "--pool", "cargo"])).toBeUndefined();
 });
 
+test("heavy-exec.cjs shim wrappers unwrap to the underlying program, and lsp-changed tsconfig pids normalize", () => {
+    expect(
+        wordsOf(
+            "node /opt/sandbox/node_modules/.pnpm/@intentic+constants/node_modules/@intentic/constants/src/heavy/heavy-exec.cjs /opt/sandbox/heavy-shims timeout 110 pnpm turbo run build",
+        ),
+    ).toBe("pnpm turbo run build");
+    expect(wordsOf("node /opt/sandbox/heavy-exec.cjs /opt/sandbox/heavy-shims cargo test -p web --lib -- foo")).toBe("cargo test --lib -p web");
+    expect(
+        wordsOf(
+            "node --max-old-space-size=6144 vue-tsc --noEmit -p _editor/web/.cache/lsp-changed/tsconfig.lsp-changed.1868932.json",
+        ),
+    ).toBe("node --max-old-space-size=6144 vue-tsc --noEmit -p _editor/web/.cache/lsp-changed/tsconfig.lsp-changed.json");
+});
+
 test("any other program is its words up to `--`, a path in the checkout made relative to it", () => {
     expect(wordsOf("pnpm --filter @intentic/sandbox test src/workload/room-socket -- --bail", "/work/intentic")).toBe("pnpm --filter @intentic/sandbox test src/workload/room-socket");
     expect(wordsOf("bun test /work/intentic/_tools/constants/src/a.test.ts 2>/dev/null", "/work/intentic")).toBe("bun test _tools/constants/src/a.test.ts");

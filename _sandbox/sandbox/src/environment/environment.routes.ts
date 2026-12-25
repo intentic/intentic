@@ -1,3 +1,4 @@
+import { SingleFlight } from "@intentic/base/async";
 import { environmentContract } from "@intentic/sandbox-contract/contracts/environment.contract";
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
 import { implement, ORPCError } from "@orpc/server";
@@ -107,8 +108,10 @@ export const createEnvironmentRoutes = (services: Services) => {
         logger: services.logger,
     });
     const environmentNow = environmentReader(services, waiter, swapWaiter);
+    // Coalesces concurrent GET /environment reads (multiple tabs + GET /system/needs-you) into one pass with no stale TTL.
+    const viewFlight = new SingleFlight<string, Environment>();
     return {
-        view: i.view.handler(() => environmentNow()),
+        view: i.view.handler(() => viewFlight.run("view", environmentNow)),
         // The same sandbox read as contents, versions read back from the tool, rather than the recipe; split out since
         // /environment is polled constantly and version probes would tax every tab. `refresh` avoids caching a mid-session
         // install as missing.

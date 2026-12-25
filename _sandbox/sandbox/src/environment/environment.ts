@@ -16,7 +16,7 @@ import { listPacks } from "../image/packs.js";
 import { cacheProblem } from "./apt-cache-rule.js";
 import { AUTO_MARKER, autoDraftedTools, draftContent, draftFileName, named, stepFor } from "./auto-drafts.js";
 import { containerBornAtMs, installLive, SAME_BIRTH_MS } from "./drift.js";
-import { nixProvided } from "./nix/nix-profile.js";
+import { createNixProvisionReader } from "./nix/nix-profile.js";
 import { adviseInstall, groupInstalls, isStale } from "./advice/install-advice.js";
 import { composeEnvironment, containerFacts, customPath, runningBuild, writeComposed } from "./overlay.js";
 import { type OverlayBlock, renderBlocks, splitBlocks, uniqueBlocks } from "./overlay-blocks.js";
@@ -135,25 +135,30 @@ const RECURRING_SHOWN = 30;
 // Drift snapshot (guarded against a stale container) and ledger entries worth attention, recurring or live in this
 // container. Spawn-free since this route is polled; presence checks are stats, the walk belongs to the sweep.
 const runtimeAttention = async (services: Services, baked: string): Promise<Pick<Environment, "drift" | "recurring">> => {
-    const ledger = await services.runtimeInstalls.read();
-    const born = await containerBornAtMs().catch(() => undefined);
+    const [ledger, born, draftedList, isNixProvided] = await Promise.all([
+        services.runtimeInstalls.read(),
+        containerBornAtMs().catch(() => undefined),
+        autoDraftedTools(services),
+        createNixProvisionReader(),
+    ]);
     const drift = ledger.drift !== undefined && born !== undefined && Math.abs(ledger.drift.bornAt - born) < SAME_BIRTH_MS ? ledger.drift : undefined;
-    const drafted = new Set(await autoDraftedTools(services));
+    const drafted = new Set(draftedList);
     const owners = new Map((ledger.owners?.found ?? []).map((owner) => [owner.tool, owner]));
     const now = Date.now();
-    const recurring: EnvironmentRecurring[] = [];
-    for (const entry of ledger.installs) {
-        // An app installed by name is a draft or an approved block already, never a row asking whether to keep it; nor is
-        // what the sandbox's Nix profile provides, which every rebuild keeps (nix/nix-profile.ts).
-        if (named(baked, entry.tool) || entry.explicitAt !== undefined || (await nixProvided(entry))) {
-            continue;
-        }
-        const live = drift !== undefined && (await installLive(entry, drift));
-        if (entry.sessions.length < 2 && !live) {
-            continue;
-        }
-        recurring.push(recurringRow(entry, { live, drafted: drafted.has(entry.tool), owner: owners.get(entry.tool), now, titles: sessionTitles(services, entry.sessions) }));
-    }
+    const candidates = ledger.installs.filter((entry) => !named(baked, entry.tool) && entry.explicitAt === undefined);
+    const rows = await Promise.all(
+        candidates.map(async (entry): Promise<EnvironmentRecurring | undefined> => {
+            if (await isNixProvided(entry)) {
+                return undefined;
+            }
+            const live = drift !== undefined && (await installLive(entry, drift));
+            if (entry.sessions.length < 2 && !live) {
+                return undefined;
+            }
+            return recurringRow(entry, { live, drafted: drafted.has(entry.tool), owner: owners.get(entry.tool), now, titles: sessionTitles(services, entry.sessions) });
+        }),
+    );
+    const recurring = rows.filter((row): row is EnvironmentRecurring => row !== undefined);
     // Answered entries sink before the cap, and stale ones with them: neither must spend a slot an undecided install
     // still needs.
     const sunk = (entry: EnvironmentRecurring): number => (entry.declined === true ? 2 : entry.stale === true ? 1 : 0);

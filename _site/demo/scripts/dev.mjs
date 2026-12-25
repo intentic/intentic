@@ -76,13 +76,25 @@ const ago = (at) => {
 
 const syncExtensions = () => spawnSync(process.execPath, [join(ROOT, "scripts", "sync-extensions.mjs")], { cwd: ROOT, stdio: "inherit" }).status ?? 1;
 
+// Bound Vite 8 / Rolldown / Rayon / Tokio thread pools on managed dev previews unless the caller set them explicitly:
+// unconstrained, each Vite preview spawned ~93 threads (48 rolldown-worker + 25 Rayon + 8 rolldown-io) on a 24-thread
+// host, multiplying context switches and allocator arenas across concurrent previews.
+const previewThreadEnv = (base = process.env) => ({
+    RAYON_NUM_THREADS: "4",
+    TOKIO_WORKER_THREADS: "4",
+    ROLLDOWN_WORKER_THREADS: "4",
+    ROLLDOWN_MAX_BLOCKING_THREADS: "4",
+    UV_THREADPOOL_SIZE: "4",
+    ...base,
+});
+
 // Vite in the foreground, as before managed previews: its exit is this script's.
 const direct = (args) => {
     const synced = syncExtensions();
     if (synced !== 0) {
         process.exit(synced);
     }
-    const vite = spawn(process.execPath, [...VITE, ...args], { cwd: ROOT, stdio: "inherit" });
+    const vite = spawn(process.execPath, [...VITE, ...args], { cwd: ROOT, stdio: "inherit", env: previewThreadEnv() });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
         process.on(signal, () => vite.kill(signal));
     }
@@ -161,7 +173,7 @@ const start = async (owner) => {
         cwd: ROOT,
         detached: true,
         stdio: ["ignore", out, out],
-        env: { ...process.env, [RECORD_ENV]: path },
+        env: { ...previewThreadEnv(), [RECORD_ENV]: path },
     });
     closeSync(out);
     child.unref();

@@ -2,27 +2,26 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import type { ReadText } from "../cgroup.js";
-import { type ParsedProcStat, parseProcStat } from "../proc-stat.js";
+import { type ParsedProcStat, type ParsedProcStatus, parseProcStat, parseProcStatus } from "../proc-stat.js";
 
-// Every process's stat line, for the samplers that look at the whole machine every few seconds while work runs.
+// Every process's stat and status lines, for the samplers that look at the whole machine every few seconds while work runs.
 //
 // Read synchronously, a slice at a time, with the event loop let through in between. The kernel answers these from
 // memory, so a read never waits on a disk, and what an asynchronous one costs is its trips to the thread pool, which
 // grow with the machine's load: for 548 processes under a load of 75 (2026-12-22), 162 ms of CPU one at a time and 71 ms
-// sixteen at once, against 7 ms this way, about 1 ms a slice. `stat` alone is read so: it takes no lock its process can
-// hold for long, where `cmdline` and `environ` wait for the process's memory map.
+// sixteen at once, against 7 ms this way, about 1 ms a slice.
 const SLICE = 64;
-// A stat line is at most about 1.1 kB: a 64-byte name and fifty numbers.
-const LINE_BYTES = 4_096;
+// A stat line is ~1.1 kB and a /proc/<pid>/status file is ~1.5-2.5 kB; 8 kB reads either whole in one syscall.
+const LINE_BYTES = 8_192;
 
 const line = Buffer.allocUnsafe(LINE_BYTES);
 
-const statLine = (path: string): string => {
+const procFile = (path: string): string => {
     let fd: number | undefined;
     try {
-        // allow(daemon-sync-io): a stat file is the kernel's memory, not a disk's, and a slice of them is about 1 ms
+        // allow(daemon-sync-io): /proc/<pid>/stat and status come from kernel memory, not disk, and a slice is ~1 ms
         fd = openSync(path, "r");
-        // allow(daemon-sync-io): as above; the whole line is one read
+        // allow(daemon-sync-io): as above; the whole file is one read
         return line.toString("utf8", 0, readSync(fd, line, 0, LINE_BYTES, 0));
     } catch {
         // allow(silent-catch): the process exited between the listing and this read, the ordinary case; it is not in the table
@@ -47,7 +46,7 @@ export const readStatsIn =
                 await new Promise(setImmediate);
             }
             for (const pid of pids.slice(at, at + SLICE)) {
-                const text = statLine(join(procRoot, String(pid), "stat"));
+                const text = procFile(join(procRoot, String(pid), "stat"));
                 const stat = text === "" ? undefined : parseProcStat(text);
                 if (stat !== undefined) {
                     stats.set(pid, stat);
@@ -58,6 +57,29 @@ export const readStatsIn =
     };
 
 export const readStats: ReadStats = readStatsIn("/proc");
+
+/** The status (VmRSS, VmSwap, Threads, VmHWM) of each of `pids` still running, by pid. */
+export type ReadStatuses = (pids: readonly number[]) => Promise<Map<number, ParsedProcStatus>>;
+
+export const readStatusesIn =
+    (procRoot: string): ReadStatuses =>
+    async (pids) => {
+        const statuses = new Map<number, ParsedProcStatus>();
+        for (let at = 0; at < pids.length; at += SLICE) {
+            if (at > 0) {
+                await new Promise(setImmediate);
+            }
+            for (const pid of pids.slice(at, at + SLICE)) {
+                const text = procFile(join(procRoot, String(pid), "status"));
+                if (text !== "") {
+                    statuses.set(pid, parseProcStatus(text));
+                }
+            }
+        }
+        return statuses;
+    };
+
+export const readStatuses: ReadStatuses = readStatusesIn("/proc");
 
 // Reads in flight at once from a source that only answers text.
 const READ_CONCURRENCY = 8;

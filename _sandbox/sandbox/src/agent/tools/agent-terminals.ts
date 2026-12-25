@@ -33,7 +33,7 @@ import {
 import { followRun } from "./jobs/input-wait-follow.js";
 import { endedHint, endsAtPersonPrompt, stillRunningHint, type TerminalHandoff, terminalHandoff } from "../../terminal/terminal-handoff.js";
 import { writeAgentFile } from "./pane/command-file.js";
-import { writeRunFile } from "./jobs/run-files.js";
+import { writeRunFile, writeRunFiles } from "./jobs/run-files.js";
 import { opt } from "../../opt.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { TurnHooks, TurnTools } from "../providers/agent-request.js";
@@ -260,21 +260,23 @@ export const followForeground = (call: Omit<ForegroundCall, "unfollow">, owner: 
 
 // Beside the line, how long tmux-run waits on this call before returning early; and the call itself, kept for its result
 // where a job could be filed for it, followed meanwhile (followForeground). `maxMs` is the ceiling the turn's CLI enforces.
+// Returns any deadline files (`wall`, `soft`) to batch into the run dir's write alongside the rest.
 const holdForeground = (
     call: Omit<ForegroundCall, "unfollow"> & { readonly toolUseId: string; readonly timeoutMs: number | undefined; readonly owner: string | undefined },
     foreground: Map<string, ForegroundCall> | undefined,
     news: boolean,
     maxMs: number,
+    files: { readonly name: string; readonly content: string }[],
 ): number | undefined => {
     // The soft clock excludes queue waits. Leave a wall deadline below the SDK ceiling so a queued call can
     // return a follow handle before the SDK kills it. Explicit short deadlines retain the caller's timeout.
     const waitThroughQueue = call.timeoutMs === undefined || call.timeoutMs >= BASH_DEFAULT_TIMEOUT_MS;
     if (waitThroughQueue) {
-        writeRunFile(call.dir, "wall", `${String(Math.floor(maxMs / 1000) - SOFT_MARGIN_S)}\n`);
+        files.push({ name: "wall", content: `${String(Math.floor(maxMs / 1000) - SOFT_MARGIN_S)}\n` });
     }
     const soft = softTimeoutOf(call.timeoutMs, news, maxMs);
     if (soft !== undefined) {
-        writeRunFile(call.dir, "soft", `${String(soft)}\n`);
+        files.push({ name: "soft", content: `${String(soft)}\n` });
     }
     foreground?.set(call.toolUseId, followForeground(call, call.owner));
     return waitThroughQueue ? maxMs : call.timeoutMs;
@@ -459,14 +461,6 @@ const heavyPrefixes = async (line: HeavyLine, from: HeavySources): Promise<strin
     return `${judged.env}${await learnedQueuePrefix({ peaks: from.learned, signature, heavy: judged.table, queueRun: queueRunOf(), background: line.background })}`;
 };
 
-// The in-process subagent making the call (absent on the main thread), filed as the run's `caller`: tmux-run hands it to
-// the output filter as its own key for the repeat cache, which its parent and siblings share a session id with (#72).
-const fileCaller = (dir: string, agentId: string | undefined): void => {
-    if (agentId !== undefined && agentId !== "") {
-        writeRunFile(dir, "caller", agentId);
-    }
-};
-
 export interface BashHookOptions {
     readonly envKeys?: readonly string[] | undefined;
     // An isolated turn's Bash must land in the same tree as its Edit/Write:
@@ -556,7 +550,9 @@ export const bashTmuxHooks = ({
                         // `tmux-run -f <dir>/line <session>`, the pane runs `bash <dir>/agent`, and the window name and
                         // the words the output filter reads sit beside them.
                         const dir = job?.dir ?? mkdtempSync(join(runRootFor(isolation), "intentic-run-"));
-                        mkdirSync(dir, { recursive: true, mode: 0o700 });
+                        if (job !== undefined) {
+                            mkdirSync(dir, { recursive: true, mode: 0o700 });
+                        }
                         const agentFile = writeAgentFile(dir, executed, command);
                         const heavyLine = await heavyPrefixes({ command, executed, cwd: input.cwd, dir, background: job !== undefined }, heavySources);
                         // gpu-run in front only where the owner gave every agent command the GPU (settings gpu.shells);
@@ -565,13 +561,27 @@ export const bashTmuxHooks = ({
                         // Namespace hop and demotion sit inside the wrapper; the forked tree inherits both, tmux-run
                         // stays outside.
                         const inner = `${stamp}${paneHop(isolation)}${run}`;
-                        // Through run-files.ts: for a fenced turn this dir is in the turn's own temp dir.
-                        writeRunFile(dir, "line", `${inner}\n`);
-                        writeRunFile(dir, "said", command);
-                        writeRunFile(dir, "name", windowSlug(tool.description));
-                        fileCaller(dir, input.agent_id);
                         const { description, timeout } = CallFieldsSchema.parse(tool);
-                        const foregroundTimeout = job === undefined ? holdForeground({ dir, command, session, description, startedAt: Date.now(), toolUseId: input.tool_use_id, timeoutMs: timeout, owner }, foreground, jobs?.news !== undefined, maxTimeoutMs) : undefined;
+                        const runFiles: { readonly name: string; readonly content: string }[] = [
+                            { name: "line", content: `${inner}\n` },
+                            { name: "said", content: command },
+                            { name: "name", content: windowSlug(tool.description) },
+                        ];
+                        if (input.agent_id !== undefined && input.agent_id !== "") {
+                            runFiles.push({ name: "caller", content: input.agent_id });
+                        }
+                        const foregroundTimeout =
+                            job === undefined
+                                ? holdForeground(
+                                      { dir, command, session, description, startedAt: Date.now(), toolUseId: input.tool_use_id, timeoutMs: timeout, owner },
+                                      foreground,
+                                      jobs?.news !== undefined,
+                                      maxTimeoutMs,
+                                      runFiles,
+                                  )
+                                : undefined;
+                        // Through run-files.ts in one directory open: for a fenced turn this dir is in the turn's own temp dir.
+                        writeRunFiles(dir, runFiles);
                         const jobFlag = job === undefined ? "" : `-b ${shellQuote(job.dir)} `;
                         return {
                             hookSpecificOutput: {

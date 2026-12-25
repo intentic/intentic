@@ -70,6 +70,40 @@ const INSTALLERS = new Map<RuntimeInstall["kind"], string>([
 const IMAGE_DIRS = ["/usr/local/cargo/bin", "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"];
 
 /**
+ * Batch reader for `nixProvided`: lists `profileBin` once and checks each installer in `imageDirs` at most once,
+ * turning O(N * 10) sequential stat calls during `GET /environment` into one readdir plus at most a handful of stats.
+ */
+export const createNixProvisionReader = async (
+    profileBin: string = join(nixProfilePath(), "bin"),
+    imageDirs: readonly string[] = IMAGE_DIRS,
+): Promise<(entry: Pick<RuntimeInstall, "tool" | "kind">) => Promise<boolean>> => {
+    const listed = await readdir(profileBin).catch(undefinedIfMissing);
+    if (listed === undefined) {
+        return async () => false;
+    }
+    const commands = new Set(listed);
+    const inImageCache = new Map<string, Promise<boolean>>();
+    const installerInImage = (installer: string): Promise<boolean> => {
+        let pending = inImageCache.get(installer);
+        if (pending === undefined) {
+            pending = Promise.all(imageDirs.map((dir) => pathExists(join(dir, installer)))).then((found) => found.includes(true));
+            inImageCache.set(installer, pending);
+        }
+        return pending;
+    };
+    return async (entry) => {
+        if (commands.has(entry.tool)) {
+            return true;
+        }
+        const installer = INSTALLERS.get(entry.kind);
+        if (installer === undefined || !commands.has(installer)) {
+            return false;
+        }
+        return !(await installerInImage(installer));
+    };
+};
+
+/**
  * Whether the Nix profile already answers a runtime install, so the auto-drafter writes no overlay step for it: the tool
  * itself is a command the profile has, or it was installed with a program (cargo, rustup, …) only the profile has, which
  * a step in the overlay, built FROM the image, would not find.

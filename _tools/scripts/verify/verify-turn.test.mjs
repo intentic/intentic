@@ -44,18 +44,18 @@ const repo = (branch = "main") => {
     return { root, git, write, commit, checks };
 };
 
-// `fn` with what it wrote to stdout and stderr.
+// `fn` with what it wrote to stdout and stderr, passed explicitly so async runs never swallow node:test's own stdout.
 const heard = async (fn) => {
-    const { stdout, stderr } = process;
-    const writes = [stdout.write, stderr.write];
     const said = { out: "", err: "" };
-    stdout.write = (text) => (said.out += text) !== "";
-    stderr.write = (text) => (said.err += text) !== "";
-    try {
-        return { code: await fn(), ...said };
-    } finally {
-        [stdout.write, stderr.write] = writes;
-    }
+    const io = {
+        out: (text) => {
+            said.out += text;
+        },
+        err: (text) => {
+            said.err += text;
+        },
+    };
+    return { code: await fn(io), ...said };
 };
 
 test("each finding the change added is one line under its check, capped, and exits 1", () => {
@@ -108,7 +108,7 @@ test("whole-tree checks or a base that never answer cost their own findings alon
         const base = commit("base");
         checks(entries, now);
         write("new.bad", "x\n");
-        const { code, out, err } = await heard(() => run(root, ["--base", base]));
+        const { code, out, err } = await heard((io) => run(root, ["--base", base], io));
         assert.equal(code, 1);
         assert.match(out, /^✗ smell: new\.bad: smells$/mu);
         assert.doesNotMatch(out, /✗ graph/u);
@@ -126,7 +126,7 @@ test("the base is where HEAD left the main line, or the commit --base names, and
     assert.equal(baseOf(root, "HEAD"), git("rev-parse", "HEAD"));
     assert.equal(baseOf(root, ""), undefined);
     // A run that cannot judge is no finding.
-    const { code, out } = await heard(() => run(root, ["--base", "no-such-rev"]));
+    const { code, out } = await heard((io) => run(root, ["--base", "no-such-rev"], io));
     assert.deepEqual([code, out], [0, ""]);
     const other = repo("trunk");
     other.commit("only commit");
@@ -177,7 +177,7 @@ test("a run that fails for a fault of its own says so and exits 0, never as a fi
     try {
         // The checks' scratch directory cannot be made.
         process.env.TMPDIR = join(root, "no-such-dir");
-        const { code, out, err } = await heard(() => runGuarded(root, []));
+        const { code, out, err } = await heard((io) => runGuarded(root, [], io));
         assert.deepEqual([code, out], [0, ""]);
         assert.match(err, /ENOENT/u);
     } finally {
@@ -199,9 +199,9 @@ process.stdout.write(JSON.stringify([{ id: "smell", gate: "tidy", measured: true
     git("checkout", "-q", "-b", "agent/x");
     mkdirSync(join(root, "sub"));
     git("mv", "a.bad", "sub/a.bad");
-    assert.deepEqual((({ code, out }) => [code, out])(await heard(() => run(root, []))), [0, ""]);
+    assert.deepEqual((({ code, out }) => [code, out])(await heard((io) => run(root, [], io))), [0, ""]);
     write("new.bad", "x\n");
-    const { code, out } = await heard(() => run(root, []));
+    const { code, out } = await heard((io) => run(root, [], io));
     assert.equal(code, 1);
     assert.match(out, /^✗ smell: new\.bad:1 smell\n/u);
     assert.doesNotMatch(out, /sub\/a\.bad/u);
@@ -237,7 +237,7 @@ process.stdout.write("[]");\n`,
     write(".gitignore", "asked.log\n");
     const base = commit("checks");
     write("new.bad", "x\n");
-    await heard(async () => [await run(root, []), await run(root, ["--all"])]);
+    await heard(async (io) => [await run(root, [], io), await run(root, ["--all"], io)]);
     const [scoped, all] = readFileSync(join(root, "asked.log"), "utf8").trim().split("\n");
     assert.match(scoped, new RegExp(`--only smell --base ${base} --paths new\\.bad$`, "u"));
     assert.doesNotMatch(all, /--only|--paths/u);

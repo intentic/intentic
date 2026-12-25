@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readStatsIn, statsThrough } from "./proc-table.js";
+import { readStatsIn, readStatusesIn, statsThrough } from "./proc-table.js";
 
 let root = "";
 beforeEach(async () => {
@@ -56,5 +56,35 @@ describe("every process's stat in one read of the table", () => {
             expect(up?.get(pid)?.comm).toBe(`p${pid}`);
             expect(down?.get(pid)).toEqual(up?.get(pid));
         }
+    });
+});
+
+describe("every process's status in one read of the table", () => {
+    const statusText = (rssKb: number, swapKb: number, threads: number): string =>
+        `Name:\tproc\nVmHWM:\t${rssKb + 10} kB\nVmRSS:\t${rssKb} kB\nVmSwap:\t${swapKb} kB\nThreads:\t${threads}\n`;
+
+    test("reads VmRSS, VmSwap, Threads and VmHWM across slices and skips missing or empty entries", async () => {
+        const pids = Array.from({ length: 140 }, (_, index) => index + 1);
+        await Promise.all(
+            pids.map(async (pid) => {
+                await mkdir(join(root, String(pid)));
+                await writeFile(join(root, String(pid), "status"), pid === 2 ? "" : statusText(pid * 100, pid * 4, (pid % 8) + 1));
+            }),
+        );
+        const statuses = await readStatusesIn(root)([...pids, 999]);
+        expect(statuses.has(2)).toBe(false);
+        expect(statuses.has(999)).toBe(false);
+        expect(statuses.get(1)).toMatchObject({
+            rssBytes: 100 * 1024,
+            swapBytes: 4 * 1024,
+            threads: 2,
+            rssHighWaterBytes: 110 * 1024,
+        });
+        expect(statuses.get(140)).toMatchObject({
+            rssBytes: 14_000 * 1024,
+            swapBytes: 560 * 1024,
+            threads: 5,
+            rssHighWaterBytes: 14_010 * 1024,
+        });
     });
 });

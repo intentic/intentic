@@ -13,7 +13,8 @@ import { flatKeyed, readCgroup, readText } from "./cgroup.js";
 import { type KnownProcess, knownOf, type OomDetector, startDaemonOomDetector } from "./cgroup-oom.js";
 import { MEMORY_KILLS_FILE } from "./memory-records.js";
 import { countedAs, scanProcesses, type ScannedProcess } from "./process-scan.js";
-import { parseProcStatus } from "./proc-stat.js";
+import { parseProcStatus, type ParsedProcStatus } from "./proc-stat.js";
+import { readStatuses } from "./proc/proc-table.js";
 import { type OwnerSummary, ownerSums, type TopProcess, topProcesses, unstampedNews } from "./process-summaries.js";
 import type { DetachedKind } from "../../seams/workload-stamp.js";
 import { queueSnapshot } from "./queue/queue-slots.js";
@@ -58,15 +59,15 @@ export interface ProcessRow {
 }
 
 
-// Swap is only in status, so each scanned process is read once more; one gone since the scan is not a row.
-const rowOf = async (scanned: ScannedProcess): Promise<ProcessRow | undefined> => {
+// Swap and thread count are in /proc/<pid>/status, read in sliced batches via readStatuses instead of 400+ concurrent
+// threadpool jobs; one gone since the scan is not a row.
+const rowOf = (scanned: ScannedProcess, status: ParsedProcStatus | undefined): ProcessRow | undefined => {
     const { pid, ppid, pgrp, comm, program, role, cpuTicks, jobId, argv, startTimeTicks, queued } = scanned;
-    const { owner, detached } = countedAs(scanned);
-    const status = await readText(`/proc/${pid}/status`);
     if (status === undefined || cpuTicks === undefined) {
         return undefined;
     }
-    const { rssBytes, swapBytes, threads, rssHighWaterBytes } = parseProcStatus(status);
+    const { owner, detached } = countedAs(scanned);
+    const { rssBytes, swapBytes, threads, rssHighWaterBytes } = status;
     return {
         pid,
         ppid,
@@ -137,7 +138,8 @@ const processSnapshot = async (
     readonly cpuByPid: ReadonlyMap<number, number>;
     readonly rows: readonly ProcessRow[];
 }> => {
-    const rows = (await Promise.all(scanned.map(rowOf))).filter((row) => row !== undefined);
+    const statuses = await readStatuses(scanned.map((entry) => entry.pid));
+    const rows = scanned.map((entry) => rowOf(entry, statuses.get(entry.pid))).filter((row) => row !== undefined);
     const descendantPids = descendantsOf(rows, process.pid);
     const total = emptyProcessSummary();
     const descendants = emptyProcessSummary();

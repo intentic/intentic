@@ -1,5 +1,6 @@
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { cachedAsync } from "@intentic/base/held";
 import { listenerTables } from "../system/resources/proc/listener-tables.js";
 import { parentPid, parseProcStat } from "../system/resources/proc-stat.js";
@@ -111,29 +112,34 @@ const parseListeners = (table: string): { port: number; host: LoopbackHost; forw
 // Naming what a listener is (port-identity.ts) needs the workspace root and extension process index, facts this scan
 // doesn't have, so it takes them as arguments there.
 
-// Maps wanted socket inodes to owning pids by walking every fd table (what `ss -p` does); a vanished process or
-// unreadable fd is skipped. First claimant wins for a fork-shared socket.
+// Maps wanted socket inodes to owning pids by walking fd tables (what `ss -p` does) with bounded concurrency and early
+// exit once every wanted inode is claimed, avoiding flooding libuv with thousands of simultaneous readlink calls on a
+// busy container. A vanished process or unreadable fd is skipped. First claimant wins for a fork-shared socket.
+const RESOLVE_PID_CONCURRENCY = 16;
 const resolvePids = async (procRoot: string, wanted: ReadonlySet<string>): Promise<Map<string, number>> => {
     const owners = new Map<string, number>();
-    const entries = await readdir(procRoot).catch(() => [] as string[]);
-    await Promise.all(
-        entries
-            .filter((entry) => /^\d+$/.test(entry))
-            .map(async (entry) => {
-                const pid = Number(entry);
-                const fdDir = join(procRoot, entry, "fd");
-                const fds = await readdir(fdDir).catch(() => [] as string[]);
-                await Promise.all(
-                    fds.map(async (fd) => {
-                        const target = await readlink(join(fdDir, fd)).catch(() => undefined);
-                        const inode = target?.match(/^socket:\[(\d+)\]$/)?.[1];
-                        if (inode !== undefined && wanted.has(inode) && !owners.has(inode)) {
-                            owners.set(inode, pid);
-                        }
-                    }),
-                );
-            }),
-    );
+    if (wanted.size === 0) {
+        return owners;
+    }
+    const pidEntries = (await readdir(procRoot).catch(() => [] as string[])).filter((entry) => /^\d+$/.test(entry));
+    await mapPool(pidEntries, RESOLVE_PID_CONCURRENCY, async (entry) => {
+        if (owners.size >= wanted.size) {
+            return;
+        }
+        const pid = Number(entry);
+        const fdDir = join(procRoot, entry, "fd");
+        const fds = await readdir(fdDir).catch(() => [] as string[]);
+        for (const fd of fds) {
+            if (owners.size >= wanted.size) {
+                return;
+            }
+            const target = await readlink(join(fdDir, fd)).catch(() => undefined);
+            const inode = target?.match(/^socket:\[(\d+)\]$/)?.[1];
+            if (inode !== undefined && wanted.has(inode) && !owners.has(inode)) {
+                owners.set(inode, pid);
+            }
+        }
+    });
     return owners;
 };
 

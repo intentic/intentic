@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendRunFile, readRunFile, renameRunFile, writeRunFile } from "./run-files.js";
+import { appendRunFile, readRunFile, renameRunFile, writeRunFile, writeRunFiles } from "./run-files.js";
 
 // A fenced turn owns its capture dirs as root owns them, so whatever the daemon writes or reads there must not follow a
 // link the turn planted, at the file's own name or in place of the dir.
@@ -49,4 +49,22 @@ test("a run dir that is itself a link is refused", () => {
     expect(() => readRunFile(run, "out")).toThrow();
     expect(() => writeRunFile(run, "agent", "echo hi")).toThrow();
     expect(readFileSync(join(elsewhere, "out"), "utf8")).toBe("a hidden file\n");
+});
+
+test("writeRunFiles writes several files under one directory open and refuses a planted link", () => {
+    const run = scratch();
+    writeRunFiles(run, [
+        { name: "line", content: "echo hi\n" },
+        { name: "said", content: "echo hi" },
+        { name: "wall", content: "120\n" },
+    ]);
+    expect(readRunFile(run, "line").text).toBe("echo hi\n");
+    expect(readRunFile(run, "said").text).toBe("echo hi");
+    expect(readRunFile(run, "wall").text).toBe("120\n");
+
+    const kept = join(scratch(), "secret");
+    writeFileSync(kept, "untouched\n");
+    symlinkSync(kept, join(run, "caller"));
+    expect(() => writeRunFiles(run, [{ name: "caller", content: "evil" }])).toThrow();
+    expect(readFileSync(kept, "utf8")).toBe("untouched\n");
 });

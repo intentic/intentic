@@ -546,16 +546,33 @@ export const sqliteAgentsStore = ({ db, path, transaction }: ConversationsDb, lo
     const selectOne = db.prepare("SELECT 1 FROM conversation WHERE id = ?");
     const selectAny = db.prepare("SELECT 1 FROM conversation LIMIT 1");
     const selectRecord = db.prepare("SELECT record FROM conversation WHERE id = ?");
-    // The row a save replaces, as its record: what this build's parse dropped from it (a newer build's keys) is carried
-    // into the new one. A row this build cannot read at all has nothing it could carry, and is replaced as before.
-    const recordFor = (entry: PersistedAgent): string => {
+    // Known rows by id: the exact JSON string last loaded or written by this store, plus its `carry` function only when
+    // the row actually held unknown keys stripped by this build's schema (carry(entry) !== entry). In the normal case
+    // where nothing outside this process rewrote the row, `save` skips JSON.parse, conversions and the full Zod parse
+    // while still falling back to `readRow` if an external writer mutated the row in SQLite.
+    const knownRows = new Map<string, { readonly raw: string; readonly carry: ((updated: PersistedAgent) => unknown) | undefined }>();
+    const recordFor = (entry: PersistedAgent): { readonly serialized: string; readonly carry: ((updated: PersistedAgent) => unknown) | undefined } => {
         const updated = recordOf(entry);
         const stored = selectRecord.get(entry.id) as { record: string } | undefined;
-        const before = stored === undefined ? undefined : readRow(entry.id, stored.record, reposOf(entry));
-        return JSON.stringify(before?.ok === true ? recordOf(before.carry(entry) as PersistedAgent) : updated);
+        if (stored === undefined) {
+            return { serialized: JSON.stringify(updated), carry: undefined };
+        }
+        const known = knownRows.get(entry.id);
+        if (known !== undefined && known.raw === stored.record) {
+            const payload = known.carry === undefined ? updated : recordOf(known.carry(entry) as PersistedAgent);
+            return { serialized: JSON.stringify(payload), carry: known.carry };
+        }
+        const before = readRow(entry.id, stored.record, reposOf(entry));
+        if (before.ok) {
+            const carry = before.carry(before.entry) === before.entry ? undefined : before.carry;
+            const payload = carry === undefined ? updated : recordOf(carry(entry) as PersistedAgent);
+            return { serialized: JSON.stringify(payload), carry };
+        }
+        return { serialized: JSON.stringify(updated), carry: undefined };
     };
     return {
         load: () => {
+            knownRows.clear();
             const repos = new Map<string, RepoRecord[]>();
             for (const row of selectRepos.all() as unknown as RepoRow[]) {
                 const held = repos.get(row.conversation_id);
@@ -575,15 +592,19 @@ export const sqliteAgentsStore = ({ db, path, transaction }: ConversationsDb, lo
                     logger?.warn({ conversationId: id, reason: read.reason, detail: read.detail }, "agents: a conversation this build cannot read, left off the roster and kept as written");
                     return [];
                 }
+                const carry = read.carry(read.entry) === read.entry ? undefined : read.carry;
+                knownRows.set(id, { raw: record, carry });
                 return [read.entry];
             });
             recordManifestProblems(path, problems);
             return loaded;
         },
-        save: (entries) =>
+        save: (entries) => {
+            const committed: { readonly id: string; readonly raw: string; readonly carry: ((updated: PersistedAgent) => unknown) | undefined }[] = [];
             transaction(() => {
                 for (const entry of entries) {
-                    upsert.run(entry.id, recordFor(entry));
+                    const { serialized, carry } = recordFor(entry);
+                    upsert.run(entry.id, serialized);
                     dropRepos.run(entry.id);
                     reposOf(entry).forEach((repo, position) =>
                         insertRepo.run(
@@ -597,14 +618,23 @@ export const sqliteAgentsStore = ({ db, path, transaction }: ConversationsDb, lo
                             repo.absorbed ?? null,
                         ),
                     );
+                    committed.push({ id: entry.id, raw: serialized, carry });
                 }
-            }),
-        remove: (ids) =>
+            });
+            for (const row of committed) {
+                knownRows.set(row.id, { raw: row.raw, carry: row.carry });
+            }
+        },
+        remove: (ids) => {
             transaction(() => {
                 for (const id of ids) {
                     deleteConversation.run(id);
                 }
-            }),
+            });
+            for (const id of ids) {
+                knownRows.delete(id);
+            }
+        },
         has: (id) => selectOne.get(id) !== undefined,
         any: () => selectAny.get() !== undefined,
     };

@@ -16,12 +16,10 @@ export interface CheckoutFeed {
 }
 
 // Checkouts watched at once: the workspace's repositories and the conversations working now; the least recently
-// read is let go past it, each watch pinning a checkout's directories in the kernel. Sized from what one busy evening
-// asks for (2026-10-08): seven conversations of eleven checkouts each, the workspace's own eleven and four installed
-// extensions came to 92, and at the old 48 every read evicted another, so nearly every status went to git (49
-// checkouts in 15 s, some read six times) while netd re-walked trees it had just let go. A checkout here averaged
-// about 300 directory watches, so this ceiling holds under 50k of the kernel's 524k per-user default.
-export const MAX_WATCHED = 160;
+// read is let go past it, each watch pinning a checkout's directories in the kernel. Sized from busy multi-agent
+// workloads (15-25 concurrent conversations × 12 repositories + workspace + extensions = 200-320 checkouts), keeping
+// well under the kernel's 524k per-user inotify default (~96k at ~300 dirs/checkout) without LRU eviction thrashing.
+export const MAX_WATCHED = 320;
 
 // A kept reading older than this is taken again whatever the count says: the bound on how long a change the feed
 // could not see (a filesystem inotify is blind to) stays unread. A reader that asks for longer gets it only where the feed
@@ -50,9 +48,22 @@ const checkoutIdentity = async (dir: string): Promise<{ readonly gitDir: string;
 // again from zero, so each watch of a directory counts on from above every generation handed out for it before: a
 // reading kept at an earlier watch's number never matches a later one.
 interface Watch {
+    readonly gitDir: string;
     readonly identity: string;
     readonly offset: number;
 }
+
+// Verifies an already-watched checkout's directory and gitDir inodes with two stats (no `.git` file read); falls back
+// to full `checkoutIdentity` if either stat fails or the directory inode changed.
+const sameCheckoutIdentity = async (dir: string, watch: Watch): Promise<boolean> => {
+    // allow(silent-catch): a missing or replaced path falls through to full mismatch and releases the stale watch.
+    const stats = await Promise.all([stat(dir), stat(watch.gitDir)]).catch(() => undefined);
+    if (stats === undefined) {
+        return false;
+    }
+    const [own, admin] = stats;
+    return `${own.dev}:${own.ino} ${admin.dev}:${admin.ino}` === watch.identity;
+};
 
 export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): CheckoutFeed => {
     // The watch each directory was given, or undefined for one that is no checkout, least recently read first (Map order).
@@ -85,7 +96,7 @@ export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): Checkou
                 return undefined;
             }
             link.tell({ kind: "watch", checkout: { dir, gitDir: checkout.gitDir, commonDir: await commonDirOf(checkout.gitDir) } });
-            return { identity: checkout.identity, offset };
+            return { gitDir: checkout.gitDir, identity: checkout.identity, offset };
         })();
         watched.set(dir, resolving);
         for (const [oldest] of watched) {
@@ -120,18 +131,19 @@ export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): Checkou
         // one sync. A caller that finds the checkout replaced gets no count, and the next one watches what stands there.
         generation: async (dir) => {
             const held = watch(dir);
-            const [counted, now] = await Promise.all([
-                held.then(async (kept) => (kept === undefined ? undefined : { kept, count: await ask(dir) })),
-                checkoutIdentity(dir),
-            ]);
-            if (counted?.kept.identity !== now?.identity) {
+            const kept = await held;
+            if (kept === undefined) {
+                return undefined;
+            }
+            const [count, same] = await Promise.all([ask(dir), sameCheckoutIdentity(dir, kept)]);
+            if (!same) {
                 release(dir, held);
                 return undefined;
             }
-            if (counted === undefined || counted.count === null) {
+            if (count === null) {
                 return undefined;
             }
-            const generation = counted.kept.offset + counted.count;
+            const generation = kept.offset + count;
             highest = Math.max(highest, generation);
             return generation;
         },

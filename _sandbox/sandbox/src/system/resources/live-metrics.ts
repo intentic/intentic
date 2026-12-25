@@ -18,6 +18,7 @@ import type { DetachedKind } from "../../seams/workload-stamp.js";
 import { opt } from "../../opt.js";
 import { type CgroupReading, readCgroup, readText } from "./cgroup.js";
 import { parseProcStatus } from "./proc-stat.js";
+import { readStatuses } from "./proc/proc-table.js";
 import { countedAs, createProcessScanner, listPids, type ProcSource, type ProcUnits, procUnits, scanProcesses, type ScannedProcess } from "./process-scan.js";
 import { attributionOf } from "./process-summaries.js";
 import type { BudgetSnapshot, ResourceBudget } from "../../workload/resource-budget.js";
@@ -371,13 +372,40 @@ export const createLiveMetrics = ({
             sourceOf.disk(workspaceRoot),
         ]);
         // The daemon's own status beside every scanned process's: swap is read there alone, for each of them.
+        // On real /proc: when the cgroup reports 0 swap bytes, every process has 0 swap and `stat`'s rssPages already
+        // gives its RSS without opening 400+ status files; when swap > 0, `readStatuses` reads them in sliced batches
+        // without hammering libuv's threadpool.
         const held = new Map<number, Awaited<ReturnType<typeof heldOf>>>();
-        const [, daemonStatus] = await Promise.all([
-            mapPool(scanned, STATUS_CONCURRENCY, async (entry) => {
-                held.set(entry.pid, await heldOf(sourceOf, entry, units.pageBytes));
-            }),
-            sourceOf.readText(`/proc/${daemon.pid}/status`),
-        ]);
+        let daemonStatus: string | undefined;
+        if (source === undefined && cgroup.swapBytes === 0) {
+            for (const entry of scanned) {
+                held.set(entry.pid, { rssBytes: (entry.rssPages ?? 0) * units.pageBytes, swapBytes: 0 });
+            }
+            daemonStatus = await sourceOf.readText(`/proc/${daemon.pid}/status`);
+        } else if (source === undefined) {
+            const [statuses, selfStatus] = await Promise.all([
+                readStatuses(scanned.map((entry) => entry.pid)),
+                sourceOf.readText(`/proc/${daemon.pid}/status`),
+            ]);
+            daemonStatus = selfStatus;
+            for (const entry of scanned) {
+                const status = statuses.get(entry.pid);
+                held.set(
+                    entry.pid,
+                    status === undefined
+                        ? { rssBytes: (entry.rssPages ?? 0) * units.pageBytes, swapBytes: 0 }
+                        : { rssBytes: status.rssBytes, swapBytes: status.swapBytes },
+                );
+            }
+        } else {
+            const [, selfStatus] = await Promise.all([
+                mapPool(scanned, STATUS_CONCURRENCY, async (entry) => {
+                    held.set(entry.pid, await heldOf(sourceOf, entry, units.pageBytes));
+                }),
+                sourceOf.readText(`/proc/${daemon.pid}/status`),
+            ]);
+            daemonStatus = selfStatus;
+        }
         const samples: ProcessSample[] = scanned.map((entry) => ({
             owner: countedAs(entry).owner,
             role: entry.role,

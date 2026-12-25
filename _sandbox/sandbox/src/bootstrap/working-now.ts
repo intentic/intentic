@@ -52,22 +52,35 @@ export interface WorkSnapshot {
 // `except` leaves out one conversation's own work: its turn, and its record if it is itself a spawned subagent. A caller
 // asking whether a restart would cut anyone is the one agent that has already chosen to be cut, so the card that asks
 // the owner names the others (hosts/host-restart-guard.ts).
-export const snapshotOf = ({ agents, conversations }: WorkingNowDeps, except?: string): WorkSnapshot => {
-    const named = agents.list().map((agent) => ({ id: agent.id, name: agent.title ?? agent.id }));
-    return {
-        turns: named.filter(({ id }) => id !== except && conversations.turnInFlight(id)).map(({ name }) => name),
-        lands: named.filter(({ id }) => conversations.landing(id)).map(({ name }) => name),
-        subagents: listSubagentSessions(conversations)
-            .filter((session) => session.id !== except)
-            .map((session) => ({
-                status: session.status,
-                name: session.description ?? session.agentType ?? "a subagent",
-            })),
-        workflows: runningWorkflows().map((run) => run.name),
-        watches: armedWatcherCount(),
-        holds: workHolds().map(holdName),
-    };
+// Reads only the handful of active actors via `inFlightIds`/`landingIds` and looks up their titles in O(1) via
+// `agents.entry`, instead of projecting `agents.list()` across every conversation in the registry on every actor event.
+const activeNames = (agents: WorkingNowDeps["agents"], ids: readonly string[]): string[] => {
+    const names: string[] = [];
+    for (const id of ids) {
+        const entry = agents.entry(id);
+        if (entry !== undefined && entry.archivedAt === undefined) {
+            names.push(entry.social.title?.text ?? id);
+        }
+    }
+    return names;
 };
+
+export const snapshotOf = ({ agents, conversations }: WorkingNowDeps, except?: string): WorkSnapshot => ({
+    turns: activeNames(
+        agents,
+        conversations.inFlightIds().filter((id) => id !== except),
+    ),
+    lands: activeNames(agents, conversations.landingIds()),
+    subagents: listSubagentSessions(conversations)
+        .filter((session) => session.id !== except)
+        .map((session) => ({
+            status: session.status,
+            name: session.description ?? session.agentType ?? "a subagent",
+        })),
+    workflows: runningWorkflows().map((run) => run.name),
+    watches: armedWatcherCount(),
+    holds: workHolds().map(holdName),
+});
 
 /** What in `snapshot` a moment of `purpose` waits for. */
 export const workOf = (snapshot: WorkSnapshot, purpose: WorkPurpose): WorkItem[] => {

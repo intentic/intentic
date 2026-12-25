@@ -30,6 +30,8 @@ const BARE_REDIRECT = /^(?:\d*|&)(?:>>?|<<?|>\|)$/u;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 // Wrappers whose command follows their first `--`, run directly or by an interpreter (`bash …/queue-run`).
 const WRAPPED_AFTER_SEPARATOR = new Set(["queue-run", "heavy-launch.cjs", "offload-run"]);
+// `node …/heavy-exec.cjs <shimsDir> <program> <args…>`: the shim runner that precedes non-node heavy commands.
+const HEAVY_EXEC = "heavy-exec.cjs";
 const INTERPRETERS = new Set(["bash", "sh", "node", "nodejs"]);
 // Wrappers in front of the command, with the options of theirs that take a value.
 const PREFIXES = new Map([
@@ -99,6 +101,10 @@ const unwrapOnce = (words) => {
     if (wrapper >= 0) {
         const separator = words.indexOf("--", wrapper + 1);
         return separator === -1 ? [] : words.slice(separator + 1);
+    }
+    const shimRunner = first === HEAVY_EXEC ? 0 : INTERPRETERS.has(first) && basename(words[1] ?? "") === HEAVY_EXEC ? 1 : -1;
+    if (shimRunner >= 0) {
+        return words.slice(shimRunner + 2);
     }
     const valued = PREFIXES.get(first);
     if (valued === undefined) {
@@ -195,6 +201,10 @@ const cargoWords = (args) => {
  * decides its size, with the wrappers, environment, redirections, pipes and test filters taken out, and a path under
  * `root` (the checkout it ran in) made relative to it. Undefined where no program is left.
  */
+// Volatile pid suffix in `lsp diag`'s per-run changed-files tsconfig (`tsconfig.lsp-changed.1868932.json`), normalized
+// so consecutive runs share one peak record instead of minting a fresh one-sample key every time.
+const VOLATILE_TSCONFIG = /\btsconfig\.lsp-changed\.\d+\.json$/u;
+
 export const commandWords = (argv, root) => {
     let words = commandOnly(argv.slice(0, MAX_INPUT_WORDS));
     for (let unwrapped = unwrapOnce(words); unwrapped !== undefined && words.length > 0; unwrapped = unwrapOnce(words)) {
@@ -209,7 +219,10 @@ export const commandWords = (argv, root) => {
         return cargoWords(args).slice(0, MAX_CHARS);
     }
     const separator = args.indexOf("--");
-    const inRoot = (word) => (root !== undefined && isAbsolute(word) && word.startsWith(`${root}/`) ? relative(root, word) : word);
+    const inRoot = (word) => {
+        const rel = root !== undefined && isAbsolute(word) && word.startsWith(`${root}/`) ? relative(root, word) : word;
+        return rel.replace(VOLATILE_TSCONFIG, "tsconfig.lsp-changed.json");
+    };
     return [program, ...(separator === -1 ? args : args.slice(0, separator)).map(inRoot)].slice(0, MAX_WORDS).join(" ").slice(0, MAX_CHARS);
 };
 

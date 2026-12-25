@@ -609,7 +609,34 @@ export const createFleet = (
     // The answers each card's `next` is derived by: its own, else the sandbox's, followed as Settings changes them.
     const answers = wallAnswersFollower(settings);
     const marks = autoApproveMarks(marksSource, (id) => entryOf(id), () => broadcast());
-    let entries: PersistedAgent[] = [];
+    // Insertion-ordered by last write (oldest first, newest last), matching the array order it replaced: O(1) lookup,
+    // replace and dirty flush without copying all archived conversations or rebuilding the index map on every write.
+    // `boardIds` tracks only non-archived ids in the same order so `list`, `refusing` and standing probes never scan
+    // thousands of archived conversations.
+    const entries = new Map<string, PersistedAgent>();
+    const boardIds = new Set<string>();
+    const putEntry = (next: PersistedAgent): void => {
+        entries.delete(next.id);
+        entries.set(next.id, next);
+        boardIds.delete(next.id);
+        if (next.archivedAt === undefined) {
+            boardIds.add(next.id);
+        }
+    };
+    const deleteEntry = (id: string): void => {
+        entries.delete(id);
+        boardIds.delete(id);
+    };
+    const boardEntries = (): PersistedAgent[] => {
+        const result: PersistedAgent[] = [];
+        for (const id of boardIds) {
+            const entry = entries.get(id);
+            if (entry !== undefined) {
+                result.push(entry);
+            }
+        }
+        return result;
+    };
     // Entries changed since the last write, and the journal row of each turn opened since, which goes down with its
     // opening entry; both drained only once the write commits, so a failed one is retried by the next.
     const dirty = new Set<string>();
@@ -628,30 +655,21 @@ export const createFleet = (
         return causes.length === 0 ? undefined : [...causes];
     };
 
-    // Rebuilt only when `entries` is reassigned, which is how every write lands (nothing mutates the array in place),
-    // so lookups between writes are O(1) instead of a scan of the whole roster, archived agents included.
-    let indexed: { readonly of: readonly PersistedAgent[]; readonly byId: ReadonlyMap<string, PersistedAgent> } | undefined;
-    const entryOf = (id: string): PersistedAgent | undefined => {
-        if (indexed?.of !== entries) {
-            indexed = { of: entries, byId: new Map(entries.map((entry) => [entry.id, entry])) };
-        }
-        return indexed.byId.get(id);
-    };
+    const entryOf = (id: string): PersistedAgent | undefined => entries.get(id);
 
     const { wrote, entryOpened } = entryWrites(entryOf, dirty);
     const replace = (entry: PersistedAgent): PersistedAgent => {
         const next = withHomeTitle(entry);
-        entries = [...entries.filter((held) => held.id !== next.id), next];
+        putEntry(next);
         wrote([next]);
         return next;
     };
     const rewrite = rewriteIn(entryOf, replace);
-    // `replace` for entries of distinct ids, in one pass: the roster as replacing them in this order would leave it. One
-    // pass per entry made marking all seen quadratic in the archive (5,500 here: 30 million copies a press; 2026-11-24).
     const replaceMany = (changed: readonly PersistedAgent[]): void => {
         const next = changed.map(withHomeTitle);
-        const ids = new Set(next.map((entry) => entry.id));
-        entries = [...entries.filter((held) => !ids.has(held.id)), ...next];
+        for (const entry of next) {
+            putEntry(entry);
+        }
         wrote(next);
     };
 
@@ -661,7 +679,13 @@ export const createFleet = (
         if (dirty.size === 0 && journalled.size === 0) {
             return;
         }
-        const changed = entries.filter((entry) => dirty.has(entry.id));
+        const changed: PersistedAgent[] = [];
+        for (const id of dirty) {
+            const entry = entries.get(id);
+            if (entry !== undefined) {
+                changed.push(entry);
+            }
+        }
         const rows = [...journalled];
         store.transaction(() => {
             store.agents.save(changed);
@@ -709,12 +733,12 @@ export const createFleet = (
     // `allSettled`, so a failing half costs only its own reading. Chained, since a refused Land again is a conflict only
     // while the landed work it would put back is still missing (standing.ts awayRefused).
     const probeFleet = async (): Promise<boolean> => {
-        const live = entries.filter(isIsolated).filter((entry) => entry.archivedAt === undefined);
+        const live = boardEntries().filter(isIsolated);
         probed.taken();
         probedInputs = landingInputs(live);
         probedFiles = readsMainFiles(live);
         // Who worked in the main tree since the last probe, read before this one moves the mark.
-        const writers = mainTreeWriters(entries, conversations, probedAt);
+        const writers = mainTreeWriters([...entries.values()], conversations, probedAt);
         probedAt = Date.now();
         const [presence] = await Promise.allSettled([presences.refresh(live, writers)]);
         const [standing] = await Promise.allSettled([standings.refresh(live, (id) => presences.of(id) !== undefined)]);
@@ -756,7 +780,7 @@ export const createFleet = (
     };
 
     const refreshStandings = async (): Promise<void> => {
-        const live = entries.filter(isIsolated).filter((entry) => entry.archivedAt === undefined);
+        const live = boardEntries().filter(isIsolated);
         if (watched && probed.fresh() && landingInputs(live) === probedInputs) {
             // Fresh counts from the start of the probe under way, which nothing has moved since: its answer is this
             // caller's, and the standings it is replacing may be from before the change it was started for.
@@ -775,7 +799,7 @@ export const createFleet = (
     // change arriving mid-probe is the follow-up `reprobe` already chains. An ordinary board pays nothing.
     let rechecking: ReturnType<typeof setTimeout> | undefined;
     const refusing = (): boolean =>
-        entries.some((entry) => isIsolated(entry) && entry.archivedAt === undefined && (entry.landing.conflicts?.length ?? 0) > 0);
+        boardEntries().some((entry) => isIsolated(entry) && (entry.landing.conflicts?.length ?? 0) > 0);
     const recheckRefusals = (): void => {
         if (rechecking !== undefined || !refusing()) {
             return;
@@ -863,9 +887,8 @@ export const createFleet = (
         // The actors' own half, watch timers included, went first, in dispose. Rows before the directories: a directory
         // left behind by a failed removal is one the boot sweep finds unowned.
         remove: async (ids) => {
-            const targets = new Set(ids);
-            entries = entries.filter((entry) => !targets.has(entry.id));
-            for (const id of targets) {
+            for (const id of ids) {
+                deleteEntry(id);
                 messageDrafts.delete(id);
                 dirty.delete(id);
                 journalled.delete(id);
@@ -963,7 +986,7 @@ export const createFleet = (
         return { ...card, press: pressOf(rested, state?.resume.held), chat: chatOf(rested, state, coming) };
     };
 
-    const list = (): AgentSummary[] => placedRoster(entries.filter((entry) => entry.archivedAt === undefined).map(summaryOf));
+    const list = (): AgentSummary[] => placedRoster(boardEntries().map(summaryOf));
 
     // The cards these conversations show, for those still on the board; and one card answered alone, placed where the
     // listeners were last told it belongs, since a place is read off the whole roster, which one card must not cost.
@@ -986,21 +1009,28 @@ export const createFleet = (
 
     const agents: AgentsRegistry = {
         init: async () => {
-            entries = store.agents.load().map(restored).map(withHomeTitle);
-            activateLoadedFleet(entries, conversations, broadcast, reprobe);
+            entries.clear();
+            boardIds.clear();
+            const loaded = store.agents.load().map(restored).map(withHomeTitle);
+            for (const entry of loaded) {
+                putEntry(entry);
+            }
+            activateLoadedFleet(loaded, conversations, broadcast, reprobe);
             await answers.follow(broadcast);
             await marks.follow();
         },
         adopted: (ids) => {
             const arrived = new Set(ids);
-            entries = [
-                ...entries.filter((entry) => !arrived.has(entry.id)),
-                ...store.agents
-                    .load()
-                    .filter((entry) => arrived.has(entry.id))
-                    .map(restored)
-                    .map(withHomeTitle),
-            ];
+            for (const id of arrived) {
+                deleteEntry(id);
+            }
+            for (const entry of store.agents
+                .load()
+                .filter((loaded) => arrived.has(loaded.id))
+                .map(restored)
+                .map(withHomeTitle)) {
+                putEntry(entry);
+            }
             standings.forget(ids);
             presences.forget(ids);
             broadcast();
@@ -1024,10 +1054,10 @@ export const createFleet = (
                 stop();
             };
         },
-        ids: () => entries.map((entry) => entry.id),
+        ids: () => [...entries.keys()],
         list,
         listArchived: () =>
-            entries
+            [...entries.values()]
                 .filter((entry) => entry.archivedAt !== undefined)
                 .toSorted((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
                 .map(summaryOf),
@@ -1049,9 +1079,8 @@ export const createFleet = (
         },
         dropRepos: async (repos) => {
             const gone = new Set(repos);
-            // Snapshotted before the first `replace` rebuilds `entries`; rows are copied, never mutated, since readers
-            // keep the array they read.
-            const touched = entries.filter(isIsolated).filter((entry) => entry.placement.repos.some(({ repo }) => gone.has(repo)));
+            // Snapshotted before replacing entries; rows are copied, never mutated.
+            const touched = [...entries.values()].filter(isIsolated).filter((entry) => entry.placement.repos.some(({ repo }) => gone.has(repo)));
             if (touched.length === 0) {
                 return [];
             }
@@ -1123,7 +1152,7 @@ export const createFleet = (
         // Broadcasts so the badge clears on every surface its reader has open; each frame is framed to its own reader.
         markSeen: (id, reader, now) => amend(id, (entry) => ({ ...entry, social: markedSeen(entry.social, reader, now) })),
         markAllSeen: async (reader, now, shown = () => true) => {
-            replaceMany(entries.filter(shown).map((entry) => ({ ...entry, social: markedSeen(entry.social, reader, now) })));
+            replaceMany([...entries.values()].filter(shown).map((entry) => ({ ...entry, social: markedSeen(entry.social, reader, now) })));
             await persist();
             broadcast();
         },
@@ -1147,7 +1176,7 @@ export const createFleet = (
         pick: (id, pick, now) => amend(id, (entry) => pickedEntry(entry, pick, now)),
         wearRole: (id, role) => amend(id, (entry) => ({ ...entry, profile: { ...entry.profile, actsAs: role } })),
         repointAccount: async (from, to) => {
-            const moving = entries.filter((entry) => repointedEntry(entry, from, to) !== entry);
+            const moving = [...entries.values()].filter((entry) => repointedEntry(entry, from, to) !== entry);
             replaceMany(moving.map((entry) => repointedEntry(entry, from, to)));
             if (moving.length > 0) {
                 await persist();
@@ -1268,8 +1297,10 @@ export const createFleet = (
             await persist();
         },
         setArchived: async (ids, now) => {
-            const targets = new Set(ids);
-            const filing = entries.filter((candidate) => targets.has(candidate.id));
+            const filing = [...new Set(ids)].flatMap((id) => {
+                const candidate = entries.get(id);
+                return candidate === undefined ? [] : [candidate];
+            });
             // Probed while still on the board, the only place the probe looks, and after their checkouts were retired.
             if (filing.some((entry) => isIsolated(entry) && entry.archivedAt === undefined)) {
                 await reprobe();
@@ -1281,9 +1312,16 @@ export const createFleet = (
             broadcast();
         },
         clearArchived: async (ids) => {
-            const targets = new Set(ids);
             // The stamp goes with the marker: back on the board, the live probe answers for it again.
-            replaceMany(entries.filter((candidate) => targets.has(candidate.id)).map(({ archivedAt: _archived, archivedStanding: _stamped, ...live }) => live));
+            const restoring = [...new Set(ids)].flatMap((id) => {
+                const candidate = entries.get(id);
+                if (candidate === undefined) {
+                    return [];
+                }
+                const { archivedAt: _archived, archivedStanding: _stamped, ...live } = candidate;
+                return [live];
+            });
+            replaceMany(restoring);
             await persist();
             broadcast();
         },

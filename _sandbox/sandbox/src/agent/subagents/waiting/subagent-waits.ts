@@ -91,6 +91,12 @@ export const waitForSubagents = (actors: Actors, conversationId: string, options
         evaluate();
     });
 
+/** Every parent conversation currently parked inside `subagents.wait`. While parked it runs nothing until a child moves. */
+export const waitingParentIds = (actors: Actors): ReadonlySet<string> => {
+    const waiters = actors.holdings(WAITERS);
+    return new Set(waiters.entries().flatMap(([id]) => waiters.holder(id) ?? []));
+};
+
 /**
  * Every parent parked in a wait right now, with its children on `provider` that are paused for a re-run, or failed in a
  * way `owed` says the news is for (capacity-reopened.ts: a failure on that provider's capacity, not yet told).
@@ -100,8 +106,7 @@ export const parentsWaitingOn = (
     provider: string,
     owed: (record: SubagentRecord) => boolean = () => true,
 ): readonly { readonly parent: string; readonly children: readonly string[] }[] => {
-    const waiters = actors.holdings(WAITERS);
-    const parents = new Set(waiters.entries().flatMap(([id]) => waiters.holder(id) ?? []));
+    const parents = waitingParentIds(actors);
     return [...parents].flatMap((parent) => {
         const children = actors
             .holdings(ROSTER)

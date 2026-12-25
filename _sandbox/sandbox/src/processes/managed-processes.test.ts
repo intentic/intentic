@@ -342,6 +342,10 @@ test("the launch env carries the assigned port, the run dir's bin, its own histo
     expect(env["HISTFILE"]).toBe("/tmp/intentic-panel-4321.zsh_history");
     expect(env["INTENTIC_DAEMON"]).toBe("http://127.0.0.1:8787");
     expect(env["UV_THREADPOOL_SIZE"]).toBe("4");
+    expect(env["RAYON_NUM_THREADS"]).toBe("4");
+    expect(env["TOKIO_WORKER_THREADS"]).toBe("4");
+    expect(env["ROLLDOWN_WORKER_THREADS"]).toBe("4");
+    expect(env["ROLLDOWN_MAX_BLOCKING_THREADS"]).toBe("4");
     expect(env["PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN"]).toBe("false");
     expect(env["npm_config_verify-deps-before-run"]).toBeUndefined();
     expect(env["npm_config_verify_deps_before_run"]).toBeUndefined();
@@ -372,5 +376,8 @@ test("a desktop run is handed the sandbox desktop's DISPLAY; any other run, and 
 });
 
 test("a managed command can explicitly choose its thread pool", () => {
-    expect(launchEnv({ ...SPEC, port: 4321, env: { UV_THREADPOOL_SIZE: "8" } }, "/usr/bin")["UV_THREADPOOL_SIZE"]).toBe("8");
+    expect(launchEnv({ ...SPEC, port: 4321, env: { UV_THREADPOOL_SIZE: "8", RAYON_NUM_THREADS: "12" } }, "/usr/bin")).toMatchObject({
+        UV_THREADPOOL_SIZE: "8",
+        RAYON_NUM_THREADS: "12",
+    });
 });
