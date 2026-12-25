@@ -87,7 +87,7 @@ const remove = async (): Promise<void> => {
 </script>
 
 <template>
-    <RowGroup :label="t(`sandbox.messages.attestations.title`)" data-attestations>
+    <RowGroup :label="t(`sandbox.messages.attestations.title`)" data-setting="messages-vouches" data-attestations>
         <template #info>
             <AttestationsExplainer />
         </template>

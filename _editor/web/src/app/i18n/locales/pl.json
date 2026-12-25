@@ -12490,6 +12490,7 @@
                 "secrets": "zmienne środowiskowe, klucze API, hasła, dane logowania",
                 "access": "członkowie, zaproś, udostępnij, współpracownicy, zespół, role, klucze dostępu, tokeny, logowanie, uprawnienia, dozwolone",
                 "roles": "tożsamości, konta, e-mail, konta online, dodaj rolę",
+                "messages": "kontakty, skrzynka, blokowanie, odblokowanie, zablokowane, profil publiczny, inne sandboxy",
                 "map": "diagram, przegląd, połączenia, kto do czego sięga, graf",
                 "dataProtection": "RODO, IOD, zgodność, dane osobowe, DPIA, rejestr czynności przetwarzania, AI Act, prywatność",
                 "privacyShield": "PII, maskowanie, ukrywanie, anonimizacja, dane osobowe",
@@ -12517,6 +12518,10 @@
             "environmentExport": "przeprowadzka, kopia zapasowa, pobierz, migracja, paczka, wyprowadź",
             "environmentImport": "wprowadź, przywróć, migracja, przenieś, wgraj, paczka",
             "rolesNewChats": "przydział, przypisz automatycznie, domyślna rola, tożsamość",
+            "messagesCard": "profil, awatar, twarz, adres, o mnie",
+            "messagesDirectory": "znajdź mnie, wyszukiwanie, publiczny, widoczność, nieznajomi, wpis",
+            "messagesVouches": "zaufanie, poświadczenie, reputacja, rekomendacja, potwierdzona tożsamość",
+            "messagesSecurity": "szyfrowanie, wymiana klucza, odcisk klucza, kopia zapasowa, odzyskiwanie tożsamości, utrata dysku",
             "privacyShieldPersonalData": "dane osobowe, PII, maskowanie, ukrywanie, anonimizacja, pseudonimizacja, dane wrażliwe, RODO, imiona, nazwiska, e-maile, numery telefonów",
             "privacyShieldAnalytics": "telemetria, śledzenie, dane o użyciu, nagrywanie sesji, PostHog, rezygnacja",
             "guardrailsJudge": "zatwierdzanie, zgoda, uprawnienia, niebezpieczne polecenia, pytaj przed, blokowanie poleceń, bezpieczeństwo",
@@ -13872,6 +13877,10 @@
             },
             "settings": {
                 "open": "Otwórz Wiadomości"
+            },
+            "owed": {
+                "domain": "Zadziała jako adres, gdy pojawi się jej rekord DNS.",
+                "vouch": "Jego poręczenie już się nie liczy."
             },
             "files": {
                 "cantShow": "Tego pliku nie można tu pokazać",

@@ -7,16 +7,19 @@ import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { blockedContacts } from "../../../models/messages/messagesView";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 import BlockedExplainer from "./BlockedExplainer.vue";
 
 // SETTINGS ▸ MESSAGES ▸ BLOCKED: the sandboxes this one blocked, quietly, each by its face, name and address, to unblock.
 // A blocked sandbox is answered as if accepted and nothing it sends is kept, so it never learns of the block; unblocking
-// forgets it, and it may ask again. The conversations themselves are the Messages page's (features/messages/).
+// forgets it, and it may ask again. The conversations themselves are the Messages page's (features/messages/). On the
+// page's Simple side the group is there only while someone is blocked.
 
 const t = useT();
 const api = useMessagesApi();
 const { contacts, loaded } = useContacts();
 const blocked = computed(() => blockedContacts(contacts.value));
+const advanced = usePageAdvanced();
 
 const removals = useOperations(`messages/unblock`);
 const notice = computed(() => removals.all.value.at(-1)?.failure);
@@ -31,7 +34,7 @@ const unblock = (id: string) => removals.run(id, {
 </script>
 
 <template>
-    <RowGroup :label="t(`sandbox.messages.contacts.blocked`)" data-blocked>
+    <RowGroup v-if="advanced || blocked.length > 0" :label="t(`sandbox.messages.contacts.blocked`)" data-blocked>
         <template #info>
             <BlockedExplainer />
         </template>

@@ -13420,6 +13420,7 @@
                 "secrets": "variables de entorno, claves de API, contraseñas, credenciales",
                 "access": "miembros, invitar, compartir, colaboradores, equipo, roles, passkeys, tokens",
                 "roles": "identidades, cuentas, correo, cuentas en línea, añadir rol",
+                "messages": "contactos, bandeja de entrada, bloquear, desbloquear, bloqueado, perfil público, otros sandboxes",
                 "map": "diagrama, vista general, conexiones, quién llega a qué, grafo",
                 "dataProtection": "RGPD, DPD, cumplimiento, datos personales, EIPD, registro de actividades, ley de IA, privacidad",
                 "privacyShield": "PII, enmascarar, ocultar, anonimizar, datos personales",
@@ -13447,6 +13448,10 @@
             "environmentExport": "mudarse, copia de seguridad, descargar, migrar, paquete, salir",
             "environmentImport": "traer, restaurar, migrar, subir, importar, paquete",
             "rolesNewChats": "asignación, asignar automáticamente, rol predeterminado, identidad",
+            "messagesCard": "perfil, avatar, cara, dirección, sobre mí",
+            "messagesDirectory": "encontrarme, ser encontrado, descubrir, público, visibilidad, desconocidos, ficha",
+            "messagesVouches": "confianza, atestación, reputación, recomendación, identidad verificada",
+            "messagesSecurity": "cifrado, rotar clave, huella, copia de seguridad, restaurar identidad, disco perdido",
             "privacyShieldPersonalData": "datos personales, PII, enmascarar, ocultar, anonimizar, seudonimizar, datos sensibles, RGPD, nombres, correos, teléfonos",
             "privacyShieldAnalytics": "telemetría, seguimiento, datos de uso, grabación de sesiones, PostHog, desactivar",
             "guardrailsJudge": "aprobar, aprobación, permiso, comandos peligrosos, preguntar antes, bloquear comandos, seguridad",
@@ -14802,6 +14807,10 @@
             },
             "settings": {
                 "open": "Abrir Mensajes"
+            },
+            "owed": {
+                "domain": "Servirá como dirección cuando se encuentre su registro DNS.",
+                "vouch": "Su aval ya no cuenta."
             },
             "files": {
                 "cantShow": "Este archivo no se puede mostrar aquí",

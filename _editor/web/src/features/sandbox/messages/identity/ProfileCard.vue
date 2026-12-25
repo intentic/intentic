@@ -9,6 +9,7 @@ import GrantFace from "../../../../parts/messages/GrantFace.vue";
 import { draftChanged, draftProblem, type ListingDraft, languageName, listingServed, wordsOf } from "../../../../models/messages/directory";
 import { grantLabel } from "../../../../models/messages/grantWords";
 import { messagesPath } from "../../../../models/sandbox/sandboxNav";
+import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import ProfileField from "./ProfileField.vue";
 import { useListingPatch } from "./useListingPatch";
 import ProfileExplainer from "./ProfileExplainer.vue";
@@ -18,11 +19,13 @@ import ProfileExplainer from "./ProfileExplainer.vue";
 // stranger), each a value pressed to change it where it is read and saved on its own, and whether it is one person's own,
 // which is where a search shows it: among people, or among projects and services. The name and the address are the
 // identity's; the words are the directory listing's, kept while unlisted, so they are written here whether or not the
-// sandbox is listed, and the switch that lists them is the Directory section's (DirectoryListing).
+// sandbox is listed, and the switch that lists them is the Directory section's (DirectoryListing). On the page's Simple side
+// the only word is what it is for; Advanced adds, under it, the ones that tune a search.
 
 const props = defineProps<{ document: SandboxIdentity }>();
 
 const t = useT();
+const advanced = usePageAdvanced();
 const { listing, busy, notice, dismiss, draft: savedDraft, save } = useListingPatch();
 
 const name = computed(() => props.document.name ?? props.document.host);
@@ -74,7 +77,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
 </script>
 
 <template>
-    <RowGroup :label="t(`sandbox.messages.profile.title`)" data-profile>
+    <RowGroup :label="t(`sandbox.messages.profile.title`)" data-setting="messages-card" data-profile>
         <template #info>
             <ProfileExplainer />
         </template>
@@ -127,7 +130,9 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                 </ProfileField>
 
                 <ProfileField
+                    v-if="advanced"
                     v-bind="opener(`keywords`)"
+                    data-setting="messages-keywords"
                     field="keywords"
                     :label="t(`sandbox.messages.profile.keywords`)"
                     :header="t(`sandbox.messages.profile.keywords`)"
@@ -156,6 +161,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                 </ProfileField>
 
                 <ProfileField
+                    v-if="advanced"
                     v-bind="opener(`languages`)"
                     field="languages"
                     :label="t(`sandbox.messages.profile.languages`)"
@@ -187,7 +193,9 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
                 </ProfileField>
 
                 <ProfileField
+                    v-if="advanced"
                     v-bind="opener(`offers`)"
+                    data-setting="messages-offers"
                     field="offers"
                     :label="t(`sandbox.messages.profile.offers`)"
                     :header="t(`sandbox.messages.profile.offersHeader`)"

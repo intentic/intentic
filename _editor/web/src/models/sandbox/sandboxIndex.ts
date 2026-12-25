@@ -24,6 +24,7 @@ export const sandboxPageTerms = () =>
         extensions: t(`sandbox.search.pages.extensions`),
         access: t(`sandbox.search.pages.access`),
         roles: t(`sandbox.search.pages.roles`),
+        messages: t(`sandbox.search.pages.messages`),
         map: t(`sandbox.search.pages.map`),
         "data-protection": t(`sandbox.search.pages.dataProtection`),
         "privacy-shield": t(`sandbox.search.pages.privacyShield`),
@@ -401,6 +402,57 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         slug: `roles`,
         title: () => t(`sandbox.sandboxRoles.newChats`),
         terms: () => [t(`sandbox.sandboxRoles.matchNewChatsTo`), t(`sandbox.search.rolesNewChats`)],
+    },
+
+    // Messages: how other sandboxes see and find this one, then, on its Advanced side, what tunes a search for it, its own
+    // domains, who vouches for it and its keys. Landing on any of those opens Advanced. The sandboxes it blocked are a list,
+    // found by the page's words.
+    {
+        id: `messages-card`,
+        slug: `messages`,
+        title: () => t(`sandbox.messages.profile.title`),
+        terms: () => [t(`sandbox.messages.profile.description`), t(`sandbox.messages.profile.personal`), t(`sandbox.search.messagesCard`)],
+    },
+    {
+        id: `messages-keywords`,
+        slug: `messages`,
+        title: () => t(`sandbox.messages.profile.keywords`),
+        terms: () => [t(`sandbox.messages.profile.languages`)],
+    },
+    {
+        id: `messages-offers`,
+        slug: `messages`,
+        title: () => t(`sandbox.messages.profile.offers`),
+        terms: () => [t(`sandbox.messages.profile.offersHeader`)],
+    },
+    {
+        id: `messages-directory`,
+        slug: `messages`,
+        title: () => t(`sandbox.messages.listing.title`),
+        terms: () => [t(`sandbox.messages.listing.listed`), t(`sandbox.search.messagesDirectory`)],
+    },
+    {
+        id: `messages-domains`,
+        slug: `messages`,
+        title: () => t(`sandbox.messages.domains.title`),
+        terms: () => [t(`sandbox.search.overviewDomain`)],
+    },
+    {
+        id: `messages-vouches`,
+        slug: `messages`,
+        title: () => t(`sandbox.messages.attestations.title`),
+        terms: () => [t(`sandbox.messages.attestations.ask`), t(`sandbox.search.messagesVouches`)],
+    },
+    {
+        id: `messages-security`,
+        slug: `messages`,
+        title: () => t(`sandbox.messages.security.title`),
+        terms: () => [
+            t(`sandbox.messages.identity.key`),
+            t(`sandbox.messages.recovery.key`),
+            t(`sandbox.messages.recovery.recoverTitle`),
+            t(`sandbox.search.messagesSecurity`),
+        ],
     },
 
     // Privacy & safety ▸ Data protection: a stepped page whose first two steps are lists the daemon's report decides, so

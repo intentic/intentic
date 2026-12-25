@@ -41,7 +41,7 @@ const lineOf = (claim: S2sDomainClaim): string => {
 </script>
 
 <template>
-    <RowGroup :label="t(`sandbox.messages.domains.title`)" data-domains>
+    <RowGroup :label="t(`sandbox.messages.domains.title`)" data-setting="messages-domains" data-domains>
         <template #info>
             <DomainExplainer />
         </template>

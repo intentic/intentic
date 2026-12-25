@@ -13420,6 +13420,7 @@
                 "secrets": "Umgebungsvariablen, API-Schlüssel, Passwörter, Zugangsdaten",
                 "access": "Mitglieder, einladen, teilen, Mitwirkende, Team, Rollen, Passkeys, Tokens",
                 "roles": "Identitäten, Konten, E-Mail, Online-Konten, Rolle hinzufügen",
+                "messages": "Kontakte, Posteingang, blockieren, entsperren, blockiert, öffentliches Profil, andere Sandboxes",
                 "map": "Diagramm, Übersicht, Verbindungen, wer erreicht was, Graph",
                 "dataProtection": "DSGVO, Datenschutzbeauftragter, Compliance, personenbezogene Daten, DSFA, Verarbeitungsverzeichnis, KI-Verordnung, Datenschutz",
                 "privacyShield": "PII, maskieren, schwärzen, anonymisieren, personenbezogene Daten",
@@ -13447,6 +13448,10 @@
             "environmentExport": "umziehen, Sicherung, Backup, herunterladen, migrieren, Paket",
             "environmentImport": "einziehen, wiederherstellen, migrieren, übernehmen, hochladen, Paket",
             "rolesNewChats": "Zuordnung, automatisch zuweisen, Standardrolle, Identität",
+            "messagesCard": "Profil, Avatar, Gesicht, Adresse, über mich",
+            "messagesDirectory": "gefunden werden, entdecken, öffentlich, Sichtbarkeit, Fremde, Eintrag",
+            "messagesVouches": "Vertrauen, Bescheinigung, Ruf, Empfehlung, bestätigte Identität",
+            "messagesSecurity": "Verschlüsselung, Schlüssel wechseln, Fingerabdruck, Sicherung, Identität wiederherstellen, Festplatte verloren",
             "privacyShieldPersonalData": "personenbezogene Daten, PII, maskieren, schwärzen, anonymisieren, pseudonymisieren, sensible Daten, DSGVO, Namen, E-Mail-Adressen, Telefonnummern",
             "privacyShieldAnalytics": "Telemetrie, Tracking, Nutzungsdaten, Sitzungsaufzeichnung, PostHog, widersprechen, abschalten",
             "guardrailsJudge": "genehmigen, Freigabe, Berechtigung, gefährliche Befehle, vorher fragen, Befehle blockieren, Sicherheit",
@@ -14802,6 +14807,10 @@
             },
             "settings": {
                 "open": "Nachrichten öffnen"
+            },
+            "owed": {
+                "domain": "Gilt als Adresse, sobald ihr DNS-Eintrag gefunden ist.",
+                "vouch": "Ihre Bürgschaft zählt nicht mehr."
             },
             "files": {
                 "cantShow": "Diese Datei lässt sich hier nicht anzeigen",

@@ -14,7 +14,8 @@ import ListedOnRows from "./ListedOnRows.vue";
 // under it. What the card says is the Profile's (ProfileCard); listed with no description, a line says so. Off by
 // default; a maintainer's, as the daemon floors the route. The add-contact pane offers the same switch to a sandbox
 // that is not listed (features/messages/contacts/ListingInvite.vue). Under it, the other platforms the card is announced
-// to while listed, and the press that lists it on this app's platform too (ListedOnRows).
+// to while listed, and the press that lists it on this app's platform too (ListedOnRows); on the page's Simple side only
+// those with something to settle.
 
 const t = useT();
 const { view, busy, notice, listed, setListed } = useListedSwitch();
@@ -23,7 +24,7 @@ const wordless = computed(() => view.value?.listing.listed === true && view.valu
 </script>
 
 <template>
-    <RowGroup v-if="view && state" :label="t(`sandbox.messages.listing.title`)" data-listing>
+    <RowGroup v-if="view && state" :label="t(`sandbox.messages.listing.title`)" data-setting="messages-directory" data-listing>
         <template #info>
             <DirectoryExplainer />
         </template>
@@ -46,6 +47,6 @@ const wordless = computed(() => view.value?.listing.listed === true && view.valu
         <RowNote v-if="state.problem" tone="danger" icon="exclamation-triangle" data-listing-problem>{{ state.problem }}</RowNote>
         <RowNote v-if="wordless" icon="info-circle" data-listing-wordless>{{ t(`sandbox.messages.listing.noDescription`) }}</RowNote>
         <RowNote v-if="notice" variant="block"><Notice :of="notice" /></RowNote>
-        <ListedOnRows v-if="listedOnServed()" />
+        <ListedOnRows v-if="listedOnServed()" :listed />
     </RowGroup>
 </template>

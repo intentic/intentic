@@ -13420,6 +13420,7 @@
                 "secrets": "variables d'environnement, clés API, mots de passe, identifiants",
                 "access": "membres, inviter, partager, collaborateurs, équipe, rôles, passkeys, jetons",
                 "roles": "identités, comptes, e-mail, comptes en ligne, ajouter un rôle",
+                "messages": "contacts, boîte de réception, bloquer, débloquer, bloqué, profil public, autres sandboxes",
                 "map": "diagramme, vue d'ensemble, connexions, qui atteint quoi, graphe",
                 "dataProtection": "RGPD, DPO, conformité, données personnelles, AIPD, registre des traitements, AI Act, confidentialité",
                 "privacyShield": "PII, masquer, caviarder, anonymiser, données personnelles",
@@ -13447,6 +13448,10 @@
             "environmentExport": "déménager, sauvegarde, télécharger, migrer, paquet, partir",
             "environmentImport": "emménager, restaurer, migrer, rapatrier, téléverser, paquet",
             "rolesNewChats": "routage, attribution automatique, rôle par défaut, identité",
+            "messagesCard": "profil, avatar, visage, adresse, à propos de moi",
+            "messagesDirectory": "me trouver, être trouvé, découvrir, public, visibilité, inconnus, inscription",
+            "messagesVouches": "confiance, attestation, réputation, recommandation, identité vérifiée",
+            "messagesSecurity": "chiffrement, renouveler la clé, empreinte, sauvegarde, restaurer l'identité, disque perdu",
             "privacyShieldPersonalData": "données personnelles, PII, masquer, caviarder, anonymiser, pseudonymiser, données sensibles, RGPD, noms, e-mails, numéros de téléphone",
             "privacyShieldAnalytics": "télémétrie, suivi, données d'usage, enregistrement de session, PostHog, désactiver",
             "guardrailsJudge": "approuver, approbation, autorisation, commandes dangereuses, demander avant, bloquer des commandes, sécurité",
@@ -14802,6 +14807,10 @@
             },
             "settings": {
                 "open": "Ouvrir Messages"
+            },
+            "owed": {
+                "domain": "Servira d'adresse dès que son enregistrement DNS sera trouvé.",
+                "vouch": "Sa garantie ne compte plus."
             },
             "files": {
                 "cantShow": "Ce fichier ne peut pas s’afficher ici",

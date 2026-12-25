@@ -13420,6 +13420,7 @@
                 "secrets": "env vars, environment variables, api keys, passwords, credentials",
                 "access": "members, invite, share, collaborators, team, roles, passkeys, tokens, sign in, permissions, allowed",
                 "roles": "identities, accounts, email, online accounts, add role",
+                "messages": "contacts, inbox, block, unblock, blocked, public profile, other sandboxes",
                 "map": "diagram, overview, connections, who can reach, graph",
                 "dataProtection": "gdpr, dpo, compliance, personal data, dpia, ropa, ai act, privacy",
                 "privacyShield": "pii, mask, redact, anonymize, personal data",
@@ -13447,6 +13448,10 @@
             "environmentExport": "move out, backup, download, migrate, bundle, leave",
             "environmentImport": "move in, restore, migrate, bring over, upload, bundle",
             "rolesNewChats": "routing, auto assign, default role, identity",
+            "messagesCard": "profile, avatar, face, address, about me",
+            "messagesDirectory": "find me, be found, discover, public, visibility, strangers, listing",
+            "messagesVouches": "trust, attestation, reputation, endorsement, verified identity",
+            "messagesSecurity": "encryption, rotate key, fingerprint, backup, restore identity, lost disk",
             "privacyShieldPersonalData": "pii, personal data, mask, masking, redact, anonymize, pseudonymize, sensitive data, gdpr, names, emails, phone numbers",
             "privacyShieldAnalytics": "telemetry, tracking, usage data, session recording, posthog, opt out",
             "guardrailsJudge": "approve, approval, permission, dangerous commands, ask before running, block commands, safety",
@@ -14802,6 +14807,10 @@
             },
             "settings": {
                 "open": "Open Messages"
+            },
+            "owed": {
+                "domain": "Works as an address once its DNS record is found.",
+                "vouch": "Its vouch no longer counts."
             },
             "files": {
                 "cantShow": "This file can't be shown here",

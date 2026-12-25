@@ -21,12 +21,17 @@ import {
     usePinIdentity,
 } from "../../../../models/messages/listedOn";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
+import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 import { useIdentityWrite } from "./useIdentityWrite";
 
 // THE OTHER PLATFORMS THIS SANDBOX IS LISTED ON, under the Directory switch (contract: schemas/s2s-listing.ts): each by
 // name, where its card stands there and what went wrong, with Remove, which withdraws the card. Where this app's platform
 // is not the sandbox's home and is not both pinned to it and on its list, its row offers List here
-// (models/messages/listedOn.ts), the way a sandbox attached before the attach lane listed it by itself gets here.
+// (models/messages/listedOn.ts), the way a sandbox attached before the attach lane listed it by itself gets here. The
+// page's Simple side draws only what asks for something: a platform whose card failed or is hidden, and List here while
+// the sandbox is listed, since the switch above then says it can be found and this app's own search would not find it.
+
+const { listed } = defineProps<{ listed: boolean }>();
 
 const t = useT();
 const api = useMessagesApi();
@@ -35,6 +40,7 @@ const pin = usePinIdentity();
 const { view } = useListedOn(true);
 const { busy, notice, run } = useIdentityWrite(`platforms`);
 const here = thisPlatform();
+const advanced = usePageAdvanced();
 
 interface Shown extends ListedOnWords {
     readonly platform: string;
@@ -57,6 +63,10 @@ const hereRow = computed((): Shown | undefined => {
 const others = computed((): readonly Shown[] =>
     (view.value?.platforms ?? []).filter((entry) => hereRow.value === undefined || entry.platform !== here).map((entry) => shownOf(entry.platform, entry)),
 );
+
+const troubled = ({ badge }: Shown): boolean => badge?.tone === `danger` || badge?.tone === `warning`;
+const shownOthers = computed(() => (advanced.value ? others.value : others.value.filter(troubled)));
+const offersHere = computed(() => advanced.value || listed);
 
 const listOnHere = (): void => {
     const id = activeSandboxId.value;
@@ -96,7 +106,7 @@ const remove = (shown: Shown): Promise<boolean> =>
 
 <template>
     <Row
-        v-for="shown in others"
+        v-for="shown in shownOthers"
         :key="shown.platform"
         icon="globe"
         :title="shown.name"
@@ -128,7 +138,7 @@ const remove = (shown: Shown): Promise<boolean> =>
         </template>
     </Row>
     <Row
-        v-if="hereRow"
+        v-if="hereRow && offersHere"
         icon="globe"
         :title="hereRow.name"
         :description="hereRow.problem ?? (hereRow.entry === undefined ? t(`sandbox.messages.listing.platforms.notHere`) : undefined)"

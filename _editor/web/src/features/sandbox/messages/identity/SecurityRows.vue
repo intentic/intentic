@@ -37,7 +37,7 @@ const rotate = async (): Promise<void> => {
 </script>
 
 <template>
-    <RowGroup :label="t(`sandbox.messages.security.title`)" data-security>
+    <RowGroup :label="t(`sandbox.messages.security.title`)" data-setting="messages-security" data-security>
         <template #info>
             <SecurityExplainer />
         </template>
