@@ -4,7 +4,7 @@ import { type IconName, type NavGroup, NavRail, providePageBack, SegmentedContro
 import { sectionIcon } from "@intentic/ui/icons";
 import { computed, useId, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { hubDrills, hubSectionParam } from "./hubDrill";
+import { hubDrills, hubNamedSection, hubSectionParam } from "./hubDrill";
 import { type HubTab, hubRowOf, hubRowSections } from "./hubNav";
 import HubIndex from "./HubIndex.vue";
 import HubRailRow from "./HubRailRow.vue";
@@ -89,12 +89,7 @@ const tabs = computed<readonly HubTab[]>(() => rows.value.flatMap(hubRowSections
 // Every address this hub answers: the sections its index offers, and the ones it withholds from this reader.
 const slugs = computed<readonly string[]>(() => [...tabs.value.map((tab) => tab.slug), ...withheld]);
 
-// The section the address names, if it names one: the param-less URL is the default section on a desktop and the
-// index itself on a phone.
-const named = computed<string | undefined>(() => {
-    const tab = route.params[`tab`];
-    return typeof tab === `string` && tab.length > 0 ? tab : undefined;
-});
+const named = computed(() => hubNamedSection(route.params[`tab`], route.hash, defaultSlug));
 
 const activeSlug = computed<string>(() => {
     const tab = named.value;

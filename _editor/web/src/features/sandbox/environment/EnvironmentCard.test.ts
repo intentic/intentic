@@ -107,7 +107,18 @@ jest.doMock(`../../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({
         },
     }),
 }));
-jest.doMock(`./rebuild/HostedRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `hosted` }) }) }));
+jest.doMock(`./rebuild/HostedRebuild.vue`, () => ({
+    default: defineComponent({
+        props: { update: { type: Boolean, default: false } },
+        render(): ReturnType<typeof h> {
+            return h(`div`, { "data-executor": `hosted`, "data-update": String(this.update) });
+        },
+    }),
+}));
+// The one restart for a recipe and a newer release both, undefined while the release has nothing on offer.
+const oneSwap = ref<`update` | `rebuild` | undefined>(undefined);
+// allow(editor-module-mock): what is on offer is read off /info and the platform, and which swap brings both is the contract's own suite (one-swap.test.ts); this one is about the card's words.
+jest.doMock(`../../../models/sandbox/environment/useOneSwap`, () => ({ useOneSwap: () => ({ swap: oneSwap, version: ref(`1.54.0`) }) }));
 // Whether the approved change can go in without a restart (useLiveApply reads the daemon's verdict and the machine's
 // features); false is every sandbox before live apply, and every change that edits or removes a step.
 const liveOffered = ref(false);
@@ -128,6 +139,7 @@ const mount = (): HTMLElement => {
 
 afterEach(() => {
     liveOffered.value = false;
+    oneSwap.value = undefined;
     pending.value = undefined;
     proposal.value = undefined;
     contentsLoading.value = false;
@@ -285,4 +297,27 @@ it(`takes several tools out in turn, after one confirmation that names them all`
             throw new Error(`the daemon said no`);
         });
     }
+});
+
+// A rebuild asked for here while Overview asked for an update left the reader to guess which came first, and often took
+// both restarts. With a release waiting as well, this card asks for the update that brings its change along.
+it(`asks for the update instead of a rebuild while a newer release waits for the same restart`, () => {
+    pending.value = { content: OVERLAY, hash: `new` };
+    oneSwap.value = `update`;
+    const el = mount();
+    expect(el.textContent).toContain(`Pending update`);
+    expect(el.textContent).not.toContain(`rebuild`);
+    const line = el.querySelector(`[data-environment-arriving]`)!;
+    expect(line.textContent?.trim()).toBe(`Goes in with the update to 1.54.0`);
+    // What the release itself changes is told on Overview, a link away.
+    const news = [...line.parentElement!.querySelectorAll(`a`)].find((link) => link.textContent === `What's new`);
+    expect(news?.getAttribute(`href`)).toContain(`#sandbox-update-action`);
+});
+
+it(`tells the platform's build it is the update, where the platform runs the sandbox`, () => {
+    active.value = { id: `sb1`, tier: `owner`, hosted: { region: `ams`, warm: true } };
+    pending.value = { content: OVERLAY, hash: `new` };
+    oneSwap.value = `rebuild`;
+    expect(mount().querySelector(`[data-executor="hosted"]`)?.getAttribute(`data-update`)).toBe(`true`);
+    active.value = { id: `sb1`, tier: `owner` };
 });

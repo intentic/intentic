@@ -49,8 +49,9 @@ export const NeedsYouRowSchema = z.discriminatedUnion("kind", [
     row("noRemote", {}),
     // Ports another sandbox on the same computer took.
     row("ports", { count }),
-    // A newer version of the sandbox: offered, or already downloaded and a restart away.
-    row("update", { staged: z.boolean() }),
+    // A newer version of the sandbox: offered, or already downloaded and a restart away. `environment`: an approved
+    // environment waits too and this one restart brings both, so neither `rebuild` nor `apply` is listed beside it.
+    row("update", { staged: z.boolean(), environment: z.literal(true).optional() }),
     // People asking the owner for access.
     row("access", { count }),
     // Message threads from other sandboxes with something unread, and sandboxes asking to be a contact.

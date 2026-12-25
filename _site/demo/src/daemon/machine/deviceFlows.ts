@@ -5,6 +5,8 @@ import { forgetDemoLinks, removeDemoSandbox, setDemoSandboxRunning } from "../..
 import { finishDemoReachCheck } from "../../deviceReach";
 import { connectLines, redeem, STEPS_TO_CHECK_IN } from "../../world/machines";
 import { addDemoRunner, forgetRunner } from "./peers";
+import { environmentLanded } from "./environment";
+import { releaseLanded, releaseStaged } from "./release";
 
 // A paired machine's verbs, streamed as the machine sends them: progress lines, then its own sentence, paced so a
 // press is watchable rather than over before the row has drawn its log.
@@ -79,6 +81,7 @@ const SANDBOX_DONE: Record<string, string> = {
     stop: `Stopped`,
     restart: `Restarted`,
     update: `Updated`,
+    rebuild: `Rebuilt`,
     rollback: `Rolled back`,
     remove: `Removed`,
     reshape: `Reshaped`,
@@ -186,12 +189,23 @@ const createFlow = (slug: string, setupCode: string): Frames<DeviceFlowLine> =>
         return () => clearTimeout(timer);
     });
 
+// The page's own container, as the devices fixture lists it.
+const OWN_SLUG = `sandbox`;
+
 // A runner op lands in the runners list (peers.ts) on the machine it was asked of, `host`.
 export const sandboxFlow = (slug: string, op: string, setupCode?: string, host?: string): Frames<DeviceFlowLine> =>
     op === `create` && setupCode !== undefined ? createFlow(slug, setupCode) : paced({
         lines: flowLines(slug, op),
         result: isRunnerOp(op) ? RUNNER_DONE[op](slug) : `${SANDBOX_DONE[op] ?? `Ran ${op} on`} sandbox "${slug}".`,
         after: () => {
+            // The container serving this page: an update builds the approved overlay in as it goes, and a rebuild builds on
+            // the release once the machine has it (the contract's one-swap.ts).
+            if (slug === OWN_SLUG && (op === `update` || op === `rebuild`)) {
+                if (op === `update` || releaseStaged()) {
+                    releaseLanded();
+                }
+                environmentLanded();
+            }
             if (op === `runner-up` && host !== undefined) {
                 addDemoRunner(slug, host);
             } else if (op === `runner-remove`) {

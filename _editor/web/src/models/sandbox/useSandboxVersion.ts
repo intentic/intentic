@@ -9,7 +9,7 @@ import { useEnvironment } from "./environment/useEnvironment";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { t } from "@intentic/ui/i18n";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
-import { updateStaged } from "@intentic/sandbox-contract/models/needs-you/needs-rule";
+import { updateStaged } from "@intentic/sandbox-contract/models/needs-you/one-swap";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { pairHealthKey } from "@intentic/sandbox-contract/models/agent-catalog";
 

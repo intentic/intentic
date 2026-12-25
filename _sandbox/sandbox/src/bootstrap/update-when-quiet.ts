@@ -1,11 +1,12 @@
-import { hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
+import { type DeviceFlowLine, hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { builtFromCheckout } from "@intentic/sandbox-contract/state/sandbox-build";
 import { ORIGIN_HOST } from "@intentic/sandbox-run";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
 import { quietActivity } from "./restart/quiet-now.js";
 import type { Services } from "../composition.js";
-import { runningBuild } from "../environment/overlay.js";
+import { overlayWaiting, runningBuild } from "../environment/overlay.js";
+import { knownRebuildWaiter } from "../environment/rebuild-waiter.js";
 import { devices, manageDeviceSandbox } from "../hosts/device-reports.js";
 import { hostRunningSelf, ownSlug } from "../hosts/self-host.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -17,7 +18,7 @@ import { preparingUpdate, stagedUpdate, updateOutcome, watchUpdateMarkers } from
 import { fileUpdatePolicy } from "../system/updates/update-policy.js";
 import { fileUpdateSkip } from "../system/updates/update-skip.js";
 import { checkLatestNow, latestVersion } from "../system/updates/version-check.js";
-import { HOSTED_MACHINE, hostedSelfChange, hostedSelfChangeable, platformSelfDoor } from "../system/updates/hosted-self-change.js";
+import { HOSTED_MACHINE, hostedSelfChangeable, hostedUpdate, platformSelfDoor } from "../system/updates/hosted-self-change.js";
 
 // Where the automatic update (system/updates/auto-update.ts) meets the rest of the daemon: what it reads to judge the moment, and the
 // one door it uses to ask the machine. Started where a machine's `ic` swaps this container, and (2026-12-19) on a hosted
@@ -27,6 +28,14 @@ import { HOSTED_MACHINE, hostedSelfChange, hostedSelfChangeable, platformSelfDoo
 // (`sandbox.restart`): asked, every update waits for the press.
 
 const activityOf = async (services: Services): Promise<AutoUpdateActivity> => ({ ...(await quietActivity(services)), connected: connectedCount() });
+
+// A rebuild already asked for waits for the same quiet moment and builds on the release this would take, so it brings both
+// (the contract's one-swap.ts). Read as a download still running, it leaves the restart to that one: taking the update
+// beside it restarted the sandbox twice. A refused rebuild holds nothing back, nor does a live apply, which restarts nothing.
+const rebuildOnItsWay = (services: Services): boolean => {
+    const wait = knownRebuildWaiter(services)?.state();
+    return wait !== undefined && wait.live !== true && wait.phase !== "failed";
+};
 
 const offerOf = async (services: Services): Promise<AutoUpdateOffer> => {
     const root = services.config.historyRoot;
@@ -38,7 +47,7 @@ const offerOf = async (services: Services): Promise<AutoUpdateOffer> => {
     ]);
     const version = services.info?.version;
     const givenUp = outcome !== undefined && (outcome.result === "restored" || outcome.result === "rolled-back") ? outcome.to : undefined;
-    return { running: version, staged, preparing: preparing !== undefined, latest: latestVersion(), skipped, givenUp, breaking: breakingNotes(version).length > 0 };
+    return { running: version, staged, preparing: preparing !== undefined || rebuildOnItsWay(services), latest: latestVersion(), skipped, givenUp, breaking: breakingNotes(version).length > 0 };
 };
 
 // A hosted machine downloads nothing ahead: the platform pulls the image as it restarts, so the release on offer is the
@@ -48,11 +57,16 @@ const hostedOfferOf = async (services: Services): Promise<AutoUpdateOffer> => {
     const version = services.info?.version;
     const skipped = await fileUpdateSkip(services.config.historyRoot).skipped();
     const staged = latest === undefined ? undefined : { version: latest, channel: "stable", at: 0 };
-    return { running: version, staged, preparing: false, latest, skipped, givenUp: undefined, breaking: breakingNotes(version).length > 0 };
+    return { running: version, staged, preparing: rebuildOnItsWay(services), latest, skipped, givenUp: undefined, breaking: breakingNotes(version).length > 0 };
 };
 
 // The owner's guardrails ask before this sandbox restarts: every update waits for a person's press.
 const restartAsks = (services: Services) => (): boolean => services.guardrails.rule("sandbox.restart").rule !== "allow";
+
+// The update with whatever approved environment still waits, one restart for both.
+async function* hostedRelay(services: Services): AsyncGenerator<DeviceFlowLine> {
+    yield* hostedUpdate(platformSelfDoor(services.config), await overlayWaiting(services));
+}
 
 // The hosted lane: the platform restarts this sandbox onto the image it offers (system/updates/hosted-self-change.ts).
 const startHostedAutoUpdate = ({ config, services, logger, shutdown }: BootPhase): void => {
@@ -61,7 +75,7 @@ const startHostedAutoUpdate = ({ config, services, logger, shutdown }: BootPhase
         activity: () => activityOf(services),
         policy: fileUpdatePolicy(config.historyRoot),
         host: () => Promise.resolve(HOSTED_MACHINE),
-        relay: () => hostedSelfChange(platformSelfDoor(config), { op: "update" }),
+        relay: () => hostedRelay(services),
         restartResume: fileRestartResume(config.historyRoot),
         asks: restartAsks(services),
         slug: HOSTED_MACHINE,

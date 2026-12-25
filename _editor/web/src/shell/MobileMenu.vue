@@ -94,10 +94,10 @@ const resumeSetup = (id: string) => finishOnHome(id);
                 <template v-for="item in sandboxAttention" :key="item.message">
                     <MenuRow :to="item.to" :icon="item.icon" :tone="item.tone" :title="item.message" />
                     <MenuRow
-                        v-if="item.action === `rebuild` && rebuildOffered"
-                        :icon="rebuildBusy ? `spinner` : `bolt`"
+                        v-if="(item.action === `rebuild` || item.action === `update`) && rebuildOffered"
+                        :icon="rebuildBusy ? `spinner` : item.action === `update` ? `arrow-circle-up` : `bolt`"
                         :tone="rebuildNotice ? `danger` : `default`"
-                        :title="t(`sandbox.words.rebuildNow`)"
+                        :title="item.action === `update` ? t(`sandbox.autoUpdate.updateNow`) : t(`sandbox.words.rebuildNow`)"
                         :description="rebuildNotice?.title ?? t(`sandbox.hostedRebuild.buildMinutesCountAgainst`)"
                         @press="rebuildBusy || rebuildOffer.start()"
                     />

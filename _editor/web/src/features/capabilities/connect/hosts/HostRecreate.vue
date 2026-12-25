@@ -46,7 +46,8 @@ type Action = RecreateAction;
 
 const props = defineProps<{
     slug: string;
-    // The approved overlay's sha256; present for a rebuild, absent otherwise.
+    // The approved overlay's sha256; present for a rebuild, absent otherwise. An update given one is the recipe's rebuild
+    // on the release already downloaded, which brings both (the contract's one-swap.ts); it is still said as the update.
     hash?: string;
     // What the button says; the command block's label and, for the three modes sharing the update script, which one
     // runs.
@@ -54,6 +55,9 @@ const props = defineProps<{
     // Whether the needed image is already on that machine, so the wait is just the restart; supplied by the update
     // tile.
     ready?: boolean;
+    // An approved environment goes in with this update: what it adds, named for the confirmation, or empty with nothing to
+    // name (a tool taken out). Absent for an update that brings the release alone.
+    brings?: string | undefined;
     // A text button, a tier below the step it sits beside; the update tile lays out download beside update.
     text?: boolean;
     // No cost line beneath the button and no column of its own: the caller says the cost once (the update tile) or
@@ -95,7 +99,7 @@ const verb = computed(() => verbOf(props.action));
 
 // The loud tier in the house gold (primeng.css); gold stands for moving up a version, so it goes on nothing else.
 // The glyph says where the press goes: up a version, or the older swap's bolt.
-const icon = computed<IconName>(() => (props.gilded ? `arrow-circle-up` : `bolt`));
+const icon = computed<IconName>(() => (props.gilded || props.action === `Update` ? `arrow-circle-up` : `bolt`));
 // The button's row, shared with the caller's `beside` step; the gilded one sits a little further from its neighbour.
 const row = computed(() => (props.gilded ? `flex flex-wrap items-center gap-x-4 gap-y-2` : `flex flex-wrap items-center gap-2`));
 
@@ -110,7 +114,8 @@ const cost = computed(() => {
     if (props.action === `Roll back`) {
         return t(`capabilities.hostRecreate.costRollBack`);
     }
-    if (props.ready === true) {
+    // Downloaded, an update is only the restart, unless it still has an approved environment to build in.
+    if (props.ready === true && props.brings === undefined) {
         return props.keepsSaid === true ? t(`capabilities.hostRecreate.costRestartOnlyShort`) : t(`capabilities.hostRecreate.costRestartOnly`);
     }
     return props.keepsSaid === true ? t(`capabilities.hostRecreate.costBuildThenRestartShort`) : t(`capabilities.hostRecreate.costBuildThenRestart`);
@@ -169,7 +174,10 @@ const resumes = computed(() => autoResume.value || (offerResume.value && resumeA
 // Only a rebuild of an approved overlay waits: an update or a rollback is timed by the owner, on its own card.
 const offerWait = computed(() => props.action === `Rebuild` && props.hash !== undefined && activeAgents.value.length > 0 && idle.supported.value);
 // A live apply (`live`) is the Environment card's own step (DeviceApplyStep.vue): it restarts nothing, so nothing here follows it.
-const idleWait = computed(() => (props.action === `Rebuild` && idle.wait.value?.live !== true ? idle.wait.value : undefined));
+// An update that brings the environment takes a held rebuild's place, so it draws that wait and its way out too.
+const idleWait = computed(() =>
+    (props.action === `Rebuild` || props.brings !== undefined) && idle.wait.value?.live !== true ? idle.wait.value : undefined,
+);
 // Asking the sandbox to hold a rebuild, or withdrawing it. The wait itself is the sandbox's and reads back off
 // /environment; a refusal is kept beside the swap's own, so the card that comes back still says it.
 const whenIdle = useOperation(() => `sandbox/${props.slug}/swap-when-idle`);
@@ -295,7 +303,7 @@ const command = (os: CommandOs): string => {
                 <Notice v-else-if="failure" :of="failure" />
                 <p v-else-if="done" class="text-2xs text-muted">{{ done }}</p>
 
-                <RebuildWait :wait="idleWait" :starting="awaiting ? undefined : t(`capabilities.hostRecreate.rebuildingNowIdle`)" @stop="stopWaiting" />
+                <RebuildWait :wait="idleWait" :update="action === `Update`" :starting="awaiting ? undefined : t(`capabilities.hostRecreate.rebuildingNowIdle`)" @stop="stopWaiting" />
             </Teleport>
 
             <!-- Not destructive: every action here keeps the sandbox's files and just moves it to another image. -->
@@ -314,6 +322,7 @@ const command = (os: CommandOs): string => {
                     v-model:resume-after="resumeAfter"
                     :action="action"
                     :ready="ready"
+                    :brings="brings"
                     :agents="activeAgents"
                     :offer-resume="offerResume"
                     :resumes="resumes"

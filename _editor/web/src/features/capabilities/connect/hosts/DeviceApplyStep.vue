@@ -5,12 +5,14 @@
      restarts nothing, so it asks no confirmation; its one spinner is its own button's, which counts the minutes the
      device's build takes, and nothing else may be pressed meanwhile. A refused apply says why and lights the rebuild as
      the way on. Where the change cannot go in live, the rebuild is the step alone (HostRecreate), its confirmation saying
-     what it costs. Every state reads back off /environment, so a page reopened mid-apply draws the same thing. -->
+     what it costs. With a newer release waiting as well, the step is the update that brings both (useOneSwap.ts), alone:
+     neither an apply nor a rebuild beside it to choose between, and nothing to press while it downloads. Every state reads back off /environment, so a page reopened mid-apply draws the same thing. -->
 <script setup lang="ts">
 import { Button, formatElapsed, Notice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useId } from "vue";
+import { useOneSwap } from "../../../../models/sandbox/environment/useOneSwap";
 import HostRecreate from "./HostRecreate.vue";
 import { useLiveApply } from "./useLiveApply";
 
@@ -18,6 +20,8 @@ const props = defineProps<{
     slug: string;
     // The approved overlay waiting to go in.
     hash: string;
+    // What it adds, by name, for the words that say what a press brings; empty with nothing to name.
+    names?: string;
     // A tier down, while a decision waits above it (a proposal to approve first, which changes what this puts in).
     deferred?: boolean;
 }>();
@@ -30,6 +34,9 @@ const failed = computed(() => (wait.value?.phase === `failed` ? wait.value : und
 // Apply is the step while it can be taken: offered, not under way already, not refused, and no rebuild already
 // replacing the container.
 const live = computed(() => offered.value && !applying.value && failed.value === undefined && !rebuilding.value);
+
+// The one restart that brings a newer release with it.
+const { swap, hash: swapHash, staged, downloading } = useOneSwap();
 
 // How long the device has been at it, on the button that started it: a model download runs for minutes, and a spinner
 // alone cannot tell a long build from a stuck one.
@@ -57,9 +64,29 @@ const seat = `apply-step-${useId()}`;
             >
                 <template v-if="!deferred" #icon><Icon name="plus-circle" /></template>
             </Button>
-            <!-- One thing at a time: while the apply runs, the rebuild that would replace its container is not offered. -->
+            <!-- One thing at a time: while the apply runs, the swap that would replace its container is not offered. -->
+            <Button
+                v-else-if="downloading && !rebuilding"
+                :tier="deferred ? `quiet` : `accent`"
+                size="small"
+                :label="t(`sandbox.sandboxUpdateCard.updateDownloading`)"
+                loading
+                disabled
+                data-step="downloading"
+            />
             <HostRecreate
-                v-if="!applying"
+                v-else-if="swap"
+                :slug="slug"
+                :hash="swapHash"
+                action="Update"
+                :ready="staged"
+                :brings="names ?? ``"
+                bare
+                :text="deferred"
+                :output-to="`#${seat}`"
+            />
+            <HostRecreate
+                v-if="!applying && !swap"
                 :slug="slug"
                 :hash="hash"
                 action="Rebuild"

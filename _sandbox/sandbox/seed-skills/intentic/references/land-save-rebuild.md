@@ -134,6 +134,7 @@ Files and commits never change the sandbox's image. A tool or package that must 
 1. An agent runs `environment propose <tool>` (the `environment` skill), which puts a card in the chat.
 2. The owner approves it there or on Sandbox ▸ Environment (under Comfort the guardrails approve it at once).
 3. **Rebuild now** builds the approved recipe and restarts the sandbox for about half a minute. `/work` is kept.
+   While a newer release waits as well, the button is **Update now**, and that one restart brings both.
    Running turns stop and are resumed while **Resume turns after a restart** is on. With agents mid-turn the owner can
    instead press **Rebuild when they're idle** (the card says what it waits for, with **Cancel rebuild**). When the
    guardrails' `sandbox.restart` allows it (Comfort), an approved change waits for no press: the sandbox starts the

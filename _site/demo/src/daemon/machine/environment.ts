@@ -180,6 +180,12 @@ const startBuilding = (wait: EnvironmentRebuildWait): void => {
     timers.rebuild = setTimeout(landed, BUILD_MS);
 };
 
+/** The machine replaced the container with one built from the approved overlay (daemon/machine/deviceFlows.ts). */
+export const environmentLanded = (): void => {
+    clearTimeout(timers.rebuild);
+    landed();
+};
+
 /** A tool's steps, approved on its chat card: they wait in the approved overlay for the next apply or rebuild. */
 export const approveTool = (name: string, steps: string): void => {
     state.tool = { name, steps, built: false };

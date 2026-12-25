@@ -68,6 +68,12 @@ it(`points both update notes at the update's own button rather than at the page`
     expect(offered.notes.value.map((item) => [item.to, item.badges])).toEqual([[settingsAt(undefined, UPDATE_ACTION_ANCHOR), undefined]]);
     expect(offered.badge.value).toBeUndefined();
     queryClient.clear();
+    const both = await drawn({ kind: `update`, owed: true, staged: true, environment: true });
+    // It stands for the rebuild an approved environment would have asked for beside it, so it is owed as that was.
+    expect(both.needs.value.map(({ to, tone, action }) => ({ to, tone, action }))).toEqual([
+        { to: settingsAt(undefined, `sandbox-update-action`), tone: `warning`, action: `update` },
+    ]);
+    queryClient.clear();
     const staged = await drawn({ kind: `update`, owed: false, staged: true });
     expect(staged.notes.value.map((item) => item.to)).toEqual([settingsAt(undefined, `sandbox-update-action`)]);
     expect(staged.badge.value?.mark).toBe(`arrow-circle-up`);

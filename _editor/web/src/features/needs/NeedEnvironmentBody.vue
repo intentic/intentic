@@ -22,6 +22,7 @@ import { useLiveApply } from "../capabilities/connect/hosts/useLiveApply";
 import { hostedRebuildStep } from "../../models/sandbox/environment/hostedRebuildStep";
 import { useRebuildRoute } from "../../models/sandbox/environment/useRebuildRoute";
 import { REBUILD_ANCHOR } from "../../models/sandbox/environment/rebuildAnchor";
+import { useOneSwap } from "../../models/sandbox/environment/useOneSwap";
 import { useNeedAnswer } from "./needAnswer";
 import { useNeeds } from "../../models/needs/useNeeds";
 import { here, page } from "../../lib/routes/links";
@@ -51,14 +52,19 @@ const approve = async (): Promise<void> => {
 // more is the moment between the change landing and this card hearing it is met, which says nothing.
 const { route, pending, slug, hosted } = useRebuildRoute();
 const { applies } = useLiveApply(() => slug.value);
+// A newer release waiting as well goes in with it: the step below is then that update, and the sentence says so.
+const { swap, version } = useOneSwap();
 const HostedRebuild = hostedRebuildStep();
-const finish = computed(() =>
-    route.value === undefined
-        ? undefined
-        : route.value === `device` && applies.value
-          ? t(`needs.environment.applyToFinish`, { tool: props.subject.tool })
-          : t(`needs.environment.rebuildToFinish`, { tool: props.subject.tool }),
-);
+const finish = computed(() => {
+    const { tool } = props.subject;
+    if (route.value === undefined) {
+        return undefined;
+    }
+    if (swap.value !== undefined) {
+        return t(`needs.environment.updateToFinish`, { tool, version: version.value });
+    }
+    return route.value === `device` && applies.value ? t(`needs.environment.applyToFinish`, { tool }) : t(`needs.environment.rebuildToFinish`, { tool });
+});
 const environmentStep = computed(() => here(page.sandboxSettings(`environment`, { hash: REBUILD_ANCHOR })));
 // The change went in under this card (an apply here, a rebuild anywhere): the need is met by it, so the list is read again
 // now rather than left saying nothing until the sandbox next pushes it.
@@ -77,10 +83,10 @@ watch(
         <!-- Approved: the step leads, and the steps, read before the yes, follow it shorter. -->
         <template v-if="need.status !== `open` && finish">
             <span class="text-xs text-content/85">{{ finish }}</span>
-            <DeviceApplyStep v-if="route === `device` && pending && slug" :slug="slug" :hash="pending.hash" />
+            <DeviceApplyStep v-if="route === `device` && pending && slug" :slug="slug" :hash="pending.hash" :names="subject.remove === true ? `` : subject.tool" />
             <component
                 :is="HostedRebuild"
-                v-else-if="route === `hosted` && pending && hosted && HostedRebuild" :sandbox-id="hosted" :hash="pending.hash" :content="pending.content" />
+                v-else-if="route === `hosted` && pending && hosted && HostedRebuild" :sandbox-id="hosted" :hash="pending.hash" :content="pending.content" :update="swap !== undefined" />
             <div v-else class="flex">
                 <ChatDecisionButton tone="secondary" icon="arrow-right" :to="environmentStep">{{ t(`needs.environment.openEnvironment`) }}</ChatDecisionButton>
             </div>

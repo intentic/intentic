@@ -32,10 +32,11 @@ const t = useT();
 const router = useRouter();
 const app = useAppRecreate(() => props.slug);
 
-// Which of the three the app runs, by its own word: an update pressed on Overview holds Environment's Rebuild too.
+// Which of the three the app runs, by its own word: an update pressed on Overview holds Environment's Rebuild too. An
+// update that brings the environment runs as a rebuild (`hash`), and is still the update it was pressed as.
 const running = computed<RecreateAction>(() => {
     const mode = app.mode.value;
-    return mode === undefined ? props.action : actionOfMode(mode);
+    return mode === undefined || (mode === `rebuild` && props.hash !== undefined) ? props.action : actionOfMode(mode);
 });
 const buttonLabel = computed(() =>
     app.busy.value

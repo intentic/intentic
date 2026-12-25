@@ -46,9 +46,10 @@ export interface SandboxAttentionItem {
     // Lets a `note` badge the chip when no `needs` does; only a staged update qualifies today, since acting on it is
     // one click.
     readonly badges?: boolean;
-    // A press a surface may offer beside the row itself, where it is safe to take from there: the rebuild, only where
-    // useRebuildOffer says so, and the disk's clean of settled checkouts' build output. The row's link stays either way.
-    readonly action?: "rebuild" | "clean";
+    // A press a surface may offer beside the row itself, where it is safe to take from there: the rebuild, or the update
+    // that brings the same recipe with it, only where useRebuildOffer says so, and the disk's clean of settled checkouts'
+    // build output. The row's link stays either way.
+    readonly action?: "rebuild" | "update" | "clean";
 }
 
 // A row as it is said: `kind` comes from the row itself (`owed`), so no drawing decides what is owed.
@@ -107,6 +108,13 @@ const ciDiskMessage = ({ device, trouble }: RowOf<"ciDisk">): string => {
 const backupMessage = ({ repo }: RowOf<"backup">, several: boolean, audience: Audience): string => {
     const why = repo.problem === undefined ? `` : problemSentence(repo, repo.problem, audience);
     return several ? t(`sandbox.sandboxAttention.notBackedUpIn`, { repo: repo.repo, why }) : t(`sandbox.sandboxAttention.notBackedUp`, { why });
+};
+
+const updateMessage = (staged: boolean, environment: boolean): string => {
+    if (environment) {
+        return staged ? t(`sandbox.sandboxAttention.updateReadyWithEnvironment`) : t(`sandbox.sandboxAttention.updateBringsEnvironment`);
+    }
+    return staged ? t(`sandbox.sandboxAttention.sandboxUpdateReadyTo`) : t(`sandbox.sandboxAttention.newSandboxVersionAvailable`);
 };
 
 // What a drawing may turn on beside its row: whether several repositories have a problem, and who is reading.
@@ -188,13 +196,15 @@ const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, re
     ports: ({ count }) => ({ icon: `desktop`, tone: `info`, message: t(`sandbox.sandboxAttention.portsTaken`, { count }, count), to: here(page.devices()), count }),
     // An available update stays a quiet note (still downloading in the background); once staged it may badge the chip
     // (`badges`), since applying it is now one click and a half-minute restart. Both point at the update card's button
-    // rather than at the page (updateAnchor.ts).
-    update: ({ staged }) => ({
+    // rather than at the page (updateAnchor.ts). One that brings an approved environment too stands for the rebuild that
+    // would otherwise be asked for beside it, so it is as pressing as that was.
+    update: ({ staged, environment, owed }) => ({
         icon: `arrow-circle-up`,
-        tone: `info`,
-        message: staged ? t(`sandbox.sandboxAttention.sandboxUpdateReadyTo`) : t(`sandbox.sandboxAttention.newSandboxVersionAvailable`),
+        tone: owed ? `warning` : `info`,
+        message: updateMessage(staged, environment === true),
         to: here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR })),
         ...(staged ? { badges: true } : {}),
+        ...(environment === true ? { action: `update` as const } : {}),
     }),
     // Errands read on the Messages page, so each may badge, worded as the count of what waits. Drops arrive as
     // messages, which is why the Overview's Received card that held them is gone.

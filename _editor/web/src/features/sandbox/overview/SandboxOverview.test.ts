@@ -16,6 +16,7 @@ import { hostedLane, hostedMachine, hostedPlanState, spentHours } from "../../..
 import { BACKUP_MACHINES } from "./backup/backupMachines";
 import { GUARDRAILS_MODEL } from "../../../models/sandbox/guardrails/useGuardrails";
 import { guardrailsFake } from "../../../testing/guardrailsFake";
+import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
 
 const guardrails = guardrailsFake({ posture: `secure` });
 
@@ -124,14 +125,16 @@ const sandboxRow = (overrides: Partial<SandboxSummary> = {}): SandboxSummary =>
 
 let app: App | undefined;
 // Icon and v-tooltip are installed app-wide; stand-ins isolate this test from the rest of the UI plugin.
-const mount = (sandbox: SandboxSummary): HTMLElement => {
+const mount = (sandbox: SandboxSummary, at = `/`): HTMLElement => {
     active.value = sandbox;
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(SandboxOverview) });
     app.component(`Icon`, IconStub);
+    const history = createMemoryHistory();
+    history.replace(at);
     app.use(createRouter({
-        history: createMemoryHistory(),
+        history,
         routes: [{ path: `/:pathMatch(.*)*`, component: defineComponent({ render: () => null }) }],
     }));
     app.directive(`tooltip`, {});
@@ -469,5 +472,13 @@ describe(`the Simple side`, () => {
         const sections = [...el.querySelectorAll(`[data-section]`)].map((node) => node.getAttribute(`data-section`));
         expect(sections).toEqual([`settings-files`]);
         expect(el.querySelector(`[data-detail-switch="page"]`)).not.toBeNull();
+    });
+
+    // Every "update ready" link names the update's own step, which only Advanced draws: it used to land on a page that
+    // said nothing of the update.
+    it(`opens Advanced for an address that names the update's step`, async () => {
+        setLevel(`simple`);
+        const el = mount(sandboxRow(), `/settings#${UPDATE_ACTION_ANCHOR}`);
+        await waitFor(() => expect(el.querySelector(`[data-section="version"]`)).not.toBeNull());
     });
 });

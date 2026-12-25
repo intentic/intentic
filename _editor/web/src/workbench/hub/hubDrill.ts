@@ -9,6 +9,18 @@
 export const hubDrills = (phone: boolean, addressable: boolean, sections: number): boolean => phone && !addressable && sections > 1;
 
 /**
+ * The section an address names, if it names one. The param-less URL is the default section on a desktop and the index on
+ * a phone, except where it also names something on the page (`#sandbox-update-action`): that is on the default section,
+ * never on the index, where a phone following an "update ready" link used to be left.
+ */
+export const hubNamedSection = (tab: unknown, hash: string, defaultSlug: string): string | undefined => {
+    if (typeof tab === `string` && tab.length > 0) {
+        return tab;
+    }
+    return hash.length > 1 ? defaultSlug : undefined;
+};
+
+/**
  * The `:tab` param a section's row links to. The default section's is the param-less URL wherever that URL shows it;
  * where it does not (drilled, the param-less URL is the index; a guest's root is fenced off), every row names itself.
  */

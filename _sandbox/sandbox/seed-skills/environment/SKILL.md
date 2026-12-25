@@ -380,7 +380,8 @@ plainly which parts stay unavailable until the rebuild rather than pretending th
 The owner approves on the card in the chat (or on the platform's **Sandbox page → Environment card**, which
 lists the same drafts). Approving is theirs alone; the rebuild only runs outside this container, and who runs
 it depends on where the sandbox lives. On a HOSTED sandbox (a machine the platform runs, `SANDBOX_VM=1` in this container's env) the
-owner presses **Rebuild now** on that card and the platform builds it on a machine of its own, which takes a
+owner presses **Rebuild now** on that card (**Update now** while a newer release waits too: one press brings
+both) and the platform builds it on a machine of its own, which takes a
 few minutes and counts against the sandbox's awake hours. On a sandbox the owner runs themselves, the rebuild happens on their machine — and
 **if that machine is connected as a device, it is yours to run** once they have approved: `list_sandboxes`
 finds this sandbox by its slug there, and `swap_sandbox` rebuilds the approved environment. Doing so restarts

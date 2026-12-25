@@ -3,6 +3,7 @@ import { DEVICE_FEATURE_LIVE_APPLY, deviceSupports } from "@intentic/sandbox-con
 import { computed } from "vue";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
+import { useOneSwap } from "../../../../models/sandbox/environment/useOneSwap";
 import { operationRunning, useOperation } from "../../../../workbench/operations/operations";
 import { SWAP } from "./sandboxSwap";
 import { useRebuildWhenIdle } from "./useRebuildWhenIdle";
@@ -15,6 +16,7 @@ export function useLiveApply(slug: () => string | undefined) {
     const { state } = useEnvironment();
     const { devices } = useDevices({ poll: false });
     const idle = useRebuildWhenIdle();
+    const { swap } = useOneSwap();
     const host = computed(() => hostRunningSandbox(devices.value, slug()));
     const able = computed(() => {
         const id = host.value;
@@ -22,8 +24,15 @@ export function useLiveApply(slug: () => string | undefined) {
     });
     // The sandbox's live apply: being applied, or refused until dismissed.
     const wait = computed(() => (idle.wait.value?.live === true ? idle.wait.value : undefined));
+    // Not with a newer release waiting as well: the update brings the change with it, and the computer refuses to apply a
+    // recipe onto a sandbox whose image has moved on under it.
     const offered = computed(() =>
-        liveApplyOffered({ eligible: state.value?.liveApply?.eligible === true, host: host.value, able: able.value, underway: wait.value !== undefined }),
+        liveApplyOffered({
+            eligible: state.value?.liveApply?.eligible === true && swap.value === undefined,
+            host: host.value,
+            able: able.value,
+            underway: wait.value !== undefined,
+        }),
     );
     // The ask itself, kept in the operations ledger so a refusal of the ask (not of the apply) is said beside the button.
     const asking = useOperation(() => `sandbox/${slug() ?? ``}/live-apply`);

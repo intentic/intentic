@@ -19,6 +19,7 @@ import { messageOr } from "@intentic/ui/async";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { fileToSvgDataUrl } from "../../../lib/imageDataUrl";
+import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { sandboxAvailabilityVisual } from "./availability";
@@ -71,12 +72,13 @@ const t = useT();
 // running short, a version this page does not expect, settings the sandbox ignores, files with no second copy.
 // Everything else (its share of the machine, sleep, the GPU, the fence, where it runs, its address, its plan, its disk,
 // its version, removing it) is Advanced, the page's one switch beside its title (parts/sandbox/pageDetail.ts). A
-// search answer naming one of those opens Advanced for that visit.
+// search answer naming one of those opens Advanced for that visit, and so does every "update ready" link, which names
+// the update's own step.
 const SIMPLE_ANCHORS: ReadonlySet<string> = new Set([`overview-name`, `overview-mode`, `overview-posture`, `overview-reach`]);
 const { advanced, hosted: detailHosted, level: detailLevel } = usePageDetail(
     `overview`,
     () => t(`sandbox.sandboxNav.overview`),
-    (id) => id.startsWith(`overview-`) && !SIMPLE_ANCHORS.has(id),
+    (id) => id === UPDATE_ACTION_ANCHOR || (id.startsWith(`overview-`) && !SIMPLE_ANCHORS.has(id)),
 );
 
 // THE PAGE READS BY TOPIC, AND A SECTION CLIMBS ONLY WHILE IT REPORTS A PROBLEM (2026-12-09). Under the card: what the

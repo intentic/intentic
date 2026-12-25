@@ -23,6 +23,10 @@ jest.doMock(`../../models/sandbox/environment/useRebuildRoute`, () => ({
 }));
 // allow(editor-module-mock): the live verdict reads the machines list off the network; here only the words it picks.
 jest.doMock(`../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered }) }));
+// A newer release waiting for the same restart, undefined while there is none on offer.
+const swap = ref<`update` | undefined>(undefined);
+// allow(editor-module-mock): what is on offer is read off /info; which swap brings both is the contract's own suite (one-swap.test.ts).
+jest.doMock(`../../models/sandbox/environment/useOneSwap`, () => ({ useOneSwap: () => ({ swap, version: ref(`1.54.0`) }) }));
 // allow(editor-module-mock): the steps themselves have their own suites; here only which one the card draws.
 jest.doMock(`../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `device` }) }) }));
 // allow(editor-module-mock): an answer drawn as a link carries where it goes; the real one needs a router.
@@ -60,6 +64,7 @@ afterEach(() => {
     route.value = `device`;
     pending.value = { content: `RUN true`, hash: `sha256:abc` };
     liveOffered.value = true;
+    swap.value = undefined;
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
@@ -85,6 +90,14 @@ it(`names the rebuild where the change cannot go in live, still pressed in place
     liveOffered.value = false;
     const el = mount(`working`);
     expect(el.textContent).toContain(`Approved. ffmpeg arrives when the sandbox is rebuilt.`);
+    expect(el.querySelector(`[data-executor="device"]`)).not.toBeNull();
+});
+
+it(`names the update where a newer release waits for the same restart`, () => {
+    liveOffered.value = false;
+    swap.value = `update`;
+    const el = mount(`working`);
+    expect(el.textContent).toContain(`Approved. ffmpeg arrives with the update to 1.54.0.`);
     expect(el.querySelector(`[data-executor="device"]`)).not.toBeNull();
 });
 

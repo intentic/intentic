@@ -1,7 +1,7 @@
-import { hubDrills, hubSectionParam } from "./hubDrill";
+import { hubDrills, hubNamedSection, hubSectionParam } from "./hubDrill";
 
-// The two decisions that turn a hub's rail into a phone's index and pages: whether it drills at all, and
-// what address each row then names.
+// The decisions that turn a hub's rail into a phone's index and pages: whether it drills at all, which section an address
+// names, and what address each row then names.
 
 describe(`hubDrills`, () => {
     it(`drills on a phone with more than one section to index`, () => {
@@ -19,6 +19,21 @@ describe(`hubDrills`, () => {
 
     it(`does not drill a hub of one section, which has no index worth a page`, () => {
         expect(hubDrills(true, false, 1)).toBe(false);
+    });
+});
+
+describe(`hubNamedSection`, () => {
+    it(`names none on the hub's bare address, which is the index on a phone`, () => {
+        expect(hubNamedSection(undefined, ``, `overview`)).toBeUndefined();
+        expect(hubNamedSection(``, `#`, `overview`)).toBeUndefined();
+    });
+
+    it(`names the default section where the bare address points at something on it`, () => {
+        expect(hubNamedSection(undefined, `#sandbox-update-action`, `overview`)).toBe(`overview`);
+    });
+
+    it(`names the section in the address, whatever it points at there`, () => {
+        expect(hubNamedSection(`environment`, `#sandbox-rebuild`, `overview`)).toBe(`environment`);
     });
 });
 

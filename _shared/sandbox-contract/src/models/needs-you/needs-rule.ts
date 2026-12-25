@@ -12,11 +12,11 @@ import type { NeedsYouRow } from "../../schemas/needs-you.js";
 import type { S2sThreadsList } from "../../schemas/s2s-views.js";
 import type { ServedSettings } from "../../schemas/settings.js";
 import type { Info } from "../../schemas/system.js";
-import { rebuildPending } from "../../state/sandbox-build.js";
 import { STARTER_REPO } from "../../state/starter.js";
 import { makes } from "../endpoints/model-kinds.js";
-import { buildUnderWay, hostedBuildPhase, type HostedBuildSeen } from "./hosted-build-phase.js";
+import { buildUnderWay, type HostedBuildPhase, hostedBuildPhase, type HostedBuildSeen } from "./hosted-build-phase.js";
 import { holdsWork, onlyStarter, starterStateOf, type StarterState } from "./made-work.js";
+import { environmentWaiting, type OneSwap, oneSwapOf, updateStaged } from "./one-swap.js";
 
 /* WHICH ROWS "NEEDS YOU" HAS (schemas/needs-you.ts), worked out in one place. `readNeedsYou` asks the sandbox's own reads
    for what the rules stand on and `needsYouOf` judges them. The daemon answers GET /system/needs-you with both, over its
@@ -84,15 +84,24 @@ const computerRows = (hosts: readonly HostSummary[] | undefined): NeedsYouRow[] 
     return away.concat(disks);
 };
 
-/** The approved environment the running sandbox does not have yet, a rebuild or a live apply away. */
-export const environmentWaiting = (environment: Environment | undefined): Environment["approved"] =>
-    rebuildPending(environment?.approved?.hash, environment?.appliedHash) ? environment?.approved : undefined;
+type Rule = (facts: NeedsYouFacts) => NeedsYouRow[];
+
+const buildPhaseOf = (build: HostedBuildStanding | undefined, hash: string, now: number): HostedBuildPhase =>
+    hostedBuildPhase(build?.build ?? undefined, build?.applied ?? undefined, hash, now);
+
+// Whether one swap brings the approved environment and the release on offer both (one-swap.ts).
+const together = ({ environment, info, hosted, build, now }: NeedsYouFacts): OneSwap => {
+    const waiting = environmentWaiting(environment);
+    return oneSwapOf({ environment, info, hosted, buildFailed: waiting !== undefined && buildPhaseOf(build, waiting.hash, now).kind === "failed" });
+};
 
 // The change the owner approved and that is not in yet. "Rebuild needed" over a build already under way asked an hour of
 // its reader for something they had already done, or that nobody needed to do, so a build, a rebuild handed to the computer
 // and a live apply all read as building, owed by nobody. Where the change can go into the running sandbox the step is an
-// apply, unless one was refused or a rebuild is already asked for.
-const environmentRows = ({ environment, build, appliesLive, now }: NeedsYouFacts): NeedsYouRow[] => {
+// apply, unless one was refused or a rebuild is already asked for. Where a newer release waits too, the step is the update
+// that brings both: one row, owed as the environment is, and not while the release is still being downloaded.
+const environmentRows: Rule = (facts) => {
+    const { environment, build, appliesLive, info, now } = facts;
     const waiting = environmentWaiting(environment);
     const proposal = environment?.proposal;
     const proposed: NeedsYouRow[] = proposal !== undefined && proposal.hash !== environment?.custom?.hash ? [{ kind: "proposal", owed: true }] : [];
@@ -100,8 +109,12 @@ const environmentRows = ({ environment, build, appliesLive, now }: NeedsYouFacts
     if (waiting === undefined) {
         return proposed;
     }
-    if (wait?.phase === "rebuilding" || buildUnderWay(hostedBuildPhase(build?.build ?? undefined, build?.applied ?? undefined, waiting.hash, now))) {
+    if (wait?.phase === "rebuilding" || buildUnderWay(buildPhaseOf(build, waiting.hash, now))) {
         return [{ kind: "building", owed: false }, ...proposed];
+    }
+    if (together(facts) !== undefined) {
+        const staged = updateStaged(info);
+        return [{ kind: "update", owed: staged || info?.preparing === undefined, staged, environment: true }, ...proposed];
     }
     const live = environment?.liveApply?.eligible === true && appliesLive === true && wait === undefined;
     return [{ kind: live ? "apply" : "rebuild", owed: true }, ...proposed];
@@ -114,17 +127,8 @@ const syncStopped = (sync: SyncStatus | undefined): string[] => (sync?.machines 
 const portsTaken = (sync: SyncStatus | undefined): number =>
     new Set((sync?.machines ?? []).flatMap((report) => report.ports.filter((port) => port.state === "held-by-sandbox").map((port) => port.port))).size;
 
-// Whether the update on offer is already downloaded. A staged one with no version still counts; one a newer release has
-// overtaken does not.
-export const updateStaged = (info: Info | undefined): boolean => {
-    const ready = info?.staged;
-    return ready !== undefined && (ready.version === undefined || info?.latest === undefined || ready.version === info.latest);
-};
-
 const counted = (kind: "extensions" | "ports" | "access" | "unread" | "contacts", count: number, owed = true): NeedsYouRow[] => (count > 0 ? [{ kind, owed, count }] : []);
 const when = (condition: boolean | undefined, row: NeedsYouRow): NeedsYouRow[] => (condition === true ? [row] : []);
-
-type Rule = (facts: NeedsYouFacts) => NeedsYouRow[];
 
 // A full disk fails every turn's writes, the land's rebase included; a GPU hang can freeze the owner's computer.
 const diskRows: Rule = ({ disk }) => (diskPressing(disk) ? [{ kind: "disk", owed: true, pressure: disk }] : []);
@@ -150,7 +154,9 @@ const onlyCopyRows: Rule = ({ hosted, sync, remotes, names, starter }) => [
     ...when(remotes?.repos.length === 0 && holdsWork(names, starter ?? "unread"), { kind: "noRemote", owed: true }),
 ];
 
-const updateRows: Rule = ({ info }) => when(info?.updateAvailable, { kind: "update", owed: false, staged: updateStaged(info) });
+// Not beside the row that brings it with the environment, which says it already.
+const updateRows: Rule = (facts) =>
+    when(facts.info?.updateAvailable === true && together(facts) === undefined, { kind: "update", owed: false, staged: updateStaged(facts.info) });
 
 // What other people wait on: access asked for, messages unread, sandboxes asking to be a contact.
 const peopleRows: Rule = ({ maintains, access, threads }) => [

@@ -14,6 +14,10 @@ Take a new release without losing your files, and go back to the version before 
 
 How screens look, how features work inside and defaults you never set can change without a warning.
 
+## With an environment change waiting
+
+An approved environment change goes in with the update: **Update now** brings both in one restart, from Overview or from the Environment card. A change you have not approved yet stays behind, and the update card says so.
+
 ## Automatic updates
 
 With **Update automatically** on, a downloaded update installs when no agent is working and nobody is at the editor. A busy terminal or a scheduled run also makes it wait. **Not now** and **Not today** put it off.

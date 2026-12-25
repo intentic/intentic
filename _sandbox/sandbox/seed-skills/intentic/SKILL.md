@@ -78,7 +78,7 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | The owner wants… | Do |
 |---|---|
 | a service, account, device, database or Docker not connected, a connected one's setting changed, a refused credential replaced | `capabilities` skill: `capabilities list`, `capabilities request <entry> --why "…"` (`--target`, `--set key=value`, `--reconnect`) |
-| a tool or package that survives a rebuild, or the image changed | `environment` skill: `environment propose <tool>`. Hosted (`SANDBOX_VM=1`): the owner's **Rebuild now**, never a command to paste. Elsewhere the last row |
+| a tool or package that survives a rebuild, or the image changed | `environment` skill: `environment propose <tool>`. Hosted (`SANDBOX_VM=1`): the owner's **Rebuild now** (**Update now** while a release waits too), never a command to paste. Elsewhere the last row |
 | an account, folder or tool shelf the role or access withholds | `grants request capability\|folder\|shelf <what> --why "…"`, from the next turn |
 | another conversation: what it was asked, where it got to, its worktree, who else changes a file | `agents show <handle>`, `agents ls` (`--touching <path>`, `--unlanded`), `agents find '<text>'`. `agents message <handle> '<text>'` (read as a peer's words). `agents resume <handle>`. Never a search of `/history` |
 | a backlog worked to the end without anyone typing "continue" | `agents loop '<prompt>' --until '<check>'` (`--max`, `--stall`, `--spend`). `agents continue <handle>` |

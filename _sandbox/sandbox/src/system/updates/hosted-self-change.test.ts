@@ -1,7 +1,7 @@
 import type { HostedBuildState, HostedBuildStatus, HostedSelfChanged } from "@intentic/api-contract/ingress";
 import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices";
 import { refusedFetchError } from "@intentic/testing/real-failures";
-import { type HostedSelfDoor, hostedSelfChange } from "./hosted-self-change.js";
+import { type HostedSelfDoor, hostedSelfChange, hostedUpdate } from "./hosted-self-change.js";
 import type { IngressAnswer } from "../platform-client.js";
 
 const HASH = "a".repeat(64);
@@ -113,5 +113,34 @@ describe("hostedSelfChange", () => {
         const { subject } = door(async () => ok({ ok: true, change: "build", build: building }), reads);
         const said = await lines(hostedSelfChange(subject, { op: "update" }));
         expect(said.map((line) => line.kind)).toEqual(["line"]);
+    });
+});
+
+describe("hostedUpdate", () => {
+    const recipe = { hash: HASH, content: "FROM ghcr.io/intentic/sandbox:stable\nRUN true\n" };
+    const restarts = async (): Promise<IngressAnswer<HostedSelfChanged>> => ok({ ok: true, change: "restart" });
+
+    test("asks for the update alone while no approved environment waits", async () => {
+        const { subject, sent } = door(restarts);
+        await lines(hostedUpdate(subject, undefined));
+        expect(sent).toEqual([{ op: "update" }]);
+    });
+
+    test("asks for the waiting recipe's build instead, which the platform makes on the newest image", async () => {
+        const { subject, sent } = door(restarts, [{ build: null, applied: null }]);
+        await lines(hostedUpdate(subject, recipe));
+        expect(sent).toEqual([{ op: "rebuild", ...recipe }]);
+    });
+
+    test("leaves behind a recipe that failed to build, so the release is not held back by it", async () => {
+        const { subject, sent } = door(restarts, [{ build: { ...building, state: "failed", error: "no such package" }, applied: null }]);
+        await lines(hostedUpdate(subject, recipe));
+        expect(sent).toEqual([{ op: "update" }]);
+    });
+
+    test("tries it where the platform cannot say how the last build went", async () => {
+        const { subject, sent } = door(restarts);
+        await lines(hostedUpdate(subject, recipe));
+        expect(sent).toEqual([{ op: "rebuild", ...recipe }]);
     });
 });

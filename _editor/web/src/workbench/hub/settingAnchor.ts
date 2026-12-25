@@ -68,9 +68,8 @@ const bringIntoView = (card: HTMLElement, scroller: Element, behavior: ScrollBeh
 export const centreInPane = (element: HTMLElement): void => bringIntoView(element, scrollerOf(element), `auto`);
 
 // Brings the card back into view each frame its place moves, until the page has settled or the reader takes over:
-// a reader who has started scrolling has said where they want to be. The glow starts again where the card comes back to,
-// since the one it had played out where nobody could see it.
-const holdInView = (card: HTMLElement, scroller: Element): void => {
+// a reader who has started scrolling has said where they want to be. `moved` runs where the card comes back to.
+const holdInView = (card: HTMLElement, scroller: Element, moved?: () => void): void => {
     let place = placeIn(card, scroller);
     const until = performance.now() + SETTLE_MS;
     let frame = 0;
@@ -88,7 +87,7 @@ const holdInView = (card: HTMLElement, scroller: Element): void => {
         const now = placeIn(card, scroller);
         if (Math.abs(now - place) > 1) {
             bringIntoView(card, scroller, `auto`);
-            flashElement(ringOf(card));
+            moved?.();
             place = now;
         }
         frame = requestAnimationFrame(tick);
@@ -99,6 +98,13 @@ const holdInView = (card: HTMLElement, scroller: Element): void => {
     frame = requestAnimationFrame(tick);
 };
 
+/** Scrolls `element` to the middle of the pane it is in and keeps it there while the page around it settles. */
+export const holdInPane = (element: HTMLElement, moved?: () => void): void => {
+    const scroller = scrollerOf(element);
+    bringIntoView(element, scroller, lessMotion() ? `auto` : `smooth`);
+    holdInView(element, scroller, moved);
+};
+
 const land = (card: HTMLElement): void => {
     // From script only, never from Tab: the card's own controls are already on the tab order. Focused before the scroll,
     // and without one of its own, so the scroll below is the only one.
@@ -106,10 +112,10 @@ const land = (card: HTMLElement): void => {
         card.setAttribute(`tabindex`, `-1`);
     }
     card.focus({ preventScroll: true });
-    const scroller = scrollerOf(card);
-    bringIntoView(card, scroller, lessMotion() ? `auto` : `smooth`);
-    holdInView(card, scroller);
-    flashElement(ringOf(card));
+    const glow = (): void => flashElement(ringOf(card));
+    // The glow starts again where a card that moved comes back to: the one it had played out where nobody could see it.
+    holdInPane(card, glow);
+    glow();
 };
 
 // The one wait in progress: a second answer picked before the first card arrived replaces it rather than landing twice.

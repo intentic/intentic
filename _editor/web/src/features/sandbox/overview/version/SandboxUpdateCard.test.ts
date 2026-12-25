@@ -4,7 +4,7 @@
 // machine last did about this sandbox's version, a withdrawn release and a skipped one, each with the action that
 // applies to it.
 import "@intentic/testing/dom";
-import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
+import type { Environment, EnvironmentItem } from "@intentic/sandbox-contract/schemas/environment";
 import type { Info, PreparingUpdate, StagedUpdate } from "@intentic/sandbox-contract/schemas/system";
 import type { UpdateOutcome } from "@intentic/sandbox-contract/schemas/updates";
 import { useOsPreference } from "@intentic/ui";
@@ -52,8 +52,8 @@ const starting = ref(false);
 let slugByCard: () => string | undefined = () => undefined;
 const followed = (): string | undefined => slugByCard();
 jest.doMock(`./download/backgroundDownload`, () => ({
-    useBackgroundDownload: (slug: () => string | undefined) => {
-        slugByCard = slug;
+    useBackgroundDownload: (asked: () => string | undefined) => {
+        slugByCard = asked;
         return { starting };
     },
 }));
@@ -85,16 +85,49 @@ jest.doMock(`../../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
             gilded: { type: Boolean, default: false },
             ready: { type: Boolean, default: false },
             open: { type: Boolean, default: false },
+            hash: { type: String, default: undefined },
+            brings: { type: String, default: undefined },
         },
         emits: [`update:open`],
         render(): ReturnType<typeof h> {
-            const marks = { "data-label": this.label, "data-gilded": String(this.gilded), "data-ready": String(this.ready), "data-open": String(this.open) };
+            const marks = { "data-label": this.label, "data-gilded": String(this.gilded), "data-ready": String(this.ready), "data-open": String(this.open), "data-hash": this.hash, "data-brings": this.brings };
             return h(`div`, { "data-recreate": this.action, ...marks }, [
                 h(`button`, { type: `button`, onClick: () => this.$emit(`update:open`, !this.open) }, `${this.action} command`),
                 this.$slots[`beside`]?.(),
             ]);
         },
     }),
+}));
+// The approved environment waiting for the same restart, and a change still waiting for a yes; neither is the ordinary state.
+const recipe = ref<Environment[`approved`]>(undefined);
+const recipeHash = ref<string | undefined>(undefined);
+const adds = ref<EnvironmentItem[]>([]);
+const asking = ref(false);
+const waiting = ref<{ variant: `warning`; label: string } | undefined>(undefined);
+// allow(editor-module-mock): what waits is read off /environment, /info and the platform, and which swap brings both is the contract's own suite (one-swap.test.ts); this one is about what the offer draws from it.
+jest.doMock(`./updateBrings`, () => ({
+    useUpdateBrings: () => ({
+        recipe,
+        hash: recipeHash,
+        names: computed(() => (recipe.value === undefined ? undefined : adds.value.map((item) => item.name).join(`, `))),
+        adds,
+        asking,
+        waiting,
+        credentialsFile: ref(undefined),
+    }),
+}));
+// allow(editor-module-mock): the platform's build has its own suite (HostedRebuild.test.ts); here only that the offer draws it, and with what.
+jest.doMock(`../../environment/rebuild/HostedRebuild.vue`, () => ({
+    default: defineComponent({
+        props: { hash: { type: String, default: `` }, update: { type: Boolean, default: false }, gilded: { type: Boolean, default: false } },
+        render(): ReturnType<typeof h> {
+            return h(`div`, { "data-executor": `hosted`, "data-hash": this.hash, "data-update": String(this.update), "data-gilded": String(this.gilded) });
+        },
+    }),
+}));
+// allow(editor-module-mock): the Compose file has its own suite; here only that the offer draws it in place of the bare command.
+jest.doMock(`../../environment/rebuild/ComposeRebuild.vue`, () => ({
+    default: defineComponent({ props: { hash: { type: String, default: `` } }, render(): ReturnType<typeof h> { return h(`div`, { "data-executor": `compose`, "data-hash": this.hash }); } }),
 }));
 jest.doMock(`../../environment/rebuild/DevRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `checkout` }) }) }));
 // The platform's question, marked by whom it would ask about; the dialog's own behaviour is its own suite's.
@@ -123,6 +156,7 @@ const { setDaemonRoutes } = await import("../../../../client/sandbox/useDaemonRo
 const { PLANNED_DAEMON_FLOOR, setDaemonVersion } = await import("../../../../client/sandbox/daemon/useDaemonVersion");
 // Route drift reads as no evidence until the contract lands (daemon/contract.ts), so the drift cases below load it first.
 const contract = await (await import("../../../../client/sandbox/daemon/contract")).loadContract();
+const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 
 const HOUR = 60 * 60_000;
@@ -142,6 +176,7 @@ const mount = (plannedFloor?: string): HTMLElement => {
     app = createApp({ render: () => h(SandboxUpdateCard) });
     app.provide(PLANNED_DAEMON_FLOOR, plannedFloor);
     app.component(`Icon`, IconStub);
+    app.component(`RouterLink`, defineComponent({ props: { to: { type: String, default: `` } }, setup: (props, { slots }) => () => h(`a`, { href: props.to }, slots[`default`]?.()) }));
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
     app.mount(el);
@@ -170,6 +205,11 @@ afterEach(() => {
     skipServed.value = true;
     slug.value = `demo`;
     composeManaged.value = false;
+    recipe.value = undefined;
+    recipeHash.value = undefined;
+    adds.value = [];
+    asking.value = false;
+    waiting.value = undefined;
     skipVersion.mockClear();
     active.value = { id: `sb1`, tier: `owner` };
     useOsPreference().cmdOs.value = `unix`;
@@ -608,4 +648,66 @@ describe(`a version the planned floor leaves behind`, () => {
         setDaemonVersion(`0.0.0:1760000000000`);
         expect(mount(`1.500.0`).querySelector(`[data-support-ending]`)).toBeNull();
     });
+});
+
+describe(`with an approved environment waiting for the same restart`, () => {
+    beforeEach(() => {
+        recipe.value = { content: `FROM x\nRUN npm i -g grok-build\n`, hash: `new` };
+        adds.value = [{ id: `grok`, name: `Grok build`, origin: `capability`, tools: [], state: `after-rebuild` }];
+        stagedPlan.value = { ok: true, steps: [] };
+    });
+
+    it(`names what else the update puts in, and keeps the one gold button`, () => {
+        const el = mount();
+        expect(el.querySelector(`[data-update-brings]`)?.textContent).toContain(`Also adds`);
+        expect(el.querySelector(`[data-update-brings]`)?.textContent).toContain(`Grok build`);
+        expect(recreates(el)).toEqual([`Update`]);
+        const button = el.querySelector<HTMLElement>(`[data-recreate="Update"]`)!;
+        expect(button.dataset[`brings`]).toBe(`Grok build`);
+        expect(button.dataset[`hash`]).toBeUndefined();
+        // Building it in is more than the restart alone, so the downtime's sentence does not say it is only that.
+        expect(el.textContent).not.toContain(`It is already downloaded, so this is just the restart`);
+    });
+
+    it(`hands the machine the recipe where its update would leave part of it out`, () => {
+        recipeHash.value = `new`;
+        expect(mount().querySelector<HTMLElement>(`[data-recreate="Update"]`)?.dataset[`hash`]).toBe(`new`);
+    });
+
+    it(`has the platform build it for a hosted sandbox, since a plain restart would leave it behind`, () => {
+        active.value = { id: `sb1`, tier: `owner`, hosted: { region: `ams`, warm: true } };
+        const el = mount();
+        expect(el.querySelector<HTMLElement>(`[data-executor="hosted"]`)?.dataset).toMatchObject({ hash: `new`, update: `true`, gilded: `true` });
+        expect([...el.querySelectorAll(`button`)].map((button) => button.textContent?.trim())).not.toContain(`Restart and update`);
+    });
+
+    it(`hands Compose the file that builds it rather than the bare update command`, () => {
+        composeManaged.value = true;
+        const el = mount();
+        expect(el.querySelector(`[data-executor="compose"]`)?.getAttribute(`data-hash`)).toBe(`new`);
+        expect(el.textContent).not.toContain(`docker compose pull`);
+    });
+});
+
+// The links into Environment, spelled for the sandbox on screen.
+beforeEach(() => {
+    activeSandboxId.value = `a1b2c3d4e5f6`;
+});
+
+it(`says a change still waiting for a yes would be left behind, with the way to decide on it first`, () => {
+    asking.value = true;
+    const el = mount();
+    const said = el.querySelector(`[data-update-asking]`);
+    expect(said?.textContent).toContain(`Approve it first and this update brings it too.`);
+    expect(said?.querySelector(`a`)?.getAttribute(`href`)).toContain(`environment`);
+});
+
+it(`does not call a sandbox up to date while its approved environment still waits, in Environment's own words`, () => {
+    info.value = { ...info.value, updateAvailable: false, lastUpdate: outcome({ result: `updated` }) };
+    waiting.value = { variant: `warning`, label: `Ready to apply` };
+    const el = mount();
+    expect(el.textContent).not.toContain(`Up to date`);
+    const way = el.querySelector(`[data-pending-environment]`);
+    expect(way?.textContent).toContain(`Ready to apply`);
+    expect(way?.getAttribute(`href`)).toContain(`#sandbox-rebuild`);
 });

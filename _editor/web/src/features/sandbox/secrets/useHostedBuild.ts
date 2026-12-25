@@ -1,6 +1,6 @@
 import type { HostedBuildState, HostedBuildStatus } from "@intentic/api-contract";
 import { SWAP_WINDOW_MS } from "@intentic/sandbox-contract/models/needs-you/hosted-build-phase";
-import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onScopeDispose, watch } from "vue";
 import { hubWorkKey } from "../../../workbench/operations/hubSection";
 import { followReturn, type ReturnFollow } from "../../../workbench/operations/followReturn";
@@ -9,15 +9,14 @@ import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../lib/useApi";
 import { hostedBuildKey } from "../../../models/sandbox/environment/hostedBuildKey";
+import { useHostedBuildStatus } from "../../../models/sandbox/environment/hostedBuildStatus";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { ENVIRONMENT_KEY } from "../../../models/sandbox/environment/useEnvironment";
 import { t } from "@intentic/ui/i18n";
 import { standing } from "../../capabilities/connect/hosts/sandboxSwap";
 
-// A hosted sandbox's environment build, as followed by the Environment card: the platform builds the overlay
-// since there is no local host to run `ic sandbox rebuild`. Polls every 5s only while a build is in flight; keyed under
-// `sandbox` so the persisted cache never retains a build log.
-const POLL_MS = 5_000;
+// A hosted sandbox's environment build, as followed by the Environment card: the platform builds the overlay since there is
+// no local host to run `ic sandbox rebuild`. Where it stands is hostedBuildStatus.ts's to read; this starts one.
 
 // Whether the platform is swapping the sandbox onto a build it finished. `built` is a resting state, true of the last
 // successful build for as long as it stands; without a window, opening this screen a week later would announce a restart
@@ -34,16 +33,7 @@ type HostedBuilds = Pick<typeof apiClient.sandbox, `hostedBuildStatus` | `hosted
 
 export function useHostedBuild(sandboxId: () => string | undefined, api: HostedBuilds = apiClient.sandbox) {
     const queryClient = useQueryClient();
-    const key = computed(() => hostedBuildKey(sandboxId() ?? ``));
-    const query = useQuery({
-        queryKey: key,
-        queryFn: async (): Promise<HostedBuildStatus> => api.hostedBuildStatus({ sandboxId: sandboxId() ?? `` }),
-        enabled: computed(() => sandboxId() !== undefined),
-        // allow(product-polling): a hosted build runs on the platform, which pushes nothing to a page; only while it builds
-        refetchInterval: (current) => (current.state.data?.build?.state === `building` ? POLL_MS : false),
-    });
-    const build = computed(() => query.data.value?.build ?? undefined);
-    const applied = computed(() => query.data.value?.applied ?? undefined);
+    const { query, build, applied } = useHostedBuildStatus(sandboxId, api);
 
     // Re-fetches the environment query when a build finishes, since `applied` comes from the daemon, not this build
     // status.

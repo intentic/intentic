@@ -23,6 +23,8 @@ const props = defineProps<{
     content: string;
     // The file the folder keeps its credentials in (the daemon's `composeCredentials`); absent, its `.env`.
     credentialsFile?: string | undefined;
+    // A newer release waits as well, and this file pulls it as it builds: the same two steps, named as the update.
+    update?: boolean;
 }>();
 
 const t = useT();
@@ -80,7 +82,7 @@ const steps = computed<Step[]>(() => [
 
 <template>
     <div class="flex flex-col gap-3" data-executor="compose">
-        <p class="text-xs font-medium text-content">{{ t(`sandbox.environmentCard.composeTitle`) }}</p>
+        <p class="text-xs font-medium text-content">{{ update ? t(`sandbox.environmentCard.composeUpdateTitle`) : t(`sandbox.environmentCard.composeTitle`) }}</p>
         <ol class="flex flex-col gap-3">
             <li v-for="(step, index) in steps" :key="step.key" :data-step="step.key" class="flex min-w-0 flex-col gap-1.5">
                 <div class="flex items-center gap-2">

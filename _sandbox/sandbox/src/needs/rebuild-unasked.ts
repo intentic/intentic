@@ -4,6 +4,7 @@ import { knownRebuildWaiter } from "../environment/rebuild-waiter.js";
 import type { Services } from "../composition.js";
 import { hostRunningSelf } from "../hosts/self-host.js";
 import { HOSTED_MACHINE, hostedSelfChangeable } from "../system/updates/hosted-self-change.js";
+import { stagedUpdate } from "../system/updates/staged-update.js";
 
 /* THE REBUILD A YES THE GUARDRAILS GAVE STARTS.
 
@@ -19,7 +20,9 @@ import { HOSTED_MACHINE, hostedSelfChangeable } from "../system/updates/hosted-s
    (2026-12-09) Where the change only adds to what the container runs and its device can apply it live
    (environment/live/live-apply.ts, the `live-apply` feature), the same allowed yes applies it without a restart instead
    (`ic sandbox apply`): nothing is cut, so nothing is waited for. Still only under an allowed `sandbox.restart`:
-   that answer is the owner's word on the environment reaching the running container unasked, restart or not.
+   that answer is the owner's word on the environment reaching the running container unasked, restart or not. Not over a
+   newer release already downloaded: the device refuses to apply onto an image that has moved on, and the rebuild builds
+   on that release, so one restart at the quiet moment brings both.
 
    (2026-12-19) A HOSTED sandbox has no device: the same wait hands the rebuild to the platform at a quiet moment
    (system/updates/hosted-self-change.ts), which builds it on a machine of its own while the sandbox keeps working, then restarts
@@ -38,9 +41,12 @@ const HOSTED_IDLE_REBUILD = atAQuietMoment(
 const LIVE_APPLY =
     "It goes into this sandbox now, without a restart, once the device has built it (usually a minute or two): what it installs is then there for every command. Environment variables it sets reach programs started afterwards (a new terminal, the next turn); this turn's shell keeps the ones it started with.";
 
-// Whether this change can go in live on `host`: the device's agent and ic can, and the overlays say it only adds.
+// Whether this change can go in live on `host`: the device's agent and ic can, no newer release is downloaded there, and
+// the overlays say it only adds.
 const appliesLive = async (services: Services, host: string): Promise<boolean> =>
-    deviceSupports(services.hostHub.state(host).facts, DEVICE_FEATURE_LIVE_APPLY) && (await liveApplyOf(services))?.eligible === true;
+    deviceSupports(services.hostHub.state(host).facts, DEVICE_FEATURE_LIVE_APPLY) &&
+    (await stagedUpdate(services.config.historyRoot)) === undefined &&
+    (await liveApplyOf(services))?.eligible === true;
 
 /**
  * Starts the rebuild of `hash` after the guardrails' yes, where their `sandbox.restart` answer allows it: what the agent

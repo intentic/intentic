@@ -92,6 +92,36 @@ test("an update is worth knowing, and says when it is only a restart away", () =
     expect(rowsOf({ info: { updateAvailable: true, latest: "2.1.0", staged: { version: "2.0.0", channel: "stable", at: 1 } } })).toEqual([{ kind: "update", owed: false, staged: false }]);
 });
 
+describe("an approved environment and a newer release waiting together", () => {
+    const named = (more: Partial<Environment> = {}): Environment => waiting({ container: "intentic-sandbox-demo", ...more });
+    const released = { updateAvailable: true, latest: "2.0.0" };
+    const staged = { ...released, staged: { version: "2.0.0", channel: "stable", at: 1 } };
+
+    test("are one row, the update that brings both, owed as the environment is", () => {
+        expect(rowsOf({ environment: named(), info: staged })).toEqual([{ kind: "update", owed: true, staged: true, environment: true }]);
+        expect(rowsOf({ environment: named(), info: released })).toEqual([{ kind: "update", owed: true, staged: false, environment: true }]);
+        expect(rowsOf({ hosted: true, environment: waiting(), info: released })).toEqual([{ kind: "update", owed: true, staged: false, environment: true }]);
+        // Never an apply beside it: the computer refuses one once the release is downloaded.
+        const eligible = named({ liveApply: { eligible: true } as Environment["liveApply"] });
+        expect(kinds(rowsOf({ environment: eligible, appliesLive: true, info: staged }))).toEqual(["update"]);
+    });
+
+    test("owe nothing while the release is still being downloaded", () => {
+        const downloading = { ...released, preparing: { phase: "pull", at: 1 } } as unknown as NeedsYouFacts["info"];
+        expect(rowsOf({ environment: named(), info: downloading })).toEqual([{ kind: "update", owed: false, staged: false, environment: true }]);
+    });
+
+    test("say only that the environment is building once the platform is at it, since that build is on the release", () => {
+        const build = { state: "building" as const, hash: "new", startedAt: new Date(NOW - 60_000).toISOString() };
+        expect(kinds(rowsOf({ hosted: true, environment: waiting(), info: released, build: { build, applied: null } }))).toEqual(["building"]);
+    });
+
+    test("stay two where the recipe does not build, so the release is not held back by it", () => {
+        const failed = { state: "failed" as const, hash: "new", startedAt: new Date(NOW - 60_000).toISOString() };
+        expect(kinds(rowsOf({ hosted: true, environment: waiting(), info: released, build: { build: failed, applied: null } }))).toEqual(["rebuild", "update"]);
+    });
+});
+
 test("extensions, contacts and a moved extension are a maintainer's to answer", () => {
     const facts: Partial<NeedsYouFacts> = {
         extensions: { pending: [{}, {}] },

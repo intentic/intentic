@@ -3,6 +3,7 @@ import type { AutoUpdate, AutoUpdateInput } from "@intentic/sandbox-contract/sch
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
 import { pushDomains } from "./machineKit";
+import { releaseNow } from "./release";
 
 // The owner's say over updates (the daemon's updates/auto-update.ts): whether a downloaded release is taken by itself
 // in a quiet moment, paused until a time, and which release not to offer again. /info reads it back, so the version
@@ -16,7 +17,7 @@ interface Skipped {
 const skipped: Skipped = { version: undefined };
 
 /** /info as the fixture states it, with the update state the owner's presses left. */
-export const withUpdateState = (info: Info): Info => ({ ...info, autoUpdate: { ...auto, holds: [...auto.holds] }, skippedVersion: skipped.version });
+export const withUpdateState = (info: Info): Info => ({ ...info, ...releaseNow(), autoUpdate: { ...auto, holds: [...auto.holds] }, skippedVersion: skipped.version });
 
 /** The switch, a pause (null or a moment past lifts it), or "now", which needs a downloaded release to take. */
 export const configureAutoUpdate = ({ enabled, pausedUntil, applyNow }: AutoUpdateInput): AutoUpdate => {

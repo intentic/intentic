@@ -14,6 +14,8 @@ const props = defineProps<{
     action: RecreateAction;
     // The update is already on that machine, so the only step left is the restart.
     ready?: boolean;
+    // The approved environment built in on the way, by the names it adds; empty with none to name, absent with none waiting.
+    brings?: string | undefined;
     // Mid-turn now: what the restart at the end cuts.
     agents: readonly Pick<FleetAgent, "id" | "title" | "provider">[];
     // The owner can choose here whether they resume (the box), or `resumes` is already settled by their setting.
@@ -38,14 +40,21 @@ const steps = computed((): readonly Step[] => {
         return [{ icon: `history`, label: t(`capabilities.hostRecreate.stepRollBack`), note: reconnects, takes: `~30s` }];
     }
     const restart: Step = { icon: `refresh`, label: t(`capabilities.hostRecreate.stepRestart`), note: reconnects, takes: `~30s` };
-    if (props.ready === true) {
-        return [{ icon: `check`, label: t(`capabilities.hostRecreate.stepDownloaded`), done: true }, restart];
+    const minutes = { note: t(`capabilities.hostRecreate.stepKeepWorking`), takes: t(`capabilities.hostRecreate.stepMinutes`) };
+    const build: Step = {
+        icon: `hammer`,
+        label: props.brings ? t(`capabilities.hostRecreate.stepAdds`, { names: props.brings }) : t(`capabilities.hostRecreate.stepRebuild`),
+    };
+    if (props.action === `Rebuild`) {
+        return [{ ...build, ...minutes }, restart];
     }
-    const work: Step =
-        props.action === `Rebuild`
-            ? { icon: `hammer`, label: t(`capabilities.hostRecreate.stepRebuild`) }
-            : { icon: `cloud-download`, label: t(`capabilities.hostRecreate.stepDownload`) };
-    return [{ ...work, note: t(`capabilities.hostRecreate.stepKeepWorking`), takes: t(`capabilities.hostRecreate.stepMinutes`) }, restart];
+    if (props.ready === true) {
+        const downloaded: Step = { icon: `check`, label: t(`capabilities.hostRecreate.stepDownloaded`), done: true };
+        return props.brings === undefined ? [downloaded, restart] : [downloaded, { ...build, ...minutes }, restart];
+    }
+    // The minutes are the download's and the build's together, said once.
+    const download: Step = { icon: `cloud-download`, label: t(`capabilities.hostRecreate.stepDownload`), ...minutes };
+    return props.brings === undefined ? [download, restart] : [download, build, restart];
 });
 
 // A few names say which work this is; the rest fold behind a count, one press from the whole list.

@@ -96,6 +96,25 @@ async function* followBuild(door: HostedSelfDoor, started: HostedBuildState): As
     }
 }
 
+// Whether the platform's last build was of this recipe and failed. Unread, it is tried: a build that fails restarts nothing.
+const failedBefore = async (door: HostedSelfDoor, hash: string): Promise<boolean> => {
+    // allow(silent-catch): an unreadable status is no verdict on the recipe
+    const status = await door.build().catch(() => undefined);
+    const build = status?.data?.build ?? undefined;
+    return build?.hash === hash && build.state === "failed";
+};
+
+/**
+ * The update a hosted sandbox takes by itself, with the approved recipe still waiting for a rebuild when there is one. A
+ * plain update keeps the overlay last built and leaves that recipe behind, a second restart away; its build is made on
+ * the newest image, so asking for it instead brings both (the contract's one-swap.ts). Not a recipe that failed to build:
+ * the release would wait behind it for as long as nobody mends it.
+ */
+export async function* hostedUpdate(door: HostedSelfDoor, recipe: { readonly hash: string; readonly content: string } | undefined): AsyncGenerator<DeviceFlowLine> {
+    const both = recipe !== undefined && !(await failedBefore(door, recipe.hash));
+    yield* hostedSelfChange(door, both ? { op: "rebuild", hash: recipe.hash, content: recipe.content } : { op: "update" });
+}
+
 /** Asks the platform for this sandbox's own change, in the device relay's lines (see above). */
 export async function* hostedSelfChange(door: HostedSelfDoor, body: HostedSelfChangeBody): AsyncGenerator<DeviceFlowLine> {
     let answer: IngressAnswer<HostedSelfChanged>;

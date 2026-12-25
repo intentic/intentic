@@ -38,12 +38,13 @@ export interface PageDetail {
 }
 export const PAGE_DETAIL: InjectionKey<PageDetail> = Symbol(`pageDetail`);
 
-/** The cards only Advanced draws, by `data-setting` id: a list, or a test for a page where nearly every card is one. */
+/** What only Advanced draws, by `data-setting` id or by a control's own anchor: a list, or a test for a page where nearly every card is one. */
 export type AdvancedAnchors = readonly string[] | ((id: string) => boolean);
 
-const SETTING_HASH = /^#setting-(.+)$/;
+// A card is named `#setting-<id>`; a control with an anchor of its own (`#sandbox-update-action`) is named by that.
+const NAMED = /^#(?:setting-)?(.+)$/;
 
-// Calls `land` once the address names one of `anchors` (`#setting-<id>`), now or later. Injected rather than `useRoute()`,
+// Calls `land` once the address names one of `anchors`, now or later. Injected rather than `useRoute()`,
 // which is typed as always there: a section mounted with no router (a test, a design kit) has no address to land on.
 const landOn = (anchors: AdvancedAnchors, land: () => void): void => {
     const route = inject(routeLocationKey, undefined);
@@ -51,7 +52,7 @@ const landOn = (anchors: AdvancedAnchors, land: () => void): void => {
     watch(
         () => route?.hash,
         (hash) => {
-            const id = SETTING_HASH.exec(hash ?? ``)?.[1];
+            const id = NAMED.exec(hash ?? ``)?.[1];
             if (id !== undefined && advancedOnly(id)) {
                 land();
             }

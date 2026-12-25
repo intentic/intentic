@@ -72,6 +72,8 @@ export const followSwap = (overlay: string | undefined, on: Pick<Parameters<type
 };
 
 const OP: Record<RecreateAction, DeviceSandboxOp> = { Update: `update`, Rebuild: `rebuild`, "Roll back": `rollback` };
+// An update handed a recipe goes in as that recipe's rebuild, on the release the computer already downloaded.
+const opOf = (action: RecreateAction, hash: string | undefined): DeviceSandboxOp => (action === `Update` && hash !== undefined ? OP.Rebuild : OP[action]);
 export const isAction = (tag: string | undefined): tag is RecreateAction => tag !== undefined && Object.hasOwn(OP, tag);
 
 interface SwapRequest {
@@ -134,7 +136,7 @@ export const swapRequest = ({
                 }
                 // The swap's own promise races the follow's, so a stream that never ends lets go once the swap has landed.
                 const first = await Promise.race([
-                    swapServingSandbox(id, slug, OP[action], payload).then((said): SwapEnd | undefined =>
+                    swapServingSandbox(id, slug, opOf(action, hash), payload).then((said): SwapEnd | undefined =>
                         said === undefined ? undefined : { said },
                     ),
                     follow.landed,

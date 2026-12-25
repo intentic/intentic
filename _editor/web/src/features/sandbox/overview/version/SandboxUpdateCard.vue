@@ -15,7 +15,9 @@ import {
 } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed, ref, useId, watchEffect } from "vue";
+import ComposeRebuild from "../../environment/rebuild/ComposeRebuild.vue";
 import DevRebuild from "../../environment/rebuild/DevRebuild.vue";
+import HostedRebuild from "../../environment/rebuild/HostedRebuild.vue";
 import HostRecreate from "../../../capabilities/connect/hosts/HostRecreate.vue";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -26,17 +28,22 @@ import RunCommand from "../../../../components/RunCommand.vue";
 import UpdateDownloadProgress from "./download/UpdateDownloadProgress.vue";
 import UpdateAutoStatus from "./UpdateAutoStatus.vue";
 import UpdateAutoSwitch from "./UpdateAutoSwitch.vue";
+import UpdateBrings from "./UpdateBrings.vue";
 import UpdateComposeCommand from "./UpdateComposeCommand.vue";
 import { useComposeOffer, useUpdateOffer } from "./composeOffer";
 import UpdateRollbackPanel from "./UpdateRollbackPanel.vue";
 import UpdateWhatsNew from "./UpdateWhatsNew.vue";
 import { useAutoUpdate } from "./useAutoUpdate";
+import { useUpdateBrings } from "./updateBrings";
 import { useBackgroundDownload } from "./download/backgroundDownload";
 import { type DownloadState, downloadPercent, downloadPollMs, downloadStep, downloading } from "./download/updateDownload";
 import { updateCardPlan } from "./updateOutcome";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
 import { UPDATE_ACTION_ANCHOR } from "../../../../models/sandbox/updateAnchor";
+import { REBUILD_ANCHOR } from "../../../../models/sandbox/environment/rebuildAnchor";
+import { here, page } from "../../../../lib/routes/links";
 import { apiClient } from "../../../../lib/useApi";
+import { useStepLanding } from "../../../../workbench/hub/stepLanding";
 import { type RestartQuiet, useOperation } from "../../../../workbench/operations/operations";
 import { daemonBehind, daemonDrifted, driftScope } from "../../../../client/sandbox/useDaemonRoutes";
 import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
@@ -59,6 +66,10 @@ import { useT } from "@intentic/ui/i18n";
 // keeps as three short facts, then what is new, beside all that on a card wide enough to hold both. Everything a reader
 // might need but most never do (the command for a machine this page cannot reach, what developers must change, the way
 // back) is one line that opens.
+//
+// AN APPROVED ENVIRONMENT WAITING FOR THE SAME RESTART GOES IN WITH IT (2026-12-25, useOneSwap.ts). It used to ask for a
+// rebuild of its own on Environment while this card asked for an update, and whoever pressed one was asked for the other
+// next. The gold button is the one swap that brings both, and the offer names what else it puts in.
 // Whether the sandbox runs the code this page expects is this card's too: its first rows (VersionDrift.vue says why).
 
 const t = useT();
@@ -93,8 +104,11 @@ const composeOffer = useComposeOffer(() => hosted.value !== undefined);
 // Both are the platform's, and it restarts or rolls back a machine it runs for the sandbox's owner alone
 // (sandbox.routes.ts `ownedHostedMachine`): a maintainer pressing either was answered "sandbox not found". They are told
 // whose press it is instead. A sandbox on somebody's own machine updates through that machine, which a maintainer reaches.
-const { isOwner } = useTier();
+const { isOwner, canShip } = useTier();
 const runSeat = useId();
+// Every "update ready" link names the card's step by its anchor and lands on its button.
+const step = ref<HTMLElement>();
+useStepLanding(UPDATE_ACTION_ANCHOR, step);
 // The restart is this sandbox's, not this card's: in the operations ledger, so the card opened again during the half
 // minute the sandbox is down holds its button and keeps any refusal, and the ledger marks the hub row meanwhile.
 const restartOp = useOperation(`sandbox/update/hosted-restart`);
@@ -216,6 +230,10 @@ const retryLabel = computed(() =>
     plan.value.retry ? t(`sandbox.sandboxUpdateCard.tryAgain`) : autoOn.value && updateStaged.value ? t(`sandbox.autoUpdate.updateNow`) : undefined,
 );
 
+// What goes in beside the release, and what would be left behind by it.
+const { recipe, hash: recipeHash, names: bringsNames, adds, asking, waiting, credentialsFile } = useUpdateBrings();
+const askingHere = computed(() => asking.value && canShip.value);
+
 // What is new takes the card's right half on a wide card, so the offer lays itself out by whether there is any.
 const hasNotes = computed(() => updateNotes.value.length > 0);
 
@@ -229,7 +247,7 @@ interface Fact {
 const facts = computed((): Fact[] => {
     const downtimeTip = hosted.value
         ? t(`sandbox.sandboxUpdateCard.restartToUpdatePlatform`)
-        : updateStaged.value
+        : updateStaged.value && recipe.value === undefined
           ? t(`capabilities.hostRecreate.costRestartOnlyShort`)
           : t(`capabilities.hostRecreate.costBuildThenRestartShort`);
     return [
@@ -374,19 +392,32 @@ const finePrint = computed(
                                 {{ t(`sandbox.sandboxUpdateCard.offerTitle`, { version: latest }) }}
                             </h2>
                             <p v-if="installed" class="text-xs text-muted [overflow-wrap:anywhere]">{{ t(`sandbox.sandboxUpdateCard.runsVersion`, { version: installed }) }}</p>
+                            <UpdateBrings v-if="recipe || askingHere" class="pt-3" :brings="recipe !== undefined" :adds="adds" :asking="askingHere" />
                         </header>
 
                         <!-- THE STEP: the button, then what it costs and keeps. The switcher's update row points at this block
                              by id and focuses the first button in it, which is the gold one. -->
                         <div
                             :id="UPDATE_ACTION_ANCHOR"
-                            class="flex min-w-0 flex-col gap-3.5 @xl/update:max-w-72 @xl/update:shrink-0"
+                            ref="step"
+                            tabindex="-1"
+                            class="flex min-w-0 flex-col gap-3.5 outline-none @xl/update:max-w-72 @xl/update:shrink-0"
                             :class="hasNotes && `@4xl/update:max-w-none`"
                         >
-                            <UpdateComposeCommand v-if="composeOffer" :offer="composeOffer" />
+                            <!-- The file that builds the approved recipe pulls the release as it does, so it stands for both. -->
+                            <ComposeRebuild
+                                v-if="composeOffer === `known` && recipe"
+                                :hash="recipe.hash"
+                                :content="recipe.content"
+                                :credentials-file="credentialsFile"
+                                update
+                            />
+                            <UpdateComposeCommand v-else-if="composeOffer" :offer="composeOffer" />
                             <template v-else-if="hosted">
                                 <!-- Own block so the column's stretch doesn't draw the button at full width. -->
-                                <div v-if="isOwner">
+                                <!-- A plain restart leaves the approved recipe behind; its build is on the release, so it is the update. -->
+                                <HostedRebuild v-if="isOwner && recipe" :sandbox-id="hosted" :hash="recipe.hash" :content="recipe.content" update gilded />
+                                <div v-else-if="isOwner">
                                     <Button
                                         :label="autoOn ? t(`sandbox.autoUpdate.updateNow`) : t(`sandbox.sandboxUpdateCard.restartUpdate`)"
                                         tier="loud"
@@ -402,7 +433,7 @@ const finePrint = computed(
                             </template>
                             <!-- Downloaded already, the gold button is the restart; otherwise it downloads, builds and restarts.
                                  While the download runs there is nothing to press, and its progress is drawn under this row. -->
-                            <HostRecreate v-else-if="slug && !isDownloading" :slug="slug" action="Update" :ready="updateStaged" gilded bare keeps-said :label="retryLabel" :output-to="`#${runSeat}`" />
+                            <HostRecreate v-else-if="slug && !isDownloading" :slug="slug" :hash="recipeHash" action="Update" :ready="updateStaged" :brings="bringsNames" gilded bare keeps-said :label="retryLabel" :output-to="`#${runSeat}`" />
 
                             <!-- In a row under the button while it has the card's width; a short list once it is a column. -->
                             <ul class="flex flex-wrap gap-x-5 gap-y-1.5 @xl/update:flex-col">
@@ -544,6 +575,15 @@ const finePrint = computed(
                     />
                     <StatusBadge v-else-if="rebuilding" variant="info" icon="spinner" spin :label="t(`sandbox.sandboxUpdateCard.rebuildingBadge`)" />
                     <StatusBadge v-else-if="plan.skipped" variant="neutral" :label="t(`sandbox.sandboxUpdateCard.skippedBadge`)" />
+                    <!-- Nothing newer, and still not all in: that step is Environment's, so the badge says it as that card does and leads there. -->
+                    <RouterLink
+                        v-else-if="waiting && !localImage"
+                        :to="here(page.sandboxSettings(`environment`, { hash: REBUILD_ANCHOR }))"
+                        class="rounded-full"
+                        data-pending-environment
+                    >
+                        <StatusBadge v-bind="waiting" />
+                    </RouterLink>
                     <!-- Never "up to date" over a first row saying the sandbox has not caught up (VersionDrift). -->
                     <StatusBadge v-else-if="channel === `stable` && !plan.withdrawn && !drifting" variant="success" :label="t(`shared.upToDate`)" />
                     <StatusBadge v-else-if="channel && !plan.withdrawn && !drifting" variant="neutral" :label="channel" />
@@ -575,7 +615,7 @@ const finePrint = computed(
                     </p>
                     <Notice v-if="skipNotice" :of="skipNotice" />
 
-                    <div v-if="slug && (localImage || planRefused)" :id="UPDATE_ACTION_ANCHOR" data-setting="overview-rebuild" class="flex flex-col gap-2">
+                    <div v-if="slug && (localImage || planRefused)" :id="UPDATE_ACTION_ANCHOR" ref="step" tabindex="-1" data-setting="overview-rebuild" class="flex flex-col gap-2 outline-none">
                         <!-- A sandbox on a checkout-built base is not updated from the registry: a pull would REPLACE its image with a published build, not refresh it. -->
                         <template v-if="localImage">
                             <!-- "Having trouble?" rides with the rebuild: beside its button, then on the progress's action row

@@ -30,6 +30,10 @@ const props = defineProps<{
     content: string;
     // A tier below a decision that should come first (a proposal waiting above it), as HostRecreate draws it there.
     text?: boolean;
+    // A newer release waits as well, and the platform builds the recipe on it: the press is the update (useOneSwap.ts).
+    update?: boolean;
+    // The update card's own gold button, as HostRecreate casts it there.
+    gilded?: boolean;
 }>();
 
 const { build, applied, rebuild } = useHostedBuild(() => props.sandboxId);
@@ -50,7 +54,8 @@ const wait = computed(() => {
     return held?.host === HOSTED_REBUILD_HOST && held.hash === props.hash ? held : undefined;
 });
 const working = computed(() => fleet.value.filter(turnInFlight).length);
-const offerWait = computed(() => !props.text && idle.supported.value && working.value > 0 && wait.value === undefined);
+// An update takes a quiet moment by itself (UpdateAutoStatus.vue), so only a rebuild alone is offered one here.
+const offerWait = computed(() => !props.text && !props.update && idle.supported.value && working.value > 0 && wait.value === undefined);
 const whenIdle = useOperation(`environment/hosted-rebuild-when-idle`);
 const whenIdleFailure = whenIdle.failure;
 const changeWhen = (task: () => Promise<void>): Promise<unknown> =>
@@ -65,6 +70,15 @@ const start = async (): Promise<void> => {
     }
     await run(props.hash, props.content);
 };
+const label = computed(() => {
+    if (phase.value.kind === `failed`) {
+        return t(`sandbox.hostedRebuild.tryBuildAgain`);
+    }
+    if (props.update) {
+        return t(`sandbox.autoUpdate.updateNow`);
+    }
+    return phase.value.kind === `stalled` ? t(`sandbox.hostedRebuild.rebuildAgain`) : t(`sandbox.words.rebuildNow`);
+});
 const buildFix = (error: string | undefined, log: string | undefined) =>
     environmentBuildFix({ title: t(`sandbox.hostedRebuild.buildFailed`, { error: `` }), reason: error, log: log ?? ``, where: `by intentic's build service` });
 </script>
@@ -94,23 +108,18 @@ const buildFix = (error: string | undefined, log: string | undefined) =>
             <!-- No "to finish" line above it: it leads the Environment card, under the badge that already says a rebuild
                  is waiting. Wraps without shrinking the button: in a narrow column the sentence drops below it instead
                  of squeezing the label. -->
-            <RebuildWait :wait="wait" :starting="phase.kind === `failed` ? undefined : t(`sandbox.hostedRebuild.starting`)" @stop="stopWaiting" />
+            <RebuildWait :wait="wait" :update="update" :starting="phase.kind === `failed` ? undefined : t(`sandbox.hostedRebuild.starting`)" @stop="stopWaiting" />
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <div class="shrink-0">
                     <Button
-                        :label="
-                            phase.kind === `failed`
-                                ? t(`sandbox.hostedRebuild.tryBuildAgain`)
-                                : phase.kind === `stalled`
-                                  ? t(`sandbox.hostedRebuild.rebuildAgain`)
-                                  : t(`sandbox.words.rebuildNow`)
-                        "
-                        size="small"
-                        :tier="text ? `quiet` : `accent`"
+                        :label="label"
+                        :size="gilded ? undefined : `small`"
+                        :tier="gilded ? `loud` : text ? `quiet` : `accent`"
+                        :gilded="gilded"
                         :loading="busy"
                         @click="start"
                     >
-                        <template v-if="!text" #icon><Icon name="bolt" /></template>
+                        <template v-if="!text" #icon><Icon :name="update ? `arrow-circle-up` : `bolt`" /></template>
                     </Button>
                 </div>
                 <Button v-if="offerWait" :label="t(`capabilities.hostRecreate.whenIdle`, {}, working)" size="small" tier="boring" @click="waitForIdle">

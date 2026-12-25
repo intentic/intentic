@@ -11,6 +11,8 @@ const t = useT();
 
 const props = defineProps<{
     wait: EnvironmentRebuildWait | undefined;
+    /** The step beside it is the update that brings the rebuild too, so the wait is said in the update's words. */
+    update?: boolean;
     /** What to say once it is handed over; absent where the caller already says it. */
     starting?: string | undefined;
 }>();
@@ -23,8 +25,9 @@ const lines = useWaitLines(() => props.wait);
     <div v-if="wait?.phase === `waiting`" class="flex flex-col gap-1 text-2xs text-muted" role="status">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Icon name="clock" class="shrink-0" aria-hidden="true" />
-            <span>{{ lines.length > 0 ? t(`capabilities.hostRecreate.quietMoment`) : t(`capabilities.hostRecreate.startingOnceIdle`) }}</span>
-            <Button :label="t(`capabilities.hostRecreate.stopWaiting`)" size="small" tier="quiet" @click="emit(`stop`)" />
+            <span v-if="lines.length === 0">{{ t(`capabilities.hostRecreate.startingOnceIdle`) }}</span>
+            <span v-else>{{ update ? t(`sandbox.autoUpdate.quietMoment`) : t(`capabilities.hostRecreate.quietMoment`) }}</span>
+            <Button :label="update ? t(`ui.action.cancel`) : t(`capabilities.hostRecreate.stopWaiting`)" size="small" tier="quiet" @click="emit(`stop`)" />
         </div>
         <HoldLines v-if="lines.length > 0" :lines="lines" class="pl-5" />
     </div>

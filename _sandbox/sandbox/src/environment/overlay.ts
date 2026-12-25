@@ -156,9 +156,14 @@ const composeNow = async (services: Services): Promise<ComposedOverlay | undefin
 export const composeEnvironment = async (services: Services): Promise<ComposedOverlay | undefined> =>
     await queueOnFile(approvedPath(services), () => composeNow(services));
 
-// Whether the overlay this sandbox wants now is one it does not run: what a change to an input answers its caller with.
-export const rebuildNeeded = async (services: Services): Promise<boolean> =>
-    rebuildPending((await composeEnvironment(services))?.hash, runningBuild(services.config.sandbox).overlay);
+// The overlay this sandbox wants now, where it is one it does not run.
+export const overlayWaiting = async (services: Services): Promise<ComposedOverlay | undefined> => {
+    const wanted = await composeEnvironment(services);
+    return rebuildPending(wanted?.hash, runningBuild(services.config.sandbox).overlay) ? wanted : undefined;
+};
+
+// Whether there is one: what a change to an input answers its caller with.
+export const rebuildNeeded = async (services: Services): Promise<boolean> => (await overlayWaiting(services)) !== undefined;
 
 // What the runner stamped on THIS container, none of it agent-writable: the overlay it was built from, the name a
 // rebuild targets, and whether its base was compiled from a checkout rather than published. That last one is the

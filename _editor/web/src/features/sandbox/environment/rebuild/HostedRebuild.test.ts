@@ -95,3 +95,14 @@ it(`offers to wait for agents mid-turn, asking the sandbox to hold the rebuild f
     expect(ask).toHaveBeenCalledWith(`intentic`, `h1`);
     expect(rebuild).not.toHaveBeenCalled();
 });
+
+// With a newer release waiting too, the platform's build is made on it: the press is the update, and says so.
+it(`is the update where the build brings a newer release with it, sending the same recipe`, async () => {
+    const el = draw(HostedRebuild, { sandboxId: `s1`, hash: `h1`, content: `FROM x\nRUN true\n`, update: true, gilded: true });
+    expect(buttonSaying(el, `Rebuild`)).toBeUndefined();
+    const button = buttonSaying(el, `Update now`)!;
+    expect(button.classList.contains(`ui-button-gilded`)).toBe(true);
+    button.click();
+    await nextTick();
+    expect(rebuild).toHaveBeenCalledWith(`h1`, `FROM x\nRUN true\n`);
+});

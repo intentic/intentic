@@ -420,3 +420,22 @@ it(`says a rebuild that waited did not go through, until dismissed`, async () =>
     await settle();
     expect(cancelIdle).toHaveBeenCalledTimes(1);
 });
+
+// An update handed a recipe's hash goes in as that recipe's rebuild on the release the computer already downloaded
+// (one-swap.ts), and stays the update it was pressed as in every word around it.
+it(`runs an update that brings an approved environment as the recipe's rebuild, still said as the update`, async () => {
+    const el = mountHere(
+        HostRecreate,
+        { slug: `work`, action: `Update`, hash: `sha256:abc`, ready: true, brings: `Grok build` },
+        { plugins: [(app) => app.use(PrimeVue)] },
+    );
+    el.querySelector(`button`)?.click();
+    await nextTick();
+    expect(document.body.textContent).toContain(`Update this sandbox?`);
+    expect(document.body.textContent).toContain(`Already downloaded`);
+    expect(document.body.textContent).toContain(`Adds Grok build`);
+    swapServingSandbox.mockImplementationOnce(async () => `Updated.`);
+    buttonNamed(`Update now`)?.click();
+    await settle();
+    expect(swapServingSandbox.mock.lastCall?.slice(2)).toEqual([`rebuild`, expect.objectContaining({ hash: `sha256:abc` })]);
+});
