@@ -1,6 +1,6 @@
 <!-- An ask as one line of the dock: a plan's answers, the way to a page, an ask still on its way, or a card folded to its head. -->
 <script setup lang="ts">
-import { Button, ui } from "@intentic/ui";
+import { Button } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { dockedBody, type PendingAsk } from "../../../../models/conversations/panel/pendingAsks";
@@ -63,8 +63,10 @@ const fetchIt = (): void => {
         :kind="kind"
         :title="title"
         :opens="opens"
+        :fold="folded ? `closed` : undefined"
         :data-ask-line="ask.key"
         @open="open"
+        @toggle="dock?.pick(ask.key)"
     >
         <!-- A reader who may not answer is told who will, as a card says it in its answers' place (ChatCard). -->
         <template v-if="plan && !canDrive" #detail>
@@ -82,18 +84,6 @@ const fetchIt = (): void => {
                 <Icon name="arrow-up" />{{ t(`chat.askDock.openPage`) }}
             </Button>
             <Button v-else-if="ask.source === `undrawn`" tier="quiet" size="small" thumb :disabled="fetching" @click="fetchIt">{{ t(`chat.askDock.showIt`) }}</Button>
-        </template>
-        <template v-if="folded" #tail>
-            <button
-                type="button"
-                :class="ui.iconButton({ size: `sm` })"
-                aria-expanded="false"
-                :aria-label="t(`chat.askDock.unfold`)"
-                v-tooltip.top="t(`chat.askDock.unfold`)"
-                @click="dock?.pick(ask.key)"
-            >
-                <Icon name="chevron-up" class="text-2xs" />
-            </button>
         </template>
     </ChatDockRow>
 </template>

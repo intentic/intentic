@@ -1,6 +1,7 @@
+<!-- What a chat whose turn is over still has going: one thing is the line itself, several fold behind the first of them. -->
 <script setup lang="ts">
 import type { AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
-import { formatElapsed, type IconName, ui } from "@intentic/ui";
+import { Button, formatElapsed, type IconName } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -12,10 +13,12 @@ import { previewRunnerPort } from "../../../../models/preview/runnerPreviews";
 import { openPreviewBeside } from "../../../../workbench/browsers/browsersSurface";
 import { useOperations } from "../../../../workbench/operations/operations";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { portsLine, runningJobs } from "../../transcript/jobPhase";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import ChatDockRow from "../dock/ChatDockRow.vue";
+import { useDockFold } from "../dock/dockFold";
+import { type LeftRunningRow, portOf, previewable } from "./leftRunningRow";
+import LeftRunningPresses from "./LeftRunningPresses.vue";
 
 // What a chat whose turn is over still has going, at the foot of the transcript where a reader looks to see whether it
 // is done: the jobs the turn left (the ones it waits on, which wake it when they exit, and the servers it left running
@@ -27,7 +30,6 @@ const t = useT();
 const { conversation, streaming } = usePaneView();
 const { agentById, stopJob, stopWatching } = useAgents();
 const { reachable } = useSandbox();
-const surface = useChatSurface();
 const router = useRouter();
 
 const agent = computed(() => agentById(conversation.value.conversationId));
@@ -45,21 +47,6 @@ const atPrompt = computed(() => jobs.value.some(asking));
 
 // Whether anything here runs the chat again by itself, which is what "is it done?" is really asking.
 const wakes = computed(() => watches.value.length > 0 || jobs.value.some((job) => job.handed !== true && !asking(job)));
-
-interface Row {
-    readonly key: string;
-    readonly icon: IconName;
-    readonly spin: boolean;
-    readonly label: string;
-    readonly detail: string;
-    // Said in the warning hue: a command at a prompt, which only a press or a person typing ends.
-    readonly warn: boolean;
-    readonly job?: AgentJob;
-    readonly watch?: AgentWatch;
-}
-
-// The port Preview opens a server left for the person on; none while the sandbox has not seen it listen.
-const portOf = (job: AgentJob): number | undefined => job.ports?.[0];
 
 const watchOf = (job: AgentJob): AgentWatch | undefined => agent.value?.watches?.find((watch) => watch.id === job.watch);
 
@@ -92,7 +79,7 @@ const watchDetail = (watch: AgentWatch): string => {
         : t(`chat.chatLeftRunning.watchLine`, { interval: formatElapsed(watch.intervalSeconds), left });
 };
 
-const rows = computed((): readonly Row[] => [
+const rows = computed((): readonly LeftRunningRow[] => [
     ...jobs.value.map((job) => ({
         key: `job:${job.id}`,
         icon: (job.stoppedBy !== undefined ? `stop` : asking(job) ? `terminal` : job.handed === true ? `server` : `spinner`) as IconName,
@@ -113,6 +100,14 @@ const rows = computed((): readonly Row[] => [
     })),
 ]);
 
+const only = computed(() => (visible.value && rows.value.length === 1 ? rows.value[0] : undefined));
+// Several stand folded: they run without the reader. One that waits at a prompt does not, so then they are out, whatever
+// the reader folded before it did.
+const { open, fold, toggle } = useDockFold(() => `left-running/${conversation.value.conversationId}/${atPrompt.value ? `prompt` : `going`}`, () => atPrompt.value);
+const outlook = computed(() =>
+    atPrompt.value ? t(`chat.chatLeftRunning.stuckAtPrompt`) : wakes.value ? t(`chat.chatLeftRunning.wakes`) : t(`chat.chatLeftRunning.leftForYou`),
+);
+
 // One press at a time per row, kept with the conversation rather than this card, which goes whenever a turn starts or
 // the pane closes: a stop still out is still held when the card is drawn again, and a refusal (which leaves the thing
 // running) is still said. Said under the card, since the row it came from may be gone by then; only the latest press
@@ -124,7 +119,7 @@ const refused = computed(() => {
     const last = stops.all.value.toSorted((a, b) => b.order - a.order)[0];
     return last?.state === `failed` && last.failure !== undefined ? (last.failure.detail ?? last.failure.title) : undefined;
 });
-const press = (row: Row, act: () => Promise<void>): void => {
+const press = (row: LeftRunningRow, act: () => Promise<void>): void => {
     void stops.run(row.key, {
         what: t(`chat.chatLeftRunning.stoppingRow`, { label: row.label }),
         failed: t(`chat.chatLeftRunning.stopFailed`),
@@ -134,7 +129,7 @@ const press = (row: Row, act: () => Promise<void>): void => {
 };
 
 const nothingStopped = (reason: string): string => t(`chat.chatLeftRunning.nothingStopped`, { reason });
-const stop = (row: Row): void => {
+const stop = (row: LeftRunningRow): void => {
     const id = conversation.value.conversationId;
     if (row.job !== undefined) {
         const jobId = row.job.id;
@@ -147,9 +142,6 @@ const stop = (row: Row): void => {
 
 // A server left for the person opens where a person looks at one, beside the chat that started it, so what it serves
 // and the conversation changing it are on one screen; Preview offers publishing it from there.
-// Offered only with a port to open: on 2026-11-05 four servers handed over with `ports: []` each showed the button, and
-// a press did nothing at all.
-const previewable = (job: AgentJob | undefined): job is AgentJob => job?.handed === true && job.stoppedBy === undefined && portOf(job) !== undefined;
 // A runner's server (the conversation runs on one) is the runner's port: forwarded through this sandbox first, and a
 // refusal (a port the runner will not show, a runner offline) said where a refused stop is.
 const preview = (job: AgentJob): void => {
@@ -172,16 +164,38 @@ const preview = (job: AgentJob): void => {
 
 <template>
     <ChatDockRow
-        v-if="visible"
-        :icon="wakes ? `clock` : `server`"
-        :tone="atPrompt ? `warning` : `quiet`"
-        :title="t(`chat.chatLeftRunning.title`)"
+        v-if="only !== undefined"
+        :icon="only.icon"
+        :spin="only.spin"
+        :tone="only.warn ? `warning` : only.spin ? `busy` : `quiet`"
+        :kind="t(`chat.chatLeftRunning.title`)"
+        :title="only.label"
         class="chat-left-running"
         role="status"
     >
-        <template #detail>{{
-            atPrompt ? t(`chat.chatLeftRunning.stuckAtPrompt`) : wakes ? t(`chat.chatLeftRunning.wakes`) : t(`chat.chatLeftRunning.leftForYou`)
-        }}</template>
+        <template #detail>
+            <p :class="only.warn && `text-warning`">{{ only.detail }}</p>
+            <p v-if="only.warn">{{ outlook }}</p>
+        </template>
+        <template #tail><LeftRunningPresses :row="only" :held="!reachable || pressing(only.key)" @stop="stop(only)" /></template>
+        <template v-if="previewable(only.job)" #actions>
+            <Button size="small" thumb tier="boring" @click="preview(only.job)">{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button>
+        </template>
+        <p v-if="refused !== undefined" role="alert" class="text-danger">{{ refused }}</p>
+    </ChatDockRow>
+    <ChatDockRow
+        v-else-if="visible"
+        :icon="wakes ? `clock` : `server`"
+        :tone="atPrompt ? `warning` : `quiet`"
+        :kind="open ? undefined : t(`chat.chatLeftRunning.title`)"
+        :title="open ? t(`chat.chatLeftRunning.title`) : (rows[0]?.label ?? ``)"
+        :fold="fold"
+        class="chat-left-running"
+        role="status"
+        @toggle="toggle"
+    >
+        <template #meta>{{ open ? rows.length : `+${rows.length - 1}` }}</template>
+        <template #detail>{{ outlook }}</template>
         <!-- Name above what happens next, so a narrow pane cuts neither: the deadline and the port are the point of the row.
              Each row is the card's own header one step in: its glyph in a box the header glyph's width, standing on the name's
              line as the header's stands on the title's. Centred on the two lines (until 2026-11-24) it sat on neither, a stray
@@ -195,37 +209,8 @@ const preview = (job: AgentJob): void => {
                 <span :class="row.warn ? `text-warning` : `text-subtle`">{{ row.detail }}</span>
             </div>
             <div class="flex shrink-0 items-center gap-0.5 self-center">
-                <button
-                    v-if="previewable(row.job)"
-                    type="button"
-                    :class="ui.textButton({ tone: `quiet`, size: `xs` })"
-                    @click="preview(row.job)"
-                >
-                    {{ t(`chat.chatLeftRunning.openInPreview`) }}
-                </button>
-                <button
-                    v-if="row.job !== undefined && surface.watchTerminal !== undefined"
-                    type="button"
-                    class="touch-target flex items-center rounded p-1 transition-colors hover:bg-overlay hover:text-content"
-                    v-tooltip.top="t(`chat.words.showTerminal`)"
-                    :aria-label="t(`chat.words.watchInTerminal`)"
-                    @click="surface.watchTerminal(row.job.session)"
-                >
-                    <Icon name="desktop" class="text-2xs" />
-                </button>
-                <button
-                    v-if="row.job?.stoppedBy === undefined"
-                    type="button"
-                    :class="ui.textButton({ tone: `quiet`, size: `xs` })"
-                    :disabled="!reachable || pressing(row.key)"
-                    v-tooltip.top="{
-                        title: row.watch !== undefined ? t(`chat.chatLeftRunning.disarm`) : t(`chat.chatLeftRunning.endNow`),
-                        note: t(`chat.chatLeftRunning.chatWontWake`),
-                    }"
-                    @click="stop(row)"
-                >
-                    {{ row.watch === undefined ? t(`ui.action.stop`) : row.watch.once === true ? t(`chat.noticeWatchStop.callOff`) : t(`agents.words.stopWatching`) }}
-                </button>
+                <Button v-if="previewable(row.job)" size="small" thumb tier="quiet" @click="preview(row.job)">{{ t(`chat.chatLeftRunning.openInPreview`) }}</Button>
+                <LeftRunningPresses :row="row" :held="!reachable || pressing(row.key)" @stop="stop(row)" />
             </div>
         </div>
         <p v-if="refused !== undefined" role="alert" class="pt-1.5 text-danger">{{ refused }}</p>

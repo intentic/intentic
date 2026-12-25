@@ -331,7 +331,7 @@
     <string name="chat_turn_break_flagged_status">Von den Schutzmechanismen des Modells gestoppt, bevor Arbeit anfiel</string>
     <string name="chat_turn_break_flagged_status_kept">Von den Schutzmechanismen des Modells gestoppt · Arbeit behalten</string>
     <string name="ui_action_continue">Fortfahren</string>
-    <string name="chat_chat_left_running_title">Läuft nach dem Durchgang weiter</string>
+    <string name="chat_chat_left_running_title">Läuft noch</string>
     <plurals name="chat_chat_jobs_readout_running">
         <item quantity="one">%1$s Job läuft</item>
         <item quantity="other">%1$s Jobs laufen</item>

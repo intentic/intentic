@@ -26,10 +26,14 @@ const { forgetOperations } = await import("../../../../workbench/operations/oper
 const mount = mounting();
 const card = () => {
     const element = mount(ChatLeftRunning);
-    const button = (text: string) => [...element.querySelectorAll(`button`)].find((each) => each.textContent?.trim() === text);
+    const button = (text: string) => [...element.querySelectorAll(`button`)].find((each) => each.textContent?.trim() === text || each.getAttribute(`aria-label`) === text);
     return {
         element,
         button,
+        unfold: async (): Promise<void> => {
+            element.querySelector<HTMLButtonElement>(`button[aria-expanded="false"]`)?.click();
+            await settled();
+        },
         said: (): string => element.textContent ?? ``,
         alert: () => element.querySelector(`[role="alert"]`)?.textContent,
         press: async (text: string): Promise<void> => {
@@ -76,14 +80,25 @@ it(`says a finished turn's chat still wakes by itself, on a job's own row and no
     roster.jobs = [{ ...SERVER, id: `e2e`, label: `Run the web e2e suite`, handed: false, ports: [], watch: `watch-e2e` }];
     roster.watches = [{ ...WATCH, id: `watch-e2e`, note: `Background job "Run the web e2e suite"` }];
     const text = card().said();
-    expect(text).toContain(`This chat wakes by itself when these finish.`);
     expect(text).toContain(`Wakes this chat when it exits · 1m 5s, gives up in 1h`);
     expect(text).not.toContain(`Background job`);
 });
 
+it(`folds several behind the first of them, unless one waits at a prompt`, async () => {
+    roster.watches = [WATCH];
+    const several = card();
+    expect(several.said()).toContain(`This chat wakes by itself when these finish.`);
+    expect([several.said().includes(SERVER.label), several.said().includes(WATCH.note), several.button(`Stop`)]).toEqual([true, false, undefined]);
+    await several.unfold();
+    expect(several.said()).toContain(WATCH.note);
+    roster.jobs = [{ ...SERVER, handed: false, inputWait: { program: `npm`, since: NOW - 1_000 } }];
+    expect(card().said()).toContain(WATCH.note);
+});
+
 it(`stops the one job or watch pressed`, async () => {
     roster.watches = [WATCH];
-    const { press } = card();
+    const { press, unfold } = card();
+    await unfold();
     await press(`Stop`);
     await press(`Stop watching`);
     expect([stopJob.mock.calls, stopWatching.mock.calls]).toEqual([[[`agent-1`, `web`]], [[`agent-1`, `watch-1`]]]);

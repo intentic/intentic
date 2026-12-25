@@ -5,10 +5,12 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
 // WHAT A CLOSING ASKS AND WHAT IT LEFT, kept where the next message is written. The sandbox reads both off the turn's own
-// reply and sorts them (the daemon's conversations/left-open/), so they stay here once the reply has scrolled away. They
-// are two lines of the dock because they ask for two different things: `forYou` waits on the reader and holds the card in
-// Attention (ChatLeftAsks), `couldDo` waits on nobody and is there for a press (ChatCouldDo). Until 2026-12-24 one line
-// listed both under "Left open", so half of what called the reader over asked them nothing.
+// reply and sorts them (the daemon's conversations/left-open/), so they stay here once the reply has scrolled away. Two
+// kinds of thing: `forYou` waits on the reader and holds the card in Attention, `couldDo` waits on nobody.
+//
+// ONE LINE OF THE DOCK CARRIES BOTH (ChatLeftOpen), because the next message answers both: a turn it starts reads its own
+// closing anew, and a question the reader's message passed over is off the record. For a day (2026-12-24) they were two
+// lines, each with its own send, and one offer asked for there took the questions beside it away unanswered.
 
 export interface PaneLeftOpen {
     readonly agent: ComputedRef<FleetAgent | undefined>;

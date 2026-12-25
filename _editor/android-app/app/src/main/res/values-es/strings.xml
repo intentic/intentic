@@ -342,7 +342,7 @@
     <string name="chat_turn_break_flagged_status">Detenido por las salvaguardas del modelo antes de hacer nada</string>
     <string name="chat_turn_break_flagged_status_kept">Detenido por las salvaguardas del modelo · trabajo conservado</string>
     <string name="ui_action_continue">Continuar</string>
-    <string name="chat_chat_left_running_title">Sigue en marcha tras el turno</string>
+    <string name="chat_chat_left_running_title">Sigue en marcha</string>
     <plurals name="chat_chat_jobs_readout_running">
         <item quantity="one">%1$s tarea en curso</item>
         <item quantity="many">%1$s tareas en curso</item>

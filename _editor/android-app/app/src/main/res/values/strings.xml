@@ -331,7 +331,7 @@
     <string name="chat_turn_break_flagged_status">Stopped by the model\'s safeguards before any work</string>
     <string name="chat_turn_break_flagged_status_kept">Stopped by the model\'s safeguards · work kept</string>
     <string name="ui_action_continue">Continue</string>
-    <string name="chat_chat_left_running_title">Still running after the turn</string>
+    <string name="chat_chat_left_running_title">Still running</string>
     <plurals name="chat_chat_jobs_readout_running">
         <item quantity="one">%1$s job running</item>
         <item quantity="other">%1$s jobs running</item>

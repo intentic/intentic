@@ -353,7 +353,7 @@
     <string name="chat_turn_break_flagged_status">Zatrzymane przez zabezpieczenia modelu przed jakąkolwiek pracą</string>
     <string name="chat_turn_break_flagged_status_kept">Zatrzymane przez zabezpieczenia modelu · praca zachowana</string>
     <string name="ui_action_continue">Kontynuuj</string>
-    <string name="chat_chat_left_running_title">Wciąż działa po zakończeniu tury</string>
+    <string name="chat_chat_left_running_title">Wciąż działa</string>
     <plurals name="chat_chat_jobs_readout_running">
         <item quantity="one">%1$s zadanie w toku</item>
         <item quantity="few">%1$s zadania w toku</item>

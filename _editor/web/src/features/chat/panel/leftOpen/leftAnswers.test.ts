@@ -5,9 +5,10 @@ import { answersMessage, forgetLeftAnswers, isAnswered, leftAnswer, picksOf, set
 const DROP: LeftOpenItem = { id: `q1`, kind: `owner`, asks: `yes-no`, text: `Should the old column be dropped?` };
 const WHICH: LeftOpenItem = { id: `q2`, kind: `owner`, asks: `open`, text: `Which account should it use: work or personal?` };
 const SIGN: LeftOpenItem = { id: `q3`, kind: `owner`, text: `Sign in to the registry` };
+const DOCS: LeftOpenItem = { id: `w1`, kind: `work`, text: `Describe it in the guide` };
 
 it(`offers what one press can answer, by what is asked`, () => {
-    expect([DROP, WHICH, SIGN].map(picksOf)).toEqual([[`yes`, `no`, `decide`], [`decide`], [`done`, `doIt`]]);
+    expect([DROP, WHICH, SIGN, DOCS].map(picksOf)).toEqual([[`yes`, `no`, `decide`], [`decide`], [`done`, `doIt`], [`do`, `skip`]]);
     // An older sandbox does not say an item is a question; its words do.
     expect(picksOf({ id: `q4`, kind: `owner`, text: `Drop the old column?` })).toEqual([`decide`]);
 });
@@ -30,6 +31,11 @@ it(`keeps an answer until it is sent, and says it beside its question`, () => {
     expect(items.map((item) => isAnswered(leftAnswer(`c1`, item)))).toEqual([false, false, false]);
 });
 
-it(`says which question it leaves unanswered`, () => {
-    expect(answersMessage([{ item: DROP, answer: { pick: undefined, words: `  ` } }])).toBe(`Should the old column be dropped?\n→ No answer yet.`);
+it(`says which question it leaves unanswered, names no offer left alone, and says nothing for offers only turned down`, () => {
+    const none = { pick: undefined, words: `  ` };
+    const skipped = { item: DOCS, answer: { pick: `skip`, words: `` } } as const;
+    expect(answersMessage([{ item: DROP, answer: none }, { item: SIGN, answer: { pick: `done`, words: `` } }, { item: DOCS, answer: none }])).toBe(
+        `Should the old column be dropped?\n→ No answer yet.\n\nSign in to the registry\n→ Done.`,
+    );
+    expect(answersMessage([{ item: DROP, answer: none }, skipped])).toBeUndefined();
 });

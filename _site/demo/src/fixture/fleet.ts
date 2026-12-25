@@ -955,6 +955,8 @@ export const busyFleet = (now: number): AgentSummary[] => [
         seenAt: now - minutes(10),
         diff: { files: 6, insertions: 142, deletions: 31 },
         awaitingWake: true,
+        // And a server left up for the reader: two things still running, folded into one line over the composer.
+        jobs: [{ id: `job_busy_release`, label: `Serve the export preview`, session: `cnv_busy_release`, startedAt: now - minutes(13), handed: true, ports: [5173] }],
         watches: [{ id: `watch_busy_release`, note: `Release 2.4 reaching production`, intervalSeconds: 300, deadlineAt: now + minutes(5 * 60 + 12) }],
     }),
     // A closing that asked several things at once, and offered more besides.
@@ -1033,7 +1035,7 @@ export const busyFinished = (now: number): AgentSummary[] => [
             startedBy: `agent:cnv_busy_done_avatars`,
         }),
     ),
-    // Done, with more it could do: a count in its corner, and the card stays a receipt.
+    // Done, and offering more: a count in its corner, and the card stays a receipt.
     {
         ...busyDone(now, `exports`, `Stream large CSV exports`, 51, 264, 73),
         leftOpen: {

@@ -6,12 +6,14 @@ import { CARD_ANSWERS_WITHHELD, CARD_HEADER_TAIL, CARD_TITLE_PRESS } from "../..
 import { dockedBody, type PendingAsk } from "../../../../models/conversations/panel/pendingAsks";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { useDriveRefusal } from "../../session/driveRefusal";
+import ChatDockRow from "../dock/ChatDockRow.vue";
+import { useDockFold } from "../dock/dockFold";
 import { useAskDock } from "./askDock";
 import ChatAskBody from "./ChatAskBody.vue";
 import ChatAskChild from "./ChatAskChild.vue";
 import ChatAskControls from "./ChatAskControls.vue";
 import ChatAskRow from "./ChatAskRow.vue";
-import { askKind } from "./askWords";
+import { askKind, askLabel, kindWord } from "./askWords";
 
 // One place for every ask, pinned where the transcript cannot scroll it away, as lines of the dock over the composer
 // (ChatDock) like everything else there. It replaced a bar that named only the newest card and sent the reader up the
@@ -62,17 +64,55 @@ provide(
             : { label: t(`chat.askDock.showInChat`), press: () => void dock.showInChat(ask.key), kind: askKind(ask, t) };
     }),
 );
+
+// TWO STAND, THE REST FOLD INTO ONE LINE, the way every line of the dock that is several does (ChatDockRow): the first of
+// them and how many more. Each on a line of its own, five asks filled a third of the pane and none of them read as the one
+// to answer first. The open one is never behind the fold, and stays in its place while they are out.
+const STANDING = 2;
+const { open: restOut, fold: restFold, toggle: toggleRest } = useDockFold(() => `asks/${conversation.value.conversationId}`, () => false);
+const rest = computed(() => {
+    const later = asks.value.slice(STANDING);
+    const behind = restOut.value ? later : later.filter((ask) => !isOpen(ask));
+    return behind.length > 1 ? behind : [];
+});
+const lines = computed((): readonly (PendingAsk | undefined)[] => {
+    if (rest.value.length === 0) {
+        return asks.value;
+    }
+    const standing = asks.value.filter((ask) => !rest.value.includes(ask));
+    return [...standing, undefined, ...(restOut.value ? rest.value : [])];
+});
+const restHead = computed(() => {
+    const [first] = rest.value;
+    const needsYou = kindWord(`other`, t);
+    if (first === undefined) {
+        return undefined;
+    }
+    return restOut.value ? { icon: first.icon, title: needsYou } : { icon: first.icon, kind: askKind(first, t) ?? needsYou, title: askLabel(first, t) };
+});
+
 const headline = computed(() => (canDrive.value ? t(`chat.askDock.waitingOnYou`) : t(`chat.askDock.waitingOnOthers`)));
 </script>
 
 <template>
     <div v-if="dock && asks.length > 0" ref="root" role="group" :aria-label="headline" data-ask-dock>
-        <template v-for="ask in asks" :key="ask.key">
+        <template v-for="ask in lines" :key="ask?.key ?? `rest`">
+            <ChatDockRow
+                v-if="ask === undefined"
+                v-bind="restHead"
+                :title="restHead?.title ?? ``"
+                tone="ask"
+                :fold="restFold"
+                data-asks-rest
+                @toggle="toggleRest"
+            >
+                <template #meta>{{ restOut ? rest.length : `+${rest.length - 1}` }}</template>
+            </ChatDockRow>
             <!-- The open card, capped so the transcript keeps room, its answers held at the foot while the rest scrolls.
                  The card clips rather than hides (`overflow-clip`): a box that hides is a scroller of its own, which the
                  answers row stuck to instead of this one, and so scrolled away with the options it answers. -->
             <div
-                v-if="isOpen(ask)"
+                v-else-if="isOpen(ask)"
                 data-ask-body
                 :data-ask-line="ask.key"
                 data-dock-tone="ask"

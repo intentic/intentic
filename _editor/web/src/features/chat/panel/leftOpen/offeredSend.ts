@@ -8,7 +8,7 @@ import { useReopenPress } from "../../transcript/held/heldPresses";
 import { useLimitResend } from "../pane/scheduledSend";
 
 /* A LINE OF THE DOCK THAT WRITES THE NEXT MESSAGE GOES BY THE ACCOUNT THAT MESSAGE WOULD RUN ON, as the composer's own Send
-   does. Until 2026-12-25 "Do these" and a pressed answer went straight out: on a spent account, or a chat just switched to
+   does. Until 2026-12-25 an offer taken up and a pressed answer went straight out: on a spent account, or a chat just switched to
    one, the press drew a working line for ten seconds and came back refused. So with a reopen ahead the press books the
    words for it and says when, and they wait at the transcript's foot, where Send now sends them anyway. With nothing to
    wait for (an account that reads blocked, none connected) they go into the message box, whose Send says what is in the
@@ -41,16 +41,18 @@ export const useOfferedSend = (active: () => boolean) => {
         draft: (words: string): void => draftMessage?.(words),
     } satisfies Record<OfferedWay, (words: string) => void>;
 
+    const sendLabel = (now: string): string => (way.value === `draft` ? t(`chat.chatLeftOpen.toMessage`) : now);
+
     return {
         way,
         say: (words: string): void => go[way.value](words),
-        /** The press's words where it asks for work to be done: `now` as given, else when it goes, or where the words go. */
-        doLabel: (now: string): string => {
-            if (way.value === `reopen`) {
-                return reopen.labelled({ at: (when) => t(`chat.chatLeftOpen.doAt`, { when }), in: (when) => t(`chat.chatLeftOpen.doIn`, { when }) });
-            }
-            return way.value === `draft` ? t(`chat.chatLeftOpen.toMessage`) : now;
-        },
+        /** The press's words where it sends answers: as given, or where they go instead. */
+        sendLabel,
+        /** The press's words where it asks for work alone: `now` as given, else when it goes, or where the words go. */
+        doLabel: (now: string): string =>
+            way.value === `reopen`
+                ? reopen.labelled({ at: (when) => t(`chat.chatLeftOpen.doAt`, { when }), in: (when) => t(`chat.chatLeftOpen.doIn`, { when }) })
+                : sendLabel(now),
         /** The glyph of a press that does not send now. */
         icon: computed((): IconName | undefined => GLYPH[way.value]),
         hint: computed((): Tip | undefined => {

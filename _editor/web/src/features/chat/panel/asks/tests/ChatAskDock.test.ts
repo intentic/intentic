@@ -130,6 +130,22 @@ it(`opens the oldest ask and answers it in place, then follows the turn`, async 
     expect(pin).toHaveBeenCalledTimes(1);
 });
 
+it(`stands two asks and folds the rest behind the first of them, never the open one`, async () => {
+    const many = [RUN, QUESTION, ...[4, 5, 6].map((id) => permission(id, `r${id}`, `Edit file ${id}`))];
+    const { element, lines, press, dock, settle } = await dockOver(many);
+    const rest = () => element.querySelector(`[data-asks-rest]`)?.textContent?.replaceAll(/\s+/gu, ` `).trim();
+    expect(lines()).toEqual([`Answer r1`, `Question Which licence?`]);
+    expect(rest()).toMatch(/Permission\s*Edit file 4\s*\+2/u);
+    dock.pick(`card:r5`);
+    await settle();
+    expect(lines()).toEqual([`Permission Run a command`, `Question Which licence?`, `Answer r5`]);
+    expect(rest()).toMatch(/Edit file 4\s*\+1/u);
+    // Out, every ask stands in the order asked, the open one in its place.
+    await press(`Edit file 4`);
+    expect(lines()).toEqual([`Permission Run a command`, `Question Which licence?`, `Permission Edit file 4`, `Answer r5`, `Permission Edit file 6`]);
+    expect(rest()).toMatch(/Needs you\s*3/u);
+});
+
 // The one picked, answered, gives way to the one after it rather than jumping back to the top.
 it(`opens the ask pressed, folding the other to its line, and moves on from it once answered`, async () => {
     const third = permission(4, `r2`, `Edit a file`);

@@ -4,13 +4,13 @@ import { t } from "@intentic/ui/i18n";
 import { reactive } from "vue";
 import { clearQuestionDraft, readQuestionDraft, writeQuestionDraft } from "../../drafts/questionDraft";
 
-// ANSWERS TO WHAT A CLOSING ASKED, given where it is read (ChatLeftAsks) and sent as one message that sets each beside its
-// question, as the reader would have typed it: of 29 replies to such closings here most were "1. Yes. 2. Do it yourself.",
-// counted off against a reply that had scrolled away. Kept outside the line that takes them, and in the browser for a
-// reload, as a question card's are, so a pane closed half-way through loses nothing.
+// ANSWERS TO WHAT A CLOSING ASKED AND OFFERED, given where it is read (ChatLeftOpen) and sent as one message that sets each
+// beside its question, as the reader would have typed it: of 29 replies to such closings here most were "1. Yes. 2. Do it
+// yourself.", counted off against a reply that had scrolled away. Kept outside the line that takes them, and in the
+// browser for a reload, as a question card's are, so a pane closed half-way through loses nothing.
 
-/** What one press answers: `decide` and `doIt` hand it back to the agent. */
-export type LeftPick = `yes` | `no` | `decide` | `done` | `doIt`;
+/** What one press answers: `decide` and `doIt` hand a question or an errand back to the agent; `do` and `skip` are for work it offers. */
+export type LeftPick = `yes` | `no` | `decide` | `done` | `doIt` | `do` | `skip`;
 
 export interface LeftAnswer {
     readonly pick: LeftPick | undefined;
@@ -23,13 +23,22 @@ const PICKS = {
     "yes-no": [`yes`, `no`, `decide`],
     open: [`decide`],
     errand: [`done`, `doIt`],
-} as const satisfies Record<NonNullable<LeftOpenItem["asks"]> | `errand`, readonly LeftPick[]>;
+    offer: [`do`, `skip`],
+} as const satisfies Record<NonNullable<LeftOpenItem["asks"]> | `errand` | `offer`, readonly LeftPick[]>;
+export type LeftKind = keyof typeof PICKS;
 
-// compat(daemon<1.474.0): such a sandbox says only that an item is the reader's, not that it is a question.
-const kindOf = ({ asks, text }: LeftOpenItem): keyof typeof PICKS => asks ?? (text.trimEnd().endsWith(`?`) ? `open` : `errand`);
+/** What an item wants of the reader: an answer, a step only they can take, or nothing (work the agent left or offers). */
+export const leftKind = ({ kind, asks, text }: LeftOpenItem): LeftKind => {
+    if (kind !== `owner`) {
+        return `offer`;
+    }
+    // compat(daemon<1.474.0): such a sandbox says only that an item is the reader's, not that it is a question.
+    return asks ?? (text.trimEnd().endsWith(`?`) ? `open` : `errand`);
+};
+export const isOffer = (item: LeftOpenItem): boolean => leftKind(item) === `offer`;
 
 /** The answers one press gives, in the order they are offered, the likeliest first. */
-export const picksOf = (item: LeftOpenItem): readonly LeftPick[] => PICKS[kindOf(item)];
+export const picksOf = (item: LeftOpenItem): readonly LeftPick[] => PICKS[leftKind(item)];
 
 const WORDS = {
     yes: () => t(`chat.chatLeftOpen.yes`),
@@ -37,6 +46,8 @@ const WORDS = {
     decide: () => t(`chat.chatLeftOpen.youDecide`),
     done: () => t(`chat.chatLeftOpen.done`),
     doIt: () => t(`chat.chatLeftOpen.youDoIt`),
+    do: () => t(`chat.chatLeftOpen.doIt`),
+    skip: () => t(`chat.chatLeftOpen.skip`),
 } as const satisfies Record<LeftPick, () => string>;
 export const pickWord = (pick: LeftPick): string => WORDS[pick]();
 
@@ -73,9 +84,36 @@ export const forgetLeftAnswers = (conversationId: string, items: readonly LeftOp
     }
 };
 
+/** An item and the answer it stands at. */
+export interface GivenAnswer {
+    readonly item: LeftOpenItem;
+    readonly answer: LeftAnswer;
+}
+
+/** Turned down: it comes off the record on the press, and by itself is nothing to send a message about. */
+export const isSkipped = ({ answer }: GivenAnswer): boolean => answer.pick === `skip`;
+
 // Both may be given: "Yes. Keep the export though."
 const said = ({ pick, words }: LeftAnswer): string => [pick === undefined ? `` : `${pickWord(pick)}.`, words.trim()].filter((part) => part !== ``).join(` `);
+const asked = ({ item, answer }: GivenAnswer): string => `${item.text}\n→ ${isAnswered(answer) ? said(answer) : t(`chat.chatLeftOpen.noAnswerYet`)}`;
 
-/** The message: each question with its answer under it, one still unanswered said to be, so the agent can ask again. */
-export const answersMessage = (given: readonly { readonly item: LeftOpenItem; readonly answer: LeftAnswer }[]): string =>
-    given.map(({ item, answer }) => `${item.text}\n→ ${isAnswered(answer) ? said(answer) : t(`chat.chatLeftOpen.noAnswerYet`)}`).join(`\n\n`);
+const listed = (given: readonly GivenAnswer[]): string => given.map(({ item, answer }) => [`- ${item.text}`, answer.words.trim()].filter((part) => part !== ``).join(` → `)).join(`\n`);
+
+/**
+ * The message: each question with its answer under it, one still unanswered said to be, so the agent can ask again; then
+ * the offers to take up and the ones not to. An offer left alone is not named, and stays on the record. Undefined where
+ * there is nothing to tell the agent: no answer at all, or only offers turned down.
+ */
+export const answersMessage = (given: readonly GivenAnswer[]): string | undefined => {
+    const answered = given.filter(({ answer }) => isAnswered(answer));
+    if (answered.every(isSkipped)) {
+        return undefined;
+    }
+    const offers = answered.filter(({ item }) => isOffer(item));
+    const [wanted, dropped] = [offers.filter((offer) => !isSkipped(offer)), offers.filter(isSkipped)];
+    return [
+        ...given.filter(({ item }) => !isOffer(item)).map(asked),
+        ...(wanted.length === 0 ? [] : [t(`chat.chatLeftOpen.doWith`, { items: listed(wanted) })]),
+        ...(dropped.length === 0 ? [] : [t(`chat.chatLeftOpen.leaveOut`, { items: listed(dropped) })]),
+    ].join(`\n\n`);
+};

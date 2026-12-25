@@ -69,12 +69,14 @@ turn; what it asked as it closed brings it to **Attention** only once nothing it
 now** can be pressed meanwhile, and a subagent's work going in never shows as the parent landing.
 
 A finished turn's closing words are read for what they ask. A question, or a step only a person can do, puts the card in
-**Attention** with those words on it, and the chat takes the answers over its composer: **Yes**, **No**, **You decide** or
-the owner's own words, all sent as one message. What the agent left or offered and nobody waits for keeps the card in
-**Finished** with a count in its corner, and **Do these** in the chat. While the chat's account is out of allowance that
-press, like an answer, books the message for the reset and says when (**Do at 14:10**), and **Send now** on the waiting
-message tries it anyway; where nothing can send, it reads **Add to message** and goes into the message box. "Land it" and
-"push it" are neither: the card offers both itself.
+**Attention** with those words on it. What the agent left or offered and nobody waits for keeps the card in **Finished**
+with a count in its corner. The chat answers both in one line over its composer: **Yes**, **No** or **You decide** on a
+question, **Do it** or **Skip** on an offer (listed under **Could also do**), the pencil for the owner's own words. With
+several, a press only chooses; **Send answers** sends them all as one message, and an offer left alone stays listed.
+Offers by themselves fold to one line with **Skip all** and **Do all**. While the chat's account is out of allowance a
+press books the message for the reset and says when (**Do at 14:10**), and **Send now** on the waiting message tries it
+anyway; where nothing can send, it reads **Add to message** and goes into the message box. "Land it" and "push it" are
+neither: the card offers both itself.
 
 ## Automations that start an agent on every run
 

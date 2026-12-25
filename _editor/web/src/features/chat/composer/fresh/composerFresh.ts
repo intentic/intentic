@@ -9,7 +9,7 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 // and the model opens on the latest messages instead of re-reading everything it has done since. People did this by hand,
 // opening a second chat "as a follow-up to" the first, 74 times in 45 days here, 39 of them within the hour, and the work
 // was then split over two cards. So the composer offers it as a switch, only where it pays (`freshPays`): off for words
-// of the reader's own, on for work the last turn left, asked for (leftOpen/couldDo.ts).
+// of the reader's own, on for work the last turn left, asked for (leftOpen/ChatLeftOpen.vue).
 
 /**
  * Whether a message to this conversation may be offered a fresh session: one that pays now, and no held turn asking

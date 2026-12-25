@@ -69,7 +69,7 @@ describe(`what its last turn's closing words asked and left`, () => {
         for (const fit of [`full`, `compact`]) {
             const el = mount(card({ status: `landed`, attention: { ...NO_ATTENTION, leftOpen: true }, leftOpen }), { fit });
             expect(asked(el)).toBe(`Drop the old column?+1`);
-            expect([left(el)?.textContent, left(el)?.getAttribute(`aria-label`)]).toEqual([`1`, `1 more it could do\n• Describe it in the guide`]);
+            expect([left(el)?.textContent, left(el)?.getAttribute(`aria-label`)]).toEqual([`1`, `Could also do\n• Describe it in the guide`]);
         }
     });
 

@@ -342,7 +342,7 @@
     <string name="chat_turn_break_flagged_status">Arrêté par les garde-fous du modèle avant tout travail</string>
     <string name="chat_turn_break_flagged_status_kept">Arrêté par les garde-fous du modèle · travail conservé</string>
     <string name="ui_action_continue">Continuer</string>
-    <string name="chat_chat_left_running_title">Toujours en marche après le tour</string>
+    <string name="chat_chat_left_running_title">Toujours en marche</string>
     <plurals name="chat_chat_jobs_readout_running">
         <item quantity="one">%1$s tâche en cours</item>
         <item quantity="many">%1$s tâches en cours</item>
