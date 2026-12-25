@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Disposable } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
-import { computed, onMounted, onUnmounted, provide } from "vue";
+import { computed, onMounted, onUnmounted, provide, watch } from "vue";
 import ChatPanel from "../../features/chat/panel/ChatPanel.vue";
 import ChatQuickBar from "../../features/chat/panel/ChatQuickBar.vue";
 import { readComputerHarnesses } from "../../models/conversations/accounts/computerSignIn";
@@ -41,7 +41,7 @@ const inBar = computed(() => chatBarSlot.value !== null && chatTarget.value === 
 // rail's own Add sandbox, and whether the account has one yet, read as the rail reads its tiles (the app's record of what
 // the workspace last listed, until the account's own list has answered).
 const place = useFolderPlace();
-const { sandboxes } = useSandbox();
+const { activeSandboxId, sandboxes } = useSandbox();
 provide(SANDBOX_PITCH, {
     add: place.addSandbox,
     hasSandboxes: computed(() => (recordedUntilListed() ?? sandboxes.value).length > 0),
@@ -71,9 +71,14 @@ onUnmounted(() => {
 // page the chat stands beside.
 useFollowComputerRuns();
 
-// Which coding agents this computer has, their sign-ins and their models: read once the chat stands, which is only after
-// the reader has said yes, since the sidecar starts nothing, a sign-in included, before that.
+// Which coding agents this computer has, their sign-ins and their models: read on mount and again when this window
+// switches to another folder in place (folderSwitch.ts resets the sandbox scope without remounting the chat).
 onMounted(() => void readComputerHarnesses());
+watch(activeSandboxId, (id) => {
+    if (id !== undefined) {
+        void readComputerHarnesses();
+    }
+});
 </script>
 
 <template>

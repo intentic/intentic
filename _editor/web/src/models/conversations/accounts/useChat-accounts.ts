@@ -27,7 +27,7 @@ import { conversations } from "../tabs/useChat-tabs";
 import { loadActiveProviderModels, loadRunnableProviders, loadProviderCommands, readOrKeep } from "./useChat-catalog";
 import { orRefusal, SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
-import { advertisesRoute } from "../../../client/sandbox/useDaemonRoutes";
+import { advertisesRoute, computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 
 // An unseeded provider key (an ACP agent, which owns its own credentials) simply has no account list.
 export const accountsOf = (target: AgentProvider): readonly OauthAccount[] => providerAccounts.value[target] ?? [];
@@ -105,7 +105,9 @@ export const claudeConnected = computed(() => hasAccount(`claude`));
 // onto one they may before anything is typed into it. Those are read only once the picture is known, which is when this
 // acts at all, so importing this module asks nothing of the daemon by itself.
 watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, () => (accessKnown.value ? myAiAccounts() : undefined)], () => {
-    if (!accessKnown.value) {
+    // On this computer, computerSignIn.ts seats unsent drafts once every harness's sign-in and models land, and keeps
+    // a signed-out harness selected so the reader can sign into another account.
+    if (!accessKnown.value || computerAgents.value) {
         return;
     }
     for (const conversation of conversations.value) {

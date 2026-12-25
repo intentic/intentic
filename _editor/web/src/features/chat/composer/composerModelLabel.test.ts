@@ -1,7 +1,10 @@
 // What the composer's model control says. A chat with nothing that could answer says so and names no vendor nobody chose;
 // a model somebody did pick is named, with its lock, so a pick from the list visibly takes.
 import "@intentic/testing/dom";
+import { resetSandboxScope } from "@intentic/extension-api";
 import { computed, ref } from "vue";
+import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
+import { noteHarnessAccountsRead } from "../../../models/providers/computer/computerHarnesses";
 
 // The AI accounts the reader is held to (Access ▸ People); undefined is every one.
 const aiKeys = ref<readonly string[] | undefined>(undefined);
@@ -10,7 +13,7 @@ jest.doMock("../../../client/sandbox/useMembers", () => ({ ...realMembers, selfA
 
 const { composerModelReading, stillRunningOn } = await import("./composerModelLabel");
 const { accountsLoaded, providerAccounts, translatorAccounts } = await import("../../../models/providers/providerAccounts");
-const { acpProviders, endpointProviders, endpointsLoaded, perProvider, providerModels } = await import("../../../models/providers/providerCatalog");
+const { acpProviders, endpointProviders, endpointsLoaded, nativeReady, perProvider, providerModels } = await import("../../../models/providers/providerCatalog");
 const { advertisedLoops } = await import("../../../models/providers/offeredLoops");
 const { turnDefaults } = await import("../../../models/conversations/run/turnDefaults");
 
@@ -96,4 +99,24 @@ it(`names the loop after the model only where it runs on another than the provid
     expect(composerModelReading({ ...CHAT, harness: `claude-code` }).label).toBe(`Claude Opus 5`);
     advertisedLoops.value = { codex: [`codex`] };
     expect(composerModelReading(codex).label).toBe(`GPT-5.6`);
+});
+
+it(`draws a signed-in Codex model unlocked on this computer even with no translator account`, () => {
+    setDaemonRoutes([`agent.run`, `agents.list`, `providers.list`], undefined, `folder`);
+    try {
+        advertisedLoops.value = { claude: [`native`], codex: [`native`] };
+        nativeReady.value = [`codex`];
+        providerAccounts.value = { ...perProvider(() => []), codex: [{ id: `this-computer`, label: `Codex`, connectedAt: 1 }] };
+        noteHarnessAccountsRead(`codex`);
+        providerModels.value = { ...perProvider(() => []), codex: [{ value: `gpt-5.5`, label: `GPT-5.5` }] };
+
+        expect(composerModelReading({ provider: `codex`, harness: `native`, model: `gpt-5.5`, auto: false })).toEqual({
+            label: `GPT-5.5`,
+            unset: false,
+        });
+        expect(composerModelReading(CHAT)).toEqual(LOCKED);
+    } finally {
+        setDaemonRoutes(undefined);
+        resetSandboxScope();
+    }
 });

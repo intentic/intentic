@@ -5,6 +5,8 @@ import type { AgentHarness, AgentLoop, AgentProvider } from "@intentic/sandbox-c
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
+import { computerAgents } from "../../client/sandbox/useDaemonRoutes";
+import { computerHarness, computerHarnesses, harnessesListed } from "./computer/computerHarnesses";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "./providerAccounts";
 import { requirementWords, runsWords } from "./providerWords";
 import { acpProviders, endpointProviders, endpointsLoaded, isLocalModelProvider, nativeReady, writesText } from "./providerCatalog";
@@ -30,10 +32,16 @@ export interface ProviderAccessState {
 const accountsOf = (provider: AgentProvider) => providerAccounts.value[provider] ?? [];
 const isAcp = (provider: AgentProvider): boolean => acpProviders.value.some((agent) => agent.id === provider);
 const isEndpoint = (provider: AgentProvider): boolean => endpointProviders.value.some((endpoint) => endpoint.id === provider);
+// On this computer (local/agents/), every provider is a coding agent running with its own stored login, never a
+// sandbox's translator subscription; computerHarnesses is the single rule for whether it can run.
+const computerReady = (provider: AgentProvider): boolean => computerHarness(provider)?.standing === `ready`;
 
 // Mirrors the daemon's own gate (agent.routes): keyed on how the credential is held (ProviderSpec.auth), not
 // which provider. Grok alone is served both ways; `providerReadyOn` narrows to one harness.
 export const providerReady = (provider: AgentProvider): boolean => {
+    if (computerAgents.value) {
+        return computerReady(provider);
+    }
     const spec = providerSpec(provider);
     if (spec?.auth.kind === `translator`) {
         const routed = translatorAccounts.value[provider as KeyedProvider].length > 0;
@@ -48,8 +56,9 @@ export const providerReady = (provider: AgentProvider): boolean => {
 
 // The credential a loop actually spends. CLI doors have their own native login; Grok's OpenCode entry
 // holds xAI OAuth. The other translator loops (including Gemini on OpenCode) share a subscription pool.
+// On this computer there is no translator: every harness spends its own stored sign-in.
 export const subscriptionProviderOn = (provider: AgentProvider, harness: AgentHarness): KeyedProvider | undefined => {
-    if (!loopOnSubscription(provider, selectedLoop(offeredLoops(provider), harness))) {
+    if (computerAgents.value || !loopOnSubscription(provider, selectedLoop(offeredLoops(provider), harness))) {
         return undefined;
     }
     const keyed = KeyedProviderSchema.safeParse(provider);
@@ -80,6 +89,9 @@ export const harnessForSignIn = (provider: AgentProvider, harness: AgentHarness,
 
 /** Whether this loop is the one thing missing: its provider is signed in for another of its loops and not for this one. */
 export const loopSignedOut = (provider: AgentProvider, loop: AgentLoop): boolean => {
+    if (computerAgents.value) {
+        return false;
+    }
     const held = signInsHeld(provider);
     return loopsSignInApart(provider) && !loopSignedIn(provider, loop, held) && offeredLoops(provider).some((other) => loopSignedIn(provider, other, held));
 };
@@ -91,7 +103,12 @@ export const providerRunnable = (provider: AgentProvider): boolean => providerRe
 
 // Whether this conversation's selection can send: the loop's credential is connected, and the provider is the person's.
 // Asked of the loop a turn runs on (runningHarness), which a conversation's selection already answers with.
+// On this computer there is no translator and one loop per harness: Codex and Gemini sign in natively into
+// `providerAccounts`, so asking `translatorAccounts` left their Send disabled ("Model not connected") after sign-in.
 export const providerReadyOn = (provider: AgentProvider, harness: AgentHarness): boolean => {
+    if (computerAgents.value) {
+        return computerReady(provider);
+    }
     if (providerWithheld(provider)) {
         return false;
     }
@@ -111,12 +128,20 @@ export const providerReadyOn = (provider: AgentProvider, harness: AgentHarness):
 // one, so a chat is never born on a provider it would be moved off a beat later: that beat was the "connect a model" state
 // flashing over a usable chat. Runnable, not merely connected: a chat born on a provider the person may not spend would
 // only be refused at its send. A local model is not on it: it runs when somebody picks it, never as a stand-in.
-export const firstReadyProvider = (): AgentProvider | undefined =>
-    NATIVE_PROVIDERS.find((provider) => providerRunnable(provider)) ??
-    endpointProviders.value.map((endpoint) => endpoint.id).find((id) => !isLocalModelProvider(id) && providerRunnable(id));
+export const firstReadyProvider = (): AgentProvider | undefined => {
+    if (computerAgents.value) {
+        return computerHarnesses.value.find((harness) => harness.standing === `ready`)?.id;
+    }
+    return (
+        NATIVE_PROVIDERS.find((provider) => providerRunnable(provider)) ??
+        endpointProviders.value.map((endpoint) => endpoint.id).find((id) => !isLocalModelProvider(id) && providerRunnable(id))
+    );
+};
 
 const anyProvider = (answers: (provider: AgentProvider) => boolean): boolean =>
-    NATIVE_PROVIDERS.some(answers) || endpointProviders.value.some((endpoint) => answers(endpoint.id)) || acpProviders.value.some((agent) => answers(agent.id));
+    computerAgents.value
+        ? computerHarnesses.value.some((harness) => answers(harness.id))
+        : NATIVE_PROVIDERS.some(answers) || endpointProviders.value.some((endpoint) => answers(endpoint.id)) || acpProviders.value.some((agent) => answers(agent.id));
 
 // Whether the signed-in person can run anything here: a connected account of theirs, an endpoint or an
 // installed agent they may use. The question a chat with nothing to send on asks first, since its answer decides whether
@@ -183,4 +208,7 @@ export const connectPitch = (provider: AgentProvider, harness: AgentHarness): { 
 
 // Both accountsLoaded and endpointsLoaded must be true before a surface says "nothing to send with": the
 // account half lands first and, alone, showed a connect wall a beat before an API key arrived to contradict it.
-export const accessKnown: ComputedRef<boolean> = computed(() => accountsLoaded.value && endpointsLoaded.value);
+// On this computer the sidecar's provider listing (`harnessesListed`) is the whole picture.
+export const accessKnown: ComputedRef<boolean> = computed(() =>
+    computerAgents.value ? harnessesListed.value : accountsLoaded.value && endpointsLoaded.value,
+);

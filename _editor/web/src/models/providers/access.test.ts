@@ -1,9 +1,12 @@
 // Pins that access.ts treats an endpoint as ready by existing, and accessKnown as gating both reads landing before either
 // is trusted.
+import { resetSandboxScope } from "@intentic/extension-api";
 import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { accessKnown, anyProviderReady, firstReadyProvider, loopSignedOut, providerReady, providerReadyOn, runningHarness } from "./access";
+import { setDaemonRoutes } from "../../client/sandbox/useDaemonRoutes";
+import { accessKnown, anyProviderReady, firstReadyProvider, loopSignedOut, providerReady, providerReadyOn, runningHarness, subscriptionProviderOn } from "./access";
+import { noteHarnessAccountsRead, noteHarnessRefused } from "./computer/computerHarnesses";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "./providerAccounts";
-import { acpProviders, endpointProviders, endpointsLoaded, perProvider } from "./providerCatalog";
+import { acpProviders, endpointProviders, endpointsLoaded, nativeReady, perProvider } from "./providerCatalog";
 import { advertisedLoops } from "./offeredLoops";
 
 const OLLAMA = `endpoint/ollama`;
@@ -139,4 +142,57 @@ it(`uses subscriptions on every advertised translator loop, keeping native xAI a
     expect(kimiLoops.map((loop) => providerReadyOn(`kimi`, loop))).toEqual([true, true, true, false]);
     expect([providerReadyOn(`grok`, `native`), providerReadyOn(`grok`, `claude-code`), providerReadyOn(`grok`, `codex`), providerReadyOn(`grok`, `vendor`)]).toEqual([false, true, true, false]);
     advertisedLoops.value = undefined;
+});
+
+// On this computer (local/agents/) there is no translator: Codex, Gemini CLI and Kimi Code sign in natively into
+// `providerAccounts`, while `nativeReady` names every installed binary including ones that are signed out.
+describe(`coding agents running on this computer`, () => {
+    beforeEach(() => {
+        setDaemonRoutes([`agent.run`, `agents.list`, `providers.list`], undefined, `folder`);
+    });
+    afterEach(() => {
+        setDaemonRoutes(undefined);
+        resetSandboxScope();
+    });
+
+    it(`treats signed-in Codex and Gemini harnesses as ready without a translator subscription`, () => {
+        expect(accessKnown.value).toBe(false);
+        advertisedLoops.value = { claude: [`native`], codex: [`native`], gemini: [`native`], kimi: [`native`] };
+        expect(accessKnown.value).toBe(true);
+
+        nativeReady.value = [`claude`, `codex`, `gemini`];
+        providerAccounts.value = {
+            ...perProvider(() => []),
+            codex: [{ id: `this-computer`, label: `Codex`, connectedAt: 1 }],
+            gemini: [{ id: `this-computer`, label: `Gemini CLI`, connectedAt: 1 }],
+        };
+        noteHarnessAccountsRead(`claude`);
+        noteHarnessAccountsRead(`codex`);
+        noteHarnessAccountsRead(`gemini`);
+
+        expect(subscriptionProviderOn(`codex`, `native`)).toBeUndefined();
+        expect(subscriptionProviderOn(`gemini`, `native`)).toBeUndefined();
+        expect([providerReady(`codex`), providerReadyOn(`codex`, `native`)]).toEqual([true, true]);
+        expect([providerReady(`gemini`), providerReadyOn(`gemini`, `native`)]).toEqual([true, true]);
+        // Installed but signed out (empty accounts read) is not ready, even though `nativeReady` names it.
+        expect([providerReady(`claude`), providerReadyOn(`claude`, `native`)]).toEqual([false, false]);
+        // Not installed (`setUp`) is not ready.
+        expect([providerReady(`kimi`), providerReadyOn(`kimi`, `native`)]).toEqual([false, false]);
+        expect(anyProviderReady()).toBe(true);
+        expect(firstReadyProvider()).toBe(`codex`);
+
+        // A sign-in refusal or needsReauth takes the harness back out of ready.
+        noteHarnessRefused(`codex`, true);
+        expect([providerReady(`codex`), providerReadyOn(`codex`, `native`)]).toEqual([false, false]);
+        expect(firstReadyProvider()).toBe(`gemini`);
+    });
+
+    it(`reaches an ACP-only harness like OpenCode when no native harness is ready`, () => {
+        advertisedLoops.value = { claude: [`native`], opencode: [`native`] };
+        acpProviders.value = [{ id: `opencode`, label: `OpenCode` }];
+
+        expect([providerReady(`opencode`), providerReadyOn(`opencode`, `native`)]).toEqual([true, true]);
+        expect(anyProviderReady()).toBe(true);
+        expect(firstReadyProvider()).toBe(`opencode`);
+    });
 });

@@ -11,6 +11,9 @@ import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import type { AgentStanding } from "../../../../../models/agent-status/agentStatus-standing";
 import { advertisedLoops } from "../../../../../models/providers/offeredLoops";
+import { setDaemonRoutes } from "../../../../../client/sandbox/useDaemonRoutes";
+import { noteHarnessAccountsRead } from "../../../../../models/providers/computer/computerHarnesses";
+import { nativeReady, perProvider } from "../../../../../models/providers/providerCatalog";
 import { providerAccounts, translatorAccounts, providerRefusals } from "../../../../../models/providers/providerAccounts";
 import { inputHistoryFor } from "../../../drafts/inputHistory";
 import type { PendingAttachment } from "../../../drafts/useChatAttachments";
@@ -517,6 +520,35 @@ describe(`availability through the real selection`, () => {
         expect(send.intent.value).toBe(`scheduled`);
         chat.selection.apply({ kind: `set`, picks: { model: `other-model` } });
         expect(send.intent.value).toBe(`idle`);
+    });
+
+    // Regression: in the desktop app's local folder chat, Codex signs in natively into `providerAccounts` with no
+    // translator subscription, so asking `translatorAccounts` left Send disabled with "Model not connected".
+    it(`sends on a signed-in Codex harness on this computer without a translator subscription`, () => {
+        setDaemonRoutes([`agent.run`, `agents.list`, `providers.list`], undefined, `folder`);
+        try {
+            const { chat, send, went } = composerOf();
+            advertisedLoops.value = { claude: [`native`], codex: [`native`] };
+            nativeReady.value = [`claude`, `codex`];
+            providerAccounts.value = { ...perProvider(() => []), codex: [{ id: `this-computer`, label: `Codex`, connectedAt: 1 }] };
+            noteHarnessAccountsRead(`claude`);
+            noteHarnessAccountsRead(`codex`);
+
+            chat.selection.apply({ kind: `selectModel`, pick: { provider: `codex`, value: `gpt-5.5` } });
+            chat.draft.value = `explain this repo`;
+            expect(send.canSend.value).toBe(true);
+            expect(send.sendHint.value).toBe(`Send`);
+            send.submit();
+            expect(went()).toEqual({ say: [[`explain this repo`, [], undefined]] });
+
+            // Switching to a signed-out harness disables Send and points to the connected one.
+            chat.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `default` } });
+            chat.draft.value = `explain this repo`;
+            expect(send.canSend.value).toBe(false);
+            expect(send.sendHint.value).toEqual({ title: `Model not connected`, note: `Choose a connected one.` });
+        } finally {
+            setDaemonRoutes(undefined);
+        }
     });
 
     // A reading lags the provider (a seat taken away and given back): words and an armed edit go anyway, the account named
