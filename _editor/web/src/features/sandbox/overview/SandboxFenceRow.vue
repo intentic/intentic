@@ -46,18 +46,19 @@ const target = computed(() => ({
 </script>
 
 <template>
-    <OverviewSettingRow v-if="hosted" data-setting="overview-fence" icon="lock" :label="t(`sandbox.networkFence.rowLabel`)">
-        <template #hint><HintCard :title="t(`sandbox.networkFence.hosted`)" /></template>
-        <OverviewValue :text="t(`sandbox.networkFence.hostedAnswer`)" />
-    </OverviewSettingRow>
     <OverviewSettingRow
-        v-else-if="fences && row"
+        v-if="hosted || (fences && row)"
         data-setting="overview-fence"
-        :icon="fence.on ? `lock` : `unlock`"
+        :icon="hosted || fence.on ? `lock` : `unlock`"
         :label="t(`sandbox.networkFence.rowLabel`)"
     >
-        <template #hint><FenceHint :status="status" :machine="door?.label ?? ``" /></template>
+        <template #hint>
+            <HintCard v-if="hosted" :title="t(`sandbox.networkFence.hosted`)" />
+            <FenceHint v-else :status="status" :machine="door?.label ?? ``" />
+        </template>
+        <OverviewValue v-if="hosted" :text="t(`sandbox.networkFence.hostedAnswer`)" />
         <OverviewValue
+            v-else
             :text="fence.answer"
             :mark="canShip ? `pencil` : undefined"
             :verb="t(`sandbox.networkFence.change`)"
@@ -68,12 +69,12 @@ const target = computed(() => ({
                 <span v-else class="truncate">{{ fence.exceptions }}</span>
             </template>
         </OverviewValue>
-        <template v-if="said || (failure && !opened)" #below>
+        <template v-if="!hosted && (said || (failure && !opened))" #below>
             <span v-if="said" class="text-subtle" role="status">{{ said }}</span>
             <span v-else class="text-danger" role="alert">{{ failure }}</span>
         </template>
         <NetworkFenceDialog
-            v-if="canShip && hostId !== undefined"
+            v-if="!hosted && canShip && hostId !== undefined"
             :open="opened"
             :machine="door?.label ?? ``"
             :host-id="hostId"
