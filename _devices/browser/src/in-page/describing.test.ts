@@ -31,7 +31,6 @@ test("a payment or deletion button is flagged, so the person is asked before it 
 // The owner's own pages are Polish, and a word ending in "ć" or "ń" once had no edge an ASCII `\b` could see. Judged by
 // the function re-parsed alone, as the page runs it, so the word lists can't lean on anything outside it.
 const judged = (labels: readonly string[]): boolean[] => {
-    // oxlint-disable-next-line typescript/no-implied-eval -- re-parsing the source is exactly what Chrome does with it
     const alone = new Function(`return (${describeRef.toString()})`)() as typeof describeRef;
     document.body.innerHTML = labels.map((label) => `<button>${label}</button>`).join("");
     collectPage();
@@ -97,6 +96,19 @@ test("the click after a question lands on the element asked about, though a snap
     expect(clicked).toEqual(["remove"]);
     // A pin is spent by the click it was for.
     expect(clickRef("e1", "pin-1").ok).toBe(false);
+});
+
+test("a slotted shadow-DOM button is still named and flagged for destructive words or an enclosing password form", () => {
+    document.body.innerHTML = `
+        <fluent-button id="del">Delete draft</fluent-button>
+        <form><input type="password" /><fluent-button id="go">Continue</fluent-button></form>`;
+    document.getElementById("del")!.attachShadow({ mode: "open" }).innerHTML = `<button><slot></slot></button>`;
+    document.getElementById("go")!.attachShadow({ mode: "open" }).innerHTML = `<button><slot></slot></button>`;
+    collectPage();
+    // SAFETY: re-parsing describeRef.toString() yields a function with describeRef's signature.
+    const alone = new Function(`return (${describeRef.toString()})`)() as typeof describeRef;
+    expect(alone("e0")).toMatchObject({ ok: true, name: "Delete draft", sensitive: true });
+    expect(alone("e2")).toMatchObject({ ok: true, name: "Continue", sensitive: true });
 });
 
 test("an element that went away while the person was asked is reported as gone, not as a ref that never was", () => {

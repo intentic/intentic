@@ -37,14 +37,33 @@ export const describeRef = (ref: string, pin?: string): RefDescription => {
     if (pin !== undefined) {
         window.intenticPinned = { pin, el };
     }
-    const text = ((el as HTMLElement).innerText ?? el.textContent ?? el.getAttribute("value") ?? el.getAttribute("aria-label") ?? "")
+    const slotted = Array.from(el.querySelectorAll("slot"))
+        .flatMap((slot) => slot.assignedNodes?.({ flatten: true }) ?? [])
+        .map((node) => (node instanceof HTMLElement ? (node.innerText ?? node.textContent) : node.textContent) ?? "")
+        .join(" ")
+        .trim();
+    const root = el.getRootNode();
+    const host = root instanceof ShadowRoot ? root.host : null;
+    const rawText = ((el as HTMLElement).innerText ?? el.textContent ?? "").trim();
+    const text = (rawText !== "" ? rawText : slotted !== "" ? slotted : (el.getAttribute("value") ?? el.getAttribute("aria-label") ?? host?.getAttribute("aria-label") ?? ""))
         .trim()
         .slice(0, 120);
-    // Credential check is scoped to the nearest enclosing form/dialog/section, not page-wide, and to the form a control
-    // names with `form=` from outside it. The markup says it in any language: a card number is `autocomplete="cc-…"`.
-    const named = el.getAttribute("form");
+    // Credential check is scoped to the nearest enclosing form/dialog/section, crossing shadow boundaries, and to the
+    // form a control names with `form=` from outside it. The markup says it in any language: a card number is `autocomplete="cc-…"`.
+    const closestAcross = (start: Element, selector: string): Element | null => {
+        for (let at: Element | null = start; at !== null; ) {
+            const found = at.closest(selector);
+            if (found !== null) {
+                return found;
+            }
+            const nodeRoot = at.getRootNode();
+            at = nodeRoot instanceof ShadowRoot ? nodeRoot.host : null;
+        }
+        return null;
+    };
+    const named = el.getAttribute("form") ?? host?.getAttribute("form") ?? null;
     const scopes = [
-        el.closest("form, dialog, [role='dialog'], [role='form'], section, article, main"),
+        closestAcross(el, "form, dialog, [role='dialog'], [role='form'], section, article, main"),
         named === null ? null : document.getElementById(named),
     ];
     const credentials =

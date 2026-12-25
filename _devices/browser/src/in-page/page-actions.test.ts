@@ -141,3 +141,77 @@ test("whatever covers the element at that point does not get the click instead",
     pointingAt(".backdrop", () => expect(clickRef("e0").ok).toBe(true));
     expect(clicked).toEqual(["button"]);
 });
+
+// Fluent UI / FAST Web Components v2 put `<button><slot></slot></button>` in shadow DOM with the label in light DOM;
+// v3 (`ElementInternals`) and closed-shadow components expose neither a native tag nor a `role` attribute.
+test("web component buttons, radios and checkboxes are listed once with their slotted or host names and checked state", () => {
+    // v2-style: open shadow root with native <button> projecting light-DOM text through <slot>
+    document.body.innerHTML = `
+        <fluent-button id="v2">Save draft</fluent-button>
+        <fluent-button id="v3">Next</fluent-button>
+        <fluent-radio-group role="radiogroup" aria-label="Answer">
+            <fluent-radio id="r-yes" aria-checked="true">Yes</fluent-radio>
+            <fluent-radio id="r-no" aria-checked="false">No</fluent-radio>
+        </fluent-radio-group>
+        <fluent-checkbox id="cb" aria-checked="true">Accept terms</fluent-checkbox>
+        <label for="r-ext">External label</label>
+        <fluent-radio id="r-ext"></fluent-radio>`;
+    const v2 = document.getElementById("v2")!;
+    v2.attachShadow({ mode: "open" }).innerHTML = `<button part="control"><slot></slot></button>`;
+    const v3 = document.getElementById("v3")!;
+    v3.attachShadow({ mode: "open" }).innerHTML = `<span class="content"><slot></slot></span>`;
+
+    // Re-parse collectPage alone as chrome.scripting.executeScript does, proving no outer closure leaked in.
+    // SAFETY: re-parsing collectPage.toString() yields a function with collectPage's signature.
+    const alone = new Function(`return (${collectPage.toString()})`)() as typeof collectPage;
+    const rows = alone()
+        .elements.filter((element) => element.role !== "radiogroup")
+        .map((element) => [element.role, element.name, element.value]);
+    expect(rows).toEqual([
+        ["button", "Save draft", undefined],
+        ["button", "Next", undefined],
+        ["radio", "Yes", "checked"],
+        ["radio", "No", "unchecked"],
+        ["checkbox", "Accept terms", "checked"],
+        ["radio", "External label", "unchecked"],
+    ]);
+});
+
+test("a visually hidden 0x0 radio or checkbox is listed by its visible label and clicked through that label", () => {
+    document.body.innerHTML = `
+        <div role="radiogroup" aria-label="Choice">
+            <input id="opt-yes" type="radio" name="choice" />
+            <label for="opt-yes">Yes</label>
+            <input id="opt-no" type="radio" name="choice" />
+            <label for="opt-no">No</label>
+        </div>`;
+    const zero = { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) };
+    const box = { width: 80, height: 20, top: 0, left: 0, right: 80, bottom: 20, x: 0, y: 0, toJSON: () => ({}) };
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+        return this.tagName === "INPUT" ? zero : box;
+    };
+
+    const page = collectPage();
+    const radios = page.elements.filter((element) => element.role === "radio");
+    expect(radios.map((r) => [r.name, r.value])).toEqual([
+        ["Yes", "unchecked"],
+        ["No", "unchecked"],
+    ]);
+
+    const clicked: string[] = [];
+    document.querySelector('label[for="opt-no"]')!.addEventListener("click", () => clicked.push("label-no"));
+    expect(clickRef(radios[1]!.ref).ok).toBe(true);
+    expect(clicked).toEqual(["label-no"]);
+    const radio = document.getElementById("opt-no");
+    expect(radio instanceof HTMLInputElement && radio.checked).toBe(true);
+});
+
+test("aria-labelledby resolves inside a shadow root and across multiple ids", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    host.attachShadow({ mode: "open" }).innerHTML = `
+        <span id="a">Preview</span><span id="b">ratings</span>
+        <button aria-labelledby="a b"></button>`;
+    const page = collectPage();
+    expect(page.elements).toMatchObject([{ role: "button", name: "Preview ratings" }]);
+});
