@@ -13,7 +13,7 @@
 // | `command` | What a `/` command the composer answered says back      | The answer to what the reader just typed                    |
 // | `dock`    | The asks, the stopped turn's way on, its land (ChatDock) | What the agent waits on the reader for                      |
 // | `gate`    | Whether this chat can send: account, shield, hours        | A send would be refused                                    |
-// | `fresh`   | A fresh session's or a branch start's draft             | What the next send opens on                                 |
+// | `fresh`   | A fresh session's draft                                 | What the next send opens on                                 |
 // | `queue`   | Messages waiting for the next turn                      | What goes in next, already the reader's                    |
 // | `fleet`   | Another machine with room for a new chat               | An offer                                                    |
 // | `status`  | What the runtime's extensions show while the turn runs  | A reading                                                   |

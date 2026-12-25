@@ -1233,11 +1233,7 @@
             "fromTitle": "Desde una rama",
             "fromNote": "Su trabajo se integra allí sin commit",
             "committed": "{name} integrado en {branch}",
-            "onBranch": "En {branch}: su trabajo se integra allí sin commit",
-            "howItWorks": "Desde una rama",
-            "howItWorksNote": "El espacio compartido no cambia",
-            "unlink": "Desvincular",
-            "unlinkNote": "Empieza desde la línea principal"
+            "howItWorks": "Desde una rama"
         },
         "sealedCard": {
             "open": "Abrir la conversación privada de {name}",
@@ -4269,8 +4265,6 @@
             "sentMessage": "Enviado antes de tu mensaje"
         },
         "chatPane": {
-            "acts": "Actúa como: {roleName}",
-            "agent": "Como agente",
             "atForFilesAndSettings": "{'@'} para archivos y ajustes",
             "attachFiles": "Adjuntar archivos",
             "belowReplacedSend": "él y los {editDropped} de debajo se reemplazan al enviar.",
@@ -4278,14 +4272,12 @@
             "chatAvailableAfterSandbox": "El chat estará disponible cuando este sandbox termine de configurarse.",
             "chatStaysOpen": "El chat sigue abierto",
             "closePane": "Cerrar el panel",
-            "editing": "Editando",
             "editingMessage": "Editando este mensaje:",
             "editingUnanswered": "Editando este mensaje. Nunca recibió respuesta, así que al enviar solo se cambia su texto.",
             "enterRunsCommand": "Enter ejecuta /{name}",
             "enterRunsHere": "Enter ejecuta /{name} aquí, sin enviarlo al agente",
             "enterToContinue": "Enter para continuar",
             "escToStop": "Esc para detener",
-            "finishOrCancel": "Termina o cancela antes",
             "forkWithDraft": "Bifurcar con borrador",
             "googleAccountNoAccess": "Esta cuenta de Google no tiene acceso a este sandbox, así que el chat no está disponible.",
             "itsAccountsOnly": "Solo sus cuentas",
@@ -4295,7 +4287,6 @@
             "loadingEarlierTurns": "Cargando turnos anteriores…",
             "message": "Este mensaje",
             "moreComposerSettings": "Más ajustes del compositor",
-            "noReplyPressExit": "Sin respuesta; pulsa para salir",
             "nothingChangedYet": "Nada cambiado aún",
             "role": "Rol",
             "providerModel": "Proveedor y modelo: {providerName} · {modelLabelText}",
@@ -4315,12 +4306,8 @@
             "viewingOff": "Decirle al agente que estás mirando esto",
             "viewingOn": "Le dices al agente que estás mirando esto",
             "writingAgent": "Escribiendo como el agente",
-            "sendStartsWorkflow": "Enviar inicia «{name}»: este mensaje es lo que se pide a cada paso. El modelo, el esfuerzo, el modo y la repetición son propios de cada paso.",
-            "sendLoopsUntilEndsOn": "Enviar repite este mensaje hasta que se cumpla: termina con {design}.",
             "landsWhenDone": "Se integra al terminar",
             "holdsOnBranch": "Se queda en la rama",
-            "landsWhenDoneNote": "Pulsa para dejarlo en la rama",
-            "holdsOnBranchNote": "Pulsa para que se integre solo",
             "appliesAfterTurn": "Se aplica cuando termine este turno",
             "enterToContinueAt": "Intro para continuar a las {when}",
             "enterToContinueIn": "Intro para continuar en {when}",
@@ -4877,8 +4864,13 @@
             "startFrom": "Empezar desde",
             "startFromNote": "O una rama, o la copia de otro agente.",
             "startPrivateNote": "Empezarlo privado: solo tú lo lees.",
-            "startSharedNote": "Empezarlo compartido: otros lo leen.",
-            "startFromNamed": "Empezar desde {name}"
+            "startSharedNote": "Empezarlo compartido: otros lo leen."
+        },
+        "composerSet": {
+            "label": "Ajustado para este chat",
+            "runsOn": "Se ejecuta en",
+            "startsFrom": "Empieza desde",
+            "back": "{control}: volver al valor predeterminado"
         },
         "composerQuickPick": {
             "plain": {
@@ -5790,8 +5782,6 @@
             "nobodyPressesLand": "Nadie tiene que pulsar Integrar",
             "maintainerLands": "Un mantenedor lo integra",
             "plain": {
-                "letIn": "Pulsa para dejar entrar sus cambios",
-                "keepOut": "Pulsa para mantener aparte sus cambios",
                 "savesItself": "Se guarda solo",
                 "replyEnds": "Al terminar cada respuesta",
                 "version": "Versión",

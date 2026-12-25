@@ -2,9 +2,10 @@
 import { computed, onUnmounted, watch } from "vue";
 import { boxNameOf } from "../../../models/fleet/fleetScope";
 import type { Conversation } from "../../../models/conversations/session/conversation";
-import { placeConversation } from "./pane/composerControls";
+import { placeByHand } from "./pane/composerControls";
 import { type BoxFleet, otherBoxes, subscribe as watchOtherBoxes } from "../../../models/sandbox/live/fleetAcross";
 import { useRunners } from "../../../models/sandbox/devices/useRunners";
+import { placedRunner } from "../../../models/placement/runnerPlacement";
 import { runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { Button, SectionHeader } from "@intentic/ui";
 import { startAgent } from "../../../models/fleet/agentActions";
@@ -12,7 +13,6 @@ import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useMoveHere } from "../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
 import { useFleetAdvice } from "./fleet/fleetAdvice";
-import { draftFleet } from "./fleet/fleetPlacement";
 import { loadLine, unfitWords } from "./fleet/fleetWords";
 
 // Where this conversation runs — three answers to one question:
@@ -49,7 +49,7 @@ const hereLine = computed(() => (advice.value === undefined ? t(`chat.chatPlacem
 onUnmounted(watchOtherBoxes());
 
 const picked = computed(() => conversation.box.value);
-const pickedRunner = computed(() => conversation.runner.value);
+const pickedRunner = computed(() => placedRunner(conversation));
 // The board seeing this conversation settles its placement (Conversation.registered); a draft is the window.
 const settled = computed(() => conversation.registered.value);
 
@@ -118,10 +118,8 @@ watch(() => operation.value?.state, (state) => {
     }
 });
 
-// A pick here is the person's, which no automatic placement moves again (fleetAdvice.ts autoPlacement).
 const place = (at: { box?: string; runner?: string }): void => {
-    if (placeConversation(conversation, at)) {
-        draftFleet(conversation).by = `person`;
+    if (placeByHand(conversation, at)) {
         emit(`selected`);
     }
 };

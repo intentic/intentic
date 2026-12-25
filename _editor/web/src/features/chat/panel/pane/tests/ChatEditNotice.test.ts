@@ -9,11 +9,9 @@ import { mounting } from "../../../../../testing/mounting";
 import { runningTurn } from "../../../../../testing/runningTurn";
 import ChatQueue from "../../../composer/later/ChatQueue.vue";
 import type { PendingAttachment } from "../../../drafts/useChatAttachments";
-import ChatBranchDraft from "../ChatBranchDraft.vue";
 import ChatEditNotice from "../ChatEditNotice.vue";
 
-// What stands over the composer and reads the pane's conversation alone: an armed edit's way out, a draft's branch, and
-// the queue's promise.
+// What stands over the composer and reads the pane's conversation alone: an armed edit's way out, and the queue's promise.
 
 const mount = mounting();
 const over = (component: Component) => {
@@ -51,15 +49,6 @@ it(`keeps both instead of editing: forks at the edited prompt with the half-writ
     expect([fork.draft.value, fork.attachments.value]).toEqual([`first, better`, [chip]]);
     // This pane's composer is back to what the pencil displaced.
     expect([chat.transcript.editing.value, chat.draft.value]).toEqual([undefined, `half a thought`]);
-});
-
-it(`unlinks a draft from the branch it starts from, back to the main line`, async () => {
-    const { chat, element, said } = over(ChatBranchDraft);
-    chat.pendingFromBranch.value = { repo: `apps/web`, branch: `feature/login` };
-    expect(await said()).toContain(`apps/web · feature/login`);
-    element.querySelector<HTMLButtonElement>(`button[aria-label="Unlink"]`)!.click();
-    expect(await said()).toBe(``);
-    expect(chat.pendingFromBranch.value).toBeUndefined();
 });
 
 describe(`the queue`, () => {

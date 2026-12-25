@@ -15,7 +15,7 @@ import { isReviewCommand } from "../../../../models/providers/reviewCommands";
 import { type SlashRow, slashMatches, slashRunOf } from "../../../../models/conversations/commands/slashCommands";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
-import { placeConversation } from "./composerControls";
+import { placeByHand } from "./composerControls";
 
 // The two lists that open over one pane's composer as it is typed into: an `@`-token at the caret opens the picker over
 // files and the four turn settings, and a leading `/` with the caret still in the first token opens the commands: the
@@ -124,7 +124,7 @@ const applyQuickPick = (chat: Conversation, pick: QuickPick, host: Pick<Popovers
             pickRole(pick.id);
             return `role`;
         case `sandbox`:
-            placeConversation(chat, { box: pick.box, runner: pick.runner });
+            placeByHand(chat, { box: pick.box, runner: pick.runner });
             return `placement`;
         case `model`:
             chat.selection.apply({ kind: `selectModel`, pick: pick.entry });

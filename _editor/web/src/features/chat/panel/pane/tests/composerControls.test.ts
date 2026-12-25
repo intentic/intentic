@@ -3,28 +3,23 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type RunnerSummary, RunnerSummarySchema } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { computed, nextTick, ref } from "vue";
-import * as useAgentsOriginal from "../../../../../models/fleet/useAgents";
+import { registry } from "../../../../../models/fleet/useAgents-registry";
+import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import * as useRunnersOriginal from "../../../../../models/sandbox/devices/useRunners";
 import { inSetup } from "../../../../../testing/inSetup";
 import type { RunThroughState } from "../../../models/run-settings/useRunThrough";
 import type { ChatMessage } from "../../../../../models/conversations/transcript/transcript";
 
-// The runners this sandbox has paired and the roster's entries, as the row reads them.
+// The runners this sandbox has paired, as the row reads them.
 const runners = ref<RunnerSummary[]>([]);
-const rostered = ref<readonly string[]>([]);
-// Held before the mocks replace the modules' bindings, which would otherwise answer with the mocks themselves.
-const { useAgents } = useAgentsOriginal;
-jest.doMock("../../../../../models/fleet/useAgents", () => ({
-    ...useAgentsOriginal,
-    useAgents: () => ({ ...useAgents(), agentById: (id: string) => (rostered.value.includes(id) ? { id, status: `idle` } : undefined) }),
-}));
 jest.doMock("../../../../../models/sandbox/devices/useRunners", () => ({ ...useRunnersOriginal, useRunners: () => ({ runners }) }));
 
 const { useComposerControls } = await import("../composerControls");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");
-const { startFromFacts } = await import("../../../../../models/fleet/branches/branchStart");
+const { useStartFrom } = await import("../../../composer/composerStartFrom");
 
 const element = () => ref<HTMLElement>(document.createElement(`button`));
 let unmount: () => void;
@@ -36,12 +31,14 @@ const rowOf = () => {
     const runThrough = { open: ref(false), state: computed(() => runState.value), clear: jest.fn() };
     const steered = ref(false);
     const editing = ref<ChatMessage | undefined>();
-    const pills = { mode: element(), placement: element(), role: element(), runThrough: element(), more: element() };
-    const startFrom = { open: ref(false), mainLine: computed(() => `main`), situation: computed(() => ({ ...startFromFacts(chat), mainLine: `main` })) };
+    const pills = { mode: element(), placement: element(), startFrom: element(), role: element(), runThrough: element(), more: element() };
     const { provider, model } = chat.selection;
-    const { result: row, stop } = inSetup(() =>
-        useComposerControls({ conversation: () => chat, mode, provider, model, runThrough, steered, editing, pills, plain: ref(false), guest: ref(false), startFrom }),
-    );
+    const { result, stop } = inSetup(() => {
+        const startFrom = useStartFrom(() => chat);
+        const row = useComposerControls({ conversation: () => chat, mode, provider, model, runThrough, steered, editing, pills, plain: ref(false), guest: ref(false), startFrom });
+        return { row, startFrom };
+    });
+    const { row, startFrom } = result;
     unmount = stop;
     /** The controls riding the row, then those waiting in the overflow. */
     const places = (): string[] => [
@@ -54,7 +51,6 @@ const rowOf = () => {
 afterEach(() => {
     unmount();
     runners.value = [];
-    rostered.value = [];
     resetSandboxScope();
 });
 
@@ -72,10 +68,10 @@ it(`brings a control into the row once this chat sets it, and books no later sen
 it(`offers only what where the chat stands allows`, () => {
     const { chat, places } = rowOf();
     // On the roster, the daemon has an entry to place the agent's words into, whatever this tab has latched.
-    rostered.value = [`c1`];
+    registry.value = [{ id: `c1`, status: `idle`, attention: NO_ATTENTION } as AgentSummary];
     expect(places()[1]).toBe(`mode startFrom role runThrough voice land`);
     // Registered, the start is taken and landing is the card's to answer: with no card, it is not offered.
-    rostered.value = [];
+    registry.value = [];
     chat.registered.value = true;
     expect(places()[1]).toBe(`mode role runThrough voice`);
     chat.registered.value = false;
@@ -105,6 +101,10 @@ it(`rides the row once a new agent starts from a branch or another agent's copy,
     chat.pendingFromBranch.value = undefined;
     chat.pendingFreshOf.value = { conversationId: `origin`, kind: `ask` };
     expect(places()[0]).toBe(`startFrom`);
+    // Placed on another computer since, it still rides the first message: still said, still the draft's to drop.
+    chat.runner.value = `r1`;
+    expect(places()[0]).toBe(`placement startFrom`);
+    chat.runner.value = undefined;
     // A check has a strip of its own.
     chat.pendingFreshOf.value = { conversationId: `origin`, kind: `review` };
     expect(places().join(` `)).not.toContain(`startFrom`);

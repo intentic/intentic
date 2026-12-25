@@ -6,19 +6,24 @@ import { t } from "@intentic/ui/i18n";
 import { FULL_ACCESS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { builtInRoleView } from "../../../models/sandbox/roles/builtInRoles";
 
-// One rule for the composer row vs overflow: a control at its default is a named row in the overflow
-// menu; set to anything else, it becomes a chip on the row. A pure, testable table; model and effort
-// aren't here since the row places them itself (effort draws nothing at all under Auto). The rest of the row is presses,
-// not settings: attach, the mic, Send with its caret, and More itself.
+// One rule for the composer's settings: a control at its default is a named row in the overflow menu; set to anything
+// else, it stands as a lit chip in the line over the presses (set/ComposerSetLine.vue), by name, so what Send does
+// differently is read before it is pressed. A pure, testable table; model and effort aren't here since the row places
+// them itself (effort draws nothing at all under Auto). The rest of the row is presses, not settings: attach, the mic,
+// Send with its caret, and More itself.
+//
+// THE READER'S WORDS DECIDE WHAT MORE OFFERS, NEVER WHAT IS SHOWN AS SET (2026-12-25). Plain words kept placement, a role
+// or a loop out of both, so "Start on radarsu-omen" pressed in a hands-off sandbox left a composer that looked untouched
+// while its next message went to another computer.
 
 // When the message goes is not one of them: it is the send's own caret (ChatPane), beside the press it changes.
 export type ComposerControl = `mode` | `placement` | `startFrom` | `seal` | `role` | `runThrough` | `voice` | `land`;
 
 /**
- * Order the controls read in, row and menu alike, so muscle memory doesn't depend on which half they're on. Whether the
+ * Order the controls read in, line and menu alike, so muscle memory doesn't depend on which half they're on. Whether the
  * work lands by itself comes last, beside the Send it follows.
  */
-const CONTROL_ORDER: readonly ComposerControl[] = [`mode`, `placement`, `startFrom`, `seal`, `role`, `runThrough`, `voice`, `land`];
+export const CONTROL_ORDER: readonly ComposerControl[] = [`mode`, `placement`, `startFrom`, `seal`, `role`, `runThrough`, `voice`, `land`];
 
 export interface ComposerControlSituation {
     /** The posture the next turn starts in, or the running turn's if the agent has moved itself. */
@@ -48,7 +53,7 @@ export interface ComposerControlSituation {
     readonly mainLine?: string | undefined;
     /**
      * Whether it starts private is still this chat's to answer: the house lets conversations be private and nothing has
-     * been sent yet (ComposerSealPill). Absent reads as not offered.
+     * been sent yet. Absent reads as not offered.
      */
     readonly sealOffered?: boolean;
     /** Whether it starts private, as answered now: the reader's own press, else the house's start for them. */
@@ -96,34 +101,35 @@ export interface ComposerMoreRow {
     readonly locked?: true;
 }
 
-/** One yes or no per control: whether it is offered, set, or rides the row. */
+/** One yes or no per control: whether it applies, is set, or stands as a chip. */
 export type ControlFlags = Readonly<Record<ComposerControl, boolean>>;
 
 const NOTHING: ControlFlags = { mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false };
 
-/** Whether the control exists for this chat at all. A control that isn't offered is in neither place. */
-const offeredIn = (situation: ComposerControlSituation): ControlFlags => {
+/** Whether the control means anything to this chat's next send. One that doesn't is in neither place, set or not. */
+const appliesIn = (situation: ComposerControlSituation): ControlFlags => {
     if (situation.guest === true) {
         return NOTHING;
     }
     if (situation.computer === true) {
         return { ...NOTHING, mode: true };
     }
-    // Plain words keep the mode, and whether the work stays out of the files: a hands-off sandbox lands everything else, so
-    // this is the one way to ask something of an agent without its edits going in. The rest are a developer's tools.
-    const developer = situation.plain !== true;
     return {
         mode: true,
-        placement: developer && situation.placementOffered,
-        startFrom: developer && situation.startOffered === true,
-        // Who reads it is everyone's question, plain words included.
+        placement: situation.placementOffered,
+        startFrom: situation.startOffered === true,
         seal: situation.sealOffered === true,
-        role: developer && situation.roleOffered,
-        runThrough: developer,
-        voice: developer && situation.voiceOffered,
+        role: situation.roleOffered,
+        runThrough: true,
+        voice: situation.voiceOffered,
         land: situation.landOffered,
     };
 };
+
+// What More offers a reader of plain words: the mode, who reads it, and whether the work stays out of the files, since a
+// hands-off sandbox lands everything else, so this is the one way to ask something of an agent without its edits going in.
+// The rest are a developer's tools. Set all the same (a press on the fleet's offer, an `@` pick), they are shown.
+const PLAIN_OFFERS: ReadonlySet<ComposerControl> = new Set([`mode`, `seal`, `land`]);
 
 // Whether a control is doing something to the next send; the whole rule turns on this predicate. A
 // running loop counts (its badge is also its stop), and so does a mode the agent moved itself into.
@@ -140,29 +146,24 @@ const setIn = (situation: ComposerControlSituation): ControlFlags => ({
     land: situation.landOwn,
 });
 
-/** Controls that ride the row as chips: offered and set to something other than default. */
+/** Controls that stand as chips: this chat's to send with, and set to something other than their default. */
 export const ridesRow = (situation: ComposerControlSituation): ControlFlags => {
-    const offered = offeredIn(situation);
+    const applies = appliesIn(situation);
     const set = setIn(situation);
     return {
-        mode: offered.mode && set.mode,
-        placement: offered.placement && set.placement,
-        startFrom: offered.startFrom && set.startFrom,
-        seal: offered.seal && set.seal,
-        role: offered.role && set.role,
-        runThrough: offered.runThrough && set.runThrough,
-        voice: offered.voice && set.voice,
-        land: offered.land && set.land,
+        mode: applies.mode && set.mode,
+        placement: applies.placement && set.placement,
+        startFrom: applies.startFrom && set.startFrom,
+        seal: applies.seal && set.seal,
+        role: applies.role && set.role,
+        runThrough: applies.runThrough && set.runThrough,
+        voice: applies.voice && set.voice,
+        land: applies.land && set.land,
     };
 };
 
-/** Whether a labelled role, run-through or landing pill (a home's included) rides the row, taking the room the model's name had. */
-export const widensRow = (
-    inRow: Readonly<Record<"role" | "runThrough" | "land", boolean>>,
-    landing: { readonly home: { readonly value: unknown } },
-): boolean => inRow.role || inRow.runThrough || inRow.land || landing.home.value !== undefined;
-
-const rowFor = (control: ComposerControl, situation: ComposerControlSituation): ComposerMoreRow => {
+/** One control's row in More: its name in the reader's words, its value there, and the line under it. */
+export const rowFor = (control: ComposerControl, situation: ComposerControlSituation): ComposerMoreRow => {
     switch (control) {
         case `mode`: {
             // Reads the live mode, not MODE_META's description, which is written for the picker and wraps here.
@@ -253,9 +254,11 @@ const rowFor = (control: ComposerControl, situation: ComposerControlSituation): 
     }
 };
 
-/** Every offered control at its default, in the row's own order. */
+/** Every control More offers this reader at its default, in the line's own order. */
 export const overflowRows = (situation: ComposerControlSituation): ComposerMoreRow[] => {
-    const offered = offeredIn(situation);
+    const applies = appliesIn(situation);
     const set = setIn(situation);
-    return CONTROL_ORDER.filter((control) => offered[control] && !set[control]).map((control) => rowFor(control, situation));
+    return CONTROL_ORDER.filter((control) => applies[control] && !set[control] && (situation.plain !== true || PLAIN_OFFERS.has(control))).map(
+        (control) => rowFor(control, situation),
+    );
 };

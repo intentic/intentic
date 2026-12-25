@@ -16,8 +16,8 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 const RANK = { calm: 0, busy: 1, full: 2 } as const satisfies Readonly<Record<MachineStanding, number>>;
 
 // What happened to one draft's placement on this page: who placed it (the fleet by itself, or the person), whether
-// they waved the suggestion away, and the runner the strip last offered, which it keeps offering while that machine
-// stays a good answer rather than hopping between equals.
+// they answered that it stays here (the offer waved away, or this sandbox picked from the places), and the runner the
+// strip last offered, which it keeps offering while that machine stays a good answer rather than hopping between equals.
 export interface DraftFleet {
     by: `fleet` | `person` | undefined;
     dismissed: boolean;
@@ -81,8 +81,8 @@ export const autoPlacement = (
 
 // What the strip above a draft's composer says (ChatFleetSuggestion): that the fleet moved the draft; the machine this
 // draft could start on instead; or, with nowhere this draft can go, how this machine stands, with the machine that has
-// room and why this draft cannot start there (`elsewhere`). Nothing once the person placed it themselves or waved it
-// away.
+// room and why this draft cannot start there (`elsewhere`). Nothing while it is placed (the composer's chip names where)
+// or once the person answered that it stays here; a placement taken back is no such answer, so the offer returns.
 export type StripView =
     | { readonly kind: `moved`; readonly runner: string }
     | { readonly kind: `offer`; readonly machine: FleetMachine }
@@ -113,7 +113,7 @@ export const stripView = ({ advice, fleet, draft, offered, reclaim }: StripFacts
     if (draft.by === `fleet` && draft.runner !== undefined) {
         return { kind: `moved`, runner: draft.runner };
     }
-    if (advice.mode === `off` || advice.here.standing === `calm` || draft.by === `person` || draft.dismissed || draft.runner !== undefined) {
+    if (advice.mode === `off` || advice.here.standing === `calm` || draft.dismissed || draft.runner !== undefined) {
         return undefined;
     }
     if (offered !== undefined) {

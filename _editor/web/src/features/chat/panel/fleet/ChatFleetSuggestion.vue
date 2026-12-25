@@ -7,7 +7,7 @@ import { computed, watch } from "vue";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { useNeeds } from "../../../../models/needs/useNeeds";
-import { placeConversation } from "../pane/composerControls";
+import { placeByHand, placeConversation } from "../pane/composerControls";
 import { useFleetAdvice } from "./fleetAdvice";
 import { autoPlacement, draftFleet, offeredMachine, stripView } from "./fleetPlacement";
 import { hostTip, movedLine, noRoomForThisLine, offersReclaim, statusLine, suggestLine, unfitWords } from "./fleetWords";
@@ -25,7 +25,7 @@ import { useFreeMemory } from "./freeMemory";
 const t = useT();
 
 const { conversation } = defineProps<{ conversation: Conversation }>();
-// The draft moved to another machine from here, for the pane to light the placement pill that now names it.
+// The draft moved to another machine from here, for the pane to light the chip that now names it (ComposerSetLine).
 const emit = defineEmits<{ placed: [] }>();
 
 const { advice, fleet } = useFleetAdvice(() => conversation);
@@ -84,8 +84,7 @@ const view = computed(() => {
 });
 
 const start = (to: string): void => {
-    if (placeConversation(conversation, { runner: to })) {
-        draft.value.by = `person`;
+    if (placeByHand(conversation, { runner: to })) {
         emit(`placed`);
     }
 };

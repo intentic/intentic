@@ -24,6 +24,8 @@ export interface StoredTab {
     readonly isolated: boolean;
     // Which sandbox this runs in; it's the tab's address, so losing it misreads a live agent as stopped.
     readonly box?: string;
+    // The runner it was placed on, client-only until its first message goes: lost, that message quietly runs here instead.
+    readonly runner?: string;
     // Whether the fleet has registered this; avoids reload flashing tabs as drafts before the roster arrives.
     readonly registered: boolean;
     // The tab's turn selection; may differ from the session's provider while a switch is picked but not sent.
@@ -90,6 +92,7 @@ export const snapshotTab = (conversation: Conversation): StoredTab => ({
     // Where it was placed, not where its calls go: in the instant a switch takes, a tab's own sandbox already reads as
     // another box (Conversation.box), and a snapshot written then would bring the tab back as a stranger in its own home.
     box: conversation.placement.value,
+    runner: conversation.runner.value,
     registered: conversation.registered.value,
     provider: conversation.selection.provider.value,
     movedFrom: conversation.selection.movedFrom.value,
@@ -158,6 +161,7 @@ const StoredTabSchema: z.ZodType<StoredTab> = z.object({
         .catch(undefined)
         .transform((entries) => entries?.flatMap((entry) => AttachmentSchema.safeParse(entry).data ?? [])),
     box: text,
+    runner: text,
     provider: maybe(AgentProviderSchema),
     movedFrom: maybe(z.object({ provider: AgentProviderSchema, value: z.string() })),
     // A loop a newer build stored, one this build has no name for, reads as the provider's own rather than costing the

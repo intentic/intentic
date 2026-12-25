@@ -19,7 +19,6 @@ jest.doMock(`../../../../models/conversations/panel/useChat-view`, () => ({
     usePaneView: () => ({
         conversation: shallowRef({
             conversationId: `c-1`,
-            runner: ref(undefined),
         }),
         provider,
         capabilities,
@@ -29,6 +28,7 @@ jest.doMock(`../../../../models/conversations/panel/useChat-view`, () => ({
         streaming: ref(false),
     }),
 }));
+jest.doMock(`../../../../models/placement/runnerPlacement`, () => ({ placedRunner: () => undefined }));
 jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable: ref(true) }) }));
 // The reader's tier and the parts they were given: granting is for whoever runs the shield (sandbox-contract `holdsRight`).
 const caller = ref<{ tier: MemberTier; manages?: ManageRight[] }>({ tier: `owner` });

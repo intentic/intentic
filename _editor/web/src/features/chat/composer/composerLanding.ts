@@ -83,5 +83,3 @@ export const useComposerLanding = (conversation: () => Conversation) => {
         toggle: (): void => set(!lands.value),
     };
 };
-
-export type ComposerLanding = ReturnType<typeof useComposerLanding>;

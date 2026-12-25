@@ -1233,11 +1233,7 @@
             "fromTitle": "From a branch",
             "fromNote": "Its work lands there uncommitted",
             "committed": "Landed {name} to {branch}",
-            "onBranch": "On {branch}: its work lands there uncommitted",
-            "howItWorks": "From a branch",
-            "howItWorksNote": "The shared workspace stays put",
-            "unlink": "Unlink",
-            "unlinkNote": "Starts from the main line"
+            "howItWorks": "From a branch"
         },
         "sealedCard": {
             "open": "Open {name}'s private conversation",
@@ -4269,8 +4265,6 @@
             "sentMessage": "Sent ahead of your message"
         },
         "chatPane": {
-            "acts": "Acts as: {roleName}",
-            "agent": "As agent",
             "atForFilesAndSettings": "{'@'} for files and settings",
             "attachFiles": "Attach files",
             "belowReplacedSend": "it and the {editDropped} below it are replaced when you send.",
@@ -4278,14 +4272,12 @@
             "chatAvailableAfterSandbox": "Chat is available after this sandbox finishes setup.",
             "chatStaysOpen": "Chat stays open",
             "closePane": "Close pane",
-            "editing": "Editing",
             "editingMessage": "Editing this message:",
             "editingUnanswered": "Editing this message. It never got an answer, so sending just puts the new words in its place.",
             "enterRunsCommand": "Enter runs /{name}",
             "enterRunsHere": "Enter runs /{name} here, without sending it to the agent",
             "enterToContinue": "Enter to continue",
             "escToStop": "Esc to stop",
-            "finishOrCancel": "Finish or cancel first",
             "forkWithDraft": "Fork with draft",
             "googleAccountNoAccess": "This Google account has no access to this sandbox, so chat is unavailable.",
             "itsAccountsOnly": "Its accounts only",
@@ -4295,7 +4287,6 @@
             "loadingEarlierTurns": "Loading earlier turns…",
             "message": "This message",
             "moreComposerSettings": "More composer settings",
-            "noReplyPressExit": "No reply; press to exit",
             "nothingChangedYet": "Nothing changed yet",
             "role": "Role",
             "providerModel": "Provider and model: {providerName} · {modelLabelText}",
@@ -4315,12 +4306,8 @@
             "viewingOff": "Tell the agent you are looking at this",
             "viewingOn": "Telling the agent you are looking at this",
             "writingAgent": "Writing as the agent",
-            "sendStartsWorkflow": "Send starts \"{name}\": this message is what every step is asked to do. Model, effort, mode and looping are each step's own.",
-            "sendLoopsUntilEndsOn": "Send loops this message until it's met: ends on {design}.",
             "landsWhenDone": "Lands when done",
             "holdsOnBranch": "Holds on branch",
-            "landsWhenDoneNote": "Press to hold on branch",
-            "holdsOnBranchNote": "Press to land by itself",
             "appliesAfterTurn": "Applies when this turn ends",
             "enterToContinueAt": "Enter to continue at {when}",
             "enterToContinueIn": "Enter to continue in {when}",
@@ -4877,8 +4864,13 @@
             "startFrom": "Start from",
             "startFromNote": "Or a branch, or another agent's copy.",
             "startPrivateNote": "Start it private: only you read it.",
-            "startSharedNote": "Start it shared: others here read it.",
-            "startFromNamed": "Start from {name}"
+            "startSharedNote": "Start it shared: others here read it."
+        },
+        "composerSet": {
+            "label": "Set for this chat",
+            "runsOn": "Runs on",
+            "startsFrom": "Starts from",
+            "back": "{control}: back to default"
         },
         "composerQuickPick": {
             "plain": {
@@ -5790,8 +5782,6 @@
             "nobodyPressesLand": "Nobody presses Land",
             "maintainerLands": "A maintainer lands it",
             "plain": {
-                "letIn": "Press to let its changes in",
-                "keepOut": "Press to keep its changes separate",
                 "savesItself": "Saves by itself",
                 "replyEnds": "Each reply ends",
                 "version": "Version",

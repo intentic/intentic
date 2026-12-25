@@ -103,6 +103,8 @@ describe(`the strip above a draft`, () => {
         [`says nothing switched off`, { ...OMEN, mode: `off` }, { reclaim: true }, undefined],
         [`is gone once waved away`, OMEN, { draft: { ...UNTOUCHED, dismissed: true } }, undefined],
         [`is gone once the person placed it`, OMEN, { draft: { ...UNTOUCHED, by: `person`, runner: `omen` } }, undefined],
+        [`offers again once the person took that placement back`, OMEN, { draft: { ...UNTOUCHED, by: `person` } }, { kind: `offer`, machine: machine(`omen`) }],
+        [`in auto, says nothing of a move the person took back`, AUTO, { draft: { ...UNTOUCHED, by: `person` } }, undefined],
         [`names the move the fleet made`, OMEN, { draft: { ...UNTOUCHED, by: `fleet`, runner: `omen` } }, { kind: `moved`, runner: `omen` }],
         [`in auto, waits for the move`, AUTO, {}, undefined],
         [`in auto, still tells one that cannot go`, AUTO, { advice: adviceForSession(AUTO, `credentials`) }, status(`credentials`)],

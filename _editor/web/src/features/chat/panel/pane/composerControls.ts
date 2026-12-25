@@ -4,9 +4,11 @@ import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, ref, watch } from "vue";
 import { useModelOpen } from "../../composer/unsent/composerModelOpen";
 import { boxNameOf, sandboxesElsewhere } from "../../../../models/fleet/fleetScope";
-import { useAgents } from "../../../../models/fleet/useAgents";
+import { placedRunner } from "../../../../models/placement/runnerPlacement";
 import { runnerNameOf, useRunners } from "../../../../models/sandbox/devices/useRunners";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
+import { draftFleet } from "../fleet/fleetPlacement";
+import { rosterCard } from "../../session/chatQueues";
 import { useComposerLanding } from "../../composer/composerLanding";
 import type { useStartFrom } from "../../composer/composerStartFrom";
 import { type ComposerControl, type ComposerControlSituation, overflowRows, ridesRow } from "../../composer/composerMore";
@@ -19,15 +21,16 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { useSealHouse } from "../../../../models/conversations/seal/useSealHouse";
 
-// The composer's row of controls for one pane: which pills ride the row and which wait in the overflow (where the
-// conversation runs among them: a chip once it is placed elsewhere, an overflow row while it is here), what each pill
-// reads, the one open flag per picker, and the precedence between the choices that rewrite what Send means (an armed
-// edit, a workflow badge, the agent's voice).
+// The composer's settings for one pane: which stand as chips in its line and which wait in the overflow (where the
+// conversation runs among them: a chip once it is placed elsewhere, an overflow row while it is here), the one open flag
+// per picker, and the precedence between the choices that rewrite what Send means (an armed edit, a workflow badge, the
+// agent's voice). What each chip says is composerSet.ts's.
 
-// Where each picker opens while its own chip rides the row; the overflow button stands in for it otherwise.
+// Where each picker opens while its own chip stands; the overflow button stands in for it otherwise.
 export interface ControlPills {
     readonly mode: Readonly<Ref<HTMLElement | undefined>>;
     readonly placement: Readonly<Ref<HTMLElement | undefined>>;
+    readonly startFrom: Readonly<Ref<HTMLElement | undefined>>;
     readonly role: Readonly<Ref<HTMLElement | undefined>>;
     readonly runThrough: Readonly<Ref<HTMLElement | undefined>>;
     readonly more: Readonly<Ref<HTMLElement | undefined>>;
@@ -48,8 +51,27 @@ export const placeConversation = (
     return true;
 };
 
-// Somewhere other than this sandbox: the one placement that rides the row, since it is not the default.
-const placedElsewhere = (conversation: Conversation): boolean => conversation.runner.value !== undefined || conversation.box.value !== undefined;
+// The reader's own pick of where it runs, which no automatic placement moves again (fleetPlacement.ts autoPlacement).
+// This sandbox picked from the places is their answer to the fleet's offer too, so that goes.
+export const placeByHand = (conversation: Conversation, at: Parameters<typeof placeConversation>[1]): boolean => {
+    if (!placeConversation(conversation, at)) {
+        return false;
+    }
+    const draft = draftFleet(conversation);
+    draft.by = `person`;
+    draft.dismissed = at.box === undefined && at.runner === undefined;
+    return true;
+};
+
+// Back to this sandbox by the chip's ×: undoing a placement, so an offer it answered stands again for another press.
+export const unplace = (conversation: Conversation): void => {
+    if (placeConversation(conversation, {})) {
+        draftFleet(conversation).by = `person`;
+    }
+};
+
+// Somewhere other than this sandbox: the one placement that is said, since it is not the default.
+const placedElsewhere = (conversation: Conversation): boolean => placedRunner(conversation) !== undefined || conversation.box.value !== undefined;
 
 export interface ControlsHost {
     readonly conversation: () => Conversation;
@@ -80,7 +102,7 @@ interface PaneFacts {
     readonly seal: SealReading;
 }
 
-// Whether a new chat starts private (ComposerSealPill): offered while the house lets it be and nothing has been sent,
+// Whether a new chat starts private: offered while the house lets it be and nothing has been sent,
 // answered by the reader's own press, else by the house's start for them.
 interface SealReading {
     readonly offered: boolean;
@@ -138,13 +160,12 @@ export const useComposerControls = (host: ControlsHost) => {
         conversationBox.value === undefined ? undefined : (boxNameOf.value.get(conversationBox.value) ?? t(`chat.chatPlacementMenu.anotherSandbox`)),
     );
     const { runners: pairedRunners } = useRunners();
-    const { agentById } = useAgents();
     // Offered where there is somewhere else to run, or once the chat is placed.
     const placementShown = computed(
-        () => pairedRunners.value.length > 0 || sandboxesElsewhere.value || conversation().runner.value !== undefined || remote.value,
+        () => pairedRunners.value.length > 0 || sandboxesElsewhere.value || placedRunner(conversation()) !== undefined || remote.value,
     );
     // Writing as the agent needs a registry entry to place into, which the chat has from its first turn on.
-    const placeable = computed(() => conversation().registered.value || agentById(conversation().conversationId) !== undefined);
+    const placeable = computed(() => conversation().registered.value || rosterCard(conversation()) !== undefined);
     // Whether its finished work lands by itself, as this chat answers it (composerLanding.ts); where a new agent starts.
     const landing = useComposerLanding(conversation);
     const { house } = useSealHouse();
@@ -219,7 +240,7 @@ export const useComposerControls = (host: ControlsHost) => {
         remote,
         pairedRunners,
         placementShown,
-        placementLabel: computed(() => remoteName.value ?? runnerNameOf(pairedRunners.value, conversation().runner.value) ?? t(`chat.composerQuickPick.here`)),
+        placementLabel: computed(() => remoteName.value ?? runnerNameOf(pairedRunners.value, placedRunner(conversation())) ?? t(`chat.composerQuickPick.here`)),
         modelReading,
         modelLabelText: computed(() => composerModelName(modelReading.value)),
         // Our own text, always a real model name; `providerDisplayLabel` covers capability-derived providers too.
@@ -237,8 +258,11 @@ export const useComposerControls = (host: ControlsHost) => {
         ),
         modeAnchor: anchorOf(`mode`, host.pills.mode),
         placementAnchor: anchorOf(`placement`, host.pills.placement),
+        startFromAnchor: anchorOf(`startFrom`, host.pills.startFrom),
         roleAnchor: anchorOf(`role`, host.pills.role),
         runThroughAnchor: anchorOf(`runThrough`, host.pills.runThrough),
+        // Its chip stands at the line's start, More (and the computer's own mode pill) at the row's end: the panel keeps to that side.
+        crossOf: (control: ComposerControl): `start` | `end` => (inRow.value[control] && controlSituation.value.computer !== true ? `start` : `end`),
         // A row hands off to the control that owns the choice, closing the overflow first so the next panel's
         // dismissal never catches the same press; voice, landing and who reads it have nothing to pick, so their rows
         // are the press.

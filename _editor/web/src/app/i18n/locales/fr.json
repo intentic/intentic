@@ -1233,11 +1233,7 @@
             "fromTitle": "Depuis une branche",
             "fromNote": "Son travail y est intégré sans commit",
             "committed": "{name} intégré dans {branch}",
-            "onBranch": "Sur {branch} : son travail y est intégré sans commit",
-            "howItWorks": "Depuis une branche",
-            "howItWorksNote": "L'espace partagé ne bouge pas",
-            "unlink": "Délier",
-            "unlinkNote": "Part de la ligne principale"
+            "howItWorks": "Depuis une branche"
         },
         "sealedCard": {
             "open": "Ouvrir la conversation privée de {name}",
@@ -4269,8 +4265,6 @@
             "sentMessage": "Envoyé avant votre message"
         },
         "chatPane": {
-            "acts": "Agit en tant que : {roleName}",
-            "agent": "En tant qu'agent",
             "atForFilesAndSettings": "{'@'} pour les fichiers et les réglages",
             "attachFiles": "Joindre des fichiers",
             "belowReplacedSend": "lui et les {editDropped} en dessous sont remplacés à l'envoi.",
@@ -4278,14 +4272,12 @@
             "chatAvailableAfterSandbox": "Le chat sera disponible une fois l'installation de ce sandbox terminée.",
             "chatStaysOpen": "Le chat reste ouvert",
             "closePane": "Fermer le panneau",
-            "editing": "Modification",
             "editingMessage": "Modification de ce message :",
             "editingUnanswered": "Modification de ce message. Il n’a jamais reçu de réponse : l’envoi remplace simplement son texte.",
             "enterRunsCommand": "Entrée lance /{name}",
             "enterRunsHere": "Entrée lance /{name} ici, sans l'envoyer à l'agent",
             "enterToContinue": "Entrée pour continuer",
             "escToStop": "Échap pour arrêter",
-            "finishOrCancel": "Terminez ou annulez d'abord",
             "forkWithDraft": "Dupliquer avec le brouillon",
             "googleAccountNoAccess": "Ce compte Google n'a pas accès à ce sandbox, le chat est donc indisponible.",
             "itsAccountsOnly": "Ses comptes seulement",
@@ -4295,7 +4287,6 @@
             "loadingEarlierTurns": "Chargement des tours précédents…",
             "message": "Ce message",
             "moreComposerSettings": "Plus de réglages du compositeur",
-            "noReplyPressExit": "Pas de réponse ; appuyez pour quitter",
             "nothingChangedYet": "Rien n'a encore changé",
             "role": "Rôle",
             "providerModel": "Fournisseur et modèle : {providerName} · {modelLabelText}",
@@ -4315,12 +4306,8 @@
             "viewingOff": "Dire à l'agent que vous regardez ceci",
             "viewingOn": "L'agent saura que vous regardez ceci",
             "writingAgent": "Écrire en tant qu'agent",
-            "sendStartsWorkflow": "Envoyer lance « {name} » : ce message est ce que chaque étape doit faire. Modèle, effort, mode et boucle sont propres à chaque étape.",
-            "sendLoopsUntilEndsOn": "Envoyer répète ce message en boucle jusqu'à ce qu'il soit satisfait : se termine sur {design}.",
             "landsWhenDone": "S'intègre une fois fini",
             "holdsOnBranch": "Reste sur la branche",
-            "landsWhenDoneNote": "Appuyez pour garder sur la branche",
-            "holdsOnBranchNote": "Appuyez pour intégrer automatiquement",
             "appliesAfterTurn": "S'applique à la fin de ce tour",
             "enterToContinueAt": "Entrée pour continuer à {when}",
             "enterToContinueIn": "Entrée pour continuer dans {when}",
@@ -4877,8 +4864,13 @@
             "startFrom": "Partir de",
             "startFromNote": "Ou une branche, ou la copie d'un agent.",
             "startPrivateNote": "La commencer privée : vous seul.",
-            "startSharedNote": "La commencer partagée : d'autres lisent.",
-            "startFromNamed": "Partir de {name}"
+            "startSharedNote": "La commencer partagée : d'autres lisent."
+        },
+        "composerSet": {
+            "label": "Réglé pour ce chat",
+            "runsOn": "Tourne sur",
+            "startsFrom": "Part de",
+            "back": "{control} : revenir à la valeur par défaut"
         },
         "composerQuickPick": {
             "plain": {
@@ -5790,8 +5782,6 @@
             "nobodyPressesLand": "Personne n'appuie sur Intégrer",
             "maintainerLands": "Un mainteneur l'intègre",
             "plain": {
-                "letIn": "Appuyez pour laisser entrer ses changements",
-                "keepOut": "Appuyez pour garder ses changements à part",
                 "savesItself": "S'enregistre tout seul",
                 "replyEnds": "À la fin de chaque réponse",
                 "version": "Version",

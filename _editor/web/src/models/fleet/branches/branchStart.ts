@@ -10,13 +10,11 @@ import type { FleetAgent } from "../useAgents-fleet";
 // The shared workspace never leaves its main line for it. The link rides the opening turn only (turnPost.ts), so it is
 // a draft's to set and to drop: once the board has the conversation, where it started is the card's to say.
 
+const unsent = (conversation: Conversation): boolean => !conversation.registered.value && conversation.transcript.messages.value.length === 0;
+
 /** Whether a start can still be chosen for this chat: nothing sent yet, a private copy, and here rather than elsewhere. */
 const startChoosable = (conversation: Conversation): boolean =>
-    !conversation.registered.value &&
-    conversation.transcript.messages.value.length === 0 &&
-    conversation.isolated.value &&
-    conversation.runner.value === undefined &&
-    conversation.box.value === undefined;
+    unsent(conversation) && conversation.isolated.value && conversation.runner.value === undefined && conversation.box.value === undefined;
 
 /** Starts this draft from `from`: a branch start is a start of its own, so a fork or a fresh session it held goes. */
 export const startOnBranch = (conversation: Conversation, from: RepoBranch): void => {
@@ -34,11 +32,6 @@ export const startOnCopy = (conversation: Conversation, origin: Pick<FleetAgent,
     conversation.pendingFromBranch.value = undefined;
     conversation.pendingFreshOf.value = { conversationId: origin.id, kind: `ask` };
     conversation.selection.apply({ kind: `set`, picks: { actsAs: origin.actsAs, startIn: origin.startIn } });
-};
-
-/** Back to the main line. */
-export const unlinkBranch = (conversation: Conversation): void => {
-    conversation.pendingFromBranch.value = undefined;
 };
 
 /** Back to the main line from either start: a branch, or another agent's copy taken as the reader's own ask. */
@@ -67,9 +60,14 @@ export interface StartFromFacts {
 
 export const startFromFacts = (conversation: Conversation): StartFromFacts => {
     const fresh = conversation.pendingFreshOf.value;
+    const startSet = conversation.pendingFromBranch.value !== undefined || fresh?.kind === `ask`;
     return {
-        startOffered: startChoosable(conversation) && conversation.pendingForkOf.value === undefined && (fresh === undefined || fresh.kind === `ask`),
-        startSet: conversation.pendingFromBranch.value !== undefined || fresh?.kind === `ask`,
+        // One set before the draft was placed elsewhere still rides its first message, so it is still the draft's to drop.
+        startOffered:
+            (startChoosable(conversation) || (startSet && unsent(conversation))) &&
+            conversation.pendingForkOf.value === undefined &&
+            (fresh === undefined || fresh.kind === `ask`),
+        startSet,
     };
 };
 

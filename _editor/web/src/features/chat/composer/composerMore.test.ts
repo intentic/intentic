@@ -1,5 +1,5 @@
-// The composer row's one rule: an offered control rides the row when it affects the next send, and waits in the overflow
-// otherwise. In both places it is two entry points to one choice; in neither, a feature that quietly stopped offering itself.
+// The composer's one rule: a control stands as a chip when it affects the next send, and waits in the overflow otherwise.
+// In both places it is two entry points to one choice; in neither, a feature that quietly stopped offering itself.
 import { type ComposerControl, type ComposerControlSituation, overflowRows, ridesRow } from "./composerMore";
 
 // An ordinary isolated chat that has run a turn: nothing set, everything offered but what only a draft has.
@@ -52,11 +52,14 @@ it.each<[string, Partial<ComposerControlSituation>, string, string]>([
     ],
     [`plain words`, { plain: true }, ``, `mode land`],
     [`plain words, kept separate`, { plain: true, landOwn: true }, `land`, `mode`],
+    // (2026-12-25) "Start on <computer>" pressed in a hands-off sandbox left a composer that looked untouched.
+    [`plain words, placed on another computer`, { plain: true, placed: true }, `placement`, `mode land`],
+    [`plain words with everything set`, { ...DRAFT, ...SET, plain: true }, ALL, ``],
     [`a plain-words draft`, { ...DRAFT, plain: true }, ``, `mode seal land`],
     [`a guest`, { ...DRAFT, ...SET, guest: true }, ``, ``],
     // An agent on this computer has no sandbox to place it in, start it from, land its work or give it a role.
     [`an agent on this computer`, { ...DRAFT, computer: true }, `mode`, ``],
-])(`places every offered control once: %s`, (_name, state, row, overflow) => {
+])(`places every control once: %s`, (_name, state, row, overflow) => {
     const situation = { ...PLAIN, ...state };
     const riding = ridesRow(situation);
     expect((ALL.split(` `) as ComposerControl[]).filter((control) => riding[control]).join(` `)).toBe(row);

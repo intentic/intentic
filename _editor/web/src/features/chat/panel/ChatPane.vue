@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import TourMark from "../../tour/TourMark.vue";
-import { Button, FACE_SIZES, Icon, Meter, Notice, RoleFace, ResponsiveOverlay, ui, useDevice } from "@intentic/ui";
+import { Button, Icon, Meter, Notice, ResponsiveOverlay, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { type ComponentPublicInstance, computed, nextTick, provide, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
-import { loopDesignWords } from "../models/run-settings/loopDesignWords";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { boardPaneView } from "../../../models/fleet/presses/paneView";
@@ -35,6 +34,7 @@ import ChatFreshDraft from "./pane/ChatFreshDraft.vue";
 import ChatPaneEmpty from "./pane/ChatPaneEmpty.vue";
 import { useComposerSize } from "./pane/composerSize";
 import { useComposerControls } from "./pane/composerControls";
+import { useComposerSet } from "./pane/composerSet";
 import { usePaneRole } from "./pane/paneRole";
 import { useComposerSend } from "./pane/composerSend";
 import { useLimitResend, useScheduledWays } from "./pane/scheduledSend";
@@ -76,12 +76,11 @@ import { agentTabOf } from "../../../models/conversations/panel/useChat-reveal";
 import { parentCardOf, writesTo, writeTo } from "../../../models/conversations/panel/subagentView";
 import ChatRunThroughMenu from "../models/run-settings/ChatRunThroughMenu.vue";
 import ComposerEffort from "../composer/ComposerEffort.vue";
-import { widensRow } from "../composer/composerMore";
 import ComposerFreshPill from "../composer/fresh/ComposerFreshPill.vue";
 import { useComposerFresh } from "../composer/fresh/composerFresh";
 import ComposerLandPill from "../composer/ComposerLandPill.vue";
-import ComposerStartPill from "../composer/ComposerStartPill.vue";
-import ComposerSealPill from "./seal/ComposerSealPill.vue";
+import ComposerSetLine from "../composer/set/ComposerSetLine.vue";
+import ComposerStartMenu from "../composer/ComposerStartMenu.vue";
 import { useStartFrom } from "../composer/composerStartFrom";
 import ComposerModelPill from "../composer/ComposerModelPill.vue";
 import ComposerMoreMenu from "../composer/ComposerMoreMenu.vue";
@@ -138,12 +137,12 @@ const input = ref<HTMLTextAreaElement | null>(null);
 const footer = ref<HTMLElement | null>(null);
 // The pill anchors the model panel, so a popped-out window's overlay still lands on it.
 const modelPill = ref<InstanceType<typeof ComposerModelPill>>();
+// The mode's own pill, on the row only for an agent on this computer; elsewhere a set mode is a chip like the rest.
 const modePill = ref<HTMLElement>();
+// What this chat has set to something other than its default, a chip each over the presses; each chip's picker opens over it.
+const setLine = ref<InstanceType<typeof ComposerSetLine>>();
 // Only the menu can show the full refusal. Reading here leaves the receipt for a move that ends with the menu closed.
 const placementMove = computed(() => operationAt(moveHereKey(props.conversation.conversationId)));
-const placementPill = ref<HTMLElement>();
-const runThroughPill = ref<HTMLElement>();
-const rolePill = ref<HTMLElement>();
 // The "send later" pill, which its panel opens over while it rides the row.
 // The overflow's button; also the anchor three pickers fall back to when their own chip isn't in the row.
 const morePill = ref<HTMLElement>();
@@ -201,25 +200,38 @@ const runThrough = useRunThrough(chat, { reachable, connected, staged, draft });
 const {
     open: runThroughOpen,
     state: runThroughState,
-    icon: runThroughIcon,
-    name: runThroughName,
-    hint: runThroughHint,
-    label: runThroughLabel,
     workflow: pickedWorkflow,
-    loop: pickedLoop,
-    running: runningLoop,
     workflowFailure,
     loopFailure,
     pickLoop,
     pickWorkflow,
     manage: manageRunThrough,
-    end: endLoop,
 } = runThrough;
 const steered = computed(() => pickedWorkflow.value !== undefined);
 const startFrom = useStartFrom(() => props.conversation);
 // Whether the next message starts this chat fresh: offered where that pays, and never on the scratch pad or to a guest.
 const fresh = useComposerFresh(paneView, card, () => props.strip === true || isGuest.value || runThroughState.value !== `idle`);
 
+const controls = useComposerControls({
+    conversation: () => props.conversation,
+    startFrom,
+    mode,
+    provider,
+    model,
+    runThrough,
+    steered,
+    editing,
+    plain: plainWords,
+    guest: isGuest,
+    pills: {
+        mode: computed(() => modePill.value ?? setLine.value?.anchorOf(`mode`)),
+        placement: computed(() => setLine.value?.anchorOf(`placement`)),
+        startFrom: computed(() => setLine.value?.anchorOf(`startFrom`)),
+        role: computed(() => setLine.value?.anchorOf(`role`)),
+        runThrough: computed(() => setLine.value?.anchorOf(`runThrough`)),
+        more: computed(() => morePill.value ?? composerForm.value),
+    },
+});
 const {
     modelOpen,
     modeOpen,
@@ -234,7 +246,6 @@ const {
     remote,
     pairedRunners,
     placementShown,
-    placementLabel,
     modelReading,
     modelLabelText,
     providerName,
@@ -245,29 +256,13 @@ const {
     moreHint,
     modeAnchor,
     placementAnchor,
+    startFromAnchor,
     roleAnchor,
     runThroughAnchor,
+    crossOf,
     laterOffered,
     openFromMore,
-} = useComposerControls({
-    conversation: () => props.conversation,
-    startFrom,
-    mode,
-    provider,
-    model,
-    runThrough,
-    steered,
-    editing,
-    plain: plainWords,
-    guest: isGuest,
-    pills: {
-        mode: modePill,
-        placement: placementPill,
-        role: rolePill,
-        runThrough: runThroughPill,
-        more: computed(() => morePill.value ?? composerForm.value),
-    },
-});
+} = controls;
 // What an agent's card is called, for a message booked to wait on it.
 const titleOf = (conversationId: string): string | undefined => {
     const agent = agentById(conversationId);
@@ -303,6 +298,20 @@ const { roles, roleFace, roleName, roleNotice, pickRole } = usePaneRole({
         roleOpen.value = false;
     },
 });
+
+const { chips: setChips } = useComposerSet({
+    conversation: () => props.conversation,
+    controls,
+    mode,
+    startFrom,
+    runThrough,
+    role: { face: roleFace, name: roleName, pick: pickRole },
+    move: placementMove,
+    steered,
+    reachable,
+});
+// Its line takes room from the box, which is measured again once it is drawn.
+watch(() => setChips.value.length > 0, () => grow(), { flush: `post` });
 
 const history = useRecallRing(() => props.conversation);
 // This chat's answer to a spent allowance, which a scheduled press sets and a stopped turn's bare press may find set.
@@ -377,9 +386,11 @@ const scheduledWays = useScheduledWays({
     open: laterOpen,
 });
 
-// The row's density cutoffs assume the round send press. A labelled schedule press, role, run-through or landing pill
-// adds width to the right group, so the model's name drops at a wider container before the row breaks in two.
-const wideActions = computed(() => widensRow(inRow.value, landing) || fresh.shown.value || (sendShown.value && (scheduledLabel.value ?? ``) !== ``));
+// The row's density cutoffs assume the round send press. A labelled schedule press, Start fresh or a home's landing adds
+// width to the right group, so the model's name drops at a wider container before the row breaks in two.
+const wideActions = computed(
+    () => landing.home.value !== undefined || fresh.shown.value || (sendShown.value && (scheduledLabel.value ?? ``) !== ``),
+);
 // The model pill whose words are its meaning, kept at every width: the press to choose one (see the pill's own note in the
 // template).
 const pillNamed = computed(() => modelReading.value.unset);
@@ -676,11 +687,13 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                     ></textarea>
                                 </div>
 
+                                <!-- Where it runs, who it acts as, what it goes through: whatever is off its default, by name. -->
+                                <ComposerSetLine ref="setLine" :chips="setChips" :flashed="flashed" />
+
                                 <!-- The control row keeps model controls and actions in separate groups. -->
-                                <!-- In a narrow composer every chip is its glyph alone, as square as the presses
-                                 beside it (the name is in its label and its sheet), the mic and Send share one slot, and the chips that still
-                                 do not fit scroll inside their own strip instead of breaking the row. A role's name, a 5-rung meter and a
-                                 dead Send were a 375px phone's row and more. The groups can wrap when enlarged text needs more room. -->
+                                <!-- In a narrow composer the model is its glyph alone, as square as the presses beside it (the name is in its
+                                 label and its sheet), and the mic and Send share one slot. The groups can wrap when enlarged text needs
+                                 more room. -->
                                 <div
                                     class="flex flex-wrap items-center gap-x-1 gap-y-1.5 px-2.5 pb-2.5 @max-md:gap-x-0.5 @max-md:px-2 @max-md:pb-2"
                                 >
@@ -725,129 +738,33 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                     <div
                                         class="ml-auto flex flex-wrap items-center justify-end gap-x-1 gap-y-1.5 @max-md:min-w-0 @max-md:flex-nowrap @max-md:gap-x-0.5"
                                     >
-                                        <!-- The chips that are set: no box of their own on a wide row, so they wrap with the presses beside them; a
-                                             strip that scrolls sideways in a narrow one, so a sixth chip costs a swipe rather than a second row. -->
+                                        <!-- What stands on the row by itself, set or not: no box of its own on a wide row, a strip that scrolls
+                                             sideways in a narrow one. What is set away from its default is the line above (ComposerSetLine). -->
                                         <div
                                             class="composer-chips scrollbar-none contents @max-md:flex @max-md:min-w-0 @max-md:items-center @max-md:gap-0.5 @max-md:overflow-x-auto"
                                         >
-                                            <!-- Mode follows the model and effort controls in the shaping group. With an agent on this computer it keeps
-                                                 its word in a narrow row too: nothing else says whether the next command asks first. -->
+                                            <!-- With an agent on this computer the mode is a standing control and keeps its word in a narrow row:
+                                                 nothing else says whether the next command asks first. Elsewhere a set mode is a chip above. -->
                                             <button
-                                                v-if="inRow.mode"
+                                                v-if="inRow.mode && controlSituation.computer"
                                                 ref="modePill"
                                                 type="button"
                                                 class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium whitespace-nowrap max-md:h-11"
-                                                :class="{ 'composer-glyph': controlSituation.computer !== true, 'composer-steered': pickedWorkflow !== undefined }"
+                                                :class="{ 'composer-steered': pickedWorkflow !== undefined }"
                                                 :disabled="pickedWorkflow !== undefined"
                                                 @click="modeOpen = !modeOpen"
                                                 :aria-expanded="modeOpen"
                                                 :aria-label="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)"
                                             >
                                                 <Icon :name="modeIcon" class="text-2xs text-link" />
-                                                <span :class="{ '@max-md:hidden': controlSituation.computer !== true }">{{ modeLabel }}</span>
+                                                <span>{{ modeLabel }}</span>
                                                 <Icon name="chevron-down" class="text-2xs text-subtle @max-md:hidden" />
-                                            </button>
-
-                                            <!-- Placement controls the machine, not the message. It rides the row only once the chat is placed
-                                                 somewhere else, which the scratch pad shows too; at "here" it waits in the overflow. -->
-                                            <button
-                                                v-if="inRow.placement"
-                                                ref="placementPill"
-                                                type="button"
-                                                class="composer-ghost composer-glyph h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium max-md:h-11"
-                                                :class="{ 'composer-flash': flashed === 'placement' }"
-                                                @click="placementOpen = !placementOpen"
-                                                :aria-expanded="placementOpen"
-                                                :aria-label="t(`chat.words.whereRuns`)"
-                                            >
-                                                <Icon v-if="placementMove?.state === 'running'" name="spinner" spin class="text-2xs text-link" />
-                                                <Icon v-else-if="placementMove?.failure" name="exclamation-triangle" class="text-2xs text-danger" />
-                                                <Icon v-else :name="remote ? `boxes` : `desktop`" class="text-2xs text-link" />
-                                                <span class="@max-lg:hidden">{{ placementLabel }}</span>
-                                                <Icon name="chevron-down" class="text-2xs text-subtle @max-lg:hidden" />
-                                            </button>
-
-                                            <ComposerStartPill :start="startFrom" :conversation="conversation" :ride="inRow.startFrom" :fallback="morePill ?? composerForm" />
-                                            <!-- Whether the conversation starts private, before its first message only (ComposerSealPill): on the
-                                                 row once pressed away from the house's start, in More while it follows it (composerMore.ts). -->
-                                            <ComposerSealPill v-if="inRow.seal" :conversation="conversation" />
-                                            <!-- Role: who the chat is to the outside world. -->
-                                            <button
-                                                v-if="inRow.role"
-                                                ref="rolePill"
-                                                type="button"
-                                                class="composer-ghost composer-glyph h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium max-md:h-11"
-                                                :class="{
-                                                    'composer-active': pickedWorkflow === undefined,
-                                                    'composer-steered': pickedWorkflow !== undefined,
-                                                    'composer-flash': flashed === 'role',
-                                                }"
-                                                :disabled="pickedWorkflow !== undefined"
-                                                @click="roleOpen = !roleOpen"
-                                                v-tooltip.top="{ title: t(`chat.chatPane.role`), note: t(`chat.chatPane.itsAccountsOnly`) }"
-                                                :aria-expanded="roleOpen"
-                                                :aria-label="t(`chat.chatPane.acts`, { roleName })"
-                                            >
-                                                <RoleFace :role="roleFace" :size="FACE_SIZES.pill" />
-                                                <span class="max-w-32 truncate @max-md:hidden">{{ roleName }}</span>
-                                                <Icon name="chevron-down" class="text-2xs text-subtle @max-md:hidden" />
-                                            </button>
-
-                                            <!-- Run-through chooses one loop or workflow action. -->
-                                            <button
-                                                v-if="inRow.runThrough"
-                                                ref="runThroughPill"
-                                                type="button"
-                                                class="composer-active composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium max-md:h-11"
-                                                :class="{ 'composer-glyph': runningLoop === undefined }"
-                                                :disabled="runningLoop !== undefined && !reachable"
-                                                @click="runningLoop ? endLoop() : (runThroughOpen = !runThroughOpen)"
-                                                v-tooltip.top="runThroughHint"
-                                                :aria-pressed="runningLoop !== undefined"
-                                                :aria-expanded="runningLoop ? undefined : runThroughOpen"
-                                                :aria-label="runThroughLabel"
-                                            >
-                                                <Icon :name="runThroughIcon" class="text-2xs text-link" :spin="runningLoop !== undefined" />
-                                                <span v-if="runningLoop">{{ runningLoop.iteration }}/{{ runningLoop.maxIterations }}</span>
-                                                <template v-else-if="runThroughName !== undefined">
-                                                    <span class="max-w-32 truncate @max-md:hidden">{{ runThroughName }}</span>
-                                                    <Icon name="chevron-down" class="text-2xs text-subtle @max-md:hidden" />
-                                                </template>
-                                            </button>
-
-                                            <!-- Voice makes the next send use the agent's voice. -->
-                                            <button
-                                                v-if="inRow.voice"
-                                                type="button"
-                                                class="composer-ghost composer-glyph h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium max-md:h-11"
-                                                :class="{
-                                                    'composer-active': pickedWorkflow === undefined,
-                                                    'composer-steered': pickedWorkflow !== undefined,
-                                                }"
-                                                :disabled="pickedWorkflow !== undefined || editing !== undefined"
-                                                @click="voiceAgent = false"
-                                                v-tooltip.top="
-                                                    editing !== undefined
-                                                        ? { title: t(`chat.chatPane.editing`), note: t(`chat.chatPane.finishOrCancel`) }
-                                                        : { title: t(`chat.composerMore.writeAgent`), note: t(`chat.chatPane.noReplyPressExit`) }
-                                                "
-                                                :aria-pressed="true"
-                                                :aria-label="t(`chat.chatPane.writingAgent`)"
-                                            >
-                                                <Icon name="robot" class="text-2xs text-link" />
-                                                <span class="@max-md:hidden">{{ t(`chat.chatPane.agent`) }}</span>
                                             </button>
 
                                             <ComposerFreshPill :fresh="fresh" :steered="steered" :plain="plainWords" />
 
-                                            <!-- Whether its finished work lands by itself: this chat's own answer, or a home's, which is said and not pressed. -->
-                                            <ComposerLandPill
-                                                :landing="landing"
-                                                :toggle="inRow.land"
-                                                :steered="pickedWorkflow !== undefined"
-                                                :flashed="flashed === 'land'"
-                                                :plain="plainWords"
-                                            />
+                                            <!-- A home's landing, which is nobody's to answer: said on the row, never pressed. -->
+                                            <ComposerLandPill v-if="landing.home.value !== undefined" :home="landing.home.value" :plain="plainWords" />
                                         </div>
 
                                         <!-- Files from this device; the same chips as a drop or a paste, since one `attach` serves all three. -->
@@ -981,18 +898,6 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             </div>
                             <p v-if="workflowFailure" class="px-1 text-2xs text-danger">{{ workflowFailure }}</p>
                             <p v-else-if="loopFailure" class="px-1 text-2xs text-danger">{{ loopFailure }}</p>
-                            <!-- What the badge changes about the press, said under the box about to do it: the message goes to a design, not this chat. -->
-                            <p v-else-if="pickedWorkflow" class="flex items-center gap-1.5 px-1 text-2xs text-muted">
-                                <Icon name="sitemap" class="shrink-0 text-2xs text-link" />{{
-                                    t(`chat.chatPane.sendStartsWorkflow`, { name: pickedWorkflow.name })
-                                }}
-                            </p>
-                            <!-- The loop badge includes its stop condition. -->
-                            <p v-else-if="runThroughState === 'loop' && pickedLoop" class="flex items-center gap-1.5 px-1 text-2xs text-muted">
-                                <Icon name="repeat" class="shrink-0 text-2xs text-link" />{{
-                                    t(`chat.chatPane.sendLoopsUntilEndsOn`, { design: loopDesignWords(pickedLoop) })
-                                }}
-                            </p>
                             <!-- Role capability text appears where the message is written. -->
                             <p v-else-if="roleNotice" class="flex items-center gap-1.5 px-1 text-2xs text-warning">
                                 <Icon name="exclamation-circle" class="shrink-0 text-2xs" />{{ roleNotice }}
@@ -1010,23 +915,24 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
              from the strip; its hints and refusals say nothing where the subagent bar or the read-only line stands in the composer's place. -->
         <ChatPaneStatus v-if="connected && !strip" :block="subagentOf || readOnly ? undefined : statusBlock" :hint="subagentOf || readOnly ? `` : composerHint" />
 
-        <!-- The four composer menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. Over the whole footer while it holds words a stop just handed back, so the picker covers neither them nor the note on them. -->
+        <!-- The composer's menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. Over the whole footer while it holds words a stop just handed back, so the picker covers neither them nor the note on them. -->
         <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="conversation.turn.back.calledBack.value?.here ? (footer ?? undefined) : (modelPill?.el ?? morePill ?? composerForm)" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
             <ChatModelPicker :conversation="conversation" @selected="modelOpen = false" />
         </ResponsiveOverlay>
-        <ResponsiveOverlay v-model="modeOpen" :anchor="modeAnchor" cross="end" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">
+        <ResponsiveOverlay v-model="modeOpen" :anchor="modeAnchor" :cross="crossOf(`mode`)" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">
             <ChatModeMenu @selected="modeOpen = false" />
         </ResponsiveOverlay>
-        <ResponsiveOverlay v-model="roleOpen" :anchor="roleAnchor" cross="end" :header="t(`chat.words.acts`)" panel-class="w-80 p-1">
+        <ResponsiveOverlay v-model="roleOpen" :anchor="roleAnchor" :cross="crossOf(`role`)" :header="t(`chat.words.acts`)" panel-class="w-80 p-1">
             <ChatRoleMenu :picked="conversation.selection.actsAs.value" @picked="pickRole($event)" />
         </ResponsiveOverlay>
-        <ResponsiveOverlay v-model="placementOpen" :anchor="placementAnchor" cross="end" :header="t(`chat.words.whereRuns`)" panel-class="w-80 p-1">
+        <ResponsiveOverlay v-model="placementOpen" :anchor="placementAnchor" :cross="crossOf(`placement`)" :header="t(`chat.words.whereRuns`)" panel-class="w-80 p-1">
             <ChatPlacementMenu :conversation="conversation" @selected="placementOpen = false" />
         </ResponsiveOverlay>
+        <ComposerStartMenu :start="startFrom" :conversation="conversation" :anchor="startFromAnchor" :cross="crossOf(`startFrom`)" />
         <ResponsiveOverlay
             v-model="runThroughOpen"
             :anchor="runThroughAnchor"
-            cross="end"
+            :cross="crossOf(`runThrough`)"
             :header="t(`chat.chatPane.runMessageThrough`)"
             panel-class="w-80 p-1"
         >

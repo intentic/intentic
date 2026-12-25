@@ -1233,11 +1233,7 @@
             "fromTitle": "Z gałęzi",
             "fromNote": "Praca trafia tam bez commita",
             "committed": "Przeniesiono {name} do {branch}",
-            "onBranch": "Na {branch}: praca trafia tam bez commita",
-            "howItWorks": "Z gałęzi",
-            "howItWorksNote": "Wspólna przestrzeń się nie zmienia",
-            "unlink": "Odłącz",
-            "unlinkNote": "Startuje z głównej linii"
+            "howItWorks": "Z gałęzi"
         },
         "sealedCard": {
             "open": "Otwórz prywatną rozmowę: {name}",
@@ -4269,8 +4265,6 @@
             "sentMessage": "Wysłane przed Twoją wiadomością"
         },
         "chatPane": {
-            "acts": "Działa jako: {roleName}",
-            "agent": "Jako agent",
             "atForFilesAndSettings": "{'@'} – pliki i ustawienia",
             "attachFiles": "Dołącz pliki",
             "belowReplacedSend": "ona i {editDropped} pod nią zostaną zastąpione przy wysyłce.",
@@ -4278,14 +4272,12 @@
             "chatAvailableAfterSandbox": "Czat będzie dostępny, gdy ten sandbox skończy konfigurację.",
             "chatStaysOpen": "Czat zostaje otwarty",
             "closePane": "Zamknij panel",
-            "editing": "Edycja",
             "editingMessage": "Edytujesz tę wiadomość:",
             "editingUnanswered": "Edytujesz tę wiadomość. Nie dostała odpowiedzi, więc wysłanie po prostu zmieni jej treść.",
             "enterRunsCommand": "Enter uruchamia /{name}",
             "enterRunsHere": "Enter uruchamia /{name} tutaj, bez wysyłania do agenta",
             "enterToContinue": "Enter, aby kontynuować",
             "escToStop": "Esc, aby zatrzymać",
-            "finishOrCancel": "Najpierw zakończ lub anuluj",
             "forkWithDraft": "Rozgałęź ze szkicem",
             "googleAccountNoAccess": "To konto Google nie ma dostępu do tego sandboxa, więc czat jest niedostępny.",
             "itsAccountsOnly": "Tylko jej konta",
@@ -4295,7 +4287,6 @@
             "loadingEarlierTurns": "Wczytywanie wcześniejszych tur…",
             "message": "Ta wiadomość",
             "moreComposerSettings": "Więcej ustawień kompozytora",
-            "noReplyPressExit": "Bez odpowiedzi; naciśnij, by wyjść",
             "nothingChangedYet": "Nic jeszcze nie zmieniono",
             "role": "Rola",
             "providerModel": "Dostawca i model: {providerName} · {modelLabelText}",
@@ -4315,12 +4306,8 @@
             "viewingOff": "Powiedz agentowi, że na to patrzysz",
             "viewingOn": "Agent dowie się, że na to patrzysz",
             "writingAgent": "Piszesz jako agent",
-            "sendStartsWorkflow": "Wyślij uruchamia „{name}”: ta wiadomość to to, o co proszony jest każdy krok. Model, wysiłek, tryb i pętla należą do każdego kroku z osobna.",
-            "sendLoopsUntilEndsOn": "Wyślij powtarza tę wiadomość, aż warunek będzie spełniony: kończy się na {design}.",
             "landsWhenDone": "Scali po zakończeniu",
             "holdsOnBranch": "Czeka na gałęzi",
-            "landsWhenDoneNote": "Naciśnij, by trzymać na gałęzi",
-            "holdsOnBranchNote": "Naciśnij, by scalał się sam",
             "appliesAfterTurn": "Zadziała po tej turze",
             "enterToContinueAt": "Enter, aby kontynuować o {when}",
             "enterToContinueIn": "Enter, aby kontynuować za {when}",
@@ -4877,8 +4864,13 @@
             "startFrom": "Zacznij od",
             "startFromNote": "Albo gałąź, albo kopia innego agenta.",
             "startPrivateNote": "Zacznij prywatnie: czytasz tylko ty.",
-            "startSharedNote": "Zacznij wspólnie: czytają też inni.",
-            "startFromNamed": "Zacznij od {name}"
+            "startSharedNote": "Zacznij wspólnie: czytają też inni."
+        },
+        "composerSet": {
+            "label": "Ustawione dla tego czatu",
+            "runsOn": "Działa na",
+            "startsFrom": "Zaczyna od",
+            "back": "{control}: wróć do domyślnego"
         },
         "composerQuickPick": {
             "plain": {
@@ -5790,8 +5782,6 @@
             "nobodyPressesLand": "Nikt nie musi naciskać Scal",
             "maintainerLands": "Opiekun ją scala",
             "plain": {
-                "letIn": "Naciśnij, by wpuścić zmiany",
-                "keepOut": "Naciśnij, by trzymać zmiany osobno",
                 "savesItself": "Zapisuje się sam",
                 "replyEnds": "Po każdej odpowiedzi",
                 "version": "Wersja",

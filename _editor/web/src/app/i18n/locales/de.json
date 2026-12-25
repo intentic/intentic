@@ -1233,11 +1233,7 @@
             "fromTitle": "Von einem Branch",
             "fromNote": "Die Arbeit wird dort uncommittet übernommen",
             "committed": "{name} nach {branch} übernommen",
-            "onBranch": "Auf {branch}: Die Arbeit wird dort uncommittet übernommen",
-            "howItWorks": "Von einem Branch",
-            "howItWorksNote": "Der geteilte Workspace bleibt",
-            "unlink": "Verknüpfung lösen",
-            "unlinkNote": "Startet von der Hauptlinie"
+            "howItWorks": "Von einem Branch"
         },
         "sealedCard": {
             "open": "Private Unterhaltung von {name} öffnen",
@@ -4269,8 +4265,6 @@
             "sentMessage": "Vor Ihrer Nachricht gesendet"
         },
         "chatPane": {
-            "acts": "Handelt als: {roleName}",
-            "agent": "Als Agent",
             "atForFilesAndSettings": "{'@'} für Dateien und Einstellungen",
             "attachFiles": "Dateien anhängen",
             "belowReplacedSend": "sie und die {editDropped} darunter werden beim Senden ersetzt.",
@@ -4278,14 +4272,12 @@
             "chatAvailableAfterSandbox": "Der Chat ist verfügbar, sobald diese Sandbox die Einrichtung abgeschlossen hat.",
             "chatStaysOpen": "Chat bleibt offen",
             "closePane": "Bereich schließen",
-            "editing": "Bearbeitung",
             "editingMessage": "Diese Nachricht wird bearbeitet:",
             "editingUnanswered": "Diese Nachricht wird bearbeitet. Sie wurde nie beantwortet, daher ersetzt Senden nur ihren Text.",
             "enterRunsCommand": "Enter führt /{name} aus",
             "enterRunsHere": "Enter führt /{name} hier aus, ohne es an den Agenten zu senden",
             "enterToContinue": "Enter zum Fortfahren",
             "escToStop": "Esc zum Stoppen",
-            "finishOrCancel": "Erst abschließen oder abbrechen",
             "forkWithDraft": "Mit Entwurf abzweigen",
             "googleAccountNoAccess": "Dieses Google-Konto hat keinen Zugriff auf diese Sandbox, deshalb ist der Chat nicht verfügbar.",
             "itsAccountsOnly": "Nur ihre Konten",
@@ -4295,7 +4287,6 @@
             "loadingEarlierTurns": "Frühere Züge werden geladen…",
             "message": "Diese Nachricht",
             "moreComposerSettings": "Weitere Composer-Einstellungen",
-            "noReplyPressExit": "Keine Antwort; drücken beendet",
             "nothingChangedYet": "Noch nichts geändert",
             "role": "Rolle",
             "providerModel": "Anbieter und Modell: {providerName} · {modelLabelText}",
@@ -4315,12 +4306,8 @@
             "viewingOff": "Dem Agenten sagen, dass Sie sich das ansehen",
             "viewingOn": "Der Agent erfährt, dass Sie sich das ansehen",
             "writingAgent": "Als Agent schreiben",
-            "sendStartsWorkflow": "Senden startet „{name}“: Diese Nachricht ist das, worum jeder Schritt gebeten wird. Modell, Aufwand, Modus und Schleifen legt jeder Schritt selbst fest.",
-            "sendLoopsUntilEndsOn": "Senden wiederholt diese Nachricht, bis sie erfüllt ist: endet bei {design}.",
             "landsWhenDone": "Landet, wenn fertig",
             "holdsOnBranch": "Bleibt auf dem Branch",
-            "landsWhenDoneNote": "Drücken, um auf dem Branch zu halten",
-            "holdsOnBranchNote": "Drücken, um von selbst zu landen",
             "appliesAfterTurn": "Gilt, wenn dieser Zug endet",
             "enterToContinueAt": "Enter, um um {when} fortzusetzen",
             "enterToContinueIn": "Enter, um in {when} fortzusetzen",
@@ -4877,8 +4864,13 @@
             "startFrom": "Starten von",
             "startFromNote": "Oder ein Branch, die Kopie eines Agenten.",
             "startPrivateNote": "Privat beginnen: nur du liest es.",
-            "startSharedNote": "Geteilt beginnen: andere lesen mit.",
-            "startFromNamed": "Starten von {name}"
+            "startSharedNote": "Geteilt beginnen: andere lesen mit."
+        },
+        "composerSet": {
+            "label": "Für diesen Chat eingestellt",
+            "runsOn": "Läuft auf",
+            "startsFrom": "Startet von",
+            "back": "{control}: zurück zum Standard"
         },
         "composerQuickPick": {
             "plain": {
@@ -5790,8 +5782,6 @@
             "nobodyPressesLand": "Niemand muss „Landen“ drücken",
             "maintainerLands": "Ein Maintainer landet sie",
             "plain": {
-                "letIn": "Drücken, um die Änderungen hineinzulassen",
-                "keepOut": "Drücken, um die Änderungen separat zu halten",
                 "savesItself": "Sichert von selbst",
                 "replyEnds": "Nach jeder Antwort",
                 "version": "Version",

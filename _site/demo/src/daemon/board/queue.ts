@@ -145,7 +145,7 @@ const letGo = (id: string, ids?: readonly string[]): string | undefined => {
 };
 
 // The card a booked first message opens, as the daemon's registry writes one before any turn runs: idle, on its own
-// branch, titled after its words, with the landing answer it opened with.
+// branch, titled after its words, with the landing answer it opened with and the machine it was placed on.
 const bookedCard = (input: SandboxHandlerInput<`agent`, `run`>, id: string, now: number): AgentSummary => {
     const card: AgentSummary = {
         id,
@@ -164,6 +164,9 @@ const bookedCard = (input: SandboxHandlerInput<`agent`, `run`>, id: string, now:
     }
     if (input.conversationAutoLand !== undefined) {
         card.autoLand = input.conversationAutoLand;
+    }
+    if (input.placement?.kind === `runner`) {
+        card.runner = input.placement.id;
     }
     return card;
 };

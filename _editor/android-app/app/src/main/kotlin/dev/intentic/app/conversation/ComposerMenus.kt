@@ -34,7 +34,7 @@ import java.util.Calendar
 /**
  * The sheets the composer opens, one per choice, each the phone form of a web menu: the model picker
  * (`ChatModelPicker.vue`), effort (`ComposerEffort.vue`), More (`ComposerMoreMenu.vue`) and what it holds, who reads a
- * new conversation (`ComposerSealPill.vue`), and Send later (`ComposerSendLater.vue`). Each writes into [picks] and
+ * new conversation (`SealChoice.vue`), and Send later (`ComposerSendLater.vue`). Each writes into [picks] and
  * calls [changed], which redraws the composer's row.
  */
 class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui, private val picks: Picks, private val changed: () -> Unit) {

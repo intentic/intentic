@@ -11,6 +11,7 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { here, page } from "../../../../lib/routes/links";
 import { privacyStanding } from "./privacyStanding";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
+import { placedRunner } from "../../../../models/placement/runnerPlacement";
 
 // The privacy shield's word on this conversation, above the composer, only when a turn is known to be turned away: a
 // runtime it cannot read at all or a runner it cannot reach (said before the send rather than after it), or what it found when the last turn was
@@ -25,7 +26,7 @@ const { holds } = useAccess();
 const { status, updatePolicy, isSaving } = usePrivacyShield();
 
 const standing = computed(() =>
-    privacyStanding(status.value, provider.value, capabilities.value, conversation.value.conversationId, lastFailure.value, conversation.value.runner.value),
+    privacyStanding(status.value, provider.value, capabilities.value, conversation.value.conversationId, lastFailure.value, placedRunner(conversation.value)),
 );
 const runsShield = computed(() => holds(`privacy`));
 const failed = ref(false);

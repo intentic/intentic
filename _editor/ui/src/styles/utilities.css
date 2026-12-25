@@ -76,9 +76,11 @@
         position: relative;
     }
 
+    /* A chip that ends in its own button (`trail`) is no target itself: drawn over its children, the overlay took every tap
+       meant for the ×, which is a `touch-target` of its own. */
     @media (pointer: coarse) {
         .touch-target::after,
-        .ui-chip::after {
+        .ui-chip:not(.ui-chip-trail)::after {
             content: "";
             position: absolute;
             top: 50%;
@@ -564,9 +566,16 @@
         color: var(--color-content);
     }
 
-    .ui-chip:focus-visible {
+    /* A chip whose words are a button of their own beside its × (`trail`) wears the ring itself: round them it was a square
+       box inside the round chip. */
+    .ui-chip:focus-visible,
+    .ui-chip-trail:has(> :focus-visible:not(:last-child)) {
         outline: none;
         box-shadow: 0 0 0 1px var(--color-primary-500);
+    }
+
+    .ui-chip-trail > :focus-visible:not(:last-child) {
+        outline: none;
     }
 
 /* A LIT CHIP stands on the plate every pick stands on (`.ui-row-select-on`, above), over the ground every chip rests on,

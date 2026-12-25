@@ -1,41 +1,32 @@
 import "@intentic/testing/dom";
-import type { AgentAttention } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentAttention, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import { createApp, effectScope, nextTick, ref, shallowRef } from "vue";
-import * as useAgentsOriginal from "../../../../../models/fleet/useAgents";
+import { registry } from "../../../../../models/fleet/useAgents-registry";
 import * as sessionsOriginal from "../../../../../models/conversations/run/useChat-sessions";
 
 // Pins what keeps a pane on the chat it shows: the typewriter runs in the focused pane alone, and a chat this pane is
 // not streaming hydrates on the roster's transitions, never on the turn it streamed itself.
 
-// The fleet roster as agentById answers it, by conversation id; a status, the run it names and its queue are all a turn's
-// standing is read from here.
+// The sandbox's roster, by conversation id; a status, the run it names and its queue are all a turn's standing is read
+// from here, and every card carries its attention block, so a row here names only the waits it is about.
 type Card = { readonly status: string; readonly run?: string; readonly queue?: ConversationQueue; readonly attention?: Partial<AgentAttention> };
-const roster = ref<Record<string, Card>>({});
+const roster = (rows: Record<string, Card>): void => {
+    registry.value = Object.entries(rows).map(([id, row]) => ({ id, ...row, attention: { ...NO_ATTENTION, ...row.attention } }) as AgentSummary);
+};
 // Whether this window's page is in view; the real one follows the document's visibilitychange.
 const onScreen = ref(true);
 const hydrateOnce = jest.fn();
 const refreshAfterSleep = jest.fn();
-// Held before the mock replaces the module's binding, which would otherwise answer with the mock itself.
-const { useAgents } = useAgentsOriginal;
-jest.doMock("../../../../../models/fleet/useAgents", () => ({
-    ...useAgentsOriginal,
-    // Every card the daemon sends carries its attention block; a row here names only the waits it is about.
-    useAgents: () => ({
-        ...useAgents(),
-        agentById: (id: string) => {
-            const row = roster.value[id];
-            return row === undefined ? undefined : { ...row, attention: { ...NO_ATTENTION, ...row.attention } };
-        },
-    }),
-}));
 jest.doMock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, hydrateOnce, refreshAfterSleep }));
 jest.doMock("../../../../../workbench/window/onScreen", () => ({ onScreen }));
 
 const { startChatQueues } = await import("../../../session/chatQueues");
 const { usePaneAttach } = await import("../paneAttach");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");
+const { conversations } = await import("../../../../../models/conversations/tabs/useChat-tabs");
+const { agentById } = await import("../../../../../models/fleet/useAgents-fleet");
 type Chat = InstanceType<typeof Conversation>;
 
 let unmount: () => void = () => {};
@@ -55,7 +46,7 @@ const attach = (first: Chat = new Conversation(`a`)) => {
 };
 /** The roster's next push, and how often the pane has asked for the chat since the case began. */
 const card = async (a: Card): Promise<number> => {
-    roster.value = { ...roster.value, a };
+    roster({ a });
     await nextTick();
     return hydrateOnce.mock.calls.length;
 };
@@ -72,7 +63,7 @@ afterEach(() => {
     unmount();
     unmount = () => {};
     onScreen.value = true;
-    roster.value = {};
+    roster({});
     hydrateOnce.mockClear();
     refreshAfterSleep.mockClear();
 });
@@ -103,6 +94,17 @@ describe(`hydration off the roster`, () => {
         expect(chat.registered.value).toBe(true);
         expect(await card({ status: `idle` })).toBe(2);
         expect(hydrateOnce.mock.calls.every(([asked]) => asked === chat)).toBe(true);
+    });
+
+    // The board draws a card for a draft with words in it, which once counted as the chat being filed: its place and its
+    // start locked at the first typed word.
+    it(`leaves a new chat unsent while words are typed into it`, async () => {
+        const { chat } = attach(conversations.value[0]);
+        chat.draft.value = `Port the billing tests`;
+        chat.unsent.value = true;
+        await nextTick();
+        expect(agentById(chat.conversationId)?.status).toBe(`draft`);
+        expect([chat.registered.value, hydrateOnce.mock.calls.length]).toEqual([false, 0]);
     });
 
     it(`leaves a turn this pane streamed to its own stream, and reads the next one as news`, async () => {
@@ -185,7 +187,7 @@ describe(`the chat's queue`, () => {
 // forced a reattach (M1 waited 3 h 36 min). Showing the chat is what fetches it now.
 describe(`a chat that waits on a person`, () => {
     it(`attaches when a pane opens on it, switches to it, or comes back into view with it`, async () => {
-        roster.value = { a: { status: `awaiting`, attention: { question: true } }, b: { status: `idle` } };
+        roster({ a: { status: `awaiting`, attention: { question: true } }, b: { status: `idle` } });
         const { conversation } = attach(new Conversation(`b`));
         expect(hydrateOnce).not.toHaveBeenCalled();
         conversation.value = new Conversation(`a`);
@@ -221,7 +223,7 @@ describe(`a page coming back into view`, () => {
         [`leaves a settled chat alone`, `idle`, false, [0, 0]],
         [`leaves a chat whose own stream is live alone`, `running`, true, [0, 0]],
     ])(`after a short hide %s`, async (_name, status, live, expected) => {
-        roster.value = { a: { status, run: `r1` } };
+        roster({ a: { status, run: `r1` } });
         const { streaming } = attach();
         streaming.value = live;
         await nextTick();
@@ -231,7 +233,7 @@ describe(`a page coming back into view`, () => {
     });
 
     it(`asks for the whole chat again after a long sleep, whatever its card says`, async () => {
-        roster.value = { a: { status: `idle` } };
+        roster({ a: { status: `idle` } });
         attach();
         await shown(false);
         jest.setSystemTime(Date.now() + 5 * 60_000);
@@ -241,7 +243,7 @@ describe(`a page coming back into view`, () => {
 
     // A PC left open overnight woke with the page on screen the whole time: no visibility change, only a clock that jumped.
     it(`asks again when its clock jumped while on screen, and not for time that passed awake`, () => {
-        roster.value = { a: { status: `idle` } };
+        roster({ a: { status: `idle` } });
         attach();
         jest.advanceTimersByTime(10 * 60_000);
         expect(asked()).toEqual([0, 0]);

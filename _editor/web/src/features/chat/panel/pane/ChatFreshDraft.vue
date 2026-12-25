@@ -9,7 +9,6 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { providerCommands } from "../../../../models/providers/providerCatalog";
 import { refreshFreshDraft, switchFreshKind, unlinkFresh,freshKindsOf } from "../../../../models/fleet/freshSession";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import ChatBranchDraft from "./ChatBranchDraft.vue";
 
 /* A fresh session not sent yet (freshSession.ts), said over the composer: whose work it opens on, that it carries none of
    that conversation, what it is for (switching swaps the ask while the reader has not written over it), and the way
@@ -49,8 +48,6 @@ watch(provider, (_now, before) => {
 </script>
 
 <template>
-    <!-- A branch start's own strip: the other start a draft can hold, never beside this one. -->
-    <ChatBranchDraft />
     <div
         v-if="pending !== undefined"
         class="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-line bg-card px-3 py-2 text-2xs text-muted shadow-sm"

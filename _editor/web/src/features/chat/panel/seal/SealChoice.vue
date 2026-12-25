@@ -1,6 +1,6 @@
 <!-- WHO READS THIS CONVERSATION, as the one choice it is: shared with everyone who can see its part of the workspace, or
      private to its author and the people they add. The body of the pill's overlay (SealPill), for a reader's own
-     conversation and for a new chat's composer alike; each change is its own save, made by whoever holds it. -->
+     conversation; each change is its own save, made by whoever holds it. -->
 <script setup lang="ts">
 import type { SealPerson } from "@intentic/sandbox-contract/schemas/seal";
 import { Avatar, Button, ui } from "@intentic/ui";
@@ -15,7 +15,6 @@ const t = useT();
 const {
     private: closed,
     readers = [],
-    people = true,
     busy = false,
     error,
 } = defineProps<{
@@ -23,8 +22,6 @@ const {
     private: boolean;
     /** The readers besides its author, the chips a reader may take away. */
     readers?: readonly SealPerson[];
-    /** Whether people can be added here: not before the first send, which carries only private or shared. */
-    people?: boolean;
     busy?: boolean;
     /** The last save's refusal, in words. */
     error?: string | undefined;
@@ -93,7 +90,7 @@ const addFirst = (): void => {
         </div>
 
         <!-- Who besides the author reads it: a chip each, taken away by its ×, and the press that adds someone. -->
-        <div v-if="closed && people" class="flex flex-wrap items-center gap-1 px-2.5 pb-1">
+        <div v-if="closed" class="flex flex-wrap items-center gap-1 px-2.5 pb-1">
             <span v-for="reader in readers" :key="reader.email" :class="ui.chip({ on: true, lead: true, trail: true })" data-seal-reader>
                 <Avatar :size="20" :name="fullName(reader)" :hue="identityHue(reader.email)" />
                 <span class="max-w-32 truncate">{{ fullName(reader) }}</span>
@@ -111,7 +108,7 @@ const addFirst = (): void => {
                 <template #icon><Icon name="plus" /></template>
             </Button>
         </div>
-        <div v-if="closed && people && adding" class="flex flex-col gap-0.5 px-1.5">
+        <div v-if="closed && adding" class="flex flex-col gap-0.5 px-1.5">
             <input
                 v-model="query"
                 type="text"
