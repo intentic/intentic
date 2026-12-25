@@ -1,5 +1,5 @@
 <!-- THE STRIP'S RIGHT END: this computer and its reader, where every desktop keeps them, and the one place on the strip that
-     never moves for a tab. On Intentic OS, whose screen this browser is, first the signs of the system's own bar (OsSigns.vue)
+     never moves for a tab. Where the strip is the bar of Intentic OS's screen, first the signs of the system (OsSigns.vue)
      and its clock with what waits in every sandbox (OsInbox.vue); anywhere else the system's own bar says those. Then whose
      browser it is (BrowserYou.vue). What stands before them is the caller's: the agents, while a sandbox has the page. -->
 <script setup lang="ts">
@@ -7,18 +7,17 @@ import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { computed, useTemplateRef } from "vue";
 import type { LocalBrowserRoster } from "../../../app/environments/localHost";
 import OsInbox, { type InboxPlace } from "../../../shell/os/OsInbox.vue";
-import { osShell, useMinuteClock } from "../../../shell/os/osShell";
+import { useMinuteClock } from "../../../shell/os/osShell";
 import OsSigns from "../../../shell/os/OsSigns.vue";
 import BrowserYou from "./BrowserYou.vue";
 
-const { roster, window: isWindow } = defineProps<{
+const { roster, bar } = defineProps<{
     roster: LocalBrowserRoster | undefined;
-    /** The browser's own window; anywhere else what stands around it says all but what the caller puts here. */
-    window?: boolean;
+    /** The strip is the bar of Intentic OS's screen. */
+    bar: boolean;
 }>();
 const emit = defineEmits<{ go: [path: string]; passwords: [] }>();
 
-const isSystem = isWindow && osShell();
 const now = useMinuteClock();
 const end = useTemplateRef<HTMLElement>(`end`);
 const footOf = (): number | undefined => end.value?.getBoundingClientRect().bottom;
@@ -37,7 +36,7 @@ const places = computed<readonly InboxPlace[]>(() =>
 <template>
     <div ref="end" class="strip-end flex shrink-0 items-center gap-1 self-stretch px-1.5 pb-1">
         <slot />
-        <template v-if="isSystem">
+        <template v-if="bar">
             <OsSigns :foot="footOf" />
             <OsInbox :places="places" :now="now" @press="toAgents" />
         </template>

@@ -1,11 +1,12 @@
-# Intentic OS Spaces. The app fills a tiled workspace and draws the system bar and the dock itself; the bar below is the
-# fallback, which the app puts away once its page drawing the bar is up (`bar mode invisible`) and kiosk-app docks again
-# when the app exits.
-# Super+D shows the desktop, Super+1–9 opens the account's sandboxes, Super+0 this computer, Super+Space a new chat,
-# Super+I the System settings over whatever is open.
+# INTENTIC OS'S SCREEN. The app's Intentic Browser fills it, and This computer on a workspace of its own; the strip along the
+# top of both is the system bar. The app says at its start which window opens where (its shell/places.rs), and every other
+# floats over them. The bar below is the fallback, which the app puts away once a page of its own draws the strip (`bar mode
+# invisible`) and kiosk-app docks again when the app exits.
+# Super+D opens a tab, Super+1–9 the account's sandboxes, Super+0 this computer, Super+Space a new chat, Super+I the System
+# settings over whatever is open, and Super+Tab goes to the one of the two gone from last.
 # Ctrl+Alt+Delete, the attention key, takes every sandbox window out of fullscreen and brings back the bar, whatever holds
 # the keyboard (config.d/50-sandbox-windows.conf).
-# Super+B opens the personal browser.
+# Super+B opens the personal browser, a program of its own.
 
 output * bg #0b0b0f solid_color
 font pango:Noto Sans 10

@@ -182,11 +182,6 @@ pub struct Roster {
     pub account: Option<RosterAccount>,
     #[serde(default)]
     pub sandboxes: Vec<RosterEntry>,
-    /// The sandbox the reader keeps at hand in Intentic OS's dock, by its platform id (`docked=…`): its windows open on
-    /// the Space on screen rather than its own (shell/spaces.rs), and System settings, Sandbox windows, names it.
-    /// Absent when nothing is docked, and in a `roster.json` written before the dock.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub docked: Option<String>,
 }
 
 /// The most rows a roster carries; more than the switcher would ever draw, and a bound on what a link can make the app
@@ -229,12 +224,10 @@ pub(crate) fn is_roster_image(image: &str) -> bool {
 }
 
 /// `roster`'s `list`, a JSON array of [`RosterEntry`] (empty for an account with none, or none any more: a sign-out),
-/// its `account`, a [`RosterAccount`] (absent after a sign-out), and `docked`, the platform id of the sandbox in the dock
-/// (absent when the reader took it off, which clears the one before). One malformed row, or an account out of shape,
-/// drops the whole link rather than drawing the rest as if it were all of it. A logo out of shape drops only itself,
-/// and so does a docked id: the list is whole without either, and a list held back for its decoration would leave the
-/// windows on an older one.
-fn roster_of(list: &str, account: Option<&str>, docked: Option<&str>) -> Option<Roster> {
+/// and its `account`, a [`RosterAccount`] (absent after a sign-out). One malformed row, or an account out of shape, drops
+/// the whole link rather than drawing the rest as if it were all of it. A logo out of shape drops only itself: the list is
+/// whole without it, and a list held back for its decoration would leave the windows on an older one.
+fn roster_of(list: &str, account: Option<&str>) -> Option<Roster> {
     let mut sandboxes: Vec<RosterEntry> = serde_json::from_str(list).ok()?;
     if sandboxes.len() > ROSTER_MAX || !sandboxes.iter().all(is_roster_entry) {
         return None;
@@ -250,12 +243,7 @@ fn roster_of(list: &str, account: Option<&str>, docked: Option<&str>) -> Option<
         ),
         None => None,
     };
-    let docked = docked.filter(|id| is_sandbox_id(id)).map(str::to_string);
-    Some(Roster {
-        account,
-        sandboxes,
-        docked,
-    })
+    Some(Roster { account, sandboxes })
 }
 
 /* WHAT THE WORKSPACE'S TAB SAYS ABOUT ITS AGENTS, for the app's own icon (badge.rs). */
@@ -724,10 +712,7 @@ impl Rail {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellTarget {
-    /// The desktop: the system bar over the wallpaper and nothing else, on a Space of its own (shell/spaces.rs), as
-    /// Super+D opens it. The system bar's first press.
-    Desktop,
-    /// This computer, with nothing opened in it yet.
+    /// This computer.
     Device,
     /// The system settings, over whatever is on screen, at a section when `at` names it (`open=settings&at=sound`,
     /// windows/system_settings.rs). A page from before them asks for This device's card instead (`open=device&card=sound`),
@@ -780,7 +765,7 @@ impl OsPanel {
     }
 }
 
-/// Where a panel hangs, in the page's CSS pixels, which are the Space's own (the face fills it, at no zoom): `x` the
+/// Where a panel hangs, in the page's CSS pixels, which are the screen's own (the page fills it, at no zoom): `x` the
 /// pressed sign's middle, `y` the bar's bottom edge, `width` the page's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PanelAnchor {
@@ -813,7 +798,7 @@ pub enum SettingsSection {
     Clock,
     /// The screen lock and its PIN.
     Lock,
-    /// Which sandboxes may open windows on this screen and how, the docked one first (the dock's way to it).
+    /// Which sandboxes may open windows on this screen, and how.
     Windows,
     /// The version, its updates, and Restart and Shut down.
     System,
@@ -956,26 +941,6 @@ fn is_status_hello(url: &url::Url) -> bool {
         .is_some_and(|pairs| pairs.len() == 1 && pairs[0].0 == "status" && pairs[0].1 == "hello")
 }
 
-/// `intentic://shell?peek=<web page>`, exactly: a web page the workspace's page could not open in the docked sandbox's
-/// browser, to open on the link card instead (shell/docked_browser.rs). The page's address, an http or https one, as one escaped
-/// value, and nothing beside it: a shell link that navigates never carries a URL ([`shell_target`]). The app's own pages
-/// alone may ask it (`parse_link`): from outside, or from a window on a folder, it would let anything put a page of its
-/// choosing over the app. Pure.
-fn peek_of(url: &url::Url) -> Option<url::Url> {
-    if !bare_shell(url) {
-        return None;
-    }
-    let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
-    let [(key, value)] = pairs.as_slice() else {
-        return None;
-    };
-    if key != "peek" {
-        return None;
-    }
-    let page = url::Url::parse(value).ok()?;
-    matches!(page.scheme(), "http" | "https").then_some(page)
-}
-
 /// A shell link can only navigate. Even an external link has no settings, command, URL or message to apply.
 fn shell_target(url: &url::Url) -> Option<ShellTarget> {
     let pairs = shell_query(url)?;
@@ -1000,7 +965,6 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
         });
     }
     match get("open") {
-        Some("desktop") if pairs.len() == 1 => Some(ShellTarget::Desktop),
         Some("device") => match (pairs.len(), get("card")) {
             (1, None) => Some(ShellTarget::Device),
             (2, Some(card)) => Some(ShellTarget::Settings {
@@ -1048,9 +1012,6 @@ pub enum Link {
     /// [`is_status_hello`]). From the app's own pages, the workspace's and every local window's: from outside it would
     /// mean nothing.
     ShellStatus,
-    /// `intentic://shell?peek=<web page>`: the page the workspace's page could not open in the docked sandbox's browser,
-    /// on the link card instead ([`peek_of`]). From the app's own pages only.
-    ShellPeek(url::Url),
     AnalyticsConsent(bool),
     /// `stay`: the page that asked keeps the window, and draws the run itself from the reports it hears
     /// (windows/links.rs `hand_over`). Only the app's own window may ask it: a stranger's link that ran
@@ -1297,11 +1258,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         "shell" if is_status_hello(&parsed) => {
             (!matches!(source, Source::External)).then_some(Link::ShellStatus)
         }
-        "shell" => match peek_of(&parsed) {
-            // Never from outside, nor from a window on a folder, This computer's own included ([`peek_of`]).
-            Some(page) => source.is_app().then_some(Link::ShellPeek(page)),
-            None => shell_target(&parsed).map(Link::Shell),
-        },
+        "shell" => shell_target(&parsed).map(Link::Shell),
         "signin" => Some(Link::SignIn {
             switch_account: get("switch").is_some(),
         }),
@@ -1331,12 +1288,9 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             sandbox_id: get("sandbox").filter(|id| is_sandbox_id(id))?,
         }),
         "setup-stop" => None,
-        "roster" if source.is_app() => roster_of(
-            &get("list")?,
-            get("account").as_deref(),
-            get("docked").as_deref(),
-        )
-        .map(Link::Roster),
+        "roster" if source.is_app() => {
+            roster_of(&get("list")?, get("account").as_deref()).map(Link::Roster)
+        }
         "roster" => None,
         "presence"
             if matches!(
@@ -1640,8 +1594,7 @@ mod tests {
                 Some(Some(section))
             );
         }
-        // This device's cards, as a page from before the system settings names them; the dock's way to the section that
-        // says which sandbox is in it among them.
+        // This device's cards, as a page from before the system settings names them.
         for (card, section) in [
             ("system", SettingsSection::System),
             ("network", SettingsSection::Network),
@@ -1733,16 +1686,11 @@ mod tests {
             opens("intentic://shell?open=sandbox&id=box&page=board&app=komodo"),
             None
         );
-        assert_eq!(
-            opens("intentic://shell?open=desktop"),
-            Some(ShellTarget::Desktop)
-        );
         for link in [
             "intentic://shell?open=reboot",
-            // The desktop is the desktop: no card, no sandbox, nothing else to say.
-            "intentic://shell?open=desktop&card=sound",
-            "intentic://shell?open=desktop&id=box",
-            "intentic://shell?open=desktop&open=device",
+            // The bar of an app from before Intentic Browser's strip was it.
+            "intentic://shell?open=desktop",
+            "intentic://shell?open=web",
             "intentic://shell?open=device&command=reboot",
             "intentic://shell?open=device&card=reboot",
             "intentic://shell?open=device&card=sound&card=network",
@@ -1783,8 +1731,6 @@ mod tests {
             "intentic://shell?open=sandbox&id=box&app=pipelines&view=a&view=b",
             "intentic://shell?open=sandbox&app=pipelines",
             "intentic://shell?open=sandbox&id=box&app=pipelines&status=hello",
-            // There is no browser's Space any more (Intentic OS's screen has no browser): not a shell link.
-            "intentic://shell?open=web",
         ] {
             assert_eq!(parse_link(link, Source::External), None, "{link}");
         }
@@ -1874,7 +1820,6 @@ mod tests {
             // And the coordinates mean nothing without one.
             "intentic://shell?open=device&x=10&y=36&w=1920",
             "intentic://shell?open=device&card=sound&x=10",
-            "intentic://shell?open=desktop&x=10",
             "intentic://shell?open=sandbox&id=box&x=10",
             "intentic://shell?open=sandbox&id=box&panel=sound",
             "intentic://shell?x=10&y=36&w=1920",
@@ -1903,10 +1848,6 @@ mod tests {
                 id: "box".into(),
                 at: SandboxAt::Home
             }))
-        );
-        assert_eq!(
-            parse_link("intentic://shell?open=desktop", home),
-            Some(Link::Shell(ShellTarget::Desktop))
         );
         let sound = Some(Link::Shell(ShellTarget::Panel {
             panel: OsPanel::Sound,
@@ -2004,60 +1945,6 @@ mod tests {
         );
         for link in ["intentic://badge?count=2", "intentic://roster?list=[]"] {
             assert_eq!(parse_link(link, strip), None, "{link}");
-        }
-    }
-
-    /// A peek at a web page the docked sandbox's browser could not open: from the app's own pages alone, never from
-    /// outside nor from a window on a folder (This computer's included, which may press the bar's other shell links),
-    /// an http or https address whole, and nothing beside it.
-    #[test]
-    fn a_peek_is_the_app_pages_own_and_only_at_a_web_page() {
-        let page = "https://example.test/a?b=c#top";
-        let link = crate::shell::docked_browser::peek_link(&url::Url::parse(page).unwrap());
-        for source in [
-            APP,
-            Source::App {
-                window: "floating-agents",
-            },
-        ] {
-            assert_eq!(
-                parse_link(&link, source),
-                Some(Link::ShellPeek(url::Url::parse(page).unwrap()))
-            );
-        }
-        for source in [
-            Source::External,
-            Source::Files {
-                window: crate::windows::HOME,
-            },
-            Source::Files { window: "files-1" },
-        ] {
-            assert_eq!(parse_link(&link, source), None);
-        }
-        assert_eq!(
-            parse_link("intentic://shell?peek=http://localhost:5173/", APP),
-            Some(Link::ShellPeek(
-                url::Url::parse("http://localhost:5173/").unwrap()
-            ))
-        );
-        for link in [
-            "intentic://shell?peek=",
-            "intentic://shell?peek=not%20a%20url",
-            "intentic://shell?peek=file:///etc/passwd",
-            "intentic://shell?peek=javascript:alert(1)",
-            "intentic://shell?peek=intentic://shell?open=desktop",
-            "intentic://shell?peek=mailto:a@b.test",
-            "intentic://shell?peek=data:text/html,hi",
-            "intentic://shell?peek=https://a.test/&peek=https://b.test/",
-            "intentic://shell?peek=https://a.test/&open=desktop",
-            "intentic://shell?open=desktop&peek=https://a.test/",
-            "intentic://shell?status=hello&peek=https://a.test/",
-            "intentic://shell?url=https://a.test/",
-            "intentic://shell/peek?peek=https://a.test/",
-            "intentic://shell?peek=https://a.test/#x",
-            "intentic://shell:1?peek=https://a.test/",
-        ] {
-            assert_eq!(parse_link(link, APP), None, "{link}");
         }
     }
 
@@ -2537,7 +2424,6 @@ mod tests {
                         image: None,
                     },
                 ],
-                docked: None,
             }))
         );
         // A sign-out empties it.
@@ -2609,7 +2495,6 @@ mod tests {
                     image: Some("https://lh3.example.com/a.png".into()),
                 }),
                 sandboxes: Vec::new(),
-                docked: None,
             }))
         );
         assert!(matches!(
@@ -2679,45 +2564,6 @@ L"}"#,
         ] {
             assert_eq!(logos(&row(&not_kept)), Some(vec![None, None]), "{not_kept}");
         }
-    }
-
-    /// The sandbox in Intentic OS's dock rides beside the list by its platform id. Absent, nothing is docked: the reader
-    /// took it off, and the roster kept replaces the one that named it. An id out of shape goes alone, the list with it
-    /// staying, like a row's logo.
-    #[test]
-    fn the_docked_sandbox_rides_with_the_list_and_goes_alone_when_out_of_shape() {
-        let json = r#"[{"id":"cm9x_01","name":"Shop","place":"own","shared":false}]"#;
-        let docked = |link: &str| match parse_link(link, APP) {
-            Some(Link::Roster(roster)) => Some((roster.sandboxes.len(), roster.docked)),
-            _ => None,
-        };
-        assert_eq!(
-            docked(&format!("{}&docked=cm9x_01", roster_link(json))),
-            Some((1, Some("cm9x_01".to_string())))
-        );
-        assert_eq!(docked(&roster_link(json)), Some((1, None)));
-        for out_of_shape in ["", "..%2Fbox", "a%20b", "box%3Bexec", &"b".repeat(65)] {
-            assert_eq!(
-                docked(&format!("{}&docked={out_of_shape}", roster_link(json))),
-                Some((1, None)),
-                "{out_of_shape}"
-            );
-        }
-        // Kept in `roster.json` with the rest, and left out of it when nothing is docked.
-        let Some(Link::Roster(roster)) =
-            parse_link(&format!("{}&docked=cm9x_01", roster_link(json)), APP)
-        else {
-            panic!("a roster");
-        };
-        let written = serde_json::to_value(&roster).unwrap();
-        assert_eq!(written["docked"], "cm9x_01");
-        assert_eq!(serde_json::from_value::<Roster>(written).unwrap(), roster);
-        let undocked = serde_json::to_value(Roster::default()).unwrap();
-        assert!(undocked.get("docked").is_none());
-        assert_eq!(
-            serde_json::from_value::<Roster>(undocked).unwrap().docked,
-            None
-        );
     }
 
     /// One row the switcher could not draw honestly drops the list, rather than listing the rest as all of them.

@@ -21,10 +21,23 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 pub(crate) enum PageIn {
     /// The workspace, a face of the app's own window.
     Frame { machine_face: bool },
-    /// A window of its own: a floating panel, or a local page.
+    /// A window of its own: a floating panel, or a folder's.
     Window,
+    /// The strip of Intentic Browser's window, and This computer, which draws one too on Intentic OS (browser/screen.rs).
+    Strip,
     /// Intentic Browser's window, under its strip (browser/editor.rs).
     Browser,
+}
+
+impl PageIn {
+    /// Where the app's own page `label` stands, one that is no tab's.
+    pub(crate) fn of(label: &str) -> Self {
+        if label == super::HOME || crate::browser::is_window(label) {
+            PageIn::Strip
+        } else {
+            PageIn::Window
+        }
+    }
 }
 
 /// Advertises desktop/window capabilities without exposing IPC; handoffs use intercepted intentic:// links.
@@ -41,26 +54,20 @@ pub(crate) enum PageIn {
 /// machineFace is true only for the workspace window, on a build that ships the face (machine_face.rs `FACE_BUILT`) and a
 /// computer that hosts sandboxes: the hosted page then offers this computer's sandboxes when it cannot reach the platform,
 /// through `intentic://machine-face` (setup_link.rs), which only the workspace window is heard on.
-/// osShell says this app is Intentic OS's screen (os.rs `kiosk`): every page then draws the system bar itself
-/// from the status the app pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
-/// `intentic://shell?status=hello`. osCards says a press on one of the bar's signs may name what it is about
-/// (`intentic://shell?open=device&card=sound`, setup_link.rs `SettingsSection::of_card`), which a build from before refuses whole.
-/// osDesktop says the bar may show the desktop (`intentic://shell?open=desktop`, shell/spaces.rs): a build from before
-/// refuses that link, so the bar draws no such press for it.
-/// osPanels says a press on one of the bar's signs may open its small panel under it rather than This device's page
+/// osScreen says this app is Intentic OS's screen (os.rs `kiosk`): there is no other program to go to from it, and its
+/// windows are neither minimised nor maximised.
+/// osShell says this page draws the system's signs there: its strip is the bar of the screen. It hears the status the app
+/// pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
+/// `intentic://shell?status=hello`.
+/// osPanels says a press on one of those signs may open its small panel under it
 /// (`intentic://shell?panel=sound&x=…&y=…&w=…`, windows/os_panel.rs), which a build from before refuses whole.
-/// osDock says this build takes the sandbox in the dock on the roster (`intentic://roster?…&docked=<id>`, whose windows
-/// then open on the Space on screen, shell/spaces.rs) and opens the settings of which sandboxes may open windows here
-/// (`intentic://shell?open=device&card=screen`): a build from before ignores the first and refuses the second whole.
-/// osPages says a sandbox link may name any of its pages (`intentic://shell?open=sandbox&id=…&page=board`), as the pinned
-/// sandbox's rail tiles in the bar do: a build from before refuses it whole, so the bar draws only its agents and apps.
 /// osSettings says this build has the system settings and opens them from a link (`intentic://shell?open=settings`, and at a
 /// section with `at=sound`, windows/system_settings.rs): a build from before refuses it whole, so the page offers no way there.
 /// presence says this build carries how each sandbox stands to This computer's rail (`intentic://presence`, presence.rs)
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
 /// inBrowser is true only for the page in Intentic Browser's window (browser/editor.rs), whose strip lists the sandboxes:
 /// the page draws no list of its own and says which one it is on (`intentic://window?do=at`). The strip is that window's
-/// bar as well, so the page draws neither a title bar nor the system's there; and the app hears a page's word on its
+/// bar as well, so the page draws no title bar there; and the app hears a page's word on its
 /// processes from the workspace alone, so this one is told it has none.
 pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: PageIn) -> String {
     let in_browser = at == PageIn::Browser;
@@ -71,14 +78,15 @@ pub(super) fn workspace_init_script(install_id: &str, update: Option<&str>, at: 
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, osSettings: true, presence: true, inBrowser: {in_browser}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: {}, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: {}, devicePair: true, browserPair: true, machineFace: {machine_face}, osScreen: {}, osShell: {}, osPanels: true, osSettings: true, presence: true, inBrowser: {in_browser}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         !in_browser,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
         cfg!(windows),
         !in_browser,
-        crate::os::kiosk() && !in_browser,
+        crate::os::kiosk(),
+        crate::os::kiosk() && at == PageIn::Strip,
         crate::launch::telemetry_internal()
     )
 }
@@ -250,62 +258,33 @@ mod tests {
         assert!(workspace_init_script("install-1", None, FACE).contains("machineFace: false"));
     }
 
-    /// Every page the app builds, the workspace's and each local window's, draws the system bar itself only on this word:
-    /// the app is Intentic OS's screen, and pushes it the system's status (shell/status.rs).
+    /// Every page hears that the app is Intentic OS's screen, and only those whose strip is that screen's bar that they
+    /// draw it, of which there are none elsewhere.
     #[test]
-    fn every_page_is_told_whether_the_app_is_the_os_shell() {
-        let shell = format!("osShell: {},", crate::os::kiosk());
-        assert!(
-            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
-                .contains(&shell)
-        );
-        assert!(workspace_init_script("install-1", None, PageIn::Window).contains(&shell));
+    fn a_page_is_told_whether_its_strip_is_the_screens_bar() {
+        let kiosk = crate::os::kiosk();
+        for (at, draws) in [
+            (FACE, false),
+            (PageIn::Window, false),
+            (PageIn::Browser, false),
+            (PageIn::Strip, kiosk),
+        ] {
+            let told = format!("osScreen: {kiosk}, osShell: {draws},");
+            let script = workspace_init_script("install-1", None, at);
+            assert!(script.contains(&told), "{at:?}");
+        }
+        assert_eq!(PageIn::of(super::super::HOME), PageIn::Strip);
+        assert_eq!(PageIn::of("browser-1"), PageIn::Strip);
+        assert_eq!(PageIn::of("files-1"), PageIn::Window);
     }
 
-    /// The system bar's signs name what they are about only on this word (the web's shell/os/osShell.ts).
-    #[test]
-    fn the_page_is_told_this_build_opens_this_devices_cards() {
-        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osCards: true"));
-    }
-
-    /// The system bar draws its Desktop press only on this word (the web's shell/os/osShell.ts `desktopShown`).
-    #[test]
-    fn the_page_is_told_this_build_shows_the_desktop() {
-        assert!(
-            workspace_init_script("install-1", None, PageIn::Window).contains("osDesktop: true")
-        );
-    }
-
-    /// The system bar opens a sign's panel under it only on this word (the web's shell/os/osShell.ts), and This device's
-    /// card otherwise.
+    /// A sign opens its panel under it only on this word (the web's shell/os/osShell.ts), and System settings otherwise.
     #[test]
     fn the_page_is_told_this_build_opens_the_bars_panels() {
         assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osPanels: true"));
         assert!(
             workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
                 .contains("osPanels: true")
-        );
-    }
-
-    /// The editor sends the docked sandbox on the roster, and offers the dock's way to Sandbox windows, only on
-    /// this word (the web's shell/os/).
-    #[test]
-    fn the_page_is_told_this_build_keeps_a_sandbox_in_the_dock() {
-        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osDock: true"));
-        assert!(
-            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
-                .contains("osDock: true")
-        );
-    }
-
-    /// The bar draws the pinned sandbox's every rail tile, not only its agents and apps, only on this word (the web's
-    /// shell/os/osShell.ts `opensPages`).
-    #[test]
-    fn the_page_is_told_this_build_opens_any_page_of_a_sandbox() {
-        assert!(workspace_init_script("install-1", None, PageIn::Window).contains("osPages: true"));
-        assert!(
-            workspace_init_script("install-1", None, PageIn::Frame { machine_face: true })
-                .contains("osPages: true")
         );
     }
 

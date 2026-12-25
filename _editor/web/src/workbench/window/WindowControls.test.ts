@@ -98,6 +98,17 @@ it(`reserves the corner on a bar that arrived after mount, before the frame it w
     expect(pending, `a frame is still pending, so the reserve was not what this one landed`).toBeUndefined();
 });
 
+it(`has the × alone on Intentic OS's screen, where a window is only ever closed`, () => {
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osScreen: true };
+    try {
+        mountControls();
+        expect([...document.querySelectorAll(`.window-control`)].map((button) => button.className)).toEqual([`window-control window-control-close`]);
+        expect(document.documentElement.getAttribute(`data-frameless`)).toBe(`close`);
+    } finally {
+        delete window.__INTENTIC_DESKTOP__;
+    }
+});
+
 /* ONE BAR HOLDS THE CORNER AT A TIME, and it hands the corner over the moment the layout changes under it. */
 it(`hands the corner from one bar to the next as views come and go`, async () => {
     mountControls();

@@ -1,6 +1,5 @@
 //! Intentic OS's desktop shell. The compositor integration runs only in the Linux kiosk session.
 
-pub mod docked_browser;
 pub mod lock;
 pub mod screen;
 pub mod status;
@@ -8,128 +7,99 @@ pub mod status;
 #[cfg(target_os = "linux")]
 mod ipc;
 #[cfg(target_os = "linux")]
-mod spaces;
+mod places;
 
 use tauri::Manager;
 
 use crate::setup_link::{SandboxAt, ShellTarget};
+use crate::windows::link_card::{self, Door};
 
 pub fn start(app: &tauri::AppHandle) {
     if !crate::os::kiosk() {
         return;
     }
-    // The page draws the system bar, from what this reads for it.
-    status::start(app);
     #[cfg(target_os = "linux")]
-    spaces::start(app);
+    places::start(app);
+    // The strip draws the system's signs, from what this reads for it.
+    status::start(app);
 }
 
-pub fn roster_changed(app: &tauri::AppHandle) {
+/// Intentic Browser on the screen, in front of what floats there (places.rs). Nothing outside kiosk mode, where a window
+/// comes to the front as any other does.
+pub fn to_browser(app: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
-        spaces::roster_changed(app);
+        places::go(app, places::Place::Browser);
     }
     let _ = app;
 }
 
-/// The frame has just drawn a face (frame.rs `show`).
-pub fn face_shown(window: &tauri::Window) {
-    if !crate::os::kiosk() {
-        return;
-    }
+/// This computer on the screen, whose window is the app's own ([`to_browser`]).
+pub fn to_this_computer(app: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
-    spaces::face_shown(window);
-    // The face drawn hears the system's status again, in case its page loaded after it was last told.
-    if window.label() == crate::frame::FRAME {
-        status::push(window.app_handle());
+    if crate::os::kiosk() {
+        places::go(app, places::Place::Computer);
     }
+    let _ = app;
 }
 
-/// A page that draws the system bar has started listening (`intentic://shell?status=hello`): it hears the system's
-/// status now, and swaybar's text bar, which it replaces, is put away (spaces.rs). Nothing outside kiosk mode.
+/// Whether the reader sees page `label`, as far as which of Intentic OS's two places is on the screen goes.
+pub fn shows(label: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::os::kiosk() {
+        return places::shows(label);
+    }
+    let _ = label;
+    true
+}
+
+/// A page that draws the strip has started listening (`intentic://shell?status=hello`): it hears the system's status now,
+/// and swaybar's text bar, which it replaces, is put away (places.rs). Nothing outside kiosk mode.
 pub fn status_hello(app: &tauri::AppHandle) {
     if !crate::os::kiosk() {
         return;
     }
     #[cfg(target_os = "linux")]
-    spaces::put_text_bar_away();
+    places::put_text_bar_away();
     status::push(app);
 }
 
-/// Older desktops lack the personal launcher. Preserve their link handling.
-pub(crate) fn personal_browser() -> Option<&'static std::path::Path> {
-    let launcher = std::path::Path::new("/usr/libexec/intentic-os/personal-browser");
-    (cfg!(target_os = "linux") && crate::os::kiosk() && launcher.is_file()).then_some(launcher)
-}
-
-/// The app's own sign-in callback stays on the link card via peek_link.
+/// Open `url` where this computer opens a link out of the app: in a tab of Intentic Browser on Intentic OS's screen, by the
+/// machine's own opener everywhere else.
 pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
-    if let Some(launcher) = personal_browser() {
-        let page = tauri::Url::parse(url).map_err(|error| error.to_string())?;
-        if !matches!(page.scheme(), "http" | "https") || !page.has_host() {
-            return Err("The personal browser opens only HTTP and HTTPS links".into());
+    match link_card::door(url, link_card::here()) {
+        Door::Web(page) => {
+            crate::browser::screen::open_page(app, &page);
+            Ok(())
         }
-        let mut child = std::process::Command::new(launcher)
-            .arg(page.as_str())
-            .stdin(std::process::Stdio::null())
-            .spawn()
-            .map_err(|error| error.to_string())?;
-        std::thread::spawn(move || {
-            if !child.wait().is_ok_and(|status| status.success()) {
-                eprintln!("intentic: the isolated browser could not open the link");
-            }
-        });
-        return Ok(());
+        door => open_by(app, url, door),
     }
-    open_by(app, url, docked_browser::at_hand(app))
 }
 
-/// Open `url` as [`open_link`] does, but on Intentic OS's screen always on the link card, never in the docked sandbox's
-/// browser: the app's own flows that come back to it as an `intentic://` link from the page (the sign-in, auth.rs, whose
-/// finish also closes the card), which a browser in a sandbox has no way to hand back; and a page the workspace's page
-/// could not open in that browser (`intentic://shell?peek=…`, setup_link.rs `peek_of`).
+/// Open `url` as [`open_link`] does, but on Intentic OS's screen on the link card: the app's own flows that come back to it
+/// as an `intentic://` link from the page (the sign-in, auth.rs, whose finish also closes the card).
 pub fn peek_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
-    open_by(app, url, false)
-}
-
-fn open_by(app: &tauri::AppHandle, url: &str, to_browser: bool) -> Result<(), String> {
-    use crate::windows::link_card::{self, Door};
-    let card = |page: tauri::Url| {
-        let handle = app.clone();
-        app.run_on_main_thread(move || link_card::show(&handle, page))
-            .map_err(|error| error.to_string())
-    };
-    match link_card::door(url, link_card::here(), to_browser) {
-        Door::Opener => {
-            use tauri_plugin_opener::OpenerExt;
-            app.opener()
-                .open_url(url, None::<&str>)
+    match link_card::door(url, link_card::here()) {
+        Door::Web(page) => {
+            let handle = app.clone();
+            app.run_on_main_thread(move || link_card::show(&handle, page))
                 .map_err(|error| error.to_string())
         }
-        Door::Browser(page) => {
-            if docked_browser::hand(app, &page, false) {
-                Ok(())
-            } else {
-                card(page)
-            }
-        }
-        Door::Card(page) => card(page),
-        Door::Refused => {
-            eprintln!(
-                "intentic: refused to open {url}: Intentic OS's screen opens only web pages, in the docked sandbox's browser or on the app's link card"
-            );
-            Err(format!(
-                "{url} is not a web page, and this screen has nothing else to open it with"
-            ))
-        }
+        door => open_by(app, url, door),
     }
 }
 
-/// The page the workspace's page could not open in the docked sandbox's browser (`intentic://shell?peek=…`), on the card.
-pub fn peek(app: &tauri::AppHandle, page: tauri::Url) {
-    if let Err(error) = peek_link(app, page.as_str()) {
-        eprintln!("intentic: could not peek at {page}: {error}");
+fn open_by(app: &tauri::AppHandle, url: &str, door: Door) -> Result<(), String> {
+    if door == Door::Refused {
+        eprintln!("intentic: refused to open {url}: Intentic OS's screen opens only web pages");
+        return Err(format!(
+            "{url} is not a web page, and this screen has nothing else to open it with"
+        ));
     }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|error| error.to_string())
 }
 
 /// sway's IPC for the system bar's panel (windows/os_panel.rs): a command list, Err unless sway ran all of it, and Err
@@ -146,13 +116,12 @@ pub fn sway_tree() -> std::io::Result<serde_json::Value> {
 }
 
 /// A card is up already and asked for again, the link card (windows/link_card.rs) or the system settings
-/// (windows/system_settings.rs): on Intentic OS's screen it comes to the Space on screen rather than taking the screen to
-/// the Space it was left on. Whether sway was asked; nothing anywhere else, where the card is brought forward as any
-/// window is.
+/// (windows/system_settings.rs): on Intentic OS's screen sway gives it the keyboard. Whether sway was asked; nothing
+/// anywhere else, where the card is brought forward as any window is.
 pub fn card_here(title: &'static str) -> bool {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
-        return spaces::bring_here(title);
+        return places::bring_here(title);
     }
     let _ = title;
     false
@@ -178,7 +147,7 @@ pub(crate) fn sandbox_path(id: &str, at: &SandboxAt) -> String {
 pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
-        spaces::open(app, target);
+        places::open(app, target);
         return;
     }
     match target {
@@ -211,13 +180,6 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
                 );
             }
         }
-        // The desktop is the kiosk session's: anywhere else the operating system around the app has its own, and the workspace comes
-        // forward as it stands.
-        ShellTarget::Desktop => crate::windows::show_workspace_at(
-            app,
-            crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
-            None,
-        ),
     }
 }
 

@@ -73,12 +73,19 @@ pub(super) fn path_of(sandbox: &str) -> String {
     format!("/?sandbox={sandbox}")
 }
 
-/// The sandbox `path` names. Pure.
+/// The sandbox `path` names, to go to or a page of (the web's lib/routes/links.ts, `/s/<id>/…`). Pure.
 pub(super) fn sandbox_in(path: &str) -> Option<String> {
     let url = Url::parse("http://editor.invalid").ok()?.join(path).ok()?;
-    url.query_pairs()
+    let asked = url
+        .query_pairs()
         .find(|(key, _)| key == "sandbox")
-        .map(|(_, id)| id.into_owned())
+        .map(|(_, id)| id.into_owned());
+    let mut segments = url.path_segments()?;
+    let inside = (segments.next() == Some("s"))
+        .then(|| segments.next().map(str::to_string))
+        .flatten();
+    asked
+        .or(inside)
         .filter(|id| crate::setup_link::is_sandbox_id(id))
 }
 
@@ -248,7 +255,9 @@ pub fn drawn(app: &AppHandle, label: &str) -> bool {
         return true;
     };
     app.state::<Browser>()
-        .with_host_of(id, |_, host| host.front() == Some(id))
+        .with_host_of(id, |window, host| {
+            host.front() == Some(id) && crate::shell::shows(window)
+        })
         .unwrap_or_default()
 }
 
@@ -555,7 +564,8 @@ pub fn retell(app: &AppHandle) {
 pub async fn browser_roster(webview: View) -> Result<Option<Sandboxes>, String> {
     super::refused(&webview)?;
     let app = webview.app_handle();
-    let has_them = windows(app).iter().any(|label| label == webview.label());
+    let strip = super::screen::strip_of(webview.label());
+    let has_them = windows(app).contains(&strip);
     Ok(has_them.then(|| now(app)))
 }
 
@@ -664,6 +674,8 @@ mod tests {
             sandbox_in("/settings/people?x=1&sandbox=b").as_deref(),
             Some("b")
         );
+        assert_eq!(sandbox_in("/s/a1_b-2/settings").as_deref(), Some("a1_b-2"));
+        assert_eq!(sandbox_in("/s/a.b/board"), None);
         assert_eq!(sandbox_in("/?sandbox=../x"), None);
         assert_eq!(sandbox_in("/home"), None);
     }
@@ -706,7 +718,6 @@ mod tests {
                 },
                 entry("a", "Quiet Meadow"),
             ],
-            docked: None,
         };
         let stand = vec![Presence {
             id: "a".into(),

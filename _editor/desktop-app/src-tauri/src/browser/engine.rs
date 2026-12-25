@@ -245,7 +245,9 @@ impl Sheet {
                 })
                 .flatten(),
         };
-        window.is_some_and(|window| window::sight(&self.app, &window).seen)
+        window.is_some_and(|window| {
+            crate::shell::shows(&window) && window::sight(&self.app, &window).seen
+        })
     }
 
     /// One call of the engine's DevTools protocol to it.

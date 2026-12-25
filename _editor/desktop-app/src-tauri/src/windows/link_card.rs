@@ -1,12 +1,7 @@
-/* THE LINK CARD (2026-12-05): a web page a link out of the app asked for, on Intentic OS's screen, where the system has
- * no browser to hand it to (the desktop edition carries none). Everywhere else every link out still goes to the machine's
- * own opener (shell.rs `open_link`); this card is kiosk mode's alone.
- *
- * A QUICK PEEK SINCE 2026-12-08: a web link now opens as a new tab in the docked sandbox's own browser (shell/docked_browser.rs),
- * and the card is where it opens while no sandbox is docked, when that sandbox cannot open it (the workspace's page asks
- * for the card then, `intentic://shell?peek=…`), and for the app's own flows that come back to it as an `intentic://` link
- * (the sign-in, auth.rs, through shell.rs `peek_link`). While a sandbox is docked the strip offers Open in browser, which
- * hands the page's address on to that browser and closes the card.
+/* THE LINK CARD (2026-12-05): a web page one of the app's own flows opened, on Intentic OS's screen, for as long as it
+ * takes: the sign-in (auth.rs, through shell.rs `peek_link`), whose finish comes back as an `intentic://` link the page
+ * follows and closes the card. Every other link out of the app opens in a tab of Intentic Browser (shell.rs `open_link`), and
+ * Open in browser takes the card's page to one.
  *
  * A dialog like the file picker's card (picker_card.rs): owned by the window that asked, so sway floats it centred over
  * the app, off the taskbar, and gone when it is closed. Unlike that card it is two webviews in one window, one above the
@@ -21,7 +16,7 @@
  * `intentic://` link it follows reaches the app as one from a browser would (`Source::External`, confirmed where such
  * links are). Anything else (a mail draft, a call, a file) is refused with a line in the log.
  *
- * One card at a time: a second link while one is up opens in that card, which comes to the Space on screen. */
+ * One card at a time: a second link while one is up opens in that card, which comes to the front. */
 
 use super::bounds::center_window_over;
 use super::mode::{face_background, face_init_script};
@@ -35,9 +30,7 @@ use tauri::webview::{
     DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionResponse, WebviewBuilder,
 };
 use tauri::window::WindowBuilder;
-use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Window, Wry,
-};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, Wry};
 
 /// The card's window: no page of its own, the two webviews below in it.
 pub const LINK_CARD: &str = "link-card";
@@ -49,8 +42,8 @@ pub const LINK_STRIP: &str = "link-strip";
 /// The page, remote, granted nothing.
 pub const LINK_PAGE: &str = "link-page";
 
-/// The card's window title, which nothing draws but sway reads: never a face's, since the kiosk shell finds the frame by
-/// its title (shell/spaces.rs `app_node`), and finds the card by this one (`bring_here`).
+/// The card's window title, which nothing draws but sway reads: the kiosk shell finds the card by it (shell/places.rs
+/// `bring_here`), and by its title each of the two windows that fill the screen.
 pub const LINK_TITLE: &str = "Link";
 
 /// The card: room for an ordinary page at a readable width, the strip included.
@@ -81,23 +74,19 @@ pub fn here() -> bool {
 pub enum Door {
     /// The machine's own opener, as always: anywhere but the kiosk screen.
     Opener,
-    /// The docked sandbox's own browser, as a new tab, by way of the workspace's page (shell/docked_browser.rs).
-    Browser(Url),
-    /// This card, with the page.
-    Card(Url),
+    /// A web page on the kiosk screen: a tab of Intentic Browser, or this card (shell.rs).
+    Web(Url),
     /// Nowhere: on the kiosk screen, anything that is not a web page has nothing to open it.
     Refused,
 }
 
-/// Where `url` goes: on the kiosk screen (`card`, [`here`]) or not, and there to the docked sandbox's browser while it is
-/// at hand (`browser`, shell/docked_browser.rs `at_hand`, false for a peek, shell.rs `peek_link`), else on the card. Pure.
-pub fn door(url: &str, card: bool, browser: bool) -> Door {
-    if !card {
+/// Where `url` goes, on the kiosk screen (`kiosk`, [`here`]) or not. Pure.
+pub fn door(url: &str, kiosk: bool) -> Door {
+    if !kiosk {
         return Door::Opener;
     }
     match Url::parse(url) {
-        Ok(page) if is_web(&page) && browser => Door::Browser(page),
-        Ok(page) if is_web(&page) => Door::Card(page),
+        Ok(page) if is_web(&page) => Door::Web(page),
         _ => Door::Refused,
     }
 }
@@ -145,12 +134,6 @@ fn size_within(over: Option<LogicalSize<f64>>) -> LogicalSize<f64> {
     }
 }
 
-fn logical_size_of(window: &Window) -> Option<LogicalSize<f64>> {
-    let size = window.inner_size().ok()?;
-    let scale = window.scale_factor().ok()?;
-    Some(size.to_logical(scale))
-}
-
 /// The line round the card ([`EDGE`]): a shade off the canvas the strip paints, in either light.
 fn edge_colour(mode: Option<Mode>) -> tauri::window::Color {
     match mode {
@@ -162,25 +145,22 @@ fn edge_colour(mode: Option<Mode>) -> tauri::window::Color {
 /* WHAT THE STRIP SAYS. */
 
 /// What the strip draws (`src/link/link.ts` `LinkShown`): the page's address, its title once it has one, whether Back
-/// goes anywhere, whether it is loading, and whether a docked sandbox's browser could take it (Open in browser), as it
-/// stood when the card was asked for.
+/// goes anywhere, and whether it is loading.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 struct Shown {
     url: String,
     title: Option<String>,
     back: bool,
     loading: bool,
-    browser: bool,
 }
 
 impl Shown {
-    fn opening(page: &Url, browser: bool) -> Shown {
+    fn opening(page: &Url) -> Shown {
         Shown {
             url: page.to_string(),
             title: None,
             back: false,
             loading: true,
-            browser,
         }
     }
 }
@@ -215,15 +195,13 @@ fn tell(app: &AppHandle) {
 
 /* THE CARD. */
 
-/// Show `page` on the card: in the one up, brought to the Space on screen, or on a new one over the app. On the main
-/// thread (shell.rs `open_link`).
+/// Show `page` on the card: in the one up, brought to the front, or on a new one over the app. On the main thread
+/// (shell.rs `peek_link`).
 pub fn show(app: &AppHandle, page: Url) {
-    let browser =
-        crate::shell::personal_browser().is_some() || crate::shell::docked_browser::at_hand(app);
     if let (Some(window), Some(view)) = (app.get_window(LINK_CARD), app.get_webview(LINK_PAGE)) {
         set_shown(Some(Shown {
             back: shown().is_some_and(|shown| shown.back),
-            ..Shown::opening(&page, browser)
+            ..Shown::opening(&page)
         }));
         tell(app);
         let _ = view.navigate(page);
@@ -234,8 +212,8 @@ pub fn show(app: &AppHandle, page: Url) {
         let _ = view.set_focus();
         return;
     }
-    set_shown(Some(Shown::opening(&page, browser)));
-    if let Err(error) = build(app, page, browser) {
+    set_shown(Some(Shown::opening(&page)));
+    if let Err(error) = build(app, page) {
         eprintln!("intentic: the link card could not be drawn: {error}");
         close(app);
         set_shown(None);
@@ -270,21 +248,11 @@ fn back(app: &AppHandle) {
     }
 }
 
-/// Use the same personal browser as external links. Only older desktops offer the docked browser here.
+/// The page goes on in a tab of Intentic Browser, and the card goes.
 fn to_browser(app: &AppHandle) {
-    let Some(page) = shown()
-        .and_then(|shown| Url::parse(&shown.url).ok())
-        .filter(is_web)
-    else {
-        return;
-    };
-    let opened = if crate::shell::personal_browser().is_some() {
-        crate::shell::open_link(app, page.as_str()).is_ok()
-    } else {
-        crate::shell::docked_browser::at_hand(app)
-            && crate::shell::docked_browser::hand(app, &page, true)
-    };
-    if opened {
+    let page = shown().and_then(|shown| Url::parse(&shown.url).ok());
+    if let Some(page) = page.filter(is_web) {
+        crate::browser::screen::open_page(app, &page);
         close(app);
     }
 }
@@ -313,10 +281,10 @@ pub fn link_card_act(webview: Webview, act: Act) {
     }
 }
 
-fn build(app: &AppHandle, page: Url, browser: bool) -> Result<(), String> {
+fn build(app: &AppHandle, page: Url) -> Result<(), String> {
     let mode = app.state::<crate::state::AppState>().ui_mode();
     let parent = shown_face(app);
-    let size = size_within(parent.as_ref().and_then(logical_size_of));
+    let size = size_within(super::room_over(app, parent.as_ref()));
     let builder = WindowBuilder::new(app, LINK_CARD)
         .title(LINK_TITLE)
         .inner_size(size.width, size.height)
@@ -346,7 +314,7 @@ fn build(app: &AppHandle, page: Url, browser: bool) -> Result<(), String> {
     });
     let strip = window
         .add_child(
-            strip_webview(&page, mode, browser),
+            strip_webview(&page, mode),
             LogicalPosition::new(0.0, 0.0),
             LogicalSize::new(size.width, STRIP_HEIGHT),
         )
@@ -368,7 +336,7 @@ fn build(app: &AppHandle, page: Url, browser: bool) -> Result<(), String> {
 }
 
 /// The strip: the app's own bundle, told what the card shows before it paints, and again once it has loaded.
-fn strip_webview(page: &Url, mode: Option<Mode>, browser: bool) -> WebviewBuilder<Wry> {
+fn strip_webview(page: &Url, mode: Option<Mode>) -> WebviewBuilder<Wry> {
     WebviewBuilder::new(LINK_STRIP, WebviewUrl::App("index.html".into()))
         .background_color(face_background(mode))
         .focused(false)
@@ -376,7 +344,7 @@ fn strip_webview(page: &Url, mode: Option<Mode>, browser: bool) -> WebviewBuilde
         .initialization_script(face_init_script(mode))
         .initialization_script(format!(
             "window.__INTENTIC_LINK__ = {};",
-            serde_json::to_string(&Shown::opening(page, browser)).unwrap_or_else(|_| "null".into())
+            serde_json::to_string(&Shown::opening(page)).unwrap_or_else(|_| "null".into())
         ))
         .on_page_load(|strip, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
@@ -509,27 +477,21 @@ fn watch(_app: &AppHandle, _page: &Webview) {}
 mod tests {
     use super::*;
 
-    /// Anywhere but the kiosk screen every link goes where it always went, whatever it is, docked sandbox or not; on it, a
-    /// web page goes to the card and anything else nowhere.
+    /// Anywhere but the kiosk screen every link goes where it always went, whatever it is; on it, only a web page goes
+    /// anywhere.
     #[test]
-    fn a_link_goes_to_the_card_only_on_the_kiosk_screen_and_only_a_web_page() {
+    fn the_kiosk_screen_opens_web_pages_and_nothing_else() {
         for url in [
             "https://intentic.dev/terms/",
             "mailto:hello@intentic.dev",
             "tel:+48123",
             "not a url",
         ] {
-            assert_eq!(door(url, false, false), Door::Opener, "{url}");
-            assert_eq!(door(url, false, true), Door::Opener, "{url}");
+            assert_eq!(door(url, false), Door::Opener, "{url}");
         }
-        assert_eq!(
-            door("https://intentic.dev/terms/", true, false),
-            Door::Card(Url::parse("https://intentic.dev/terms/").unwrap())
-        );
-        assert_eq!(
-            door("http://example.test/a?b=c", true, false),
-            Door::Card(Url::parse("http://example.test/a?b=c").unwrap())
-        );
+        for url in ["https://intentic.dev/terms/", "http://example.test/a?b=c"] {
+            assert_eq!(door(url, true), Door::Web(Url::parse(url).unwrap()));
+        }
         for url in [
             "mailto:hello@intentic.dev",
             "tel:+48123",
@@ -541,23 +503,8 @@ mod tests {
             "not a url",
             "",
         ] {
-            assert_eq!(door(url, true, false), Door::Refused, "{url}");
-            assert_eq!(door(url, true, true), Door::Refused, "{url}");
+            assert_eq!(door(url, true), Door::Refused, "{url}");
         }
-    }
-
-    /// With a docked sandbox's browser at hand a web page goes there instead of the card; anything else still goes
-    /// nowhere, the browser being for web pages too.
-    #[test]
-    fn a_web_page_goes_to_the_docked_sandboxs_browser_while_it_is_at_hand() {
-        assert_eq!(
-            door("https://intentic.dev/terms/", true, true),
-            Door::Browser(Url::parse("https://intentic.dev/terms/").unwrap())
-        );
-        assert_eq!(
-            door("http://localhost:8080/", true, true),
-            Door::Browser(Url::parse("http://localhost:8080/").unwrap())
-        );
     }
 
     /// A page in the card goes to web pages and builds its own frames; an intentic:// link is the app's, as from a
@@ -607,16 +554,16 @@ mod tests {
         assert_eq!((tiny.width, tiny.height), LEAST);
     }
 
-    /// The strip reads these five (src/link/link.ts `LinkShown`), off the window, where the app keeps them.
+    /// The strip reads these four (src/link/link.ts `LinkShown`), off the window, where the app keeps them.
     #[test]
     fn the_strip_is_told_what_it_reads() {
         let shown = Shown {
             title: Some("Terms \"of\" use".into()),
-            ..Shown::opening(&Url::parse("https://intentic.dev/terms/").unwrap(), true)
+            ..Shown::opening(&Url::parse("https://intentic.dev/terms/").unwrap())
         };
         assert_eq!(
             told_script(&shown),
-            "window.__INTENTIC_LINK__ = {\"url\":\"https://intentic.dev/terms/\",\"title\":\"Terms \\\"of\\\" use\",\"back\":false,\"loading\":true,\"browser\":true}; window.dispatchEvent(new Event(\"intentic-link\"));"
+            "window.__INTENTIC_LINK__ = {\"url\":\"https://intentic.dev/terms/\",\"title\":\"Terms \\\"of\\\" use\",\"back\":false,\"loading\":true}; window.dispatchEvent(new Event(\"intentic-link\"));"
         );
     }
 }

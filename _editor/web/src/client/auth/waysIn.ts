@@ -19,9 +19,11 @@ export interface WaysIn {
     readonly phone: boolean;
 }
 
-/** Whether this page is Intentic OS's screen, as the app says before the page loads (shell/os/osShell.ts `osShell`,
- *  which nothing below the shell may import). */
-export const onOsScreen = (): boolean => desktopApp()?.osShell === true;
+/** Whether this page is on Intentic OS's screen, as the app says before the page loads. */
+export const onOsScreen = (): boolean => {
+    const app = desktopApp();
+    return app?.osScreen === true || app?.osShell === true;
+};
 
 /** The ways in `options` leaves this screen (`osScreen`, [onOsScreen]). Elsewhere, the platform's as they are; on Intentic
  *  OS's screen Google through the phone where the platform offers it, and the emailed code always, even from a platform

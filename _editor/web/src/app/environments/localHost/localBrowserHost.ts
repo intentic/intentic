@@ -249,6 +249,8 @@ export interface LocalBrowserState {
     readonly asking?: LocalBrowserAsking | null;
     /** This window has no strip: it is that of one tab, or of one sandbox, taken out of another's. */
     readonly own?: boolean;
+    /** This window is Intentic OS's screen, and its strip the bar of it: it is neither closed nor moved (its browser/screen.rs). */
+    readonly screen?: boolean;
     /** The sandboxes in windows of their own, and which of those has the keyboard. */
     readonly away?: readonly { readonly sandbox: string; readonly front: boolean }[];
     /** The windows of the apps that run on this computer. */

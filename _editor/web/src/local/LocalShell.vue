@@ -42,7 +42,7 @@ import { takeFolderSwitches } from "./folderSwitch";
 import LocalAccountTile from "./LocalAccountTile.vue";
 import LocalMasterRail from "./LocalMasterRail.vue";
 import LocalSectionPicker from "./LocalSectionPicker.vue";
-import OsBar from "../shell/os/OsBar.vue";
+import ComputerStrip from "./browser/strip/ComputerStrip.vue";
 import { osShell } from "../shell/os/osShell";
 import { repairBadgeOf, repairHoldsRail } from "./repair/repairSession";
 import { SANDBOX_SETUP_PATH } from "./setup/setupPath";
@@ -72,8 +72,8 @@ const { user } = useAccount();
 // The folder this window shows, as the editor knows it: the page is drawn anew for each (folderSwitch.ts).
 const { activeSandboxId, sandboxes } = useSandbox();
 const gridStyle = computed(() => railFrame());
-// INTENTIC OS'S SCREEN (shell/os/osShell.ts): This computer under the same system bar as every sandbox's Space, its rail
-// holding its own sections alone, since the bar lists the sandboxes and lights This computer.
+// INTENTIC OS'S SCREEN (shell/os/osShell.ts): This computer under Intentic Browser's strip, the bar of that screen, its rail
+// holding its own sections alone, since the strip lists the sandboxes and lifts This computer out.
 const os = osShell();
 
 interface Tile {
@@ -189,7 +189,7 @@ watchPostEffect(() => {
 const tiles = computed<readonly Tile[]>(() => [
     ...(agentsTile.value === undefined ? [] : [agentsTile.value]),
     { section: `workspace`, to: localPath(`files`), label: t(`shared.files`) },
-    ...(host.browser === undefined ? [] : [{ section: `browsers`, to: localPath(`browser`), label: t(`local.browser.title`) }]),
+    ...(host.browser === undefined || os ? [] : [{ section: `browsers`, to: localPath(`browser`), label: t(`local.browser.title`) }]),
     ...(host.terminals === undefined ? [] : [{ section: `terminal`, to: TERMINAL_PATH, label: t(`shared.terminal`) }]),
     ...(setupTile.value === undefined ? [] : [setupTile.value]),
     ...(repairTile.value === undefined ? [] : [repairTile.value]),
@@ -385,7 +385,7 @@ onUnmounted(() => stopTaking?.());
             <template v-else>
                 <!-- Top of the rail, as the sandbox shell's: the place this window shows (a door to its own page), and the
                      account's other sandboxes folded under it (other folders are Files' folder menu). On Intentic OS both
-                     are the bar's, and the rail starts at the sections. -->
+                     are the strip's, and the rail starts at the sections. -->
                 <template v-if="!os">
                     <SandboxSwitcher />
                     <OtherSandboxes />
@@ -415,7 +415,7 @@ onUnmounted(() => stopTaking?.());
                  above it while unrolled, the bookmark the sections went into. -->
             <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
                 <LocalSectionPicker v-if="localRailUnrolled && !os" :sections="tiles" :active="isActive" />
-                <!-- On Intentic OS the account stands at the bar's right end instead. -->
+                <!-- On Intentic OS the account stands at the strip's right end instead. -->
                 <template v-if="!os">
                     <AccountPanel v-if="user !== null" />
                     <LocalAccountTile v-else />
@@ -423,11 +423,7 @@ onUnmounted(() => stopTaking?.());
             </div>
         </nav>
 
-        <OsBar v-if="os">
-            <template #signIn>
-                <span class="icon-rail-tile flex shrink-0 items-center justify-center"><LocalAccountTile /></span>
-            </template>
-        </OsBar>
+        <ComputerStrip v-if="os && host.browser" :host="host.browser" style="grid-area: bar" />
 
         <main
             :id="pageCovered ? undefined : `main-content`"

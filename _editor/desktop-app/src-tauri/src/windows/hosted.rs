@@ -42,8 +42,8 @@ fn page_keeps(url: &Url, origin: &Url) -> bool {
 /* ON WEBKITGTK A WEB PAGE IS TAKEN OUT AT ITS ANSWER, NOT AT ITS NAVIGATION (2026-12-13). WebKitGTK asks the navigation
 hook about a frame's load exactly as about the window's own, and wry hands the hook nothing but the address, so a frame
 the page holds (a dev server's preview, a sandbox's app, a page an agent wrote) read as the window leaving: the frame
-was refused and its address opened outside, on Intentic OS as a new tab in the docked sandbox's browser each time the
-frame mounted, which the owner met as previews of their site piling up in that browser while the pane stayed empty.
+was refused and its address opened outside, on Intentic OS as a new tab in a browser each time the frame mounted, which
+the owner met as previews of their site piling up in that browser while the pane stayed empty.
 Only the answer says which frame it is for (`is_main_frame_main_resource`), so on Linux a web page's navigation is let
 through and [`watch_leaving`] turns the window's own away there. WebView2's NavigationStarting is the window's alone,
 so Windows still decides at the navigation. Measured on WebKitGTK 2.54.3: an iframe's load and a script's `src`

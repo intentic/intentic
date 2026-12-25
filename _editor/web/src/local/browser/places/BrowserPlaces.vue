@@ -4,7 +4,8 @@
      same shape, so the strip always has one thing risen from it and that is what the page is. A press shows that sandbox
      where a web page goes, on the view the one before it was on; on the one in front, its settings. Alt+1–9 count them, here
      and inside a sandbox alike. One dragged off the strip, or sent there from its menu, is in a window of its own: its tile
-     stays, ringed, and a press brings that window forward. On Intentic OS This computer stands before them, as on its bar.
+     stays, ringed, and a press brings that window forward. On the bar of Intentic OS's screen This computer stands before
+     them, a place as they are.
      The app keeps the list and how each stands (its browser/editor.rs), as a sandbox's page last told it. -->
 <script setup lang="ts">
 import { ContextMenu, type TooltipValue, ui } from "@intentic/ui";
@@ -20,14 +21,16 @@ import { ADD_SANDBOX_PATH } from "../../../models/sandbox/addSandbox";
 import OsMorePlaces, { type MorePlace } from "../../../shell/os/OsMorePlaces.vue";
 import OsPlaceTile from "../../../shell/os/OsPlaceTile.vue";
 import { placesFit, usePlacesRoom } from "../../../shell/os/osPlaces";
-import { openThisComputerSpace, osShell } from "../../../shell/os/osShell";
+import { openThisComputerSpace } from "../../../shell/os/osShell";
 import { sandboxPressed } from "../localTabs";
 import { sandboxPath, sandboxSettingsPath } from "./sandboxPaths";
 
-const { roster, current, away, docking, carrier } = defineProps<{
+const { roster, current, computer, away, docking, carrier } = defineProps<{
     roster: LocalBrowserRoster;
-    /** The sandbox in front; none while a tab is. */
+    /** The sandbox in front; none while a tab is, or This computer. */
     current: string | undefined;
+    /** This computer, where it is a place of the screen's. */
+    computer?: `front` | `listed`;
     /** Those in windows of their own. */
     away: readonly { readonly sandbox: string; readonly front: boolean }[];
     /** One whose window is held over the strip, about to be back. */
@@ -42,13 +45,12 @@ const emit = defineEmits<{
 }>();
 
 const t = useT();
-const isSystem = osShell();
 const boxes = computed<readonly LocalBrowserListed[]>(() => roster.sandboxes);
 
 // The strip's share of the window, measured in its own tiles, of which the + always stands there.
 const ruler = ref<HTMLElement | null>(null);
 const add = ref<HTMLElement | null>(null);
-const room = usePlacesRoom(ruler, add, isSystem ? 2 : 1);
+const room = usePlacesRoom(ruler, add, computer === undefined ? 1 : 2);
 const fit = computed(() => {
     const calls = boxes.value.map(({ id, needsYou = 0, working = 0 }) => ({ id, waiting: needsYou, working }));
     return placesFit(calls, room.value.all, room.value.withMore, current);
@@ -73,17 +75,19 @@ const places = computed<readonly MorePlace[]>(() => {
 /* THE ONE IN FRONT, LIFTED: where its tile stands, read off the tile itself as the tabs' own is (LiveTabStrip.vue). */
 const nav = ref<HTMLElement | null>(null);
 const tileOf = (id: string): HTMLElement | null | undefined => nav.value?.querySelector<HTMLElement>(`[data-place="${CSS.escape(id)}"]`);
+const THIS_COMPUTER = `this-computer`;
+const raised = computed(() => (computer === `front` ? THIS_COMPUTER : current));
 const LIFT_PAD_PX = 3;
 const lift = ref<{ readonly left: number; readonly width: number }>();
 const gliding = ref(false);
 const measure = (): void => {
-    const tile = current === undefined ? undefined : tileOf(current);
+    const tile = raised.value === undefined ? undefined : tileOf(raised.value);
     lift.value = tile === undefined || tile === null ? undefined : { left: tile.offsetLeft - LIFT_PAD_PX, width: tile.offsetWidth + 2 * LIFT_PAD_PX };
 };
 watch(
-    [() => current, shown],
+    [raised, shown],
     async () => {
-        // From nothing it comes where it is; from another sandbox it slides.
+        // From nothing it comes where it is; from another place it slides.
         gliding.value = lift.value !== undefined;
         await nextTick();
         measure();
@@ -168,8 +172,10 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, true));
     >
         <StripLift v-if="lift" :left="lift.left" :width="lift.width" :glide="gliding" />
         <button
-            v-if="isSystem"
+            v-if="computer"
             type="button"
+            :data-place="THIS_COMPUTER"
+            :aria-current="computer === `front` ? `page` : undefined"
             :class="ui.iconButton({ size: `md`, round: true }, `browser-places-add shrink-0`)"
             :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
             v-tooltip.bottom="{ title: t(`sandbox.sandboxSwitcher.thisComputer`), note: t(`shell.os.shortcut`, { number: 0 }) }"

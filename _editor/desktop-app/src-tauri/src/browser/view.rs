@@ -150,8 +150,11 @@ impl View {
     }
 }
 
-/// `event` to the app's own page labelled `label`, and to no other.
+/// `event` to the app's own page labelled `label`, and to no other but the one that draws its strip beside it (screen.rs).
 pub fn say(app: &AppHandle, label: &str, event: &str, said: impl Serialize + Clone) {
+    if let Some(mirror) = super::screen::mirror_of(label) {
+        let _ = app.emit_to(EventTarget::webview(mirror), event, said.clone());
+    }
     #[cfg(target_os = "linux")]
     if let Some(sheet) = engine::sheet(app, label) {
         return sheet.say(event, &said);

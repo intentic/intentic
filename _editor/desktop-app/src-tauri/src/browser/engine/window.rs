@@ -3,7 +3,7 @@
 //! which it works the window it is in.
 
 use super::super::own_window::{self, Frame};
-use super::super::{docking, editor, keys, stage, Browser, NAME};
+use super::super::{docking, editor, keys, screen, stage, Browser, NAME};
 use super::{answer, answer_with, calls, send, sheet, Sheet};
 use crate::browser::view::{Sight, Stood, View};
 use crate::setup_link::{Source, WindowVerb};
@@ -360,10 +360,13 @@ pub fn work(app: &AppHandle, page: &Sheet, verb: WindowVerb) {
         }
         WindowVerb::Drawn => return chrome::page_drew(app, label),
         WindowVerb::At(sandbox) => return editor::at(app, label, sandbox),
+        // sway does neither, and Intentic OS's screen stays (browser/screen.rs).
+        WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() => return,
         WindowVerb::Minimize => Order::Minimize { window },
         WindowVerb::Maximize => Order::Maximize { window, on: None },
         // A tab's page closes itself, never the window every other tab is in.
         WindowVerb::Close { .. } if editor::closes(app, label) => return,
+        WindowVerb::Close { .. } if screen::is(&window) => return,
         WindowVerb::Close { .. } => Order::Close { window },
         WindowVerb::Fullscreen(on) => {
             let on = Some(on);
@@ -462,7 +465,7 @@ fn begun(page: &str) -> String {
 
 fn begin_script(app: &AppHandle, label: &str) -> String {
     let own = SHIM.replacen("__LABEL__", &serde_json::json!(label).to_string(), 1);
-    let handed = local_pages::init_scripts(app, PageIn::Window);
+    let handed = local_pages::init_scripts(app, PageIn::of(label));
     // Each by itself, as it is in a webview: one that fails stops no other.
     std::iter::once(own)
         .chain(handed)

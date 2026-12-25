@@ -218,7 +218,7 @@ const said = (): LocalBrowserState => ({
     laid,
     closed: [...state.closed],
     private: isPrivate,
-    ...(query.has(`own`) ? { own: true } : {}),
+    ...(query.has(`own`) ? { own: true } : query.has(`os`) ? { screen: true } : {}),
     away: [...windows.entries()].flatMap(([key, { front }]) => (key.startsWith(`tab `) ? [] : [{ sandbox: key, front }])),
     native: natives,
     dark,

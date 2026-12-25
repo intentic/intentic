@@ -48,6 +48,7 @@ fn on_screen(page: &View) -> bool {
     };
     let window = page.window();
     crate::frame::drawn(page)
+        && crate::shell::shows(page.label())
         && crate::browser::editor::drawn(page.app_handle(), page.label())
         && window.is_visible().unwrap_or(true)
         && !minimized(&window)
@@ -128,6 +129,19 @@ pub fn tell(window: &Webview, always: bool) {
 /// [`tell`], for a page whatever draws it.
 pub fn tell_view(page: &View, always: bool) {
     tell_without(page, always, None);
+}
+
+/// Another of Intentic OS's two places is on the screen (shell/places.rs): the pages of both hear which of them is seen.
+#[cfg(target_os = "linux")]
+pub fn place_changed(app: &AppHandle) {
+    let faces = crate::frame::faces(app).into_iter().map(View::Webview);
+    let strip = crate::browser::screen::label().and_then(|label| view::of(app, &label));
+    for page in faces
+        .chain(strip)
+        .chain(crate::browser::editor::pages_up(app))
+    {
+        tell_view(&page, false);
+    }
 }
 
 /// The window that page `label` filled went, one of the browser's own that is none of Tauri's ([`watch`] says it of those).

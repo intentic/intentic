@@ -6,9 +6,9 @@
  * The page that draws the bar is remote content with no IPC (shell/status.rs), so it cannot run a setting itself. The
  * panel is a window of the app's own bundle (index.html, told `window.__INTENTIC_OS_PANEL__`), which has the `os_*`
  * commands (os.rs, os_settings.rs) through IPC, as the quit card and the file picker's card are (close.rs,
- * picker_card.rs): off the taskbar, owned by the frame so sway floats it, transparent round a card that draws its own
- * shadow. The bar asks for it by link (`intentic://shell?panel=sound&x=…&y=…&w=…`, setup_link.rs `ShellTarget::Panel`):
- * `x` the sign's middle and `y` the bar's bottom edge, in the page's CSS pixels, which are the Space's own.
+ * picker_card.rs): off the taskbar, floating as all but the two windows that fill the screen do (shell/places.rs),
+ * transparent round a card that draws its own shadow. The bar asks for it by link (`intentic://shell?panel=sound&x=…&y=…&w=…`, setup_link.rs `ShellTarget::Panel`):
+ * `x` the sign's middle and `y` the bar's bottom edge, in the page's CSS pixels, which are the screen's own.
  *
  * Kept, not rebuilt for each press, so a press shows it at once: hidden in sway's scratchpad, and shown and placed in one
  * IPC message, which sway applies as one transaction, so it never shows anywhere but under its sign. A press is a
@@ -18,16 +18,15 @@
  * scratchpad, then handed the panel once its page says it listens (`os_panel_hello`).
  *
  * It closes on Escape or a press in its own transparent margin (`os_panel_close`), when it loses the keyboard (a click
- * anywhere else, a Space switch), and on the same link again. A press on the open panel's own sign takes the keyboard
+ * anywhere else, the other place gone to), and on the same link again. A press on the open panel's own sign takes the keyboard
  * first, closing it, and then its link arrives: that link is swallowed ([`TOGGLE_GRACE`]), so the second press closes
  * the panel rather than opening it again. The bar's pages are told which panel is up (`intentic-os-panel`), so the bar
  * can light its sign. Kiosk mode on Linux only ([`here`]): nothing anywhere else draws that bar. */
 
 use super::bounds::{card_gutter, whole_pixels, window_work_area, work_area};
-use super::close::{card_background, card_edge_script, own_shadow, owned_by};
+use super::close::{card_background, card_edge_script, own_shadow};
 use super::mode::{face_init_script, settle_background};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
-use super::shown_face;
 use crate::setup_link::{OsPanel, PanelAnchor, SettingsSection};
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -40,8 +39,7 @@ use tauri::{
 /// The panel's window: a card like the quit card (close.rs `CONFIRM_CLOSE`), and not a face.
 pub const OS_PANEL: &str = "os-panel";
 
-/// The window's own title, which nothing draws but sway reads: never the frame's "Intentic", since the kiosk shell finds
-/// the frame by its title (shell/spaces.rs `app_node`) and would take the panel for it.
+/// The window's own title, which nothing draws but sway reads, and is found there by.
 const PANEL_TITLE: &str = "Intentic panel";
 
 /// The event the panel's page hears what to draw on: the panel and the system's last reading, or null for none.
@@ -83,7 +81,7 @@ fn card_left(anchor: PanelAnchor) -> f64 {
     centred.min(anchor.width - EDGE - CARD_WIDTH).max(EDGE)
 }
 
-/// Where the window's top-left goes, in whole pixels of the Space: its gutter left of the card, and its top on the bar's
+/// Where the window's top-left goes, in whole pixels of the screen: its gutter left of the card, and its top on the bar's
 /// bottom edge, with no gutter over the card, so its transparent margin never covers the bar's signs (the page leaves its
 /// own gap). Pure.
 fn window_at(anchor: PanelAnchor) -> (i32, i32) {
@@ -258,7 +256,7 @@ fn hand_if_due(app: &AppHandle) {
     }
 }
 
-/// The bar's link, from any thread (shell/spaces.rs): the window's work is the main thread's.
+/// The bar's link, from any thread (shell/places.rs): the window's work is the main thread's.
 pub fn requested(app: &AppHandle, panel: OsPanel, anchor: PanelAnchor) {
     if !here() {
         eprintln!(
@@ -320,9 +318,6 @@ fn close(app: &AppHandle) {
 /// sway has it ([`sway::park`]); without sway it is built hidden.
 fn build(app: &AppHandle) -> Result<(), String> {
     let mode = app.state::<crate::state::AppState>().ui_mode();
-    // Owned by the frame, so sway floats it: a window of its own that nothing owned would be tiled beside the app.
-    let parent = shown_face(app)
-        .ok_or_else(|| "there is no window of the app on screen for it to hang from".to_string())?;
     let swayed = sway::here();
     let builder = WebviewWindowBuilder::new(app, OS_PANEL, WebviewUrl::App("index.html".into()))
         .title(PANEL_TITLE)
@@ -343,8 +338,6 @@ fn build(app: &AppHandle) -> Result<(), String> {
         .initialization_script("window.__INTENTIC_OS_PANEL__ = true;")
         .additional_browser_args(BROWSER_ARGS)
         .visible(swayed);
-    let builder = owned_by(builder, &parent)
-        .map_err(|error| format!("it could not be owned by the app's window: {error}"))?;
     {
         let mut panels = panels();
         panels.heard = false;
@@ -509,8 +502,8 @@ mod sway {
         *NODE.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    /// The panel's node in sway's tree (`tree`): this process's floating window titled [`PANEL_TITLE`], on a Space or in
-    /// the scratchpad. Floating, so never the frame, which is tiled whatever its title says. Pure.
+    /// The panel's node in sway's tree (`tree`): this process's floating window titled [`PANEL_TITLE`], on a workspace or in
+    /// the scratchpad. Floating, so never one of the two that fill the screen, which are tiled whatever their titles say. Pure.
     pub(super) fn node_in(tree: &Value, pid: u32) -> Option<i64> {
         intentic_sway_ipc::windows(tree).into_iter().find(|node| {
             node["type"] == "floating_con"
@@ -833,19 +826,13 @@ mod tests {
         );
     }
 
-    /// Never "Intentic", the frame's title, which the kiosk shell finds the frame by.
-    #[test]
-    fn the_panel_is_never_titled_as_the_frame() {
-        assert_ne!(PANEL_TITLE, "Intentic");
-    }
-
     #[cfg(target_os = "linux")]
     mod on_sway {
         use super::super::sway::{hide_command, node_in, show_command};
         use serde_json::json;
 
-        /// Found as this process's floating window by its title, on a Space or in the scratchpad; never the frame,
-        /// tiled, whatever its title, nor another program's window.
+        /// Found as this process's floating window by its title, on a workspace or in the scratchpad; never a
+        /// tiled one, whatever its title, nor another program's window.
         #[test]
         fn the_panel_is_this_processs_floating_window_of_its_title() {
             let tree = json!({"nodes": [

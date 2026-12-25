@@ -20,6 +20,10 @@ use crate::windows::{HOME, WORKSPACE};
 /// so nothing is granted to the frame as such.
 pub const FRAME: &str = "frame";
 
+/// What the frame is called on Intentic OS's screen, whatever it draws: the place of the two there it fills, which the shell
+/// knows its window by (shell/places.rs).
+pub const PLACE: &str = "This computer";
+
 /// The faces, by the label of their webview.
 const FACES: [&str; 2] = [WORKSPACE, HOME];
 
@@ -145,8 +149,13 @@ fn build(app: &AppHandle) -> Option<Window> {
     let mode = app.state::<AppState>().ui_mode();
     let screen = crate::windows::bounds::work_area(app);
     let (size, min) = crate::windows::bounds::opening_bounds(screen.map(|screen| screen.size));
+    let title = if crate::os::kiosk() {
+        PLACE
+    } else {
+        "Intentic"
+    };
     let built = WindowBuilder::new(app, FRAME)
-        .title("Intentic")
+        .title(title)
         .inner_size(size.0, size.1)
         .min_inner_size(min.0, min.1)
         // No platform title bar: each face's page draws the bar (windows.rs `WindowVerb`), and the frame gets the
@@ -197,9 +206,7 @@ fn watch(app: &AppHandle, frame: &Window) {
             for face in faces(&handle) {
                 crate::windows::chrome::announce_frame(&face, false);
             }
-            if let Some(frame) = handle.get_window(FRAME) {
-                crate::windows::system_settings::refit(&handle, &frame);
-            }
+            crate::windows::system_settings::refit(&handle);
         }
         _ => {}
     });
@@ -266,9 +273,12 @@ pub fn show(
         .into_iter()
         .filter(|other| other.label() != label)
         .collect();
+    let os = crate::os::kiosk();
     let title = TITLES.lock().unwrap().get(label).cloned();
+    let title = title.filter(|_| !os);
     let (shown_face, held) = (face.clone(), frame.clone());
     SHOWS.fetch_add(1, Ordering::SeqCst);
+    crate::shell::to_this_computer(app);
     on_main(app, move |_| {
         *SHOWN.lock().unwrap() = Some(label);
         // The one coming up first and the other after, in one turn of the main thread: nothing is drawn in between.
@@ -279,18 +289,15 @@ pub fn show(
         if let Some(title) = title {
             let _ = held.set_title(&title);
         }
-        // In kiosk mode sway tiles the frame to fill its Space, and the page draws the system bar: swaybar's text bar is
-        // put away once the page drawing it says hello (shell/spaces.rs) and comes back when the app exits (kiosk-app).
-        // Not fullscreen, which would cover the sandbox windows tiled beside it, and the text bar whenever that one is up.
-        if crate::os::kiosk() {
-            let _ = held.set_fullscreen(false);
-        }
         // Out of the taskbar first: `show` does nothing to a window Windows already counts as visible, and `set_focus`
         // nothing to a minimised one (2026-10-12). On Wayland neither un-minimises: the desktop's token for the press
-        // does, handed to GTK here, or with none the frame mapped anew (activation.rs).
-        let _ = held.unminimize();
-        crate::shown::restored(&held);
-        crate::activation::before_show(&held);
+        // does, handed to GTK here, or with none the frame mapped anew (activation.rs). sway, on Intentic OS's screen,
+        // minimises nothing and has just gone to the frame.
+        if !os {
+            let _ = held.unminimize();
+            crate::shown::restored(&held);
+            crate::activation::before_show(&held);
+        }
         let _ = held.show();
         let _ = held.set_focus();
         let _ = shown_face.set_focus();
@@ -300,7 +307,6 @@ pub fn show(
         crate::shown::tell(&each, false);
     }
     crate::browser::faces_changed(app);
-    crate::shell::face_shown(&frame);
     // The taskbar button is the drawn face's, as the title is: This computer's is never the sandbox last open.
     crate::badge::face_shown(app, &frame);
     Some(face)
@@ -321,7 +327,7 @@ pub fn hide(app: &AppHandle) {
 /// local.rs), a setup running in it (src/device/title.ts), the workspace's "Intentic". What it was called before.
 pub fn set_title(app: &AppHandle, label: &'static str, title: &str) -> Option<String> {
     let before = TITLES.lock().unwrap().insert(label, title.to_string());
-    if shown() == Some(label) {
+    if shown() == Some(label) && !crate::os::kiosk() {
         if let Some(frame) = frame(app) {
             let _ = frame.set_title(title);
         }

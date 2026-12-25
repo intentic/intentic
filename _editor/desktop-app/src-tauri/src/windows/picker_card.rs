@@ -64,14 +64,7 @@ fn size_within(over: Option<LogicalSize<f64>>) -> LogicalSize<f64> {
     }
 }
 
-fn logical_size_of(window: &Window) -> Option<LogicalSize<f64>> {
-    let size = window.inner_size().ok()?;
-    let scale = window.scale_factor().ok()?;
-    Some(size.to_logical(scale))
-}
-
-/// The window's own title, which nothing draws (the card has its header) but sway reads: never the frame's "Intentic",
-/// since the kiosk shell finds the frame by its title (shell/spaces.rs `app_node`) and would take the card for it. Pure.
+/// The window's own title, which nothing draws (the card has its header). Pure.
 fn window_title(card: &Card) -> String {
     card.title.clone().unwrap_or_else(|| {
         match card.want {
@@ -84,7 +77,7 @@ fn window_title(card: &Card) -> String {
 
 fn build(app: &AppHandle, parent: Option<&Window>, card: &Card) -> Result<(), String> {
     let mode = app.state::<crate::state::AppState>().ui_mode();
-    let size = size_within(parent.and_then(logical_size_of));
+    let size = size_within(super::room_over(app, parent));
     let handed = serde_json::to_string(card).map_err(|error| error.to_string())?;
     let mut builder = WebviewWindowBuilder::new(app, PICKER, WebviewUrl::App("index.html".into()))
         .title(window_title(card))

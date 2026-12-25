@@ -14,9 +14,6 @@ import { readInto } from "../reading";
 // (2026-12-07) Under every sandbox, whether or not it may draw, two more: this computer's game controllers, and running
 // whole virtual machines at full speed (`ic os devices`). They are separate from drawing, reach a running sandbox when it
 // is next updated, and, like trust, only the owner grants them.
-// (2026-12-08) The sandbox the reader keeps in Intentic OS's dock comes first and says so: its apps open on whatever
-// Space is on screen. Until it works like the owner's own apps, its row offers that in one press (and showing windows
-// with it, where that was turned off).
 
 export const screenStatus = ref<OsScreenStatus | undefined>(undefined);
 /** The sandbox whose switch is being changed: one at a time, and its switches hold still meanwhile. */
@@ -74,24 +71,17 @@ export interface WindowRow {
     readonly controllers: boolean;
     /** Granted the processor's virtualization, to run whole virtual machines, whether or not it may draw. */
     readonly kvm: boolean;
-    /** The sandbox in the dock: its apps open wherever the owner is. */
-    readonly docked: boolean;
 }
 
-/** One of this computer's sandboxes as the app lists them: its slug, the name it knows it by, its platform id. */
+/** One of this computer's sandboxes as the app lists them: its slug, and the name it knows it by. */
 export interface ListedSandbox {
     readonly slug: string;
     readonly name?: string | undefined;
-    readonly platformId?: string | null | undefined;
 }
 
-/**
- * Every sandbox ic lists, named, the one in the dock first and the rest in name order. `docked` is the roster's platform
- * id, matched to a slug through this computer's list: a docked sandbox that does not run here marks no row. Pure.
- */
-export const windowRowsOf = (status: OsScreenStatus, sandboxes: readonly ListedSandbox[], docked?: string): readonly WindowRow[] => {
+/** Every sandbox ic lists, named, in name order. Pure. */
+export const windowRowsOf = (status: OsScreenStatus, sandboxes: readonly ListedSandbox[]): readonly WindowRow[] => {
     const names = new Map(sandboxes.map((sandbox) => [sandbox.slug, sandbox.name?.trim()]));
-    const dockedSlug = docked === undefined ? undefined : sandboxes.find((sandbox) => sandbox.platformId === docked)?.slug;
     return status.sandboxes
         .map((row) => ({
             slug: row.slug,
@@ -100,11 +90,6 @@ export const windowRowsOf = (status: OsScreenStatus, sandboxes: readonly ListedS
             trusted: row.allowed && row.trusted === true,
             controllers: row.controllers === true,
             kvm: row.kvm === true,
-            docked: row.slug === dockedSlug,
         }))
-        .sort((one, other) => Number(other.docked) - Number(one.docked) || one.name.localeCompare(other.name));
+        .sort((one, other) => one.name.localeCompare(other.name));
 };
-
-/** Whether a row offers the one press that lets it show windows and work like the owner's own apps: the docked one,
- *  until it does both. Pure. */
-export const offersNative = (row: WindowRow): boolean => row.docked && !row.trusted;

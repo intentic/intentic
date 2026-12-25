@@ -13,7 +13,8 @@ pub use super::session::Frame;
 use super::stage::Place;
 use super::tabs::{Own, Tab};
 use super::view::{self, Stood, View};
-use super::{apart, changed, save_soon, tell, Act, Browser, Host, WINDOW};
+use super::{apart, changed, save_soon, screen, tell, Act, Browser, Host, WINDOW};
+use crate::windows::local_pages::DRAWS_WITHIN;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -337,14 +338,23 @@ fn drawn_anew(app: &AppHandle, label: &str) {
     }
 }
 
-/// [`come_up`] on the screen of Intentic OS, where a window is on screen before it can be put anywhere. Whether it is that
-/// screen.
+/// [`come_up`] on the screen of Intentic OS, where a window is on screen before it can be put anywhere, for any window of
+/// the browser's that floats over it. Whether it is that screen. Blocks for one with a strip, until that is drawn.
 pub(super) fn comes_afloat(app: &AppHandle, label: &str) -> bool {
     if !afloat::here() {
         return false;
     }
     afloat::expect();
     super::entitle(app, label);
+    let out = {
+        let browser = app.state::<Browser>();
+        let hosts = browser.hosts();
+        hosts.get(label).is_some_and(|host| host.out.is_some())
+    };
+    if !out {
+        let drawn = crate::windows::chrome::screen_drawn_within(label, DRAWS_WITHIN);
+        tauri::async_runtime::block_on(drawn);
+    }
     view::show(app, label, false);
     drawn_anew(app, label);
     let (app, label) = (app.clone(), label.to_string());
@@ -643,7 +653,7 @@ pub(super) fn raise(app: &AppHandle, label: &str) {
     apart(app, move |app| {
         view::raise(app, &label);
         // Where nothing but sway gives a window the keyboard.
-        afloat::focus(&label);
+        afloat::focus(app, &label);
         super::focus_drawn(app, &label);
     });
 }
@@ -789,6 +799,9 @@ pub(super) fn heard(app: &AppHandle, label: &str, event: &WindowEvent) {
         WindowEvent::Focused(_) | WindowEvent::Moved(_) | WindowEvent::Resized(_)
     ) {
         return;
+    }
+    if screen::is(label) && matches!(event, WindowEvent::Resized(_)) {
+        crate::windows::system_settings::refit(app);
     }
     let mut turned = false;
     {
@@ -1005,7 +1018,8 @@ fn follow_pointer(app: &AppHandle) {
 #[tauri::command]
 pub async fn browser_carry(webview: View, step: Carry) -> Result<(), String> {
     super::refused(&webview)?;
-    carry(webview.app_handle(), webview.label(), step);
+    let strip = screen::strip_of(webview.label());
+    carry(webview.app_handle(), &strip, step);
     Ok(())
 }
 

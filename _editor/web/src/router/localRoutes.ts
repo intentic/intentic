@@ -6,6 +6,7 @@ import { localHost } from "../app/environments/localHost";
 import { useAccount } from "../client/auth/useAccount";
 import { asyncView } from "../components/asyncView";
 import { localFirstScreen } from "../lib/routes/firstScreens";
+import { osShell } from "../shell/os/osShell";
 import { accountSettingsView, settingsPartRoutes } from "./routeParts";
 import { requireAuth } from "./sessionGuard";
 import { requireSetup } from "./shellGates";
@@ -22,7 +23,7 @@ const requireAccount = async (): Promise<true | RouteLocationRaw> => {
 const ACCOUNT = LOCAL_PAGES.account.split(`/`)[0] ?? ``;
 
 // INTENTIC OS'S SCREEN GONE INTO THIS COMPUTER (local/LocalDesktop.vue): nothing opened in it yet, its rail over the
-// wallpaper, where the app's press on This computer and Super+0 land (its shell/spaces.rs). Routed off that screen too,
+// wallpaper, where the app's first press on This computer and Super+0 land (its shell/places.rs). Routed off that screen too,
 // where nothing asks for it.
 const desktopRoute: RouteRecordRaw = {
     path: LOCAL_PAGES.desktop,
@@ -80,8 +81,9 @@ const shellRoutes = (): RouteRecordRaw[] => [
                 meta: { title: () => t(`local.agents.title`) },
                 component: asyncView(() => import(`../local/agents/LocalAgents.vue`)),
             },
-            // Intentic Browser (local/browser/LocalBrowser.vue), as its own window draws it.
-            ...given(localHost().browser, {
+            // Intentic Browser (local/browser/LocalBrowser.vue), as its own window draws it. On Intentic OS it is the screen's
+            // other place, a press on the strip away.
+            ...given(osShell() ? undefined : localHost().browser, {
                 path: LOCAL_PAGES.browser,
                 name: `local-browser`,
                 props: () => ({ host: localHost().browser }),

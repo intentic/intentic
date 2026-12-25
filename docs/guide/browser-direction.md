@@ -8,7 +8,7 @@ a cookie. Intentic Browser should be handed content, and do the drawing, the kee
 | Today's web | What we build towards | So far |
 | --- | --- | --- |
 | A bundle of HTML, CSS and JavaScript | Typed parts the browser draws with its own controls | Any article can be read this way |
-| One window with tabs in it | Every open thing is a window of one system, found by one search | Tabs become windows and go back. The address field finds sandboxes and every window's tabs |
+| One window with tabs in it | Every open thing is a window of one system, found by one search | Tabs become windows and go back. The address field finds sandboxes and every window's tabs. It is what Intentic OS starts with, its strip the bar of that screen |
 | State in a page's memory | State on this computer's disk | A sleeping tab uses no memory and comes back where it was |
 | Cookies and login forms | Keys that stay in the device's hardware | Passkeys sign you in. Sessions are still tokens |
 
@@ -32,5 +32,4 @@ a cookie. Intentic Browser should be handed content, and do the drawing, the kee
 1. A sandbox's session is tied to a key in the device, so a copied token is worth nothing.
 2. The same for websites that offer it, where the browser runs on our own Chromium.
 3. Agents show typed parts in a tab in place of an HTML page.
-4. The browser is what Intentic OS starts with, in place of its bar.
 5. Apps as sandboxed Wasm with a permission for each thing they touch. Nothing needs it yet, so it comes last.

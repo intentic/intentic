@@ -2,7 +2,8 @@
 //! person's own sign-ins, needing no sandbox, no account and no network of Intentic's.
 //!
 //! It is drawn in two places by one page of the editor's (the web's local/browser/LocalBrowser.vue): a window of its own
-//! (`browser-<n>`, what the system opens a link in), and the Browser tile of This computer (`home`, `files-<n>`). Each
+//! (`browser-<n>`, what the system opens a link in, and what Intentic OS starts with: screen.rs), and the Browser tile of
+//! This computer (`home`, `files-<n>`). Each
 //! such page is a HOST: it draws the strip, the address bar and the new tab, and says which rectangle it leaves for the
 //! page in front. The app keeps the tabs, lays each one's webview over that rectangle (browser/pages.rs), and tells the
 //! host what its tabs are at every change.
@@ -37,6 +38,7 @@ mod permissions;
 mod reading;
 mod rest;
 pub mod sandboxes;
+pub mod screen;
 pub mod scripts;
 pub mod send;
 mod session;
@@ -106,6 +108,16 @@ impl Host {
     fn front(&self) -> Option<u32> {
         self.in_front()
             .map_or(self.tabs.active(), |editor| Some(editor.id))
+    }
+
+    /// A window with one tab in it, on `url` or a new one.
+    fn on_new_tab(browser: &Browser, url: Option<&tauri::Url>) -> Self {
+        let mut tabs = Tabs::default();
+        tabs.open(Tab::new(browser.id(), url.map_or("", |url| url.as_str())));
+        Host {
+            tabs,
+            ..Host::default()
+        }
     }
 
     /// The tab in front; none while the editor is, whichever tab it stands before.
@@ -387,6 +399,9 @@ pub struct State {
     asking: Option<Asking>,
     /// This window has no strip: it is the one tab's, or the one sandbox's, in it.
     own: bool,
+    /// This window is the screen of Intentic OS, whose bar its strip is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    screen: bool,
     /// The sandboxes in windows of their own.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     away: Vec<Away>,
@@ -462,6 +477,7 @@ fn state_of(app: &AppHandle, label: &str) -> State {
         private: host.private.is_some(),
         dark,
         own: host.out.is_some(),
+        screen: screen::is(label),
         // A private window says nothing of the person's sandboxes.
         away: if host.private.is_some() {
             Vec::new()
@@ -499,10 +515,14 @@ fn tell(app: &AppHandle, label: &str) {
     own_window::retell(app, label);
 }
 
-/// The browser's own window is named after its page, as the taskbar and the window switcher show it.
+/// The browser's own window is named after its page, as the taskbar and the window switcher show it. The screen has neither
+/// over it, and keeps the one name it is known to the compositor by, whatever a page calls itself (shell/places.rs).
 fn entitle(app: &AppHandle, label: &str) {
     if !label.starts_with(WINDOW) {
         return;
+    }
+    if screen::is(label) {
+        return view::entitle(app, label, NAME);
     }
     let browser = app.state::<Browser>();
     let (title, sandbox, private, own) = {
@@ -536,7 +556,7 @@ fn entitle(app: &AppHandle, label: &str) {
     } else {
         title
     };
-    let title = if own && afloat::is_sought(label) {
+    let title = if afloat::is_sought(label) {
         label.to_string()
     } else {
         title
@@ -986,6 +1006,7 @@ fn save(app: &AppHandle) {
 pub fn before_exit(app: &AppHandle) {
     if app.try_state::<Browser>().is_some() {
         save(app);
+        screen::ends();
         #[cfg(target_os = "linux")]
         engine::end(app);
     }
@@ -1299,6 +1320,16 @@ pub enum Act {
     },
 }
 
+impl Act {
+    /// Whether what it leaves in front is what was asked for.
+    fn shows_something(&self) -> bool {
+        matches!(
+            self,
+            Act::Open { .. } | Act::Select { .. } | Act::Reopen { .. } | Act::Sandbox { .. }
+        )
+    }
+}
+
 /// Does `act`, asked for in window `label`: the window it was done in, where that is one with a strip or its own.
 fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
     let label = own_window::done_in(app, label, &act)?;
@@ -1423,6 +1454,11 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     closed = Some(id);
                     host.stage.closed(id);
                     emptied = host.tabs.here().next().is_none();
+                    // There is always something on the screen: a new tab, where it has no sandbox behind its tabs.
+                    if emptied && host.editor.is_none() && screen::is(label) {
+                        host.tabs.open(Tab::new(browser.id(), ""));
+                        emptied = false;
+                    }
                 }
             }
             Act::Navigate { id, url } => {
@@ -1617,6 +1653,11 @@ fn window_gone(app: &AppHandle, label: &str) {
     };
     let browser = app.state::<Browser>();
     let kept = gone.kept(&browser.stands());
+    if screen::is(label) {
+        let left = kept.map(|kept| Host::restored(&browser, kept));
+        let left = left.unwrap_or_else(|| Host::on_new_tab(&browser, None));
+        return screen::gone(app, label, left);
+    }
     match (gone.key, kept) {
         // Its tab is among the closed ones of the strip it stood on.
         _ if gone.private.is_some() || gone.out.is_some() => {}
@@ -1677,12 +1718,17 @@ fn came_down(app: &AppHandle, lost: &[String]) {
     for home in homes {
         own_window::restore(app, &home);
     }
-    for (_, gone) in gone {
+    for (label, gone) in gone {
         // By itself: what is restored from it asks for the same.
         let kept = gone.kept(&browser.stands());
         match kept {
             // Opened again with the strip it stands on.
             _ if gone.private.is_some() || gone.is_kept_there() => {}
+            kept if screen::is(&label) => {
+                let left = kept.map(|kept| Host::restored(&browser, kept));
+                let left = left.unwrap_or_else(|| Host::on_new_tab(&browser, None));
+                screen::gone(app, &label, left);
+            }
             Some(kept) => open_host(app, Host::restored(&browser, kept)),
             None => open_window(app, None, false),
         }
@@ -1830,14 +1876,28 @@ fn hold(app: &AppHandle, webview: &View) {
 pub async fn browser_state(webview: View) -> Result<State, String> {
     refused(&webview)?;
     let app = webview.app_handle();
-    hold(app, &webview);
-    Ok(state_of(app, webview.label()))
+    let label = screen::strip_of(webview.label());
+    if label == webview.label() {
+        hold(app, &webview);
+    }
+    Ok(state_of(app, &label))
 }
 
 #[tauri::command]
 pub async fn browser_act(webview: View, act: Act) -> Result<(), String> {
     refused(&webview)?;
-    act_on(webview.app_handle(), webview.label(), act);
+    let app = webview.app_handle();
+    let label = screen::strip_of(webview.label());
+    // Pressed on the strip over This computer, what is opened or picked is gone to.
+    let goes = label != webview.label() && act.shows_something();
+    let new_tab = matches!(act, Act::Open { url: None });
+    let done_in = act_on(app, &label, act);
+    if let Some(label) = done_in.filter(|_| goes) {
+        own_window::raise(app, &label);
+        if new_tab {
+            ask(app, &label, Ask::Address);
+        }
+    }
     Ok(())
 }
 
@@ -2321,7 +2381,8 @@ pub async fn browser_clear_agent_activity(webview: View) -> Result<(), String> {
 #[tauri::command]
 pub async fn browser_default(webview: View) -> Result<bool, String> {
     refused(&webview)?;
-    Ok(default_app::is_default())
+    // On Intentic OS there is no other to choose.
+    Ok(crate::os::kiosk() || default_app::is_default())
 }
 
 /// The person's press on Make default: said to the system, which on Windows asks them in its own Settings.
@@ -2360,21 +2421,16 @@ fn open_link(app: &AppHandle, url: tauri::Url) {
             url: Some(url.to_string()),
         },
     );
-    view::raise(app, &label);
+    own_window::raise(app, &label);
 }
 
 fn open_window(app: &AppHandle, url: Option<tauri::Url>, private: bool) {
-    let mut tabs = Tabs::default();
-    tabs.open(Tab::new(
-        app.state::<Browser>().id(),
-        url.as_ref().map_or("", |url| url.as_str()),
-    ));
+    let host = Host::on_new_tab(&app.state::<Browser>(), url.as_ref());
     open_host(
         app,
         Host {
-            tabs,
             private: private.then(Permissions::default),
-            ..Host::default()
+            ..host
         },
     );
 }
@@ -2467,14 +2523,23 @@ pub fn rebuild(app: &AppHandle) {
 }
 
 fn open_host_and(app: &AppHandle, host: Host, then: impl FnOnce(&str) + Send + 'static) {
-    let browser = app.state::<Browser>();
-    let label = format!("{WINDOW}{}", browser.id());
+    let label = format!("{WINDOW}{}", app.state::<Browser>().id());
+    open_host_as(app, label, host, then);
+}
+
+fn open_host_as(
+    app: &AppHandle,
+    label: String,
+    host: Host,
+    then: impl FnOnce(&str) + Send + 'static,
+) {
     let frame = host.out.as_ref().map(|out| out.frame);
-    let own = frame.is_some();
-    browser.hosts().insert(label.clone(), host);
+    app.state::<Browser>().hosts().insert(label.clone(), host);
     own_window::take_on(app, &label);
     build_host(app, label, frame, move |app, label| {
-        if !(own && own_window::comes_afloat(app, label)) {
+        if screen::is(label) {
+            screen::comes_up(app, label);
+        } else if !own_window::comes_afloat(app, label) {
             view::reveal(app, label);
         }
         then(label);
@@ -2506,6 +2571,7 @@ fn build_host(
             Err(error) => {
                 eprintln!("intentic: {error}");
                 app.state::<Browser>().hosts().remove(&label);
+                screen::failed(&label);
             }
         }
     });
@@ -2544,6 +2610,14 @@ fn asked<I: IntoIterator<Item = String>>(args: I) -> Option<Option<tauri::Url>> 
 /// A launch by the browser's own entry in the system, or a link the system opens with it: whether it was one.
 pub fn open_args<I: IntoIterator<Item = String>>(app: &AppHandle, args: I) -> bool {
     let asked = asked(args);
+    if crate::os::kiosk() {
+        match &asked {
+            None => return false,
+            Some(None) => screen::show(app),
+            Some(Some(url)) => screen::open_page(app, url),
+        }
+        return true;
+    }
     let back = asked.is_some() && bring_back(app);
     match asked {
         None => false,

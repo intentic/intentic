@@ -14,13 +14,17 @@ import type { z } from "zod";
 import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
 // INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR. On a machine running Intentic OS
-// the desktop app is the whole screen, and the page draws what an operating system shows around its windows, in one
-// thin bar across the top of the screen (OsBar.vue): the desktop's corner, This computer and the sandboxes on the left, the
-// day in the middle, this computer's state and the account on the right; the rail under it, one frame with
-// the bar, holds the own apps of the place gone into, and the desktop has none (features/home/osDesktop.ts). The app says so on the window (`osShell`), pushes the
-// machine's state as the `intentic-os-status` event (its shell/status.rs), and takes the presses back as
-// `intentic://shell` links: to the desktop's Space, to a sandbox's, to This computer, and a sign's small panel under it,
-// which the app draws in a window of its own (its windows/os_panel.rs), since this page can run no setting itself.
+// the desktop app is the whole screen, and the page draws what an operating system shows around its windows. Since
+// 2026-12-25 the app starts with Intentic Browser there, whose strip is that bar (local/browser/strip/BrowserStrip.vue), and
+// only its strip's pages are told `osShell`: of what is here they draw the signs, the clock and the panels.
+// AN APP FROM BEFORE says `osShell` to a sandbox's page too, and there this page draws the bar, in one thin strip across the
+// top of the screen (OsBar.vue, with OsDock.vue, osLinks.ts and features/home/osDesktop.ts; what those say of the app's
+// shell/spaces.rs and shell/docked_browser.rs is of that app): the desktop's corner, This computer and the sandboxes on the
+// left, the day in the middle, this computer's state and the account on the right; the rail under it, one frame with the
+// bar, holds the own apps of the place gone into, and the desktop has none.
+// The app pushes the machine's state as the `intentic-os-status` event (its shell/status.rs), and takes the presses back as
+// `intentic://shell` links: to a sandbox, to This computer, and a sign's small panel under it, which the app draws in a
+// window of its own (its windows/os_panel.rs), since this page can run no setting itself.
 
 /** Whether this page is Intentic OS's screen. False in a browser, in the app on Windows, and in an app from before. */
 export const osShell = (): boolean => desktopApp()?.osShell === true;

@@ -1,16 +1,15 @@
-/* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whichever Space is on screen. In
+/* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whatever is on the screen. In
  * it is what still needs an answer with every sandbox stopped: the network, the sound, the screens, the keyboard and
  * pointer, the time zone, the screen lock, which sandboxes may open windows here, and the system itself (its version, its
  * updates, Restart and Shut down). Everything else is a sandbox's, or the account's Settings.
  *
  * The page is the app's own bundle (index.html), which draws `src/systemSettings/SystemSettings.vue` when it is handed
- * `window.__INTENTIC_SYSTEM_SETTINGS__`: a card like the file picker's (picker_card.rs), owned by the frame so sway floats
- * it. Unlike the bar's panels (os_panel.rs) it stays when it loses the keyboard, since a setting is judged against what is
+ * `window.__INTENTIC_SYSTEM_SETTINGS__`: a card like the file picker's (picker_card.rs), over the app's window. Unlike the bar's panels (os_panel.rs) it stays when it loses the keyboard, since a setting is judged against what is
  * behind it, and closes on its × or Escape.
  *
  * It opens at a section when one is named: a bar panel's way to everything else (os_panel.rs), a link of the page's
- * (`intentic://shell?open=settings&at=sound`, setup_link.rs), Super+I (shell/spaces.rs), This device's button
- * ([`system_settings_open`]). Up already, it comes to the Space on screen and goes to that section. Its commands are the
+ * (`intentic://shell?open=settings&at=sound`, setup_link.rs), Super+I (shell/places.rs), This device's button
+ * ([`system_settings_open`]). Up already, it comes to the front and goes to that section. Its commands are the
  * `os_*` ones, granted to it alone but for the bar panels' few (capabilities/system-settings.json). */
 
 use super::bounds::{card_gutter, center_over};
@@ -27,8 +26,7 @@ use tauri::{
 /// The settings' window: a card like the file picker's, and not a face.
 pub const SYSTEM_SETTINGS: &str = "system-settings";
 
-/// The window's own title, which nothing draws but sway reads: never the frame's "Intentic", since the kiosk shell finds
-/// the frame by its title (shell/spaces.rs `app_node`), and what [`crate::shell::card_here`] finds this one by.
+/// The window's own title, which nothing draws but sway reads: what [`crate::shell::card_here`] finds it by.
 const TITLE: &str = "System settings";
 
 /// The event the page hears a section asked for on, while it is up.
@@ -95,21 +93,17 @@ fn size_within(over: Option<LogicalSize<f64>>) -> LogicalSize<f64> {
     }
 }
 
-fn logical_size_of(window: &Window) -> Option<LogicalSize<f64>> {
-    let size = window.inner_size().ok()?;
-    let scale = window.scale_factor().ok()?;
-    Some(size.to_logical(scale))
-}
-
 /// The app's own window changed size, so the screen may have: a higher size chosen in Displays leaves fewer pixels to
 /// draw in, and a card that no longer fits hides the very button that goes back. Fitted to the screen again, back in its
 /// middle. Nothing while the settings are closed, or fit already.
-pub fn refit(app: &AppHandle, frame: &Window) {
+pub fn refit(app: &AppHandle) {
     let Some(window) = app.get_webview_window(SYSTEM_SETTINGS) else {
         return;
     };
-    let size = size_within(logical_size_of(frame));
-    if logical_size_of(&window.as_ref().window()).is_some_and(|now| same_size(now, size)) {
+    let over = shown_face(app);
+    let size = size_within(super::room_over(app, over.as_ref()));
+    let own = window.as_ref().window();
+    if super::logical_size_of(&own).is_some_and(|now| same_size(now, size)) {
         return;
     }
     #[cfg(target_os = "linux")]
@@ -121,7 +115,7 @@ pub fn refit(app: &AppHandle, frame: &Window) {
         return;
     }
     let _ = window.set_size(size);
-    center_over(&window, Some(frame), size);
+    center_over(&window, over.as_ref(), size);
 }
 
 /// Equal to a pixel's rounding. Pure.
@@ -141,7 +135,7 @@ fn refit_command(pid: u32, size: LogicalSize<f64>) -> String {
 
 fn build(app: &AppHandle, parent: Option<&Window>, asked: Asked) -> Result<(), String> {
     let mode = app.state::<crate::state::AppState>().ui_mode();
-    let size = size_within(parent.and_then(logical_size_of));
+    let size = size_within(super::room_over(app, parent));
     let handed = serde_json::to_string(&asked).map_err(|error| error.to_string())?;
     let mut builder =
         WebviewWindowBuilder::new(app, SYSTEM_SETTINGS, WebviewUrl::App("index.html".into()))
@@ -188,11 +182,15 @@ pub fn system_settings_open(webview: Webview, section: Option<String>) -> Result
 mod tests {
     use super::*;
 
-    /// Never "Intentic", the frame's title, which the kiosk shell finds the frame by; nor the panel's or the link card's,
-    /// which it finds those by.
+    /// The kiosk shell finds each window by its title.
     #[test]
     fn the_settings_are_never_titled_as_another_window() {
-        for other in ["Intentic", "Intentic panel", "Link"] {
+        for other in [
+            crate::browser::NAME,
+            crate::frame::PLACE,
+            "Intentic panel",
+            "Link",
+        ] {
             assert_ne!(TITLE, other);
         }
     }

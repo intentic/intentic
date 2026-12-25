@@ -25,6 +25,7 @@ import type {
 import { ACCOUNT, PLAN, TOKENS } from "./devAccount";
 import { agentsVerb } from "./devAgents";
 import { browserVerb } from "./devBrowser";
+import { installDevOs } from "./devOs";
 import { followCopy } from "./devCopy";
 import { foundAt } from "./devFound";
 import { keyringVerb } from "./devKeyring";
@@ -685,6 +686,9 @@ export const installDevDesktop = (): void => {
     // The window this page is, as the app labels it (windows.rs `HOME`, local.rs `files-<n>`): the main window's setup
     // titles its own window (src/device/title.ts), which asks which window it is.
     mockWindows(window.__INTENTIC_LOCAL__?.home === true ? `home` : `files-1`);
+    if (new URLSearchParams(location.search).has(`os`)) {
+        installDevOs();
+    }
     console.warn(
         `[dev desktop] the app is stood in for as the "${machine}" machine, this PC "${pc}"; ?machine=${MACHINES.join(`|`)} and ?pc=${PC_CASES.join(`|`)} pick others`,
     );

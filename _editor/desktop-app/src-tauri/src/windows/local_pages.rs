@@ -72,7 +72,7 @@ macro_rules! local_page {
     ($builder:expr, $app:expr, $label:expr, $init:expr) => {{
         let app: &AppHandle = $app;
         let label: &str = $label;
-        bundle_page!($builder, app, PageIn::Window, $init)
+        bundle_page!($builder, app, PageIn::of(label), $init)
             // A page starting over has no unsaved changes yet: it says again what it holds once it mounts, and until
             // then nothing of the page before it may hold a close. And whether a spare's page has loaded, so only one
             // that has is worn: a face evaluated into a page still navigating lands in the document it is leaving

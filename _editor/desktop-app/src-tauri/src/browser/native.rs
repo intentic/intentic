@@ -1,5 +1,5 @@
 //! THE WINDOWS OF APPS THAT RUN ON THIS COMPUTER (2026-12-25). What a sandbox here starts draws its own window on Intentic
-//! OS's screen (shell/spaces.rs, which knows whose each is by sway's word), and no page is in it. Each is on every strip as
+//! OS's screen (shell/places.rs, which knows whose each is by sway's word), and no page is in it. Each is on every strip as
 //! what was taken out of it is: named, with its sandbox's logo, brought forward and closed from there.
 
 use serde::Serialize;
@@ -71,11 +71,11 @@ pub(super) fn close(window: i64) {
     }
 }
 
-/// One on another Space comes here, over what is on this one, as sway would otherwise share the screen out anew for it: to
-/// go there instead would leave the strip that was pressed. Pure.
+/// One left on another of sway's workspaces comes here, over what is on this one, as sway would otherwise share the screen
+/// out anew for it: to go there instead would leave the strip that was pressed. Pure.
 fn raising(tree: &Value, window: i64) -> String {
     let on = format!("[con_id={window}]");
-    if here(tree).is_some_and(|space| holds(space, &|node| node["id"].as_i64() == Some(window))) {
+    if here(tree).is_some_and(|here| holds(here, &|node| node["id"].as_i64() == Some(window))) {
         return format!("{on} focus");
     }
     format!("{on} floating enable, move container to workspace current, focus")
@@ -92,7 +92,7 @@ fn holds(node: &Value, is: &dyn Fn(&Value) -> bool) -> bool {
     is(node) || within(node).any(|inner| holds(inner, is))
 }
 
-/// The Space on screen: the one that has the keyboard, or whose window has. Pure.
+/// The workspace on screen: the one that has the keyboard, or whose window has. Pure.
 fn here(tree: &Value) -> Option<&Value> {
     if tree["type"] == "workspace" {
         return holds(tree, &|node| node["focused"] == true).then_some(tree);
@@ -106,7 +106,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn one_on_another_space_comes_to_the_strip_that_was_pressed() {
+    fn one_on_another_workspace_comes_to_the_strip_that_was_pressed() {
         let tree = json!({"type": "root", "nodes": [{"type": "output", "nodes": [
             {"type": "workspace", "id": 1, "nodes": [{"id": 11, "focused": true}], "floating_nodes": [{"id": 12}]},
             {"type": "workspace", "id": 2, "nodes": [{"id": 21, "focused": false}]},

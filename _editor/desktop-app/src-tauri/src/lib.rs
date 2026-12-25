@@ -428,6 +428,8 @@ pub fn run() {
             // Before the tray, whose rows it titles (wake.rs).
             app.manage(wake::Wake::load(app.handle())?);
             create_tray(app.handle())?;
+            // Before the first window, which sway is told the place of there.
+            shell::start(app.handle());
             // `intentic .` onto PATH, where the installer's own attempt ran out of time (cli_path.rs).
             cli_path::finish_pending(app.handle());
             // After the tray exists: the refresh loop retitles the agent row this row-handle now points at.
@@ -544,7 +546,6 @@ pub fn run() {
             folder_setup::start(app.handle());
             // Intentic's engine, started again when it stops while this app runs (engine_keeper.rs).
             engine_keeper::start(app.handle());
-            shell::start(app.handle());
             // On Intentic OS, the drives a person plugs in, watched and told to every window (os_settings.rs).
             os_settings::start(app.handle());
             // What earlier runs left on disk (2026-10-05): run transcripts past the newest few (scripts.rs), and the paths

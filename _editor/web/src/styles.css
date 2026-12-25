@@ -123,6 +123,11 @@
     --window-controls-width: calc(var(--window-controls-buttons) + 0.75rem);
 }
 
+/* One of them alone, on Intentic OS's screen. */
+[data-frameless="close"] {
+    --window-controls-buttons: 2.5rem;
+}
+
 /* WHAT A SURFACE WITH NO BAR ALONG ITS TOP KEEPS CLEAR AT IT, while it holds the corner: zero here, and the buttons'
    band on the one the measurement hands it to, inline (controlsReserve.ts `SURFACE`). Reset on every such surface, so
    one nested in another never reads its parent's band. */
@@ -130,8 +135,8 @@
     --window-band: 0px;
 }
 
-/* INTENTIC OS'S BAR (shell/os/OsBar.vue) is the shell's top row, across the rail and the columns. While it is up the
-   window's own buttons are put away: the app refuses all three on this screen, and they stood on the bar's right end. */
+/* THE BAR OF INTENTIC OS'S SCREEN (local/browser/strip/BrowserStrip.vue, and shell/os/OsBar.vue in an app from before) is the
+   top of a window that fills it. While it is up the window's own buttons are put away: the app refuses all three there. */
 html[data-os-bar] .window-controls {
     display: none;
 }

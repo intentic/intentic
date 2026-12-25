@@ -146,15 +146,8 @@ pub fn default_home_folder(home: &Path) -> PathBuf {
 /// your sandbox", "Create sandbox"), where the owner saw new readers leave: a reader with no account and no sandbox had
 /// nothing there but a page about making one. (Until 2026-10-27) It read the workspace only if the install had ever
 /// shown it (`workspace-seen.json`), and the main window on `~/intentic/local` otherwise._
-///
-/// On Intentic OS's screen (`os_screen`, os.rs `kiosk`) a first boot reads the workspace still: its Home there is the
-/// desktop itself (`/home?desktop=1`, the web's OsDesktop.vue), with the system bar over it, never Home's first run.
-fn face_or_first(stored: Option<Face>, os_screen: bool) -> Face {
-    stored.unwrap_or(if os_screen {
-        Face::Workspace
-    } else {
-        Face::Home
-    })
+fn face_or_first(stored: Option<Face>) -> Face {
+    stored.unwrap_or(Face::Home)
 }
 
 /// Where a bare "open the app" puts the reader: a launch, a bare second launch, the tray's "Open Intentic" (windows.rs
@@ -178,15 +171,14 @@ pub enum Opening {
 
 /// The [`Opening`] for the face last chosen, and whether the workspace last listed any sandbox (`roster.json`). A
 /// roster that came up empty only because the platform could not be asked keeps the rows it held (project.rs
-/// `roster_to_keep`), so an account with sandboxes still opens the workspace while the platform is down. On Intentic
-/// OS's screen (`os_screen`) the workspace is the desktop, which has nothing of Home's first run to step around. Pure.
+/// `roster_to_keep`), so an account with sandboxes still opens the workspace while the platform is down. Pure.
 ///
 /// _(2026-12-08) Every launch opened the face last chosen, so a reader who had last seen the workspace with no sandbox,
 /// or had signed out there, opened the app on its Home's first run again._
-pub(crate) const fn opening(last_face: Face, sandboxes: bool, os_screen: bool) -> Opening {
+pub(crate) const fn opening(last_face: Face, sandboxes: bool) -> Opening {
     match last_face {
         Face::Home => Opening::Home,
-        Face::Workspace if sandboxes || os_screen => Opening::Workspace,
+        Face::Workspace if sandboxes => Opening::Workspace,
         Face::Workspace => Opening::Agents,
     }
 }
@@ -373,10 +365,7 @@ impl AppState {
         let hosts_sandboxes = read_json(&config_dir.join("hosts-sandboxes.json")).unwrap_or(false);
         let workspace_seen = read_json(&config_dir.join("workspace-seen.json")).unwrap_or(false);
         let quit_engine_told = read_json(&config_dir.join(QUIT_ENGINE_TOLD)).unwrap_or(false);
-        let last_face = face_or_first(
-            read_json(&config_dir.join("last-face.json")),
-            crate::os::kiosk(),
-        );
+        let last_face = face_or_first(read_json(&config_dir.join("last-face.json")));
         let account_seen = read_json(&config_dir.join("account-seen.json")).unwrap_or(false);
         let home_folder = read_json(&config_dir.join("home-folder.json"));
         let roster = read_roster(&config_dir);
@@ -478,7 +467,7 @@ impl AppState {
     /// copying it, since its rows carry their logos.
     pub fn opening(&self) -> Opening {
         let sandboxes = !self.roster.lock().unwrap().sandboxes.is_empty();
-        opening(self.last_face(), sandboxes, crate::os::kiosk())
+        opening(self.last_face(), sandboxes)
     }
 
     /// Written only on a change, like [`AppState::remember_ui_mode`]: the workspace is shown far more often than the
@@ -779,7 +768,6 @@ fn read_roster(config_dir: &Path) -> Roster {
         Some(StoredRoster::Sandboxes(sandboxes)) => Roster {
             account: None,
             sandboxes,
-            docked: None,
         },
         None => Roster::default(),
     }
@@ -885,10 +873,7 @@ mod tests {
             quit_engine_told: Mutex::new(
                 read_json(&config_dir.join(QUIT_ENGINE_TOLD)).unwrap_or(false),
             ),
-            last_face: Mutex::new(face_or_first(
-                read_json(&config_dir.join("last-face.json")),
-                false,
-            )),
+            last_face: Mutex::new(face_or_first(read_json(&config_dir.join("last-face.json")))),
             account_seen: Mutex::new(
                 read_json(&config_dir.join("account-seen.json")).unwrap_or(false),
             ),
@@ -925,7 +910,6 @@ mod tests {
                     image: None,
                 })
                 .collect(),
-            docked: None,
         };
         let state = state_in(&dir);
         state.remember_roster(roster(
@@ -1174,33 +1158,20 @@ mod tests {
     /// _(Until 2026-12-08) It opened the workspace's Home, on its first run._
     #[test]
     fn a_launch_with_no_last_face_opens_this_computer() {
-        assert_eq!(face_or_first(None, false), Face::Home);
-        assert_eq!(
-            opening(face_or_first(None, false), false, false),
-            Opening::Home
-        );
-        assert_eq!(face_or_first(Some(Face::Home), false), Face::Home);
-        assert_eq!(face_or_first(Some(Face::Workspace), false), Face::Workspace);
-        // Intentic OS's first boot opens its desktop, which is the workspace's.
-        assert_eq!(face_or_first(None, true), Face::Workspace);
-        assert_eq!(
-            opening(face_or_first(None, true), false, true),
-            Opening::Workspace
-        );
-        assert_eq!(face_or_first(Some(Face::Home), true), Face::Home);
+        assert_eq!(face_or_first(None), Face::Home);
+        assert_eq!(opening(face_or_first(None), false), Opening::Home);
+        assert_eq!(face_or_first(Some(Face::Home)), Face::Home);
+        assert_eq!(face_or_first(Some(Face::Workspace)), Face::Workspace);
     }
 
     /// A bare "open the app" opens the face last chosen, except a workspace with no sandbox to open: This computer's
     /// Agents then, rather than the workspace's Home on its first run. Nothing a process is doing decides it.
     #[test]
     fn a_launch_opens_the_last_face_unless_the_workspace_has_no_sandbox() {
-        assert_eq!(opening(Face::Workspace, true, false), Opening::Workspace);
-        assert_eq!(opening(Face::Workspace, false, false), Opening::Agents);
-        assert_eq!(opening(Face::Home, true, false), Opening::Home);
-        assert_eq!(opening(Face::Home, false, false), Opening::Home);
-        // On Intentic OS's screen the workspace is the desktop, sandboxes or not.
-        assert_eq!(opening(Face::Workspace, false, true), Opening::Workspace);
-        assert_eq!(opening(Face::Home, false, true), Opening::Home);
+        assert_eq!(opening(Face::Workspace, true), Opening::Workspace);
+        assert_eq!(opening(Face::Workspace, false), Opening::Agents);
+        assert_eq!(opening(Face::Home, true), Opening::Home);
+        assert_eq!(opening(Face::Home, false), Opening::Home);
     }
 
     /// What the workspace last listed decides, as the next launch reads it from disk: a first launch, which has no
@@ -1227,7 +1198,6 @@ mod tests {
                 here: false,
                 image: None,
             }],
-            docked: None,
         });
         assert_eq!(state_in(&dir).opening(), Opening::Workspace);
         state_in(&dir).remember_roster(Roster::default());
@@ -1315,7 +1285,6 @@ mod tests {
                 here: false,
                 image: Some("data:image/png;base64,iVBORw0KGgo=".into()),
             }],
-            docked: None,
         };
         state_in(&dir).remember_roster(told.clone());
         assert_eq!(state_in(&dir).roster(), told);
@@ -1336,7 +1305,6 @@ mod tests {
             Roster {
                 account: told.account.clone(),
                 sandboxes: vec![logoless.clone()],
-                docked: None,
             }
         );
         // The file as it was first written, a bare list, is read as that list with nobody named.
@@ -1350,7 +1318,6 @@ mod tests {
             Roster {
                 account: None,
                 sandboxes: vec![logoless],
-                docked: None,
             }
         );
         std::fs::remove_dir_all(&dir).unwrap();

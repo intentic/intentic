@@ -34,8 +34,16 @@
    page lies on the bar as it does on the rail: the same hairline of light along its top and the same shade cast up. On
    the desktop there is no rail, and nothing behind a rounded corner but the canvas, so the wallpaper meets the bar
    square. */
-:is(.shell-os, .local-shell-os) > :is(.icon-rail, .os-bar) {
+.shell-os > :is(.icon-rail, .os-bar) {
     background-attachment: fixed;
+}
+/* UNDER INTENTIC BROWSER'S STRIP, the bar of that screen since 2026-12-25, the rail is what This computer's tile, lifted out
+   of it, runs into (features/browsers/strip/StripLift.vue): the lift's own ground in every look, as the browser's toolbar is
+   under a tab. */
+:root .local-shell-os > .icon-rail {
+    --ui-tile-ground: var(--color-card);
+    background: var(--color-card);
+    box-shadow: none;
 }
 /* The side panel's hairline is a border like the page's, never an inset shadow: the chat's own paper covered the shadow,
    and with no border to sit under it the chat stood a pixel above the page. */

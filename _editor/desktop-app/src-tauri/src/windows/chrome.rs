@@ -305,8 +305,8 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Shown(sandbox) if label == WORKSPACE => workspace_shown(app, sandbox),
         WindowVerb::Shown(_) => {}
         WindowVerb::At(sandbox) => crate::browser::editor::at(app, label, sandbox),
-        // Sway owns kiosk sizing: these buttons must not hide the face or cover the system bar.
-        WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() && face => {}
+        // sway does neither on Intentic OS's screen.
+        WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() => {}
         WindowVerb::Minimize => {
             let _ = window.minimize();
             crate::shown::minimized_by_app(&window);
@@ -328,6 +328,8 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Close { .. } if face => request_close(app),
         // A tab's page closes itself, never the window every other tab is in.
         WindowVerb::Close { .. } if crate::browser::editor::closes(app, label) => {}
+        // Intentic OS's screen stays.
+        WindowVerb::Close { .. } if crate::browser::screen::is(label) => {}
         WindowVerb::Close { confirmed } => {
             if confirmed && is_local_window(label) {
                 UNSAVED.lock().unwrap().confirmed.insert(label.to_string());

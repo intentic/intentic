@@ -286,8 +286,8 @@ fn page_scale(page_ratio: Option<f64>, window_scale: Option<f64>) -> f64 {
 /// when that one is on screen: its place, its size, and whether it is maximised. The reader sees the window they pressed
 /// in change what it shows. A window with nothing on screen to hand over leaves the frame where it is.
 ///
-/// In kiosk mode sway tiles the frame edge to edge (below swaybar's text bar until the page drawing the system bar says
-/// hello, shell/spaces.rs), and nothing is taken.
+/// In kiosk mode sway tiles the frame edge to edge (below swaybar's text bar until a page drawing the system bar says
+/// hello, shell/places.rs), and nothing is taken.
 pub(super) fn take_frame(window: &Window, from: Option<&Window>) {
     if crate::os::kiosk() {
         return;

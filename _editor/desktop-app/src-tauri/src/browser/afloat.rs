@@ -1,12 +1,13 @@
-//! WINDOWS OF THEIR OWN ON INTENTIC OS'S SCREEN (own_window.rs). sway tiles what opens there and lets no program place its
-//! windows; one taken out of the strip floats instead, where the pointer that took it is, so it is asked for by sway's own
-//! name for it. That is found by the title it is given before it is first on screen, its label, which nobody sees: no frame
-//! is drawn there.
+//! THE BROWSER'S WINDOWS ON INTENTIC OS'S SCREEN. All but the one that is the screen (screen.rs) float over it, and over
+//! This computer in its turn. sway lets no program place its windows, so one taken out of the strip, which is to be where
+//! the pointer that took it is, is asked for by sway's own name for it. That is found by the title it is given before it is
+//! first on screen, its label, which nobody sees: no frame is drawn there.
 
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
+use tauri::AppHandle;
 
 /// A window built is on screen within this.
 const TICKS: u32 = 100;
@@ -57,20 +58,14 @@ pub(super) fn here() -> bool {
 
 /// Whether window `label` is still to be found by its label.
 pub(super) fn is_sought(label: &str) -> bool {
-    here() && !nodes().contains_key(label)
+    here() && !super::screen::is(label) && !nodes().contains_key(label)
 }
 
-/// Before the first of them is on screen: they float from the start, and none takes the keyboard by coming up.
+/// Before the first of them is on screen: none takes the keyboard by coming up.
 pub(super) fn expect() {
     static SAID: OnceLock<()> = OnceLock::new();
     SAID.get_or_init(|| {
-        let ours = format!("[title=\"^{}[0-9]+$\"]", super::WINDOW);
-        for rule in [
-            format!("for_window {ours} floating enable"),
-            format!("no_focus {ours}"),
-        ] {
-            say(&rule);
-        }
+        say(&format!("no_focus [title=\"^{}[0-9]+$\"]", super::WINDOW));
     });
 }
 
@@ -134,8 +129,13 @@ pub(super) fn put_away(label: &str) {
     place(label, AWAY);
 }
 
-pub(super) fn focus(label: &str) {
-    on(label, "focus");
+/// The keyboard to window `label`, which comes to the front with it.
+pub(super) fn focus(app: &AppHandle, label: &str) {
+    if super::screen::is(label) {
+        crate::shell::to_browser(app);
+    } else {
+        on(label, "focus");
+    }
 }
 
 pub(super) fn forget(label: &str) {

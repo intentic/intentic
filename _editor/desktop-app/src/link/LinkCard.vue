@@ -5,9 +5,9 @@ import { computed, onMounted, onUnmounted, shallowRef } from "vue";
 import { dragWindow } from "../dragWindow";
 import { LINK_EVENT, linkCardAct, readLink, secure, securityWords, shownAddress, titleOf, type LinkShown } from "./link";
 
-/* THE LINK CARD'S STRIP (src-tauri/src/windows/link_card.rs, link.ts words it): the card's title bar, over the web page a
-   link opened on Intentic OS's screen. Back, what the page is and where, Open in browser while a sandbox is docked (the
-   page goes on in that sandbox's browser and the card goes), and Close. The page is another webview under this one; the
+/* THE LINK CARD'S STRIP (src-tauri/src/windows/link_card.rs, link.ts words it): the card's title bar, over the web page
+   the app's own sign-in opened on Intentic OS's screen. Back, what the page is and where, Open in browser (the page goes on in
+   a tab of Intentic Browser and the card goes), and Close. The page is another webview under this one; the
    app tells this one what it shows. */
 
 const { initial } = defineProps<{ initial: LinkShown }>();
@@ -88,7 +88,6 @@ onUnmounted(() => {
             </span>
         </div>
         <button
-            v-if="shown.browser === true"
             type="button"
             :class="ui.iconButton({ size: `lg` })"
             :aria-label="t(`desktop.link.openInBrowser`)"

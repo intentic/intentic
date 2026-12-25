@@ -32,6 +32,7 @@ const mount = async (roster: LocalBrowserRoster, current?: string) => {
         current: current as string | undefined,
         away: [] as { sandbox: string; front: boolean }[],
         docking: undefined as string | undefined,
+        computer: undefined as `front` | `listed` | undefined,
         carrier: {
             lift: (id: string) => void carried.push(`lift ${id}`),
             move: (_at: unknown, over: boolean) => void carried.push(over ? `over` : `off`),
@@ -134,4 +135,21 @@ it(`lets go of the keys when it closes`, async () => {
     app?.unmount();
     app = undefined;
     expect(alt(1).defaultPrevented).toBe(false);
+});
+
+it(`stands This computer before them where it is a place of the screen's, here or a press away`, async () => {
+    const strip = await mount(THREE, `shop`);
+    const first = (): HTMLElement | null => strip.place.querySelector<HTMLElement>(`[data-place]`);
+    expect(first()?.dataset[`place`]).toBe(`shop`);
+    strip.props.computer = `listed`;
+    await nextTick();
+    expect(first()?.dataset[`place`]).toBe(`this-computer`);
+    expect(first()?.getAttribute(`aria-current`)).toBeNull();
+    strip.props.computer = `front`;
+    strip.props.current = undefined;
+    await nextTick();
+    expect(first()?.getAttribute(`aria-current`)).toBe(`page`);
+    // It is no sandbox of the reader's: Alt+1 is still the first of those.
+    alt(1);
+    expect(strip.went).toEqual([`/?sandbox=shop`]);
 });
