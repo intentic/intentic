@@ -136,6 +136,9 @@
         // without showing the agent what it changed, so a fix that can alter a value is the one kind this
         // setup must not carry.
         "unicorn/prefer-dom-node-append": "off",
+        // The same, for types: its --fix turns `const A: readonly string[] = [...]` into a Set and leaves the annotation,
+        // which does not compile. CI's autofix job pushed one to main so (34683ea4bb, 2026-12-25).
+        "unicorn/prefer-set-has": "off",
 
         // Off on the merits, after measuring what they would actually change
         // Every one of these was sampled at its own call sites before being switched off. The test each had

@@ -43,7 +43,7 @@ export const roundedGb = (bytes: number): number => {
     return CONFIGURATION_SIZES_GB.reduce<number>((nearest, size) => (distance(size) < distance(nearest) ? size : nearest), CONFIGURATION_SIZES_GB[0]);
 };
 
-const SIDES: readonly string[] = new Set(["windows", "macos", "linux"]);
+const SIDES: ReadonlySet<string> = new Set(["windows", "macos", "linux"]);
 const ENGINES: readonly string[] = ["dockerDesktop", "intentic", "own", "native"];
 
 // Inside WSL the environment is the distro's name, which its owner may have chosen: said as `wsl`, never by that name.
