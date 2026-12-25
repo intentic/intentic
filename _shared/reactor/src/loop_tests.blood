@@ -177,7 +177,9 @@ test "a closed stream sends what was written and is gone for the program at once
 
 test "a closed stream is gone once all has been sent, or when it was given no longer" {
     provide { std.sys.Host, Native, awslc.tls.Native } {
-        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 10_000_000 })?
+        // The kernel takes bytes before it calls a socket writable again, and closing tries once more. So the stream holds
+        // more than any send buffer (4 MiB at most on Linux), or its last bytes might go out after all.
+        let l: Loop<Who, u64> = Loop.open<Who, u64>(Config { linger: 10_000_000, stream_bytes: 8 * 1024 * 1024 })?
         defer l.shut()
         let events: Vec<Event<Who, u64>> = []
         let (_, client): (Stream, Stream) = connected(mut l)?
@@ -191,7 +193,7 @@ test "a closed stream is gone once all has been sent, or when it was given no lo
 
         // To a reader that takes nothing it would go on for as long as `flush_patience` says.
         let (_, stuck): (Stream, Stream) = connected(mut l)?
-        let block: Vec<u8> = Vec.filled(65536, 7)
+        let block: Vec<u8> = Vec.filled(1024 * 1024, 7)
         for _ in 0..400 {
             let _ = l.write(stuck, block)
             l.wait(mut events, .Some(2_000_000))?
