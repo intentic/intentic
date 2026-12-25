@@ -5,7 +5,7 @@ import { Button, ConfirmDialog, Notice } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
+import { RouterLink } from "vue-router";
 import { useAudience } from "../../../../app/useAudience";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { here, page } from "../../../../lib/routes/links";
@@ -16,7 +16,6 @@ import { useOperation } from "../../../../workbench/operations/operations";
 import MergedCommitFiles from "./MergedCommitFiles.vue";
 
 const t = useT();
-const router = useRouter();
 const { maker } = useAudience();
 const { canShip } = useTier();
 
@@ -71,7 +70,8 @@ const count = computed(() => row.commits.length);
                 tier="boring"
                 class="max-w-full"
                 :label="chats.length === 1 ? t(`workspace.historyPanel.openChat`) : session.title"
-                @click="router.push(here(page.agent(session.id)))"
+                :as="RouterLink"
+                :to="here(page.agent(session.id))"
             />
             <Button v-if="canShip && !row.reverted" size="small" tier="quiet" tone="danger" :label="undoWord" :loading="work.busy.value" @click="confirming = true" />
         </div>

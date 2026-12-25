@@ -261,8 +261,13 @@ test "the clipboard goes both ways, in every format, and no copy comes back to w
             met
         }
         met?
-        // The selections are let go of with the task, and the handle no longer waits for it.
-        assert cast.x11.wire.answer(other.c.ask(cast.x11.wire.get_selection_owner(other.a.clipboard), 32)?)? == 0
+        // The selections are let go of with the task, once the server has seen that its connection ended: it may read this
+        // client's question before that. The handle no longer waits for the task.
+        let until: u64 = std.sys.Clock.now() + SOON
+        while cast.x11.wire.answer(other.c.ask(cast.x11.wire.get_selection_owner(other.a.clipboard), 32)?)? != 0 {
+            assert std.sys.Clock.now() < until
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
         s.board.set_blocking(just("late"))
     }
 }
