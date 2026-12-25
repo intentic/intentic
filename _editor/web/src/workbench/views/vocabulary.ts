@@ -33,10 +33,9 @@ export interface Vocabulary {
     readonly landBadge: string;
     readonly landsItself: string;
     readonly holdsWork: string;
-    // A card's standing and its drill-in around the same press: done, waiting for it, going to it, and refused.
+    // A card's standing around the same press: done, waiting for it, and refused.
     readonly landed: string;
     readonly readyToLand: string;
-    readonly reviewAndLand: string;
     readonly couldntLand: string;
     readonly landRequested: string;
     readonly requestLand: string;
@@ -115,7 +114,6 @@ const developer = (): Vocabulary => ({
     holdsWork: t(`chat.composerQuickPick.landOff`),
     landed: t(`agents.agentStatus.landed`),
     readyToLand: t(`agents.agentStatus.readyToLand`),
-    reviewAndLand: t(`agents.agentStatus.viewAndLand`),
     couldntLand: t(`agents.agentStatus.couldntLandChip`),
     landRequested: t(`views.vocabulary.landRequested`),
     requestLand: t(`views.vocabulary.requestLand`),
@@ -183,7 +181,6 @@ const maker = (): Vocabulary => ({
     holdsWork: t(`agents.agentStatus.keptSeparate`),
     landed: t(`views.vocabulary.accepted`),
     readyToLand: t(`views.vocabulary.readyToAccept`),
-    reviewAndLand: t(`views.vocabulary.lookAndAccept`),
     couldntLand: t(`views.vocabulary.couldntAccept`),
     landRequested: t(`views.vocabulary.askedToAccept`),
     requestLand: t(`views.vocabulary.askToAccept`),

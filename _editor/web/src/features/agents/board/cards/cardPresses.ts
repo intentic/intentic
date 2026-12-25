@@ -63,9 +63,8 @@ export const restoreTip = (family: number): TooltipValue =>
 // What the card leads somewhere with, in the order the hover bar draws them: its changes, then a code review and a test
 // pass of its work. An icon each, so they cost no width at rest; the words are their hovers (and the phone's sheet).
 // Every one is a fixed tool, the same icon and the same destination on every card, since a bar is pressed from memory.
-// The card's state-dependent drill-in ("Approve", "View error", "Open chat") is not here: it needs its words, and its
-// icon could only ever be a generic arrow meaning a different place per card. It lives where it is spelled out (the
-// Attention card's summary row, the menu), and a click on the card already opens the chat (2026-11-04).
+// What a waiting card asks ("Answer", "Review plan") is not here: it needs its words, which its closing row draws (CardAsk),
+// and a click on the card already opens the chat (2026-11-04).
 // The diff is named "View changes" wherever it is offered and never "review": "Code review" is the fresh session
 // beside it, and the two read as one press when both said review.
 export const toolPresses = (

@@ -15,7 +15,7 @@ const t = useT();
 const { reactions, tools = [], filing = [], menu = false, row = false } = defineProps<{
     // The quick reactions and whether the reader already wears each; absent where nobody can react (another box's card).
     reactions?: { readonly quick: readonly string[]; readonly worn: ReadonlySet<string>; readonly busy: boolean } | undefined;
-    // What the card leads somewhere with: its changes, its drill-in, a code review and a test pass of its work.
+    // What the card leads somewhere with: its changes, a code review and a test pass of its work.
     tools?: readonly ActionItem[];
     // Rename where there is no menu to hold it, then archive, close or restore.
     filing?: readonly ActionItem[];

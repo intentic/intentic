@@ -143,7 +143,7 @@ export interface FocusHost {
 
 // A double-click on a card with no changes to read (AgentCard.openPage): its two clicks opened the chat as a look, so this
 // keeps it and puts the caret in its composer, an editor's preview-then-pin. Never the review page, which would say only
-// that nothing changed (reviewAction, 2026-11-04).
+// that nothing changed (2026-11-04).
 const enterChat = (agent: FleetAgent, open: (agent: FleetAgent) => void, keep: (agent: FleetAgent) => void): void => {
     open(agent);
     keep(agent);
@@ -313,7 +313,7 @@ export const useCardFocus = (host: FocusHost) => {
         }
         showChat();
     };
-    // The card's drill-in, where its label says it goes: the chat for an ask or a spent allowance, the review otherwise.
+    // A card's press, and a double-click on a child's row: the chat for an ask or a spent allowance, the review otherwise.
     // Another box's card has no chat this window can point at, so its page, where the crossing lives, as before.
     const drillIn = (agent: FleetAgent): void => {
         if (!isRemote(agent) && drillTarget(agent) === `chat`) {

@@ -37,8 +37,7 @@ import CardRing from "./face/CardRing.vue";
 import CardTitle from "./face/CardTitle.vue";
 import CardTouchPresses from "./face/CardTouchPresses.vue";
 import CardStanding from "./face/CardStanding.vue";
-import CardDrill from "./face/CardDrill.vue";
-import CardClosingAsk from "./face/CardClosingAsk.vue";
+import CardAsk from "./face/CardAsk.vue";
 import CardCouldDo from "./face/CardCouldDo.vue";
 import CardFailure from "./face/CardFailure.vue";
 import CardNotices from "./face/CardNotices.vue";
@@ -48,7 +47,7 @@ import CardFacts from "./face/CardFacts.vue";
 import CardStackFigures from "./face/CardStackFigures.vue";
 import { useStackSetupRows } from "./face/stackSetupRows";
 import { hiddenTitleMatch, type IdMatch } from "../idMatch";
-import { attentionReason, changesToRead, retryLand, reviewAction, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
+import { attentionReason, changesToRead, parkVerb, retryLand, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { archiveTip, barFiling as barFilingOf, closeTip, type ReactionsStrip, restoreTip, toolPresses } from "./cardPresses";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
@@ -64,7 +63,8 @@ import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import { reachLine } from "../../../../models/fleet/board/reachLine";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
-import { leftOpenCouldDo, leftOpenForYou } from "@intentic/sandbox-contract/schemas/agents";
+import { leadingPark } from "@intentic/sandbox-contract/models/board/why";
+import { leftOpenCouldDo } from "@intentic/sandbox-contract/schemas/agents";
 import { useOriginSources } from "../../../../models/agent-status/originSources";
 import { sessionKind } from "../../../../models/agent-status/sessionKind";
 import { useChildCount } from "../../../../parts/fleet/childCount";
@@ -84,7 +84,7 @@ import { answerableAsk } from "../../../../models/fleet/presses/boardAnswer";
 import { useT } from "@intentic/ui/i18n";
 
 // One fleet agent: identity tile + title + status chip + its "when" (AgentCardWhen), a model/session line, and a closing
-// summary line (stats, drill-in, what it waits on). The "when" seats tick themselves (cardClock.ts), never the card.
+// summary line (stats, ask, what it waits on). The "when" seats tick themselves (cardClock.ts), never the card.
 // The title is the open button; the card groups it with the independent action controls.
 // `dense` is the same card as a row, for stacked lanes: identical DOM and facts, wrapped onto one line so a lane fits more.
 
@@ -202,8 +202,6 @@ const archivable = computed(() => localOnly.value && canArchive(props.agent));
 // drop are all unavailable to it.
 // Without this, a broken send would sit unrecoverable in the Active lane, surviving reloads with the tab.
 const closable = computed(() => unregistered(props.agent.status));
-// Drill-in label, undefined for a draft (nothing to review); desktop only, since a mobile tap navigates there.
-const review = computed(() => (mobile.value ? undefined : reviewAction(props.agent)));
 // A turn a spent allowance stranded, sent again from the card (or booked for the reset while the window is still shut,
 // cardRequests.ts): offered only where that is still the reader's press to make. Not once something carries it on by itself (`next`: the card has left Attention for that reason, and its corner
 // says when it goes; the chat keeps its own press for going sooner). Not in the archive, where every press waits for a
@@ -212,10 +210,14 @@ const resendable = computed(
     () =>
         limited(props.agent) && props.agent.limitHeld === true && !goesBySelf(props.agent) && props.agent.archivedAt === undefined && localOnly.value,
 );
-// The drill-in is the Attention card's way on, spelled out in the summary row (a header icon on every other lane),
-// unless Send again holds that seat. Nothing is lost there: a stranded card's drill-in is "Open chat" (drillTarget),
-// exactly where a click on the card already goes, so it earns no header seat taken out of the title's width.
-const rowDrill = computed(() => review.value !== undefined && lane.value === `attention` && !resendable.value);
+// ONE ASK, ONE LOOK (2026-12-25). A card waiting on the reader says so with one press, the same on every card: the verb of
+// the park it leads with ("Answer", "Review plan"). What was asked is the chat's to say, one press away: quoted here it cost
+// each waiting card a line, on the tightest surface there is. A card that asks nothing draws no press: "Open chat" and "View
+// error" only named where a click on the card goes, as links beside the other cards' buttons. Nor does one that takes the
+// answer itself (`answeredHere`), or whose seat Send again holds. Desktop only: a phone's corner says it, and a tap opens it.
+const ask = computed(() =>
+    mobile.value || lane.value !== `attention` || resendable.value || answeredHere.value ? undefined : parkVerb(props.agent),
+);
 
 // Asks laneDrop the same question the drag already answers, so a second reading can't disagree with it on the same
 // card.
@@ -235,6 +237,18 @@ const settingsPages = computed(() => settingsPagesOf(workspaceRefusal.value));
 const overlapLine = computed(() => workspaceOverlap(userBlockers(blockersOf(workspaceRefusal.value)).length));
 // What the owner's half is, off their own Changes: a deletion is named and answered as one (CardOwnerHold).
 const ownerHold = useOwnerHold(() => props.agent, () => yoursToClear.value, () => workspaceRefusal.value);
+// Whether the card's own presses settle the park it leads with: a permission answered in place, a refused land the agent can
+// resolve or the reader's deletion can answer. Its changes stay a press of the hover bar and the menu.
+const answeredHere = computed(() => {
+    switch (leadingPark(props.agent)) {
+        case `permission`:
+            return canReview.value && answerableAsk(props.agent) !== undefined;
+        case `conflict`:
+            return resolvable.value || (ownerHold.value?.kind === `deleted` && settingsPages.value === undefined);
+        default:
+            return false;
+    }
+});
 const holdMain = computed(() => workspaceRefusal.value?.find((conflict) => conflict.mainBranch !== undefined)?.mainBranch);
 // Work this agent landed that's no longer in the tree; excluded in the archive, like every other press here (restore
 // first).
@@ -351,9 +365,7 @@ const cardRoot = useTemplateRef<HTMLElement>(`cardRoot`);
 // Whether the closing line has anything to show: gated on everything it draws, so a card with nothing here opens no
 // empty strip.
 // One wrapping line (stats left, press and reading right) rather than two rows; the time is the corner's (AgentCardWhen).
-// No "Completed" here: the word was the drill-in's stand-in from when this row carried the drill-in on every lane, so
-// once that moved to the header it said itself only where the drill-in was missing (any phone, a card with no branch),
-// a coin toss of a label on forty receipts in a lane already named Finished, whose corner glyph says how each settled.
+// No "Completed" here: the lane is already named Finished, and its corner glyph says how each settled.
 // Marks open the row only when there are some: an unmarked card's strip draws no box, so the row would be empty, and on a
 // card whose model line fills its width that empty row wrapped onto a line of its own and padded the card's foot. The
 // strip still mounts below the row (the v-else-if) so the header's picker has it to hang off.
@@ -362,10 +374,10 @@ const marked = computed(() => reactable.value && (props.agent.reactions?.length 
 // lane-wide card had room for neither its note nor its countdown: the note went and the clock ran past the card's edge
 // ("Answer", then "23h 2"). There it takes a line of its own above, its note readable again, and the press keeps its
 // seat at the card's right edge.
-const watchAside = computed(() => clock.watchingRow.value && (rowDrill.value || resendable.value || marked.value || landPresses.value));
+const watchAside = computed(() => clock.watchingRow.value && (ask.value !== undefined || resendable.value || marked.value || landPresses.value));
 // The closing row's clock, as a boolean the template can read (a ref inside `clock` is not unwrapped there).
 const clockInFooter = computed(() => clock.row.value && !watchAside.value);
-const summary = computed(() => rowDrill.value || resendable.value || clockInFooter.value || marked.value);
+const summary = computed(() => ask.value !== undefined || resendable.value || clockInFooter.value || marked.value);
 // Any block between the facts line and the footer pushes the facts onto its own line above.
 const hasMiddle = computed(
     () =>
@@ -378,11 +390,9 @@ const hasMiddle = computed(
 // Without land presses or a middle block, the facts line shares the footer row with the corner and shrinks by rank
 // (CardFacts), so the corner never wraps onto a second row when the card has room.
 const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
-// THE PRESS CARRIES THE TONE (2026-12-21): where the footer's way on is the park's own verb ("Answer", "What it needs",
-// verbNamesReason) and the card's one step, it is drawn as that step, in the attention tone, and the corner says nothing
-// it would only repeat. Never beside another bright press (an answer in place, a resolve, a land), which is the card's
-// step instead: there the corner keeps its lit word and the way on stays a link, so a card wears the tone once.
-const pressSays = computed(() => rowDrill.value && !hasMiddle.value && !landPresses.value && verbNamesReason(props.agent));
+// THE PRESS CARRIES THE TONE (2026-12-21): where the ask names its park ("Answer", "What it needs", verbNamesReason), the
+// corner says nothing it would only repeat.
+const pressSays = computed(() => ask.value !== undefined && verbNamesReason(props.agent));
 // A watch or prompt readout carries a truncating label (AgentCardClock), so beside the facts it takes the width they leave.
 const watchShares = computed(() => clock.watchingRow.value && !watchAside.value);
 const hasFooter = computed(() => factsInFooter.value || landPresses.value || summary.value);
@@ -397,9 +407,7 @@ const failure = computed(() => cardLine(props.agent, cardServingAccount(props.ag
 // Where its last turn put its work besides its branch (reachLine.ts): live files, a clone of its own, a push. Kept
 // while a new turn runs, unlike the stamps: the work it names stays where it went until a turn puts it back.
 const reach = computed(() => reachLine(props.agent.reach));
-// What its last turn's closing words asked, for as long as they hold the card in Attention, and what they left that
-// nobody waits for. A running turn is past both: its own closing says them anew.
-const closingAsks = computed(() => (props.agent.attention.leftOpen === true ? leftOpenForYou(props.agent.leftOpen) : []));
+// What its last turn's closing words left that nobody waits for. A running turn is past it: its own closing says it anew.
 const couldDo = computed(() => (working.value ? [] : leftOpenCouldDo(props.agent.leftOpen)));
 // Either mark opens the same question the chat's status bar asks, answered for this card.
 const warmOpen = ref(false);
@@ -444,15 +452,14 @@ const openCard = (event?: MouseEvent): void => {
     emit(`open`, event);
 };
 
-// Never a side effect of a plain click: the drill-in fires it, where its label says (useCardFocus.drillIn); a phone has none.
+// Never a side effect of a plain click: the ask fires it, and leads where its label says (useCardFocus.drillIn).
 const reviewCard = (): void => {
-    if (edit.editing || review.value === undefined) {
-        return;
+    if (!edit.editing) {
+        emit(`review`);
     }
-    emit(`review`);
 };
 
-// A desktop double-click is the bar's View changes wherever that page has something on it, whatever the drill-in says;
+// A desktop double-click is the bar's View changes wherever that page has something on it, whatever the card asks;
 // with nothing to read it goes into the chat (`enter`), never nowhere (2026-11-05). A phone's double-tap is two taps.
 const openPage = (): void => {
     if (edit.editing || mobile.value) {
@@ -711,8 +718,6 @@ const grab = (event: PointerEvent): void => {
                 <!-- Its notices, one at a time by priority (CardNotices). -->
                 <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />
 
-                <CardClosingAsk v-if="closingAsks.length > 0" :items="closingAsks" :dense="dense" />
-
                 <!-- Provenance, ahead of the model/branch line: for an agent the user didn't start, whose it is outranks what it runs on. -->
                 <!-- Not on a stack's card, which the title already names (`provenanceShown`). -->
                 <OriginMark v-if="provenanceShown" :origin="agent.origin" />
@@ -755,7 +760,7 @@ const grab = (event: PointerEvent): void => {
                 </div>
 
                 <!-- Same seat, the refusals only the owner can clear: what of theirs is in the way, named, with both answers
-                     as presses when it is a deletion (CardOwnerHold). The footer's review link names every file. -->
+                     as presses when it is a deletion (CardOwnerHold). The footer's ask names every file. -->
                 <CardOwnerHold
                     v-else-if="yoursToClear"
                     :owner="ownerHold"
@@ -772,7 +777,7 @@ const grab = (event: PointerEvent): void => {
                 </Button>
 
                 <!-- FOOTER: one non-wrapping row pairing the left slot (facts or land presses) with the closing corner (reactions,
-                     drill-in/resend, clock). The left side shrinks by rank (CardFacts) or truncates (CardLandPresses) so the corner
+                     ask/resend, clock). The left side shrinks by rank (CardFacts) or truncates (CardLandPresses) so the corner
                      never drops to a second row while room remains. A watch/prompt beside the facts alone shares width instead of
                      locking shrink-0; beside anything else it has its own line above (`watchAside`). -->
                 <div
@@ -786,7 +791,7 @@ const grab = (event: PointerEvent): void => {
                         :agent="agent"
                         :receipt="receipt"
                         :stacked="stacked"
-                        :class="watchShares ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
+                        :class="watchShares ? 'min-w-0 shrink' : '@container min-w-0 flex-1'"
                     />
                     <CardLandPresses
                         v-else-if="landPresses"
@@ -798,7 +803,7 @@ const grab = (event: PointerEvent): void => {
                         @land="emit('land')"
                     />
 
-                    <!-- Closing corner: reactions, then the drill-in/resend and clock held right. `ml-auto` keeps it pinned right
+                    <!-- Closing corner: reactions, then the ask/resend and clock held right. `ml-auto` keeps it pinned right
                          when the left slot is absent or `empty:hidden`. Beside a watch it is floored at the clock's own width (its note
                          counts for a glyph there), so the facts give way and the countdown never leaves the card. -->
                     <div
@@ -819,13 +824,13 @@ const grab = (event: PointerEvent): void => {
                         />
 
                         <span
-                            v-if="resendable || rowDrill || clockInFooter"
+                            v-if="resendable || ask !== undefined || clockInFooter"
                             class="inline-flex min-w-0 items-center justify-end gap-2 text-subtle"
                             :class="watchShares ? 'flex-1' : 'max-w-full shrink-0'"
                         >
-                            <!-- A stranded turn's own press, in the drill-in's seat (see `resendable`). -->
+                            <!-- A stranded turn's own press, in the ask's seat (see `resendable`). -->
                             <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy || resendRests" @resend="resend" />
-                            <CardDrill v-else-if="rowDrill" :label="review" :step="pressSays" @review="reviewCard" />
+                            <CardAsk v-else-if="ask !== undefined" :verb="ask" @open="reviewCard" />
                             <!-- The one part of the card that moves with the clock, so a tick redraws it and not the card around it. -->
                             <AgentCardClock
                                 v-if="clockInFooter"
@@ -878,7 +883,6 @@ const grab = (event: PointerEvent): void => {
                 </span>
             </div>
             <CardFailure v-if="failure !== undefined" :failure="failure" />
-            <CardClosingAsk v-if="closingAsks.length > 0" :items="closingAsks" />
             <span v-if="clockRow" class="flex min-w-0 flex-wrap items-center gap-2 text-2xs text-subtle">
                 <AgentCardClock
                     line

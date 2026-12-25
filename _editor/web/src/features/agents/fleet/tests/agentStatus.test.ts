@@ -1,6 +1,6 @@
 import type { AgentJob, AgentStatus, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import { adoptSandboxMode } from "../../../../app/useAudience";
-import { attentionReason, changesToRead, drillTarget, landFailure, retryLand, reviewAction, verbNamesReason } from "../../../../models/agent-status/agentStatus-attention";
+import { attentionReason, changesToRead, drillTarget, landFailure, parkVerb, retryLand, verbNamesReason } from "../../../../models/agent-status/agentStatus-attention";
 import { cardFailure, cardLine, standingChip } from "../../../../models/agent-status/agentStatus-chips";
 import { unfinishedMark } from "../../../../models/changes/unfinishedMark";
 import { cardServingAccount } from "../../board/cards/cardServingAccount";
@@ -134,10 +134,10 @@ describe(`unfinishedMark`, () => {
 describe(`why a card needs the reader`, () => {
     it(`gives every park a word and a verb, and ranks both the same way`, () => {
         for (const flag of [`plan`, `question`, `permission`, `capability`, `credential`, `need`, `leftOpen`]) {
-            expect([flag, attentionReason(parked(flag)), reviewAction({ ...parked(flag), branch: `agent/x` })]).toEqual([flag, expect.stringMatching(/\S/u), expect.stringMatching(/\S/u)]);
+            expect([flag, attentionReason(parked(flag)), parkVerb(parked(flag))]).toEqual([flag, expect.stringMatching(/\S/u), expect.stringMatching(/\S/u)]);
         }
-        const both = { ...card(`awaiting`, { attention: { ...none, question: true, capability: true } }), branch: `agent/x` };
-        expect([attentionReason(both), reviewAction(both)]).toEqual([attentionReason(parked(`capability`)), reviewAction({ ...parked(`capability`), branch: `agent/x` })]);
+        const both = card(`awaiting`, { attention: { ...none, question: true, capability: true } });
+        expect([attentionReason(both), parkVerb(both)]).toEqual([attentionReason(parked(`capability`)), parkVerb(parked(`capability`))]);
         // A park with no flag (a browser hand-off) still says something, and a settled card nothing.
         expect(attentionReason(card(`awaiting`))).toBe(`Waiting on you`);
         expect(([`running`, `idle`, `landed`, `ready`] as const).map((status) => attentionReason(card(status)))).toEqual([undefined, undefined, undefined, undefined]);
@@ -268,7 +268,6 @@ describe(`where the drill-in leads`, () => {
         const reads = (agent: AgentStanding, over: object = {}) => changesToRead({ ...agent, ...branch, ...over });
         expect([reads(card(`ready`), { diff: { files: 2 } }), reads(parked(`conflict`, `conflict`)), reads(card(`running`), { diff: { files: 0 } })]).toEqual([true, true, true]);
         expect([reads(card(`landed`), { diff: { files: 0 } }), reads(card(`error`)), changesToRead(card(`running`))]).toEqual([false, false, false]);
-        expect(reviewAction({ ...card(`landed`), ...branch, diff: { files: 0 } })).toBeUndefined();
     });
 });
 
@@ -278,10 +277,10 @@ describe(`work kept separate`, () => {
     const held = { ...card(`ready`), autoLand: false, branch: `agent/x`, diff: { files: 2 } };
 
     it(`says so instead of asking to be accepted, in a hands-off sandbox alone`, () => {
-        const said = () => [keptSeparate(held), agentStandingMeta(held).label, reviewAction(held)];
-        expect(said()).toEqual([false, `Ready to land`, `View & land`]);
+        const said = () => [keptSeparate(held), agentStandingMeta(held).label];
+        expect(said()).toEqual([false, `Ready to land`]);
         adoptSandboxMode(`hands-off`);
-        expect(said()).toEqual([true, `Kept separate`, `View changes`]);
+        expect(said()).toEqual([true, `Kept separate`]);
     });
 
     it(`is only work that ended ready on this chat's own hold, with nobody asking for it`, () => {

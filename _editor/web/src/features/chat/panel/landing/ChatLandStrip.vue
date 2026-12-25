@@ -8,7 +8,7 @@ import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { attentionReason, reviewAction } from "../../../../models/agent-status/agentStatus-attention";
+import { attentionReason } from "../../../../models/agent-status/agentStatus-attention";
 import { agentDisplayTitle, keptSeparate } from "../../../../models/agent-status/agentStatus-meta";
 import { landFromMenu } from "../../../../models/fleet/presses/landPress";
 import { pendingOn } from "../../../../models/fleet/useAgents-provisional";
@@ -54,10 +54,10 @@ const requestHint = computed((): Tip => ({ title: t(`agents.agentDetail.needsMai
 const separate = computed(() => keptSeparate(props.agent));
 const diff = computed(() => (props.strip.kind === `ready` ? props.strip.diff : undefined));
 // A refused land, in the board card's own words: its corner's chip ("Land conflict", or "Your edits" when the reader's
-// own uncommitted files refused it) and its drill-in's verb.
+// own uncommitted files refused it) and its press's verb.
 const conflict = computed(() => ({
     chip: attentionReason(props.agent) ?? t(`agents.agentStatus.landConflict`),
-    verb: reviewAction(props.agent) ?? t(`agents.agentStatus.seeWhatBlocked`),
+    verb: t(`agents.agentStatus.seeWhatBlocked`),
 }));
 </script>
 

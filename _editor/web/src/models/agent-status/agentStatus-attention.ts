@@ -1,10 +1,9 @@
 import { leadingPark, whyOf } from "@intentic/sandbox-contract/models/board/why";
-import type { AgentAttention, AgentStatus, AgentSummary, LandFailure } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentAttention, AgentStatus, LandFailure } from "@intentic/sandbox-contract/schemas/agents";
 import { formatCount } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../workbench/views/vocabulary";
-import { failureKind, failureOpensChat, failureWord } from "./agentStatus-failure";
-import { keptSeparate } from "./agentStatus-meta";
+import { failureKind, failureWord } from "./agentStatus-failure";
 import {
     type AgentStanding,
     type ClientAgentStatus,
@@ -15,11 +14,11 @@ import {
     unregistered,
 } from "./agentStatus-standing";
 
-// One table for the chip word and drill-in verb per attention flag, in the contract's rank (leadingPark), so the two can't
+// One table for the chip word and the press's verb per attention flag, in the contract's rank (leadingPark), so the two can't
 // drift apart as they did before. `satisfies Record<keyof AgentAttention, …>` makes a new wire flag a build error until
 // both words exist. Kept short: the chip is `shrink-0` beside the title, so every character taken grows at the
-// agent name's expense; and the verb sits in the closing row's reading, which never shrinks (AgentCard's `min-w-max`),
-// so a verb opens on what it shows ("What it needs →"), the arrow already saying "see".
+// agent name's expense; and the verb is the card's one press (CardAsk), which never shrinks beside the card's facts, so it
+// names what it opens ("What it needs") without a "see" in front.
 const attentionWords = () =>
     ({
         plan: { chip: t(`agents.agentStatus.approvalNeeded`), verb: t(`agents.agentStatus.reviewPlan`) },
@@ -39,13 +38,13 @@ const attentionWords = () =>
         question: { chip: t(`agents.agentStatus.question`), verb: t(`ui.action.answer`) },
         // Ranked last, the most routine and cheapest park to clear: a plan, a spend or a setup wants reading first. Chip
         // reads "Permission" alone, not "Approval needed" (a plan's word) or "Permission needed" (too long at the card's
-        // lane width, and the only thing naming the state on mobile where the drill-in verb doesn't render).
+        // lane width, and the only thing naming the state on mobile where the press doesn't render).
         permission: { chip: t(`agents.agentStatus.permission`), verb: t(`ui.action.approve`) },
-        // Verb names the report, not the fix: the fix is its own button one line above the drill-in (AgentCard). Two
-        // controls both promising to resolve the conflict, only one of which does, is worse than one of each.
+        // Verb names the report, not the fix: where the agent can make the fix, its own button takes the press's place
+        // (AgentCard `answeredHere`).
         conflict: { chip: t(`agents.agentStatus.landConflict`), verb: t(`agents.agentStatus.seeWhatBlocked`) },
         // What its last turn's closing words asked, or left for a person to do (AgentSummary.leftOpen): ranked last, since
-        // nothing waits mid-turn. The card's own words say which (CardClosingAsk), so the chip only says it is the reader's.
+        // nothing waits mid-turn. What it asked is read in the chat (ChatLeftOpen).
         leftOpen: { chip: t(`agents.agentStatus.needsYou`), verb: t(`ui.action.answer`) },
     }) as const satisfies Record<keyof AgentAttention, { chip: string; verb: string }>;
 
@@ -160,42 +159,14 @@ export const verbNamesReason = (agent: AgentStanding): boolean => {
     return park !== undefined && !VERB_LEAVES_OUT.has(park) && attentionReason(agent) === attentionWords()[park].chip;
 };
 
-// The card's drill-in label (desktop): the verb for what the reader does next, where the card spells one out (the
-// Attention card's summary row, the chat's land strip). A draft has no worktree yet, so none. Order: a pending park
-// first, then a special ending, then the diff. Undefined for a card with nothing to act on and nothing written: there
-// used to be a "Details" here, and it led to a diff page that said only that nothing had changed (2026-11-04). Nothing
-// that opens the diff says "review": that word belongs to the fresh Code review session (freshSession.ts), and the two
-// sat side by side in one menu reading as the same press.
-export const reviewAction = (
-    agent: AgentStanding & Pick<AgentSummary, "autoLand" | "landRequested"> & { readonly branch?: string; readonly diff?: { files: number } },
-): string | undefined => {
-    if (unregistered(agent.status) || agent.branch === undefined) {
-        return undefined;
-    }
-    // The same flag the chip led with, so the corner's noun and the card's verb are always about the same park.
+/** The verb of the park a card leads with ("Answer", "Review plan"); undefined for a card that asks nothing. */
+export const parkVerb = (agent: AgentStanding): string | undefined => {
     const park = leadingPark(agent);
-    if (park !== undefined) {
-        return attentionWords()[park].verb;
-    }
-    if (retryLand(agent) || keptSeparate(agent)) { return t(`agents.agentStatus.viewChanges`); }
-    // A spent allowance is not an error to view: there's nothing to diagnose in the transcript, and the destination is
-    // the conversation itself. Checked before the `error` branch below, which it would otherwise fall into.
-    // Neither is a held message: the press that sends it is in the conversation. Nor a bare park on a browser or a
-    // terminal, whose hand-off card is drawn there too (drillTarget).
-    if (limited(agent) || memoryHeld(agent) || agent.status === `awaiting`) {
-        return t(`agents.agentStatus.openChat`);
-    }
-    // Nor is a classified failure whose way on is a choice the conversation offers (failureOpensChat); a turn cut short
-    // is a report of how far it got, named as a stop's is.
-    const kind = failureKind(agent);
-    if (kind !== undefined && landFailure(agent) === undefined) {
-        return failureOpensChat(kind) ? t(`agents.agentStatus.openChat`) : t(`agents.agentStatus.seeWhereStopped`);
-    }
-    return endingActions()[agent.status] ?? ((agent.diff?.files ?? 0) > 0 ? t(`agents.agentStatus.viewChanges`) : undefined);
+    return park === undefined ? undefined : attentionWords()[park].verb;
 };
 
-// Where the card's drill-in leads. The review page (/agents/:id on a desktop) draws the diff and the reports about
-// landing it (a conflict, a refused land) and nothing else, so only those lead there. An ask answered on its own card (a
+// Where a card's press, or a double-click on a child's row, leads. The review page (/agents/:id on a desktop) draws the
+// diff and the reports about landing it (a conflict, a refused land) and nothing else, so only those lead there. An ask answered on its own card (a
 // plan, a question, a permission, a setup, a release, a need, a hand-off), a spent allowance, an error and a stop all
 // lead to the chat, where that card, the error and the cut-off tool call are drawn: "View error" and "See where it
 // stopped" used to open the diff, which shows neither (2026-11-04).
@@ -220,17 +191,3 @@ export const changesToRead = (agent: AgentStanding & { readonly branch?: string;
     !unregistered(agent.status) &&
     agent.branch !== undefined &&
     ((agent.diff?.files ?? 0) > 0 || turnWorking(agent) || leadingPark(agent) === `conflict` || landFailure(agent) !== undefined);
-
-// Endings whose destination is named by the ending itself rather than by the diff; tabled for the same reason as
-// `endingReasons`. Anything absent falls to the diff reading below.
-const endingActions = (): Partial<Record<AgentStatus | ClientAgentStatus, string>> => ({
-    // Destination is the transcript (drillTarget), where the turn's last words say what went wrong.
-    error: t(`agents.agentStatus.viewError`),
-    // Destination is the transcript, where the cut-off tool call is itself the report. One label for both endings:
-    // whether the daemon died or the user stopped it, the question is the same, how far did it get?
-    interrupted: t(`agents.agentStatus.seeWhereStopped`),
-    stopped: t(`agents.agentStatus.seeWhereStopped`),
-    // Names both halves of the destination: reading the held work and landing it. The card's own primary button lands
-    // without the trip (AgentCard).
-    ready: useVocabulary().value.reviewAndLand,
-});

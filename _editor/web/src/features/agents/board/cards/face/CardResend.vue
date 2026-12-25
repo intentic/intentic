@@ -1,6 +1,5 @@
 <!-- A stranded turn's own press (AgentCard's `resendable`), sent again now or booked for the reset (cardRequests.ts). It
-     acts in place, so it is a text action leading with what it does, not a link trailing the arrow that marks a drill-in
-     as a way somewhere else. -->
+     acts in place, so it is a text action leading with what it does. -->
 <script setup lang="ts">
 import { type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";

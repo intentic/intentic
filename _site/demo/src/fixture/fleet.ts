@@ -919,6 +919,14 @@ export const busyFleet = (now: number): AgentSummary[] => [
         updatedAt: now - minutes(31),
         limitResetsAt: seconds(now + minutes(46)),
         next: { kind: `rerun`, at: now + minutes(46) },
+        // And a question besides: the corner says the limit, the press is still the one every waiting card has.
+        diff: { files: 14, insertions: 3_712, deletions: 772 },
+        attention: { ...NO_ATTENTION, leftOpen: true },
+        leftOpen: {
+            at: now - minutes(31),
+            run: `run_busy_mocks`,
+            items: [{ id: `open_busy_mocks`, kind: `owner`, asks: `yes-no`, text: `Should the recorded fixtures go too?` }],
+        },
     }),
     busyWorking(now, `cnv_busy_chips`, `Redesign the sandbox environment section with chips`, 12, `Edit`, `web/src/features/sandbox/EnvironmentSection.vue`),
     busyCard(`cnv_busy_ci`, `Fix the flaky upload test on main`, {
@@ -927,8 +935,7 @@ export const busyFleet = (now: number): AgentSummary[] => [
         awaitingWake: true,
         watches: [{ id: `watch_busy_ci`, note: `CI run 4821 on main`, intervalSeconds: 60, deadlineAt: now + minutes(112) }],
     }),
-    // Something asked of the reader while a watch still runs: the question, the press, the facts and the watch's countdown
-    // on one card.
+    // Something asked of the reader while a watch still runs: the press, the facts and the watch's countdown on one card.
     busyCard(`cnv_busy_listener`, `Fix the unapproved listener imports in the chat daemon`, {
         status: `landed`,
         updatedAt: now - minutes(14),

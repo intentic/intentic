@@ -52,7 +52,7 @@ const offers = (el: HTMLElement, ...names: string[]): string[] =>
     });
 const face = (el: HTMLElement): HTMLElement => el.querySelector<HTMLElement>(`.session-card`)!;
 
-describe(`what its last turn's closing words asked and left`, () => {
+describe(`what a waiting card asks`, () => {
     const leftOpen: FleetAgent["leftOpen"] = {
         at: 1,
         run: `r1`,
@@ -62,22 +62,43 @@ describe(`what its last turn's closing words asked and left`, () => {
             { id: `w1`, kind: `work`, text: `Describe it in the guide` },
         ],
     };
-    const asked = (el: HTMLElement) => el.querySelector(`[data-closing-ask]`)?.textContent;
+    const waiting = { status: `landed`, attention: { ...NO_ATTENTION, leftOpen: true }, leftOpen } as const;
+    const asks = (el: HTMLElement): string[] => [...el.querySelectorAll(`[data-card-ask]`)].map((press) => press.textContent?.trim() ?? ``);
+    const corner = (el: HTMLElement) => el.querySelector(`.ui-tag`)?.textContent?.trim();
     const left = (el: HTMLElement) => el.querySelector(`[data-could-do]`);
 
-    it(`says the question itself while it waits on the reader, and counts what nobody waits for in the corner`, () => {
+    it(`counts what nobody waits for in the corner, and drops it once a turn runs`, () => {
         for (const fit of [`full`, `compact`]) {
-            const el = mount(card({ status: `landed`, attention: { ...NO_ATTENTION, leftOpen: true }, leftOpen }), { fit });
-            expect(asked(el)).toBe(`Drop the old column?+1`);
+            const el = mount(card(waiting), { fit });
             expect([left(el)?.textContent, left(el)?.getAttribute(`aria-label`)]).toEqual([`1`, `Could also do\n• Describe it in the guide`]);
         }
+        expect(left(mount(card({ ...waiting, status: `running`, attention: NO_ATTENTION })))).toBeNull();
     });
 
-    it(`asks nothing once a turn runs, or where only optional work is left`, () => {
-        const running = mount(card({ status: `running`, attention: NO_ATTENTION, leftOpen }));
-        expect([asked(running), left(running)]).toEqual([undefined, null]);
-        const done = mount(card({ status: `landed`, attention: NO_ATTENTION, leftOpen: { at: 1, run: `r1`, items: [{ id: `w1`, kind: `work`, text: `Describe it` }] } }));
-        expect([asked(done), left(done)?.textContent]).toEqual([undefined, `1`]);
+    // (2026-12-25) The question was quoted on the card, and its press was a button on one card and a link on the next, by
+    // what the corner happened to say.
+    it(`is one press in one look, never the words of the question, whatever else holds the card`, () => {
+        const [onReview, limited] = [jest.fn(), { status: `error`, failureCode: `rate_limit`, next: { kind: `rerun`, at: Date.now() + 26 * 60_000 } } as const];
+        const faces = [mount(card(waiting), { onReview }), mount(card({ ...waiting, ...limited })), mount(card({ ...waiting, status: `ready` }))];
+        expect(faces.map((el) => [asks(el), corner(el)])).toEqual([[[`Answer`], undefined], [[`Answer`], `Limit`], [[`Answer`], undefined]]);
+        expect(new Set(faces.map((el) => el.querySelector(`[data-card-ask]`)?.className)).size).toBe(1);
+        expect(faces.map((el) => el.textContent?.includes(`Drop the old column?`))).toEqual([false, false, false]);
+        pressNamed(faces[0]!, `Answer`)!.click();
+        expect(onReview).toHaveBeenCalledTimes(1);
+    });
+
+    it(`is left out where a click on the card is the way on, or the card takes the answer itself`, () => {
+        const conflict = { status: `conflict`, attention: { ...NO_ATTENTION, conflict: true } } as const;
+        const permission = { status: `awaiting`, attention: { ...NO_ATTENTION, permission: true } } as const;
+        const faces: [Partial<FleetAgent>, string[]][] = [
+            [{ status: `error` }, []],
+            [{ status: `stopped`, diff: { files: 2, insertions: 4, deletions: 1 } }, []],
+            [conflict, []],
+            [{ ...conflict, conflictCauses: [`workspace`] }, [`What blocked it`]],
+            [{ ...permission, permissionAsk: { requestId: `p1`, ask: `Run it?` } }, []],
+            [permission, [`Approve`]],
+        ];
+        expect(faces.map(([over]) => asks(mount(card(over))))).toEqual(faces.map(([, press]) => press));
     });
 });
 
@@ -248,7 +269,7 @@ describe(`a permission its turn waits on`, () => {
         const el = mount(asking({ requestId: `p1`, ask: "Run `pnpm build`?" }));
         expect(el.textContent).toContain("Run `pnpm build`?");
         expect(offers(el, `Allow once`, `Skip`)).toEqual([`Allow once`, `Skip`]);
-        // A sandbox too old to say leaves the drill-in to the chat as the one way.
+        // A sandbox too old to say leaves the ask, which opens the chat, as the one way.
         expect(offers(mount(asking()), `Allow once`, `Skip`)).toEqual([]);
     });
 
@@ -300,11 +321,11 @@ describe(`a turn a spent allowance stranded`, () => {
         // witty-maple-9dtg: booked to go again at the reset, the card still offered to send it now.
         [`already booked for its reset`, () => ({ next: { kind: `rerun`, at: Date.now() + 40 * 60_000 } }), []],
         // Every press waits for a restore, and another sandbox's turn is not this daemon's to resend.
-        [`in the archive`, () => ({ archivedAt: 5 }), [`Open chat`]],
-        [`on another sandbox`, () => ({ sandboxId: `box-2` }), [`Open chat`]],
+        [`in the archive`, () => ({ archivedAt: 5 }), []],
+        [`on another sandbox`, () => ({ sandboxId: `box-2` }), []],
     ])(`%s`, (_what, over, presses) => {
         const agent = card({ status: `error`, failureCode: `rate_limit`, limitHeld: true, limitResetsAt: inSeconds(40), ...over() });
-        expect(offers(mount(agent), `Send at reset`, `Send again`, `Open chat`)).toEqual(presses);
+        expect(offers(mount(agent), `Send at reset`, `Send again`)).toEqual(presses);
     });
 });
 

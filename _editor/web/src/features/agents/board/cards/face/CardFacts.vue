@@ -71,8 +71,9 @@ const account = computed(() => (props.stacked === true ? undefined : (login.valu
          branch down to its branch glyph, then the machine down to its desktop glyph, and only then are the words
          (sandbox, owner, model) cut short with an ellipsis. The shrink weights are that rank: a factor a hundred times
          another's takes nearly all of the squeeze before the other gives any. The numbers (diff, geek metrics) never
-         shrink, since a cut number reads as a different one; on a card too narrow even for the glyphs the line's end
-         is clipped rather than wrapped. -->
+         shrink, since a cut number reads as a different one: beside a press and a countdown, where the login and the
+         branch would be bare glyphs, both go so the diff stays whole (the `@container` is AgentCard's). On a card too
+         narrow even then the line's end is clipped rather than wrapped. -->
     <div class="flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-2xs text-subtle empty:hidden">
         <!-- NO DOT BEFORE A FACT THAT LEADS WITH ITS OWN GLYPH (the runner's desktop, the branch's code mark, the
              account's person): the glyph already parts it from the one before. The dot stays only between the two
@@ -109,14 +110,14 @@ const account = computed(() => (props.stacked === true ? undefined : (login.valu
             <span class="truncate">{{ agent.runner }}</span>
         </span>
         <!-- Not on a phone: which login served the turn is the line's least-read fact, and on a phone's width it was the one that broke the line in two. -->
-        <span v-if="account !== undefined && !mobile" v-tooltip.top="account.hint" class="inline-flex min-w-3 shrink-[10000] items-baseline gap-1 overflow-hidden">
+        <span v-if="account !== undefined && !mobile" v-tooltip.top="account.hint" class="inline-flex min-w-3 shrink-[10000] items-baseline gap-1 overflow-hidden @max-[11rem]:hidden">
             <Icon :name="account.icon" class="shrink-0 text-2xs" />
             <span class="truncate">{{ account.label }}</span>
         </span>
         <!-- Abbreviated on the card, full string on hover; a label, not a control (copy is on the right-click menu). -->
         <!-- Clipped on the card, full identity on hover; nothing renders if the sandbox can't name the account. -->
         <!-- Wrapped, since the chip draws more than one root (the branch, and where it started from) and so takes no class. -->
-        <span v-if="agent.branch !== undefined && stacked !== true" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden">
+        <span v-if="agent.branch !== undefined && stacked !== true" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden @max-[11rem]:hidden">
             <SessionChip :branch="agent.branch" :from="agent.branches" />
         </span>
         <!-- What the branch changed, alongside the other metadata; a stack's is on its title row instead (CardStackFigures). -->

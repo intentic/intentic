@@ -41,11 +41,6 @@ const kindWords = () =>
     }) as const satisfies Record<FailureKind, string>;
 export const failureWord = (kind: FailureKind): string => kindWords()[kind];
 
-// Where a kind's way on is. Every one but a turn cut short is answered by a choice the conversation offers (another
-// account or model, sending again, letting the words through), and the transcript holds nothing to diagnose, so it
-// opens the chat, as a spent allowance does. A turn cut short is a report of how far it got: the review.
-export const failureOpensChat = (kind: FailureKind): boolean => kind !== `cutShort`;
-
 // The ink of the card's failure glyph: a fault reads as one, a refusal or a wait as something to decide.
 export const failureTone = (kind: FailureKind | undefined): `danger` | `warning` =>
     kind === undefined || kind === `cutShort` ? `danger` : `warning`;
