@@ -50,75 +50,13 @@
     },
     "_devices/local-files/src/walk.ts": "standing when the check arrived (2026-10-16)",
     "_devices/local-files/src/watch.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/autostart/before-sign-in.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/cli-ui.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/daemon-base.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/device/policy.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/device/sandbox-rounds/sleep.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/environments/crossing.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/environments/machine-upgrade.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/environments/wsl.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/install.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/keyring/askpass.ts": {
-        "count": 4,
-        "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
-    },
-    "_devices/machine/src/keyring/commands.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
-    },
-    "_devices/machine/src/keyring/feature.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
-    },
     "_devices/machine/src/keyring/flags.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
     "_devices/machine/src/keyring/keyring-testing.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
-    "_devices/machine/src/keyring/secret-input.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
-    "_devices/machine/src/keyring/service.ts": {
-        "count": 6,
-        "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
-    },
-    "_devices/machine/src/machine-id.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/resident/handover.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/resident/log-roll.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/resident/resident.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/resident/watchdog.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/status.ts": {
-        "count": 5,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/sync/endpoint.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/sync/exec.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/sync/mutagen.ts": {
-        "count": 7,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/sync/project/project-commands.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/sync/project/project-remote.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_devices/machine/src/sync/project/project-remote.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/sync/project/project-transfer.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/sync/restore-points.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/sync/siblings.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/upkeep/doctor.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/upkeep/reconcile.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/upkeep/retention.ts": "standing when the check arrived (2026-10-16)",
     "_editor/desktop-app/src/device/runs.ts": "standing when the check arrived (2026-10-16)",
     "_editor/desktop-app/src/device/title.ts": "standing when the check arrived (2026-10-16)",
     "_editor/desktop-app/src/dragWindow.ts": "standing when the check arrived (2026-10-16)",
@@ -137,12 +75,7 @@
     },
     "_editor/web/src/features/chat/transcript/pages/pageTheme.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/chat/wake/wakeRoute.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/sandbox/diagnosis/probes.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/features/sandbox/overview/offerTimezone.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/sandbox/overview/version/driftReport.ts": "standing when the check arrived (2026-10-16)",
+    "_editor/web/src/features/sandbox/diagnosis/probes.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/setup/desktopRun.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/setup/flow/useHostedLane.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/setup/flow/useRunStep.ts": "standing when the check arrived (2026-10-16)",
@@ -162,11 +95,7 @@
     "_editor/web/src/models/conversations/run/useChat-connect.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/conversations/tabs/tabFacts.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/fleet/useAgents-fleet.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/hosted-plan/hostedHours.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/providers/pickerRunSettings.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_editor/web/src/models/providers/pickerRunSettings.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/sandbox/devices/useRunners.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/terminal/useBackgroundProcesses.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/voice/useWakeListener.ts": {
@@ -177,54 +106,17 @@
     "_editor/web/src/models/workspace/viewers/htmlDocument.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/shell/browser-tab/tabSignal.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/workbench/operations/operations.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/approvals/src/extension.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/discord/src/card.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_extensions/discord/src/cli.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/discord/src/listener.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/discord/src/reply.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/onlyoffice/src/server/browser-engine.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/onlyoffice/src/server/docker.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/onlyoffice/src/server/document-server.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_extensions/repo-apps/src/depModel.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/repo-apps/src/layerModel.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/slack/src/listener.ts": {
-        "count": 4,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_extensions/telegram/src/listener.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/viewers/src/odf/content.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/viewers/src/odf/document-model.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/viewers/src/odf/xml-tree.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/viewers/src/pptx/deck-model.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/viewers/src/pptx/xml-dom.ts": "standing when the check arrived (2026-10-16)",
-    "_extensions/visitor-chat/src/extension.ts": {
-        "count": 2,
-        "why": "standing when its source came back to this repository (2026-12-22)"
-    },
     "_extensions/visitor-chat/src/server/public-config.ts": "standing when its source came back to this repository (2026-12-22)",
-    "_extensions/visitor-chat/src/server/threads.ts": {
-        "count": 2,
-        "why": "standing when its source came back to this repository (2026-12-22)"
-    },
     "_extensions/visitor-chat/src/server/wake.ts": {
-        "count": 5,
+        "count": 2,
         "why": "standing when its source came back to this repository (2026-12-22)"
     },
-    "_extensions/visitor-chat/src/snippet.ts": "standing when its source came back to this repository (2026-12-22)",
     "_extensions/visitor-chat/src/widget/transport.ts": "standing when its source came back to this repository (2026-12-22)",
-    "_extensions/whatsapp/src/routes.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_extensions/whatsapp/src/routes.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/account-erase.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
     "_platform/api/src/org/org-policy.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/repair/repair-tools.ts": "standing when the check arrived (2026-10-16)",
@@ -275,7 +167,7 @@
     "_sandbox/sandbox/src/automations/watch/watch-condition.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/bootstrap/working-now.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/browser/sessions/owner-browser.ts": {
-        "count": 3,
+        "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/browser/tools/accounts-tools.ts": "standing when the check arrived (2026-10-16)",
@@ -326,8 +218,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/environment/apt-cache-rule.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/exit/exit-observe.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/exit/exit-routing.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/extensions/backend/backend-tools.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/extensions/extension-settings.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/git-identity.ts": "standing when the check arrived (2026-10-16)",
