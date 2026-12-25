@@ -8,6 +8,7 @@
 //!   gives no page a dropped file, only that something was, so what falls on a page of the app's own is taken from it.
 //! - Windows: from a script in the page, which hears the drop after the page's own did nothing with it and posts the files
 //!   themselves; WebView2 says to the app alone where they are.
+//! - The browser's own engine: it knows them itself, and says so of what no page took (engine.rs).
 
 use super::tabs::Tab;
 use super::{address, changed, documents, focus_front, open_host, own_window, Browser, Host};

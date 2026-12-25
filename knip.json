@@ -33,6 +33,7 @@
         "ffmpeg",
         "ffprobe",
         "openbox",
+        "Xvfb",
         "xdotool",
         "xmessage",
         "tor",
@@ -255,10 +256,10 @@
                 "editor/vite.config.ts"
             ]
         },
-        // Run by name on the build's machine: the version by the workflow, the questions by scripts/check/run.sh. The check's own
-        // pages and extension are read by an engine, not by a bundler.
+        // Run by name on the build's machine: the version and the windows by the workflow, the questions by
+        // scripts/check/run.sh. The check's own pages and extension are read by an engine, not by a bundler.
         "_editor/browser-engine": {
-            "entry": ["scripts/check/drive.ts", "scripts/**/*.test.ts"],
+            "entry": ["scripts/check/{drive,windows}.ts", "scripts/**/*.test.ts"],
             "ignore": ["scripts/check/extension/**", "scripts/check/site/**"]
         },
         "_extensions/*": {

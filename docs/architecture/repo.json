@@ -473,7 +473,9 @@
             ],
             "packages": [
                 "_devices/page-looks",
-                "_editor/browser-engine"
+                "_editor/browser-engine",
+                "_editor/browser-engine/window",
+                "_editor/browser-engine/wire"
             ],
             "areas": [
                 "_editor/web/src/features/browsers",

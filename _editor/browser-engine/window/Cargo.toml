@@ -1,0 +1,20 @@
+[package]
+name = "intentic-browser-window"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "The windows of Intentic Browser on our own engine: what is on screen, and nothing of what it means."
+
+[[bin]]
+name = "intentic-browser"
+path = "src/main.rs"
+
+[dependencies]
+# Bindings to CEF's C interface, which stays the same from one build of an engine to the next (`CEF_API_VERSION`): made on
+# any engine of this major version, the program runs on every later one.
+cef = { version = "=156.6.1", default-features = false }
+intentic-browser-wire = { path = "../wire" }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

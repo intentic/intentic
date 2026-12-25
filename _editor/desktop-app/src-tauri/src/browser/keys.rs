@@ -15,6 +15,24 @@ pub enum Key {
     F6,
 }
 
+impl Key {
+    /// The key Windows and Chromium number `code`, by where it stands on the keyboard and not what it writes.
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    pub fn of_code(code: u32) -> Option<Key> {
+        Some(match code {
+            0x09 => Key::Tab,
+            0x21 => Key::PageUp,
+            0x22 => Key::PageDown,
+            0x25 => Key::Left,
+            0x27 => Key::Right,
+            0x74 => Key::F5,
+            0x75 => Key::F6,
+            0x30..=0x39 | 0x41..=0x5A => Key::Char(char::from_u32(code)?.to_ascii_lowercase()),
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Held {
     pub ctrl: bool,

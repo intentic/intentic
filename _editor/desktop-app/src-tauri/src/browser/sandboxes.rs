@@ -6,13 +6,14 @@
 //! What a pairing is worth is its token: it is kept in a file of the person's alone, handed to the file server on its
 //! stdin, and said nowhere else. No page is told it, and what prints a pairing leaves it out.
 
+use super::view::View;
 use super::{agent_access, asking, refused};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use tauri::{AppHandle, Manager, Url, Webview};
+use tauri::{AppHandle, Manager, Url};
 
 /// One sandbox this browser is paired with; before that, what its code offered, the token being the code's own.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -433,14 +434,14 @@ pub fn link(app: &AppHandle, url: &str, open: bool, name: Option<String>) -> Res
 /* WHAT A HOST ASKS. */
 
 #[tauri::command]
-pub async fn browser_disconnect_sandbox(webview: Webview, url: String) -> Result<(), String> {
+pub async fn browser_disconnect_sandbox(webview: View, url: String) -> Result<(), String> {
     refused(&webview)?;
     forget(webview.app_handle(), &url)
 }
 
 /// The workspace, where a sandbox is connected to this browser: the page of its Connections that adds a browser.
 #[tauri::command]
-pub async fn browser_connect_sandbox(webview: Webview) -> Result<(), String> {
+pub async fn browser_connect_sandbox(webview: View) -> Result<(), String> {
     use crate::windows::present::{Asked, Press};
     refused(&webview)?;
     crate::windows::show_workspace_at(

@@ -9,6 +9,6 @@ const { host } = defineProps<{ host: LocalBrowserHost }>();
 </script>
 
 <template>
-    <main id="main-content" class="h-screen overflow-hidden bg-canvas text-content"><LocalBrowser :host="host" sandboxes /></main>
+    <main id="main-content" class="h-screen overflow-hidden text-content"><LocalBrowser :host="host" sandboxes /></main>
     <WindowControls />
 </template>

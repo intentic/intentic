@@ -95,7 +95,8 @@ const same = (one: Covers, other: Covers): boolean =>
 // How long a surface may still move after it came or changed: the kit's longest way in.
 const MOVES_MS = 320;
 
-export const useCovers = (stage: Readonly<ShallowRef<HTMLElement | null>>, leaving: Leaving): Readonly<Ref<Covers>> => {
+/** `leaving` keeps what goes, and what comes is not let fade, where the web page is cut out under both. */
+export const useCovers = (stage: Readonly<ShallowRef<HTMLElement | null>>, leaving: Leaving | undefined): Readonly<Ref<Covers>> => {
     const covers = shallowRef(NOTHING);
     let frame = 0;
     let until = 0;
@@ -106,7 +107,10 @@ export const useCovers = (stage: Readonly<ShallowRef<HTMLElement | null>>, leavi
         }
         const surfaces = coversOf(document);
         const now = coversOver(own, surfaces);
-        const rushed = now.whole ? [] : now.surfaces.filter((surface) => isRushed(surface, { subtree: !covers.value.surfaces.includes(surface) }));
+        const rushed =
+            now.whole || leaving === undefined
+                ? []
+                : now.surfaces.filter((surface) => isRushed(surface, { subtree: !covers.value.surfaces.includes(surface) }));
         return rushed.length === 0 ? now : coversOver(own, surfaces);
     };
     const look = (): void => {
@@ -116,7 +120,7 @@ export const useCovers = (stage: Readonly<ShallowRef<HTMLElement | null>>, leavi
         }
     };
     // A dialog's shade goes its own way: the page is behind it as a picture.
-    const see = (): void => leaving.see(covers.value.whole ? [] : covers.value.surfaces);
+    const see = (): void => leaving?.see(covers.value.whole ? [] : covers.value.surfaces);
     const follow = (): void => {
         look();
         frame = performance.now() < until ? requestAnimationFrame(follow) : 0;
@@ -131,7 +135,7 @@ export const useCovers = (stage: Readonly<ShallowRef<HTMLElement | null>>, leavi
             const before = covers.value;
             look();
             if (covers.value !== before) {
-                leaving.hold(records);
+                leaving?.hold(records);
             }
         }
         see();

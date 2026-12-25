@@ -13,6 +13,7 @@
 
 use super::session::Kept;
 use super::tabs::Tab;
+use super::view::{self, View};
 use super::{
     act_on, changed, focus_front, own_window, pages, tell, Act, Browser, Host, Word, WINDOW,
 };
@@ -23,7 +24,7 @@ use crate::windows::hosted::{app_origin, page_webview, watch_leaving};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, Url, Webview};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url};
 
 /// The label prefix of a window's editor page.
 const LABEL: &str = "editor-";
@@ -63,7 +64,7 @@ pub fn is(label: &str) -> bool {
     id_of(label).is_some()
 }
 
-fn id_of(label: &str) -> Option<u32> {
+pub(super) fn id_of(label: &str) -> Option<u32> {
     label.strip_prefix(LABEL)?.parse().ok()
 }
 
@@ -146,7 +147,7 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
         };
         let was = held.front();
         let editor = held.editor.get_or_insert_with(|| Editor::new(browser.id()));
-        let page = app.get_webview(&label(editor.id));
+        let page = view::of(app, &label(editor.id));
         let tell = editor.sent(path, page.is_some()).then_some(page).flatten();
         if held.front() != was {
             held.stage.turned();
@@ -160,16 +161,14 @@ pub(super) fn open(app: &AppHandle, host: &str, path: &str) {
 }
 
 /// The page `editor` is drawn in, taken to `path` where it stands.
-fn go(page: &Webview, path: &str) {
-    let base = page.state::<AppState>().app_url();
+fn go(page: &View, path: &str) {
+    let base = page.app_handle().state::<AppState>().app_url();
     let origin = Url::parse(&base)
         .map(|url| url.origin().ascii_serialization())
         .unwrap_or_default();
     let target = format!("{}{path}", base.trim_end_matches('/'));
     let script = crate::windows::scripts::open_in_place(&origin, path, &target);
-    if let Err(error) = page.eval(script) {
-        eprintln!("intentic: the sandbox's page could not be told where to go: {error}");
-    }
+    page.eval(&script);
 }
 
 /* ITS PAGE. */
@@ -177,12 +176,12 @@ fn go(page: &Webview, path: &str) {
 /// The editor's page in `host`'s window, made out of sight as large as `size`. On the main thread.
 pub(super) fn build(
     app: &AppHandle,
-    host: &Webview,
+    host: &View,
     editor: &Editor,
     size: LogicalSize<f64>,
-) -> tauri::Result<Webview> {
+) -> tauri::Result<View> {
     let base = app.state::<AppState>().app_url();
-    let url = format!("{}{}", base.trim_end_matches('/'), editor.path)
+    let url: Url = format!("{}{}", base.trim_end_matches('/'), editor.path)
         .parse()
         .unwrap_or_else(|_| app_origin(&app.state::<AppState>()));
     build_at(app, host, editor.id, url, size)
@@ -191,21 +190,30 @@ pub(super) fn build(
 /// The page of tab `id`, one of the editor's own at `url`, which is called what that page says it is.
 pub(super) fn build_tab(
     app: &AppHandle,
-    host: &Webview,
+    host: &View,
     id: u32,
     url: Url,
     size: LogicalSize<f64>,
-) -> tauri::Result<Webview> {
+) -> tauri::Result<View> {
     build_at(app, host, id, url, size)
 }
 
 fn build_at(
     app: &AppHandle,
-    host: &Webview,
+    host: &View,
     id: u32,
     url: Url,
     size: LogicalSize<f64>,
-) -> tauri::Result<Webview> {
+) -> tauri::Result<View> {
+    let host = match host {
+        View::Webview(host) => host,
+        #[cfg(target_os = "linux")]
+        View::Engine(host) => {
+            use super::engine::{open, Kind};
+            let page = open(app, host, id, Kind::Editor, url.as_str());
+            return Ok(View::Engine(page));
+        }
+    };
     let origin = app_origin(&app.state::<AppState>());
     let window = host.window();
     let page = page_webview(app, &label(id), url)
@@ -224,22 +232,22 @@ fn build_at(
     watch_leaving(&page, &origin);
     crate::drop_copy::watch(&page, &origin);
     crate::microphone::allow(&page, &origin);
-    Ok(page)
+    Ok(View::Webview(page))
 }
 
 /// Answers once `page`, one of Intentic's own, has drawn what it is to be seen with: a page just made has its whole screen to
 /// load first.
-pub(super) async fn has_drawn(page: &Webview) {
+pub(super) async fn has_drawn(page: &View) {
     crate::windows::chrome::screen_drawn_within(page.label(), DRAWS_WITHIN).await;
     pages::has_drawn(page).await;
 }
 
-/// Whether `page` is on screen in its window: any but an editor's that is behind a tab.
-pub fn drawn(page: &Webview) -> bool {
-    let Some(id) = id_of(page.label()) else {
+/// Whether page `label` is on screen in its window: any but an editor's that is behind a tab.
+pub fn drawn(app: &AppHandle, label: &str) -> bool {
+    let Some(id) = id_of(label) else {
         return true;
     };
-    page.state::<Browser>()
+    app.state::<Browser>()
         .with_host_of(id, |_, host| host.front() == Some(id))
         .unwrap_or_default()
 }
@@ -396,7 +404,7 @@ pub(super) fn open_window(app: &AppHandle, path: &str) {
 /// A sign-in asked for on page `label` came back: that page redeems it at `path` and is in front again. Not where its window
 /// has gone meanwhile.
 pub fn signed_in(app: &AppHandle, label: &str, path: &str) -> bool {
-    let Some((id, page)) = id_of(label).zip(app.get_webview(label)) else {
+    let Some((id, page)) = id_of(label).zip(view::of(app, label)) else {
         return false;
     };
     let host = app.state::<Browser>().with_host_of(id, |label, host| {
@@ -427,15 +435,17 @@ pub fn signed_in(app: &AppHandle, label: &str, path: &str) -> bool {
 pub fn account_changed(app: &AppHandle, said_by: Option<&str>) {
     for page in pages_up(app) {
         if Some(page.label()) != said_by {
-            let _ = page.eval("location.reload()");
+            page.eval("location.reload()");
         }
     }
 }
 
 /// Every editor's page there is.
-pub fn pages_up(app: &AppHandle) -> Vec<Webview> {
-    let mut up = app.webviews().into_values().collect::<Vec<_>>();
+pub fn pages_up(app: &AppHandle) -> Vec<View> {
+    let mut up: Vec<View> = app.webviews().into_values().map(View::Webview).collect();
     up.retain(|page| is(page.label()));
+    #[cfg(target_os = "linux")]
+    up.extend(super::engine::editors(app).into_iter().map(View::Engine));
     up
 }
 
@@ -533,14 +543,16 @@ pub fn retell(app: &AppHandle) {
         return;
     }
     for label in windows(app) {
-        let _ = app.emit_to(EventTarget::webview(&label), EVENT, now(app));
+        view::say(app, &label, EVENT, now(app));
         super::entitle(app, &label);
     }
+    #[cfg(target_os = "linux")]
+    super::engine::tell_keys(app);
 }
 
 /// The person's sandboxes, for the strip of a window of the browser's own; none in a private one.
 #[tauri::command]
-pub async fn browser_roster(webview: Webview) -> Result<Option<Sandboxes>, String> {
+pub async fn browser_roster(webview: View) -> Result<Option<Sandboxes>, String> {
     super::refused(&webview)?;
     let app = webview.app_handle();
     let has_them = windows(app).iter().any(|label| label == webview.label());
@@ -598,11 +610,7 @@ pub fn takes(app: &AppHandle, path: &str) -> bool {
             path: path.to_string(),
         },
     );
-    if let Some(window) = app.get_window(&host) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    view::raise(app, &host);
     true
 }
 

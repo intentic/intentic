@@ -54,6 +54,7 @@ test("a build's name changes with the CEF commit, the decoders and our patches, 
     const base = name("ee5e2fa6", "none", ["patch"]);
     expect(base).toMatch(/^browser-engine-156\.0\.8078\.159-[0-9a-f]{8}-linux64$/);
     expect(name("ee5e2fa6", "none", ["patch"])).toBe(base);
+    expect(name("ee5e2fa6", "built-in", ["patch"])).toMatch(/^browser-engine-156\.0\.8078\.159-[0-9a-f]{8}-h264-linux64$/);
     expect(
         new Set([base, name("aaaaaaaa", "none", ["patch"]), name("ee5e2fa6", "built-in", ["patch"]), name("ee5e2fa6", "none", ["other"])]).size,
     ).toBe(4);

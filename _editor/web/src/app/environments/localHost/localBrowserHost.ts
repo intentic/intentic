@@ -331,6 +331,9 @@ export interface LocalBrowserMenuWords {
 }
 
 export interface LocalBrowserHost {
+    /** This page lies on the web page wherever something of it hangs there, and is seen through where it draws nothing:
+     *  under a dialog the page itself is seen, and not its picture. */
+    readonly seesThrough?: boolean;
     state(): Promise<LocalBrowserState>;
     onState(listener: (state: LocalBrowserState) => void): () => void;
     onWanted(listener: (what: LocalBrowserWanted) => void): () => void;

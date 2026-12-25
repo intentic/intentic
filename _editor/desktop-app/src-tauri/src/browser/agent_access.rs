@@ -22,13 +22,14 @@ use super::asking::{self, Question};
 use super::sandboxes::{self, Paired};
 use super::scripts::{self, Written};
 use super::tabs::Tab;
+use super::view::{self, View};
 use super::{address, changed, do_act, draw, history, pages, save_soon, send, Act, Browser};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Url, Webview};
+use tauri::{AppHandle, Manager, Url};
 
 pub const EVENT: &str = "browser://agents";
 
@@ -142,7 +143,7 @@ pub fn tell(app: &AppHandle) {
     let now = shown(app);
     let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
     for label in labels {
-        let _ = app.emit_to(EventTarget::webview(label), EVENT, &now);
+        view::say(app, &label, EVENT, &now);
     }
 }
 
@@ -564,7 +565,7 @@ pub(super) fn tab_of(app: &AppHandle, tab: u32) -> Result<(String, Tab), String>
 
 /// The window an agent opens its tabs in: the one that shows the `folder` it works in, This computer's own, or the
 /// browser's newest.
-fn window_for(app: &AppHandle, folder: Option<&Path>) -> Option<Webview> {
+fn window_for(app: &AppHandle, folder: Option<&Path>) -> Option<View> {
     let pages = app.webviews();
     let mut on_folder: Vec<&String> = pages
         .keys()
@@ -580,8 +581,9 @@ fn window_for(app: &AppHandle, folder: Option<&Path>) -> Option<Webview> {
         .first()
         .and_then(|label| pages.get(*label))
         .or_else(|| pages.get(crate::windows::HOME))
-        .or_else(|| pages.get(&asking::newest_window(app)?))
         .cloned()
+        .map(View::from)
+        .or_else(|| view::of(app, &asking::newest_window(app)?))
 }
 
 fn open(app: &AppHandle, folder: Option<&Path>, url: &Url) -> Result<u32, String> {
@@ -633,12 +635,12 @@ async fn started(app: &AppHandle, tab: u32) -> Result<(), String> {
 }
 
 /// The page of a tab standing on the site `on`, made where the tab was brought back and never looked at.
-pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<Webview, String> {
+pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<View, String> {
     let (label, held) = tab_of(app, tab)?;
     if held.crashed {
         return Err("That page crashed. Open its address again.".into());
     }
-    if held.asleep && app.get_webview(&pages::label(tab)).is_none() {
+    if held.asleep && view::of(app, &pages::label(tab)).is_none() {
         app.state::<Browser>().with_host_of(tab, |_, host| {
             if let Some(tab) = host.tabs.get_mut(tab) {
                 (tab.asleep, tab.loading) = (false, true);
@@ -650,8 +652,7 @@ pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<Webvi
     let (_, held) = tab_of(app, tab)?;
     match origin(&held.url) {
         Some(site) if never(app, &site) => Err(OWN.to_string()),
-        Some(site) if site == on => app
-            .get_webview(&pages::label(tab))
+        Some(site) if site == on => view::of(app, &pages::label(tab))
             .ok_or_else(|| "That page is not open yet. Try again in a moment.".to_string()),
         _ => Err(MOVED.to_string()),
     }

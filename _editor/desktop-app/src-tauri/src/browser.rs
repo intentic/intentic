@@ -20,6 +20,8 @@ pub mod docking;
 pub mod documents;
 mod drops;
 pub mod editor;
+#[cfg(target_os = "linux")]
+mod engine;
 mod extensions;
 mod history;
 mod icons;
@@ -38,6 +40,7 @@ pub mod send;
 mod session;
 mod stage;
 mod tabs;
+pub mod view;
 
 use activity::Activity;
 use editor::Editor;
@@ -54,7 +57,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tabs::{Going, Tab, Tabs};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview, WindowEvent};
+use tauri::{AppHandle, Manager, Webview, WindowEvent};
+use view::View;
 
 /// The label prefix of a window that is the browser and nothing else.
 pub const WINDOW: &str = "browser-";
@@ -112,6 +116,12 @@ impl Host {
     fn has(&self, id: u32) -> bool {
         self.tabs.here().any(|tab| tab.id == id)
             || self.editor.as_ref().is_some_and(|editor| editor.id == id)
+    }
+
+    /// Whether it is kept with the strip it stands on, as a tab in a window of its own is.
+    fn is_kept_there(&self) -> bool {
+        let out = self.out.as_ref();
+        out.is_some_and(|out| out.tab.is_some() && out.home.is_some())
     }
 
     /// What is kept of it past its window: its tabs, and the sandbox in front of them.
@@ -203,6 +213,8 @@ pub struct Browser {
     fetching: Mutex<HashSet<u32>>,
     #[cfg(target_os = "linux")]
     drag: Mutex<drops::Drag>,
+    #[cfg(target_os = "linux")]
+    engine: engine::Engine,
     /// What a page's right-click menu says (menu.rs), once a page of the editor's has said it.
     menu: Mutex<Option<menu::Words>>,
     /// Said each time a page says something of itself, for an agent that waits on one.
@@ -245,6 +257,8 @@ impl Browser {
             fetching: Mutex::default(),
             #[cfg(target_os = "linux")]
             drag: Mutex::default(),
+            #[cfg(target_os = "linux")]
+            engine: engine::Engine::default(),
             menu: Mutex::default(),
             heard: tokio::sync::watch::Sender::new(()),
             carried: Mutex::default(),
@@ -367,6 +381,18 @@ fn now() -> u64 {
         })
 }
 
+/// Where what a page hands over is put: the folder the person's system names, or the one every other calls it by.
+#[cfg(target_os = "linux")]
+fn downloads_folder(app: &AppHandle) -> Option<PathBuf> {
+    let paths = app.path();
+    let folder = paths
+        .download_dir()
+        .or_else(|_| paths.home_dir().map(|home| home.join("Downloads")))
+        .ok()?;
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder)
+}
+
 /// `name` in `folder`, or with a number before its extension while that is taken. Pure but for `taken`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn free_name(folder: &Path, name: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
@@ -419,9 +445,11 @@ fn state_of(app: &AppHandle, label: &str) -> State {
     drop(hosts);
     let asking = state.active.and_then(|tab| browser.asks().of(tab).cloned());
     let front = state.tabs.iter().find(|tab| Some(tab.id) == state.active);
-    let blocker = browser
-        .blocker()
-        .shown(front.map(|tab| tab.url.as_str()), state.private);
+    let blocker = browser.blocker().shown(
+        front.map(|tab| tab.url.as_str()),
+        state.private,
+        blocker::tells(app, label),
+    );
     let ground = front.and_then(|tab| looks::ground(app, &tab.url, state.private));
     State {
         asking,
@@ -434,15 +462,15 @@ fn state_of(app: &AppHandle, label: &str) -> State {
 fn tell(app: &AppHandle, label: &str) {
     entitle(app, label);
     let state = state_of(app, label);
-    let _ = app.emit_to(EventTarget::webview(label), STATE_EVENT, state);
+    view::say(app, label, STATE_EVENT, state);
     own_window::retell(app, label);
 }
 
 /// The browser's own window is named after its page, as the taskbar and the window switcher show it.
 fn entitle(app: &AppHandle, label: &str) {
-    let Some(window) = app.get_window(label).filter(|_| label.starts_with(WINDOW)) else {
+    if !label.starts_with(WINDOW) {
         return;
-    };
+    }
     let browser = app.state::<Browser>();
     let (title, sandbox, private, own) = {
         let hosts = browser.hosts();
@@ -480,7 +508,7 @@ fn entitle(app: &AppHandle, label: &str) {
     } else {
         title
     };
-    let _ = window.set_title(&title);
+    view::entitle(app, label, &title);
 }
 
 /// Every page of `label`'s as it should stand: the one in front built and drawn where the host leaves room, the others
@@ -489,12 +517,12 @@ fn entitle(app: &AppHandle, label: &str) {
 fn draw(app: &AppHandle, label: &str) {
     let (handle, label) = (app.clone(), label.to_string());
     let _ = app.run_on_main_thread(move || {
-        let Some(host) = handle.get_webview(&label) else {
+        let Some(host) = view::of(&handle, &label) else {
             return;
         };
         let browser = handle.state::<Browser>();
         // A face the frame is not showing keeps its tabs, out of sight with it.
-        let drawn = crate::frame::drawn(&host);
+        let drawn = host.is_drawn();
         let (tabs, active, editor, plan, place, cuts, session) = {
             let mut hosts = browser.hosts();
             let session = if hosts.get(&label).is_some_and(|held| held.private.is_some()) {
@@ -532,24 +560,18 @@ fn draw(app: &AppHandle, label: &str) {
             )
         };
         // One that comes from another window with all it shows is this one's from here on.
-        let ours = |page: Option<Webview>| {
-            page.inspect(|page| {
-                if page.window().label() != host.window().label() {
-                    pages::rehost(&host, page);
-                }
-            })
-        };
-        let lay = |id: u32, page: Option<Webview>| match (page, place, plan.lay) {
+        let ours = |page: Option<View>| page.filter(|page| pages::rehost(&host, page));
+        let lay = |id: u32, page: Option<View>| match (page, place, plan.lay) {
             (Some(page), Some(place), Some((front, seen))) if front == id => {
                 pages::draw(&host, &page, place, &cuts, seen);
             }
             (Some(page), ..) if plan.keep != Some(id) => {
-                let _ = page.hide();
+                page.hide();
             }
             _ => {}
         };
         if let Some(editor) = &editor {
-            let page = ours(handle.get_webview(&editor::label(editor.id))).or_else(|| {
+            let page = ours(view::of(&handle, &editor::label(editor.id))).or_else(|| {
                 editor.front.then_some(())?;
                 editor::build(&handle, &host, editor, pages::size_at(place))
                     .map_err(|error| eprintln!("intentic: a sandbox could not be opened: {error}"))
@@ -558,7 +580,7 @@ fn draw(app: &AppHandle, label: &str) {
             lay(editor.id, page);
         }
         for tab in tabs.iter().filter(|tab| !tab.url.is_empty()) {
-            let page = ours(webview_of(&handle, tab.id)).or_else(|| {
+            let page = ours(view_of(&handle, tab.id)).or_else(|| {
                 if tab.crashed || tab.trouble.is_some() || (tab.asleep && active != Some(tab.id)) {
                     return None;
                 }
@@ -583,9 +605,14 @@ fn draw(app: &AppHandle, label: &str) {
             lay(tab.id, page);
         }
         for id in &plan.close {
-            if let Some(page) = webview_of(&handle, *id) {
-                let _ = page.close();
+            if let Some(page) = view_of(&handle, *id) {
+                page.close();
             }
+        }
+        #[cfg(target_os = "linux")]
+        if let View::Engine(_) = &host {
+            // All at once: it is that side that puts one over another.
+            engine::window::laid(&handle, &label, &plan, place, &cuts);
         }
         match plan.lay {
             Some((id, false)) if plan.ask => bring_up(&handle, id),
@@ -601,18 +628,17 @@ fn draw(app: &AppHandle, label: &str) {
             tell(&handle, &label);
         }
         // In front of the tabs or behind them now, which is all it goes quiet by.
-        if let Some(page) = editor.and_then(|editor| handle.get_webview(&editor::label(editor.id)))
-        {
-            crate::shown::tell(&page, false);
+        if let Some(page) = editor.and_then(|editor| view::of(&handle, &editor::label(editor.id))) {
+            crate::shown::tell_view(&page, false);
         }
     });
 }
 
-/// The webview page `id` is drawn in, a tab's or the editor's, while it has one.
-fn webview_of(app: &AppHandle, id: u32) -> Option<Webview> {
+/// What page `id` is drawn in, a tab's or the editor's, while it is.
+fn view_of(app: &AppHandle, id: u32) -> Option<View> {
     [pages::label, documents::label, editor::label]
         .iter()
-        .find_map(|label| app.get_webview(&label(id)))
+        .find_map(|label| view::of(app, &label(id)))
 }
 
 /// Tab `id` is gone, and all that was held for it.
@@ -649,7 +675,7 @@ fn bring_up(app: &AppHandle, id: u32) {
 fn look(app: &AppHandle, id: u32, anyway: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let Some(page) = webview_of(&app, id) else {
+        let Some(page) = view_of(&app, id) else {
             return;
         };
         let drawn = if editor::is(page.label()) || documents::is(page.label()) {
@@ -830,14 +856,9 @@ fn save(app: &AppHandle) {
         let hosts = browser.hosts();
         let mut session = browser.session();
         let mut windows: Vec<(&String, Kept)> = Vec::new();
-        // A tab in a window of its own is kept on the strip it stands on.
-        let is_told = |host: &Host| {
-            let out = host.out.as_ref();
-            out.is_some_and(|out| out.tab.is_some() && out.home.is_some())
-        };
         for (label, host) in hosts
             .iter()
-            .filter(|(_, host)| host.private.is_none() && !is_told(host))
+            .filter(|(_, host)| host.private.is_none() && !host.is_kept_there())
         {
             match &host.key {
                 Some(key) => session.keep(key, host.kept()),
@@ -872,6 +893,8 @@ fn save(app: &AppHandle) {
 pub fn before_exit(app: &AppHandle) {
     if app.try_state::<Browser>().is_some() {
         save(app);
+        #[cfg(target_os = "linux")]
+        engine::end(app);
     }
 }
 
@@ -939,7 +962,7 @@ fn chosen(app: &AppHandle, id: u32, does: menu::Does) {
 /// What is selected in tab `id`'s page, asked of it.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 async fn selected_in(app: &AppHandle, id: u32) -> String {
-    let Some(page) = webview_of(app, id) else {
+    let Some(page) = view_of(app, id) else {
         return String::new();
     };
     let (say, heard) = tokio::sync::oneshot::channel();
@@ -1046,7 +1069,7 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
             (Chord::Star, _) => return ask(app, label, Ask::Star),
             (Chord::BookmarksBar, _) => {
                 // The page keeps the keyboard: nothing there is typed into.
-                let _ = app.emit_to(EventTarget::webview(label), ASK_EVENT, Ask::BookmarksBar);
+                view::say(app, label, ASK_EVENT, Ask::BookmarksBar);
                 return;
             }
             (Chord::Along(step), _) => match browser.hosts().get(label).and_then(|host| match host
@@ -1093,10 +1116,10 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
 
 /// The host's own page is to show something it draws, and has the keyboard for it.
 fn ask(app: &AppHandle, label: &str, what: Ask) {
-    if let Some(host) = app.get_webview(label) {
-        let _ = host.set_focus();
+    if let Some(host) = view::of(app, label) {
+        host.set_focus();
     }
-    let _ = app.emit_to(EventTarget::webview(label), ASK_EVENT, what);
+    view::say(app, label, ASK_EVENT, what);
 }
 
 /* WHAT A HOST ASKS. */
@@ -1213,12 +1236,12 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     // What is done to the pages themselves, once the tabs are let go of: a page may speak (`hear`) as it is told something,
     // and the main thread, where it does, runs what it is handed at once when this is already it.
     let mut then: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
-    let mut to = |id: u32, work: Box<dyn FnOnce(&Webview) + Send>| {
-        if let Some(page) = webview_of(app, id) {
+    let mut to = |id: u32, work: Box<dyn FnOnce(&View) + Send>| {
+        if let Some(page) = view_of(app, id) {
             then.push(Box::new(move || work(&page)));
         }
     };
-    let step = |step: Step| -> Box<dyn FnOnce(&Webview) + Send> {
+    let step = |step: Step| -> Box<dyn FnOnce(&View) + Send> {
         Box::new(move |page| pages::step(page, step))
     };
     let mut emptied = false;
@@ -1291,7 +1314,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     id,
                     Box::new(move |page| {
                         blocker::toward(page.app_handle(), id, private, url.as_str());
-                        let _ = page.navigate(url);
+                        page.navigate(url);
                     }),
                 );
             }
@@ -1355,10 +1378,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     }
     // The last tab closed takes the browser's own window with it, as in any browser; This computer stays, on a new tab.
     if emptied && label.starts_with(WINDOW) {
-        if let Some(window) = app.get_window(label) {
-            let _ = window.close();
-            return;
-        }
+        return view::close_window(app, label);
     }
     changed(app, label);
 }
@@ -1400,8 +1420,8 @@ fn focus_front(app: &AppHandle, label: &str) {
 
 /// Whether there was a page in front to give it to. On the main thread.
 fn focus_drawn(app: &AppHandle, label: &str) -> bool {
-    let page = app.get_webview(label).and_then(|host| page_in_front(&host));
-    page.is_some_and(|page| page.set_focus().is_ok())
+    let page = view::of(app, label).and_then(|host| page_in_front(&host));
+    page.is_some_and(|page| page.set_focus())
 }
 
 /// Follows a host's window once, so its pages go when it does, and its tabs are kept (session.rs); and on Windows, whose
@@ -1416,36 +1436,87 @@ fn follow(app: &AppHandle, host: &Webview) {
         #[cfg(windows)]
         follow_window(&handle, &label, event);
         own_window::heard(&handle, &label, event);
-        if !matches!(event, WindowEvent::Destroyed) {
-            return;
+        if matches!(event, WindowEvent::Destroyed) {
+            window_gone(&handle, &label);
         }
-        let browser = handle.state::<Browser>();
-        // By itself: what follows asks for the hosts again.
-        let gone = browser.hosts().remove(&label);
-        let Some(mut gone) = gone else {
-            return;
-        };
-        own_window::gone(&handle, &label, &mut gone);
-        for tab in gone.tabs.list() {
-            forget(&handle, tab.id);
-        }
-        if let Some(editor) = &gone.editor {
-            editor::gone(editor);
-        }
-        if gone.private.is_some() && !browser.hosts().values().any(|host| host.private.is_some()) {
-            browser.looks().private_gone();
-            browser.blocker().private_gone();
-        }
-        let kept = gone.kept();
-        match (gone.key, kept) {
-            // Its tab is among the closed ones of the strip it stood on.
-            _ if gone.private.is_some() || gone.out.is_some() => {}
-            (Some(key), kept) => browser.session().keep(&key, kept),
-            (None, Some(kept)) => browser.session().closed_window(kept),
-            (None, None) => {}
-        }
-        save_soon(&handle);
     });
+}
+
+/// `label`'s window is no more: nothing of its pages is left, and its tabs are kept.
+fn window_gone(app: &AppHandle, label: &str) {
+    let Some(gone) = let_go(app, label) else {
+        return;
+    };
+    let browser = app.state::<Browser>();
+    let kept = gone.kept();
+    match (gone.key, kept) {
+        // Its tab is among the closed ones of the strip it stood on.
+        _ if gone.private.is_some() || gone.out.is_some() => {}
+        (Some(key), kept) => browser.session().keep(&key, kept),
+        (None, Some(kept)) => browser.session().closed_window(kept),
+        (None, None) => {}
+    }
+    save_soon(app);
+}
+
+/// Forgets the host in window `label`, and all that is held of its pages.
+fn let_go(app: &AppHandle, label: &str) -> Option<Host> {
+    let browser = app.state::<Browser>();
+    // By itself: what follows asks for the hosts again.
+    let gone = browser.hosts().remove(label);
+    let mut gone = gone?;
+    own_window::gone(app, label, &mut gone);
+    forget_pages(app, &gone);
+    Some(gone)
+}
+
+/// Nothing is held of the pages of `gone` any longer, whose window went.
+fn forget_pages(app: &AppHandle, gone: &Host) {
+    let browser = app.state::<Browser>();
+    for tab in gone.tabs.list() {
+        forget(app, tab.id);
+    }
+    if let Some(editor) = &gone.editor {
+        editor::gone(editor);
+    }
+    if gone.private.is_some() && !browser.hosts().values().any(|host| host.private.is_some()) {
+        browser.looks().private_gone();
+        browser.blocker().private_gone();
+    }
+}
+
+/// The engine's program ended, and these windows with it: each comes back as it stood, by whichever engine there is now.
+/// Not a private one, of which nothing was kept.
+#[cfg(target_os = "linux")]
+fn came_down(app: &AppHandle, lost: &[String]) {
+    let browser = app.state::<Browser>();
+    let gone: Vec<(String, Host)> = {
+        let mut hosts = browser.hosts();
+        let gone = lost.iter().filter_map(|label| hosts.remove_entry(label));
+        gone.collect()
+    };
+    for (label, gone) in &gone {
+        afloat::forget(label);
+        forget_pages(app, gone);
+    }
+    // A strip that is still there, being no window of the engine's, has its own windows again.
+    let homes: HashSet<String> = gone
+        .iter()
+        .filter(|(_, gone)| gone.is_kept_there())
+        .filter_map(|(_, gone)| gone.out.as_ref()?.home.clone())
+        .filter(|home| browser.hosts().contains_key(home))
+        .collect();
+    for home in homes {
+        own_window::restore(app, &home);
+    }
+    for (_, gone) in gone {
+        match gone.kept() {
+            // Opened again with the strip it stands on.
+            _ if gone.private.is_some() || gone.is_kept_there() => {}
+            Some(kept) => open_host(app, Host::restored(&browser, kept)),
+            None => open_window(app, None, false),
+        }
+    }
 }
 
 /// Whether the system has `window` in front of every other.
@@ -1540,14 +1611,14 @@ fn may_host(label: &str) -> bool {
     crate::windows::is_local_window(label) || label.starts_with(WINDOW)
 }
 
-fn refused(webview: &Webview) -> Result<(), String> {
+fn refused(webview: &View) -> Result<(), String> {
     may_host(webview.label())
         .then_some(())
         .ok_or_else(|| "This page has no browser.".to_string())
 }
 
 /// Makes `webview` a host if it is not one yet, with the tabs its place was left with.
-fn hold(app: &AppHandle, webview: &Webview) {
+fn hold(app: &AppHandle, webview: &View) {
     let new = {
         let browser = app.state::<Browser>();
         let mut hosts = browser.hosts();
@@ -1558,14 +1629,16 @@ fn hold(app: &AppHandle, webview: &Webview) {
         }
         new
     };
-    if new {
-        follow(app, webview);
+    match webview {
+        View::Webview(page) if new => follow(app, page),
+        // The engine says itself when one of its windows goes (engine/window.rs).
+        _ => {}
     }
 }
 
 /// The host's tabs, asked for as its page comes up.
 #[tauri::command]
-pub async fn browser_state(webview: Webview) -> Result<State, String> {
+pub async fn browser_state(webview: View) -> Result<State, String> {
     refused(&webview)?;
     let app = webview.app_handle();
     hold(app, &webview);
@@ -1573,7 +1646,7 @@ pub async fn browser_state(webview: Webview) -> Result<State, String> {
 }
 
 #[tauri::command]
-pub async fn browser_act(webview: Webview, act: Act) -> Result<(), String> {
+pub async fn browser_act(webview: View, act: Act) -> Result<(), String> {
     refused(&webview)?;
     act_on(webview.app_handle(), webview.label(), act);
     Ok(())
@@ -1583,7 +1656,7 @@ pub async fn browser_act(webview: Webview, act: Act) -> Result<(), String> {
 /// while the host draws there itself, which it says of the tab it had in front as it drew.
 #[tauri::command]
 pub async fn browser_place(
-    webview: Webview,
+    webview: View,
     place: Option<Place>,
     cuts: Vec<Cut>,
     tab: Option<u32>,
@@ -1605,19 +1678,19 @@ pub async fn browser_place(
     Ok(())
 }
 
-fn page_in_front(webview: &Webview) -> Option<Webview> {
+fn page_in_front(webview: &View) -> Option<View> {
     let app = webview.app_handle();
     let front = app
         .state::<Browser>()
         .hosts()
         .get(webview.label())
         .and_then(Host::front)?;
-    webview_of(app, front)
+    view_of(app, front)
 }
 
 /// The page in front as it looks now (pages.rs `picture`), as image bytes; empty where there is none.
 #[tauri::command]
-pub async fn browser_picture(webview: Webview) -> Result<tauri::ipc::Response, String> {
+pub async fn browser_picture(webview: View) -> Result<tauri::ipc::Response, String> {
     refused(&webview)?;
     let picture = match page_in_front(&webview) {
         Some(page) => pages::picture(&page).await,
@@ -1628,14 +1701,14 @@ pub async fn browser_picture(webview: Webview) -> Result<tauri::ipc::Response, S
 
 /// The keyboard to the page in front.
 #[tauri::command]
-pub async fn browser_focus_page(webview: Webview) -> Result<(), String> {
+pub async fn browser_focus_page(webview: View) -> Result<(), String> {
     refused(&webview)?;
     focus_page(webview.app_handle(), webview.label());
     Ok(())
 }
 
 #[tauri::command]
-pub async fn browser_history(webview: Webview, since: Option<String>) -> Result<Answer, String> {
+pub async fn browser_history(webview: View, since: Option<String>) -> Result<Answer, String> {
     refused(&webview)?;
     Ok(webview
         .app_handle()
@@ -1645,7 +1718,7 @@ pub async fn browser_history(webview: Webview, since: Option<String>) -> Result<
 }
 
 #[tauri::command]
-pub async fn browser_forget(webview: Webview, what: Forget) -> Result<usize, String> {
+pub async fn browser_forget(webview: View, what: Forget) -> Result<usize, String> {
     refused(&webview)?;
     let app = webview.app_handle();
     let browser = app.state::<Browser>();
@@ -1660,7 +1733,7 @@ pub async fn browser_forget(webview: Webview, what: Forget) -> Result<usize, Str
 
 /// What a page's right-click menu says from now on: the editor's page knows the reader's language and search engine.
 #[tauri::command]
-pub async fn browser_menu_words(webview: Webview, words: menu::Words) -> Result<(), String> {
+pub async fn browser_menu_words(webview: View, words: menu::Words) -> Result<(), String> {
     refused(&webview)?;
     let app = webview.app_handle();
     *app.state::<Browser>()
@@ -1672,7 +1745,7 @@ pub async fn browser_menu_words(webview: Webview, words: menu::Words) -> Result<
 
 /// The icon of each site in the history, as a page draws it.
 #[tauri::command]
-pub async fn browser_icons(webview: Webview) -> Result<HashMap<String, String>, String> {
+pub async fn browser_icons(webview: View) -> Result<HashMap<String, String>, String> {
     refused(&webview)?;
     Ok(webview.app_handle().state::<Browser>().icons().all())
 }
@@ -1680,7 +1753,7 @@ pub async fn browser_icons(webview: Webview) -> Result<HashMap<String, String>, 
 /// The bookmarks as the editor keeps them (the contract's schemas/bookmark-tree.ts), which this file only holds: their shape
 /// and their rules are the editor's, the same as for a sandbox's browser.
 #[tauri::command]
-pub async fn browser_bookmarks(webview: Webview) -> Result<serde_json::Value, String> {
+pub async fn browser_bookmarks(webview: View) -> Result<serde_json::Value, String> {
     refused(&webview)?;
     match std::fs::read(bookmarks_file(webview.app_handle())) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -1692,7 +1765,7 @@ pub async fn browser_bookmarks(webview: Webview) -> Result<serde_json::Value, St
 
 #[tauri::command]
 pub async fn browser_keep_bookmarks(
-    webview: Webview,
+    webview: View,
     nodes: Vec<serde_json::Value>,
 ) -> Result<(), String> {
     refused(&webview)?;
@@ -1702,7 +1775,7 @@ pub async fn browser_keep_bookmarks(
         .map_err(|error| format!("The bookmarks could not be saved: {error}"))?;
     let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
     for label in labels {
-        let _ = app.emit_to(EventTarget::webview(label), BOOKMARKS_EVENT, ());
+        view::say(app, &label, BOOKMARKS_EVENT, ());
     }
     Ok(())
 }
@@ -1716,7 +1789,7 @@ fn bookmarks_file(app: &AppHandle) -> PathBuf {
 /// A search engine's suggestions for `q`, fetched here because the app's page may ask no site anything. The answer as it
 /// came: the editor reads both shapes engines answer in.
 #[tauri::command]
-pub async fn browser_suggest(webview: Webview, url: String) -> Result<String, String> {
+pub async fn browser_suggest(webview: View, url: String) -> Result<String, String> {
     refused(&webview)?;
     let url = address::web(&url)
         .filter(|url| {
@@ -1755,7 +1828,7 @@ const SUGGESTERS: [&str; 5] = [
 /// A window of the browser's own, from its menu or Ctrl+N; a private one, or Ctrl+Shift+N.
 #[tauri::command]
 pub async fn browser_window(
-    webview: Webview,
+    webview: View,
     url: Option<String>,
     private: bool,
 ) -> Result<(), String> {
@@ -1772,14 +1845,14 @@ pub async fn browser_window(
 
 /// When light sites are shown in the dark, for all nothing was said of.
 #[tauri::command]
-pub async fn browser_dark(webview: Webview, when: looks::When) -> Result<(), String> {
+pub async fn browser_dark(webview: View, when: looks::When) -> Result<(), String> {
     refused(&webview)?;
     looks::choose(webview.app_handle(), when)
 }
 
 /// Shows the site in front in the dark, or as it was made; with neither, the other of what it is.
 #[tauri::command]
-pub async fn browser_dark_site(webview: Webview, on: Option<bool>) -> Result<(), String> {
+pub async fn browser_dark_site(webview: View, on: Option<bool>) -> Result<(), String> {
     refused(&webview)?;
     looks::turn_site(webview.app_handle(), webview.label(), on)
 }
@@ -1788,7 +1861,7 @@ pub async fn browser_dark_site(webview: Webview, on: Option<bool>) -> Result<(),
 /// a site learns, or not.
 #[tauri::command]
 pub async fn browser_blocker(
-    webview: Webview,
+    webview: View,
     on: bool,
     notices: bool,
     strict: Option<bool>,
@@ -1799,14 +1872,14 @@ pub async fn browser_blocker(
 
 /// Keeps them out of the site in front, or lets it have them.
 #[tauri::command]
-pub async fn browser_blocker_site(webview: Webview, on: bool) -> Result<(), String> {
+pub async fn browser_blocker_site(webview: View, on: bool) -> Result<(), String> {
     refused(&webview)?;
     blocker::choose_site(webview.app_handle(), webview.label(), on)
 }
 
 /// What the site in front may use of this computer, as it was decided.
 #[tauri::command]
-pub async fn browser_permissions(webview: Webview) -> Result<Vec<permissions::Decided>, String> {
+pub async fn browser_permissions(webview: View) -> Result<Vec<permissions::Decided>, String> {
     refused(&webview)?;
     let app = webview.app_handle();
     let page = address_in_front(app, webview.label()).unwrap_or_default();
@@ -1816,7 +1889,7 @@ pub async fn browser_permissions(webview: Webview) -> Result<Vec<permissions::De
 /// Decides one of them; with no setting, the site asks again.
 #[tauri::command]
 pub async fn browser_permit(
-    webview: Webview,
+    webview: View,
     permission: Permission,
     setting: Option<Setting>,
 ) -> Result<(), String> {
@@ -1828,14 +1901,14 @@ pub async fn browser_permit(
 
 /// The person's answer to what a page asked (`State::asking`).
 #[tauri::command]
-pub async fn browser_answer(webview: Webview, id: u32, reply: Reply) -> Result<(), String> {
+pub async fn browser_answer(webview: View, id: u32, reply: Reply) -> Result<(), String> {
     refused(&webview)?;
     permissions::reply(webview.app_handle(), webview.label(), id, reply)
 }
 
 /// Everything the site in front keeps here, its sign-in with it, and what it was allowed; then its page again.
 #[tauri::command]
-pub async fn browser_clear_site(webview: Webview) -> Result<(), String> {
+pub async fn browser_clear_site(webview: View) -> Result<(), String> {
     refused(&webview)?;
     let app = webview.app_handle();
     let gone = || "There is no page in front.".to_string();
@@ -1853,9 +1926,7 @@ pub async fn browser_clear_site(webview: Webview) -> Result<(), String> {
 
 /// The extensions added here; none at all where this system's engine runs none.
 #[tauri::command]
-pub async fn browser_extensions(
-    webview: Webview,
-) -> Result<Option<Vec<extensions::Shown>>, String> {
+pub async fn browser_extensions(webview: View) -> Result<Option<Vec<extensions::Shown>>, String> {
     refused(&webview)?;
     Ok(extensions::list(webview.app_handle()))
 }
@@ -1863,7 +1934,7 @@ pub async fn browser_extensions(
 /// What a store's extension is and what it reaches, for the person to agree to.
 #[tauri::command]
 pub async fn browser_extension_offer(
-    webview: Webview,
+    webview: View,
     store: extensions::Store,
     id: String,
 ) -> Result<extensions::Shown, String> {
@@ -1873,7 +1944,7 @@ pub async fn browser_extension_offer(
 
 #[tauri::command]
 pub async fn browser_extension_add(
-    webview: Webview,
+    webview: View,
     store: extensions::Store,
     id: String,
     version: String,
@@ -1883,13 +1954,13 @@ pub async fn browser_extension_add(
 }
 
 #[tauri::command]
-pub async fn browser_extension_turn(webview: Webview, id: String, on: bool) -> Result<(), String> {
+pub async fn browser_extension_turn(webview: View, id: String, on: bool) -> Result<(), String> {
     refused(&webview)?;
     extensions::turn(webview.app_handle(), &id, on).await
 }
 
 #[tauri::command]
-pub async fn browser_extension_remove(webview: Webview, id: String) -> Result<(), String> {
+pub async fn browser_extension_remove(webview: View, id: String) -> Result<(), String> {
     refused(&webview)?;
     extensions::remove(webview.app_handle(), &id).await
 }
@@ -1898,7 +1969,7 @@ pub async fn browser_extension_remove(webview: Webview, id: String) -> Result<()
 /// place in the host.
 #[tauri::command]
 pub async fn browser_extension_open(
-    webview: Webview,
+    webview: View,
     id: String,
     settings: bool,
     at: Option<Place>,
@@ -1910,7 +1981,7 @@ pub async fn browser_extension_open(
 /// Passwords, which keeps what is signed in with here, in the app's own window: on what it holds, or on bringing in what
 /// another browser does.
 #[tauri::command]
-pub async fn browser_passwords(webview: Webview, bring_in: bool) -> Result<(), String> {
+pub async fn browser_passwords(webview: View, bring_in: bool) -> Result<(), String> {
     refused(&webview)?;
     crate::keyring::show(webview.app_handle(), bring_in);
     Ok(())
@@ -1925,7 +1996,7 @@ fn address_in_front(app: &AppHandle, label: &str) -> Option<String> {
 
 /// Which sites agents may work on, whether they are paused, the sandboxes theirs come from, and what they ask now.
 #[tauri::command]
-pub async fn browser_agents(webview: Webview) -> Result<agent_access::Shown, String> {
+pub async fn browser_agents(webview: View) -> Result<agent_access::Shown, String> {
     refused(&webview)?;
     Ok(agent_access::shown(webview.app_handle()))
 }
@@ -1933,7 +2004,7 @@ pub async fn browser_agents(webview: Webview) -> Result<agent_access::Shown, Str
 /// What agents may do on `site`'s pages; nothing, with no mode.
 #[tauri::command]
 pub async fn browser_allow_agents(
-    webview: Webview,
+    webview: View,
     site: String,
     mode: Option<agent_access::Mode>,
 ) -> Result<(), String> {
@@ -1942,7 +2013,7 @@ pub async fn browser_allow_agents(
 }
 
 #[tauri::command]
-pub async fn browser_pause_agents(webview: Webview, paused: bool) -> Result<(), String> {
+pub async fn browser_pause_agents(webview: View, paused: bool) -> Result<(), String> {
     refused(&webview)?;
     agent_access::pause(webview.app_handle(), paused)
 }
@@ -1957,7 +2028,7 @@ pub struct Code {
 
 #[tauri::command]
 pub async fn browser_script_code(
-    webview: Webview,
+    webview: View,
     ask: Option<u32>,
     script: Option<String>,
 ) -> Result<Code, String> {
@@ -1978,20 +2049,20 @@ pub async fn browser_script_code(
 }
 
 #[tauri::command]
-pub async fn browser_script_turn(webview: Webview, id: String, on: bool) -> Result<(), String> {
+pub async fn browser_script_turn(webview: View, id: String, on: bool) -> Result<(), String> {
     refused(&webview)?;
     scripts::turn(webview.app_handle(), &id, on, scripts::By::Person)
 }
 
 #[tauri::command]
-pub async fn browser_script_remove(webview: Webview, id: String) -> Result<(), String> {
+pub async fn browser_script_remove(webview: View, id: String) -> Result<(), String> {
     refused(&webview)?;
     scripts::remove(webview.app_handle(), &id)
 }
 
 /// Forgets what agents did here.
 #[tauri::command]
-pub async fn browser_clear_agent_activity(webview: Webview) -> Result<(), String> {
+pub async fn browser_clear_agent_activity(webview: View) -> Result<(), String> {
     refused(&webview)?;
     let app = webview.app_handle();
     app.state::<Browser>().activity().clear();
@@ -2002,14 +2073,14 @@ pub async fn browser_clear_agent_activity(webview: Webview) -> Result<(), String
 
 /// Whether links from other programs open here.
 #[tauri::command]
-pub async fn browser_default(webview: Webview) -> Result<bool, String> {
+pub async fn browser_default(webview: View) -> Result<bool, String> {
     refused(&webview)?;
     Ok(default_app::is_default())
 }
 
 /// The person's press on Make default: said to the system, which on Windows asks them in its own Settings.
 #[tauri::command]
-pub async fn browser_make_default(webview: Webview) -> Result<(), String> {
+pub async fn browser_make_default(webview: View) -> Result<(), String> {
     refused(&webview)?;
     default_app::make_default(webview.app_handle())
 }
@@ -2043,11 +2114,7 @@ fn open_link(app: &AppHandle, url: tauri::Url) {
             url: Some(url.to_string()),
         },
     );
-    if let Some(window) = app.get_window(&label) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    view::raise(app, &label);
 }
 
 fn open_window(app: &AppHandle, url: Option<tauri::Url>, private: bool) {
@@ -2116,8 +2183,8 @@ pub fn rebuild(app: &AppHandle) {
         .flat_map(|host| host.tabs.list().iter().map(|tab| tab.id))
         .collect();
     for id in left {
-        if let Some(page) = webview_of(app, id) {
-            let _ = page.close();
+        if let Some(page) = view_of(app, id) {
+            page.close();
         }
     }
     for (label, gone) in own {
@@ -2125,11 +2192,7 @@ pub fn rebuild(app: &AppHandle) {
             forget(app, tab.id);
         }
         // Built again from the strip it stands on, which keeps where it was.
-        if gone
-            .out
-            .as_ref()
-            .is_some_and(|out| out.tab.is_some() && out.home.is_some())
-        {
+        if gone.is_kept_there() {
             if let Some(old) = app.get_window(&label) {
                 let _ = old.destroy();
             }
@@ -2148,29 +2211,28 @@ pub fn rebuild(app: &AppHandle) {
         if host.front().is_none() {
             host.tabs.open(Tab::new(browser.id(), ""));
         }
-        open_host_and(app, host, move |window| {
-            crate::windows::rebuild::in_place_of(window, &old)
+        let own = app.clone();
+        open_host_and(app, host, move |label| {
+            if let Some(window) = own.get_webview_window(label) {
+                crate::windows::rebuild::in_place_of(&window, &old);
+            }
         });
     }
 }
 
-fn open_host_and(
-    app: &AppHandle,
-    host: Host,
-    then: impl FnOnce(&tauri::WebviewWindow) + Send + 'static,
-) {
+fn open_host_and(app: &AppHandle, host: Host, then: impl FnOnce(&str) + Send + 'static) {
     let browser = app.state::<Browser>();
     let label = format!("{WINDOW}{}", browser.id());
     let frame = host.out.as_ref().map(|out| out.frame);
     let own = frame.is_some();
     browser.hosts().insert(label.clone(), host);
     own_window::take_on(app, &label);
-    build_host(app, label, frame, move |app, window| {
-        if !(own && own_window::comes_afloat(app, window)) {
-            crate::windows::local_pages::reveal_browser_window(window);
+    build_host(app, label, frame, move |app, label| {
+        if !(own && own_window::comes_afloat(app, label)) {
+            view::reveal(app, label);
         }
-        then(window);
-        own_window::restore(app, window.label());
+        then(label);
+        own_window::restore(app, label);
     });
 }
 
@@ -2180,30 +2242,20 @@ fn build_host(
     app: &AppHandle,
     label: String,
     frame: Option<session::Frame>,
-    then: impl FnOnce(&AppHandle, &tauri::WebviewWindow) + Send + 'static,
+    then: impl FnOnce(&AppHandle, &str) + Send + 'static,
 ) {
     // Off the caller's thread: a window built inside a webview's own event waits on itself on Windows.
     let app = app.clone();
     std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        if engine::is_up(&app) {
+            engine::window::open(&app, &label, frame);
+            return host_is_up(&app, &label, frame, then);
+        }
         match crate::windows::local_pages::build_browser_window(&app, &label, frame) {
             Ok(window) => {
-                // Until its page says where the bar over it ends. Asked of the window before the hosts are held: the main
-                // thread answers, and may be waiting for them.
-                let place = frame.map(|frame| {
-                    let scale = window.scale_factor().unwrap_or(1.0);
-                    own_window::first_place(
-                        f64::from(frame.width) / scale,
-                        f64::from(frame.height) / scale,
-                    )
-                });
-                if let (Some(place), Some(host)) =
-                    (place, app.state::<Browser>().hosts().get_mut(&label))
-                {
-                    let front = host.front();
-                    host.stage.said(Some(place), Vec::new(), front, front);
-                }
                 follow(&app, window.as_ref());
-                then(&app, &window);
+                host_is_up(&app, &label, frame, then);
             }
             Err(error) => {
                 eprintln!("intentic: {error}");
@@ -2211,6 +2263,29 @@ fn build_host(
             }
         }
     });
+}
+
+/// The window of host `label` is there, at `frame` where it is one of a single thing's.
+fn host_is_up(
+    app: &AppHandle,
+    label: &str,
+    frame: Option<session::Frame>,
+    then: impl FnOnce(&AppHandle, &str),
+) {
+    // Until its page says where the bar over it ends. Asked of the window before the hosts are held: the main thread
+    // answers, and may be waiting for them.
+    let place = frame.map(|frame| {
+        let scale = view::scale(app, label);
+        own_window::first_place(
+            f64::from(frame.width) / scale,
+            f64::from(frame.height) / scale,
+        )
+    });
+    if let (Some(place), Some(host)) = (place, app.state::<Browser>().hosts().get_mut(label)) {
+        let front = host.front();
+        host.stage.said(Some(place), Vec::new(), front, front);
+    }
+    then(app, label);
 }
 
 /// What a launch asks of the browser: nothing, a window, or a window on an address. Pure.

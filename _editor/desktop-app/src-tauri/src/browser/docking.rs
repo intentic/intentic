@@ -6,9 +6,11 @@
 //! Where a program may not know where the pointer is (Wayland), it is put back by its buttons and its menu alone.
 
 use super::own_window::{self, Thing};
+use super::{view, Browser};
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, Window};
+use tauri::{AppHandle, Manager, PhysicalPosition};
 
 const EVENT: &str = "browser://docking";
 
@@ -21,6 +23,9 @@ const STEP: Duration = Duration::from_millis(16);
 
 /// How long a strip has to take back what was let go over it, before that is shown where it was let go.
 const TAKES_WITHIN: Duration = Duration::from_secs(2);
+
+/// The one window a hand can hold is watched already.
+static WATCHES: AtomicBool = AtomicBool::new(false);
 
 /// What the strip's page hears of a window held over it.
 #[derive(Debug, Clone, Serialize)]
@@ -49,16 +54,14 @@ struct Zone {
 }
 
 impl Zone {
-    fn of(window: &Window) -> Option<Self> {
-        if !window.is_visible().ok()? || window.is_minimized().ok()? {
-            return None;
-        }
-        let corner = window.inner_position().ok()?;
+    fn of(app: &AppHandle, strip: &str) -> Option<Self> {
+        view::sight(app, strip).filter(|sight| sight.seen)?;
+        let stood = view::stood(app, strip)?;
         Some(Zone {
-            left: f64::from(corner.x),
-            top: f64::from(corner.y),
-            width: f64::from(window.inner_size().ok()?.width),
-            scale: window.scale_factor().ok()?,
+            left: f64::from(stood.inner.0),
+            top: f64::from(stood.inner.1),
+            width: f64::from(stood.size.0),
+            scale: stood.scale,
         })
     }
 
@@ -72,32 +75,41 @@ impl Zone {
 }
 
 /// Window `label` has been taken hold of by its bar, for the system to move. Any thread: where the pointer is, is the main
-/// one's to say.
+/// one's to say. One moved by the pointer that is taking its tab out (`own_window::carry`) is held by no bar.
 pub fn taken_hold_of(app: &AppHandle, label: &str) {
+    if app.state::<Browser>().carried().is_some() {
+        return;
+    }
     let Some(held) = own_window::strip_with(app, label) else {
         return;
     };
+    if WATCHES.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let (own, label) = (app.clone(), label.to_owned());
     let _ = app.run_on_main_thread(move || watch(&own, &label, held));
 }
 
 /// On the main thread.
 fn watch(app: &AppHandle, label: &str, (strip, thing): (String, Thing)) {
-    let Some((at, window)) = pointer(app).zip(app.get_window(label)) else {
-        return;
+    let Some((at, stood)) = pointer(app).zip(view::stood(app, label)) else {
+        return WATCHES.store(false, Ordering::SeqCst);
     };
-    let corner = window.outer_position().unwrap_or_default();
     let held = Held {
         app: app.clone(),
-        window,
+        label: label.to_string(),
         strip,
         thing,
-        grip: (at.x - f64::from(corner.x), at.y - f64::from(corner.y)),
+        grip: (
+            at.x - f64::from(stood.corner.0),
+            at.y - f64::from(stood.corner.1),
+        ),
     };
     std::thread::spawn(move || {
         if held.comes_over() {
             held.follow();
         }
+        WATCHES.store(false, Ordering::SeqCst);
     });
 }
 
@@ -110,7 +122,8 @@ fn turns(was_off: &mut bool, over: bool) -> bool {
 
 struct Held {
     app: AppHandle,
-    window: Window,
+    /// Its window.
+    label: String,
     strip: String,
     thing: Thing,
     /// Where in the window the pointer holds it.
@@ -132,10 +145,10 @@ impl Held {
                 &mut was_off,
                 self.zone().is_some_and(|zone| zone.has(at, false)),
             ) {
-                let window = self.window.clone();
+                let (app, label) = (self.app.clone(), self.label.clone());
                 let _ = self.app.run_on_main_thread(move || {
-                    let_go_of(&window);
-                    let _ = window.hide();
+                    let_go_of(&app, &label);
+                    view::hide_window(&app, &label);
                 });
                 self.say(at, Now::Over);
                 return true;
@@ -145,7 +158,7 @@ impl Held {
     }
 
     fn zone(&self) -> Option<Zone> {
-        self.app.get_window(&self.strip).as_ref().and_then(Zone::of)
+        Zone::of(&self.app, &self.strip)
     }
 
     fn say(&self, at: PhysicalPosition<f64>, now: Now) {
@@ -158,12 +171,11 @@ impl Held {
             viewport: zone.width,
             now,
         };
-        let to = EventTarget::webview(&self.strip);
-        let _ = self.app.emit_to(to, EVENT, docking);
+        view::say(&self.app, &self.strip, EVENT, docking);
     }
 
     /// Until the button is let go. Off the main thread, which it asks for the pointer.
-    fn follow(self) {
+    fn follow(&self) {
         let mut over = true;
         let mut last = None;
         // allow(product-polling): as above, while the same button is held
@@ -183,18 +195,19 @@ impl Held {
             last = Some((at.x, at.y));
             if over {
                 if !was {
-                    let _ = self.window.hide();
+                    view::hide_window(&self.app, &self.label);
                 }
                 self.say(at, Now::Over);
                 continue;
             }
-            let _ = self.window.set_position(PhysicalPosition::new(
+            let corner = (
                 (at.x - self.grip.0).round() as i32,
                 (at.y - self.grip.1).round() as i32,
-            ));
+            );
+            view::put(&self.app, &self.label, corner);
             if was {
                 self.say(at, Now::Left);
-                own_window::show_quietly(&self.window);
+                view::show(&self.app, &self.label, true);
             }
         }
         if over {
@@ -203,8 +216,8 @@ impl Held {
             std::thread::sleep(TAKES_WITHIN);
         }
         // Still here: let go of off the strip, or the strip never took it.
-        if own_window::strip_with(&self.app, self.window.label()).is_some() {
-            own_window::raise(&self.app, self.window.label());
+        if own_window::strip_with(&self.app, &self.label).is_some() {
+            own_window::raise(&self.app, &self.label);
         }
     }
 }
@@ -264,16 +277,16 @@ fn is_held() -> bool {
     false
 }
 
-/// The system's own move of `window` is over: elsewhere it ends as the window goes out of sight.
-fn let_go_of(window: &Window) {
+/// The system's own move of window `label` is over: elsewhere it ends as the window goes out of sight.
+fn let_go_of(app: &AppHandle, label: &str) {
     #[cfg(windows)]
-    if let Ok(own) = window.hwnd() {
+    if let Some(own) = app.get_window(label).and_then(|window| window.hwnd().ok()) {
         use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_CANCELMODE};
         // SAFETY: a plain message to this app's own window, on the thread it is of.
         unsafe { SendMessageW(own, WM_CANCELMODE, None, None) };
     }
     #[cfg(not(windows))]
-    let _ = window;
+    let _ = (app, label);
 }
 
 #[cfg(test)]

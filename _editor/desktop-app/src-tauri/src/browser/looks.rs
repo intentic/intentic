@@ -10,6 +10,7 @@
 //!   learns by it nothing that anyone could not fetch.
 
 use super::by_site::{site_of, Sites};
+use super::view::{self, View};
 use super::{blocker, history, pages, Browser};
 use crate::state::{AppState, Mode};
 use serde::{Deserialize, Serialize};
@@ -136,7 +137,7 @@ fn settings(app: &AppHandle, private: bool) -> Value {
 
 /// The colours a page at `address` is told its reader likes: what a site with two looks goes by. None leaves it the
 /// system's.
-fn scheme(app: &AppHandle, address: &str, private: bool) -> Option<&'static str> {
+pub(super) fn scheme(app: &AppHandle, address: &str, private: bool) -> Option<&'static str> {
     let site = site_of(address)?;
     let told = app
         .state::<Browser>()
@@ -159,7 +160,7 @@ pub fn ground(app: &AppHandle, address: &str, private: bool) -> Option<&'static 
 }
 
 /// The script as a page begun now runs it. None where the app is served by the dev server, which its bundle is not in.
-fn script(app: &AppHandle, private: bool) -> Option<String> {
+pub(super) fn script(app: &AppHandle, private: bool) -> Option<String> {
     let asset = app.asset_resolver().get("page/looks.js".into())?;
     let script = std::str::from_utf8(asset.bytes()).ok()?;
     // Once to a window: a second engine in it would keep the colours the first is told to drop. A window may go on to
@@ -189,13 +190,17 @@ fn retell(app: &AppHandle) {
         })
         .collect();
     for (id, private) in private {
-        let page = app.get_webview(&pages::label(id));
+        let page = view::of(app, &pages::label(id));
         if let (Some(page), Some(script)) = (page, script(app, private)) {
             let told = format!(
                 "globalThis.intenticLooksTold?.({});",
                 settings(app, private)
             );
-            native::retell(app, &page, id, private, script, told);
+            match page {
+                View::Webview(page) => native::retell(app, &page, id, private, script, told),
+                #[cfg(target_os = "linux")]
+                View::Engine(_) => super::engine::retell(app, id, private, &script, &told),
+            }
         }
     }
     let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
@@ -291,7 +296,12 @@ enum Word {
 }
 
 /// Tab `id`'s page said `text`; `answer` hands what it is given ([`given`]) back to the very document that said it.
-fn heard(app: &AppHandle, id: u32, text: &str, answer: impl FnOnce(String) + Send + 'static) {
+pub(super) fn heard(
+    app: &AppHandle,
+    id: u32,
+    text: &str,
+    answer: impl FnOnce(String) + Send + 'static,
+) {
     let Ok(word) = serde_json::from_str::<Word>(text) else {
         return;
     };
@@ -339,9 +349,10 @@ fn heard(app: &AppHandle, id: u32, text: &str, answer: impl FnOnce(String) + Sen
             let Some((page, private)) = shown_in(app, id) else {
                 return;
             };
+            let tells = blocker::tells(app, &pages::label(id));
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let hidden = blocker::hidden(&app, &page, private, url).await;
+                let hidden = blocker::hidden(&app, &page, private, url, tells).await;
                 let body = hidden.map(|hidden| hidden.to_string());
                 answer(given(number, body.as_deref(), ""));
             });
@@ -402,8 +413,11 @@ fn given(number: u64, body: Option<&str>, kind: &str) -> String {
 
 /// Runs `line` in the script of tab `id`'s page.
 pub fn say_to(app: &AppHandle, id: u32, line: String) {
-    if let Some(page) = app.get_webview(&pages::label(id)) {
-        native::say_to(&page, line);
+    match view::of(app, &pages::label(id)) {
+        Some(View::Webview(page)) => native::say_to(&page, line),
+        #[cfg(target_os = "linux")]
+        Some(View::Engine(_)) => super::engine::say_to(app, id, &line),
+        None => {}
     }
 }
 

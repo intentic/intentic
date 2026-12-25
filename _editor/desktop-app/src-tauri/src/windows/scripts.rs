@@ -18,7 +18,7 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 
 /// Where a page the app builds stands, which decides part of what it is told ([`workspace_init_script`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PageIn {
+pub(crate) enum PageIn {
     /// The workspace, a face of the app's own window.
     Frame { machine_face: bool },
     /// A window of its own: a floating panel, or a local page.

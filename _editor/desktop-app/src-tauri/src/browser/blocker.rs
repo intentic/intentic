@@ -12,13 +12,14 @@
 //! - OPENED: a window that is an advert is not (`is_advert`).
 //!
 //! STRICTER PRIVACY (2026-12-25), where it is blocked and as long as that is chosen: other sites' cookies are kept out
-//! (blocker/third_party.rs; on Linux by WebKit's own tracking prevention), a site is told that its reader is not to be sold
-//! (`Sec-GPC`; on Linux by WebKit itself, blocker/signal.rs), and is not told which computer this is (blocker/disguise.rs).
+//! (blocker/third_party.rs; on Linux by the engine itself), a site is told that its reader is not to be sold (`Sec-GPC`; by
+//! WebKit itself, blocker/signal.rs), and is not told which computer this is (blocker/disguise.rs).
 //! Any of the three may break a sign-in, which letting the site through mends.
 //!
 //! The page itself is always let through: a list stops what a page brings along, never the page a person asked for.
 
 use super::by_site::{site_of, Sites};
+use super::view::{self, View};
 use super::{history, looks, pages, Browser};
 use adblock::request::Request;
 use adblock::resources::Resource;
@@ -28,7 +29,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Webview};
 use tokio::sync::watch;
 
@@ -116,6 +117,8 @@ pub struct Blocker {
     secrets: disguise::Secrets,
     /// Says the lists wanted are others now; none before the first page is up.
     wake: Option<tokio::sync::mpsc::UnboundedSender<()>>,
+    /// When the lists were first asked for.
+    began: Option<Instant>,
 }
 
 impl Blocker {
@@ -131,6 +134,7 @@ impl Blocker {
             stopped: HashMap::new(),
             secrets: disguise::Secrets::default(),
             wake: None,
+            began: None,
         }
     }
 
@@ -153,17 +157,16 @@ impl Blocker {
         self.chosen.strict && self.is_needed()
     }
 
-    /// The sites that may have other sites' cookies in their pages. None where every site may: the engine can keep them out
-    /// of all sites but some, and not out of some alone.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    fn open_to_others(&self) -> Option<Vec<String>> {
-        let sites = self.chosen.sites.all(false).into_iter();
+    /// The sites that may have other sites' cookies in their pages, those of a private window or of the others. None where
+    /// every site may: the engine can keep them out of all sites but some, and not out of some alone.
+    pub fn open_to_others(&self, private: bool) -> Option<Vec<String>> {
+        let sites = self.chosen.sites.all(private).into_iter();
         (self.chosen.strict && self.chosen.on)
             .then(|| sites.filter(|(_, on)| !on).map(|(site, _)| site).collect())
     }
 
     /// Whether any page may need it at all.
-    fn is_needed(&self) -> bool {
+    pub fn is_needed(&self) -> bool {
         self.chosen.on || self.chosen.sites.all(true).values().any(|on| *on)
     }
 
@@ -175,13 +178,13 @@ impl Blocker {
             .filter(|_| self.blocks_on(page, private))
     }
 
-    pub fn shown(&self, page: Option<&str>, private: bool) -> Shown {
+    pub fn shown(&self, page: Option<&str>, private: bool, counts: bool) -> Shown {
         Shown {
             on: self.chosen.on,
             notices: self.chosen.notices,
             strict: self.chosen.strict,
             here: page.is_some_and(|page| self.blocks_on(page, private)),
-            counts: cfg!(windows),
+            counts,
         }
     }
 
@@ -276,13 +279,25 @@ fn turned(app: &AppHandle, label: &str, is_other: bool) {
         .flat_map(|host| host.tabs.here().map(|tab| (tab.id, host.private.is_some())))
         .collect();
     for (id, private) in tabs {
-        if let Some(page) = app.get_webview(&pages::label(id)) {
-            native::watch(app, &page, id, private, is_needed);
-            if is_other {
-                native::disguise(app, &page, id, private);
+        match view::of(app, &pages::label(id)) {
+            Some(View::Webview(page)) => {
+                native::watch(app, &page, id, private, is_needed);
+                if is_other {
+                    native::disguise(app, &page, id, private);
+                }
             }
+            #[cfg(target_os = "linux")]
+            Some(View::Engine(_)) => {
+                super::engine::begins_anew(app, id, private);
+                if is_other {
+                    super::engine::disguise(app, id, private);
+                }
+            }
+            None => {}
         }
     }
+    #[cfg(target_os = "linux")]
+    super::engine::tell_blocker(app);
     if is_other {
         let front = browser.hosts().get(label).and_then(|host| {
             let tab = host.tabs.get(host.tab()?)?;
@@ -292,12 +307,11 @@ fn turned(app: &AppHandle, label: &str, is_other: bool) {
         tauri::async_runtime::spawn(async move {
             #[cfg(windows)]
             third_party::settle(&app).await;
-            let page = front.and_then(|(id, url, private)| {
-                Some((app.get_webview(&pages::label(id))?, id, url, private))
-            });
-            if let Some((page, id, url, private)) = page {
-                native::toward(&app, &page, id, private, &url);
-                let _ = page.reload();
+            if let Some((id, url, private)) = front {
+                toward(&app, id, private, &url);
+                if let Some(page) = view::of(&app, &pages::label(id)) {
+                    page.reload();
+                }
             }
         });
     }
@@ -324,6 +338,7 @@ pub fn start(app: &AppHandle) {
             return;
         }
         blocker.wake = Some(wake);
+        blocker.began = Some(Instant::now());
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -344,13 +359,14 @@ pub fn start(app: &AppHandle) {
                 })
             };
             if let Some(wanted) = &wanted {
+                let webkit = has_webkit(&app);
                 // What is kept first, so a page waits for no answer from anywhere.
-                if made_for.as_ref() != Some(wanted) {
-                    shelf = read(&app, shelf, wanted).await;
-                    made_for = Some(wanted.clone());
+                if made_for.as_ref() != Some(&(wanted.clone(), webkit)) {
+                    shelf = read(&app, shelf, wanted, webkit).await;
+                    made_for = Some((wanted.clone(), webkit));
                 }
                 if shelf.refresh(wanted).await {
-                    shelf = read(&app, shelf, wanted).await;
+                    shelf = read(&app, shelf, wanted, webkit).await;
                 }
             }
             let is_ready =
@@ -361,20 +377,54 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-async fn read(app: &AppHandle, shelf: lists::Shelf, wanted: &lists::Wanted) -> lists::Shelf {
+/// Whether pages are drawn by WebKit, which judges requests itself, by rules of its own kind.
+fn has_webkit(app: &AppHandle) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !super::engine::is_running(app)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// The pages are another engine's from here on.
+#[cfg(target_os = "linux")]
+pub fn redrawn(app: &AppHandle) {
+    if let Some(wake) = &app.state::<Browser>().blocker().wake {
+        let _ = wake.send(());
+    }
+}
+
+async fn read(
+    app: &AppHandle,
+    shelf: lists::Shelf,
+    wanted: &lists::Wanted,
+    webkit: bool,
+) -> lists::Shelf {
     let resources = resources(app);
     let wanted = wanted.clone();
+    let judging = app.clone();
     let made = tauri::async_runtime::spawn_blocking(move || {
-        let built = shelf.build(&wanted, resources);
+        let mut built = shelf.build(&wanted, resources);
+        if let Some(built) = &mut built {
+            // Before what WebKit takes, which is long in the making.
+            let judge = Judge::from(std::mem::take(&mut built.engine));
+            let browser = judging.state::<Browser>();
+            let blocker = browser.blocker();
+            blocker.engine.send_replace(Some(Arc::new(judge)));
+        }
         #[cfg(target_os = "linux")]
         let rules = built
-            .as_ref()
-            .map(|built| (built.key.clone(), built.webkit()));
+            .filter(|_| webkit)
+            .and_then(|built| Some((built.webkit()?, built.key)));
         #[cfg(not(target_os = "linux"))]
-        let rules = ();
-        (shelf, built.map(|built| Judge::from(built.engine)), rules)
+        let rules = webkit;
+        (shelf, rules)
     });
-    let (shelf, judge, _rules) = match made.await {
+    let (shelf, _rules) = match made.await {
         Ok(made) => made,
         Err(error) => {
             eprintln!("browser: the filter lists could not be read: {error}");
@@ -382,15 +432,9 @@ async fn read(app: &AppHandle, shelf: lists::Shelf, wanted: &lists::Wanted) -> l
             return lists::Shelf::open(folder);
         }
     };
-    if let Some(judge) = judge {
-        app.state::<Browser>()
-            .blocker()
-            .engine
-            .send_replace(Some(Arc::new(judge)));
-        #[cfg(target_os = "linux")]
-        if let Some((key, Some(rules))) = _rules {
-            native::judge_by(app, key, rules);
-        }
+    #[cfg(target_os = "linux")]
+    if let Some((rules, key)) = _rules {
+        native::judge_by(app, key, rules);
     }
     shelf
 }
@@ -436,15 +480,38 @@ pub fn holds(app: &AppHandle) -> bool {
     app.state::<Browser>().blocker().is_strict_anywhere()
 }
 
+/// Whether what draws page `label` says what it was not let have, and is counted by it: every engine but the system's on
+/// Linux.
+pub fn tells(app: &AppHandle, label: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        super::engine::sheet(app, label).is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, label);
+        cfg!(windows)
+    }
+}
+
+/// Whether the site of the page at `page` is told that its reader is not to be sold.
+#[cfg(target_os = "linux")]
+pub fn is_strict(app: &AppHandle, page: &str, private: bool) -> bool {
+    app.state::<Browser>().blocker().is_strict(page, private)
+}
+
 /// Tab `id`'s page is about to go to `url`: one whose engine takes nothing new on the way is handed now what runs there.
 pub fn toward(app: &AppHandle, id: u32, private: bool, url: &str) {
-    if let Some(page) = app.get_webview(&pages::label(id)) {
-        native::toward(app, &page, id, private, url);
+    match view::of(app, &pages::label(id)) {
+        Some(View::Webview(page)) => native::toward(app, &page, id, private, url),
+        #[cfg(target_os = "linux")]
+        Some(View::Engine(_)) => super::engine::handed(app, id, private, url),
+        None => {}
     }
 }
 
 /// Tab `id`'s page is another now: what was stopped on the last one is not its.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub fn begun(app: &AppHandle, id: u32) {
     let browser = app.state::<Browser>();
     browser.blocker().stopped.remove(&id);
@@ -461,28 +528,57 @@ pub fn begun(app: &AppHandle, id: u32) {
 }
 
 /// What one request is for, and whose.
-#[cfg_attr(not(windows), allow(dead_code))]
-struct Asked<'a> {
-    url: &'a str,
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub struct Asked<'a> {
+    pub url: &'a str,
     /// The document that asks: the page, or a frame of it.
-    from: &'a str,
+    pub from: &'a str,
     /// In the engine's words: `script`, `image`, `subdocument` …
-    kind: &'a str,
-    method: &'a str,
+    pub kind: &'a str,
+    pub method: &'a str,
 }
 
 /// What is answered instead.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 #[derive(Debug, PartialEq)]
-struct Instead {
-    status: i32,
-    kind: String,
-    body: Vec<u8>,
+pub struct Instead {
+    pub status: i32,
+    pub kind: String,
+    pub body: Vec<u8>,
+}
+
+/// How long after the lists were first asked for a request is held for them. The ones kept here are read by then, and one
+/// that has yet to come from its site is waited for by no page.
+#[cfg(target_os = "linux")]
+const WAITS: Duration = Duration::from_secs(3);
+
+/// How much longer what the page at `page` asks for is held, where there is nothing to judge it by yet.
+#[cfg(target_os = "linux")]
+pub fn waits(app: &AppHandle, page: &str, private: bool) -> Option<Duration> {
+    let browser = app.state::<Browser>();
+    let blocker = browser.blocker();
+    if blocker.engine.borrow().is_some() || !blocker.blocks_on(page, private) {
+        return None;
+    }
+    WAITS.checked_sub(blocker.began?.elapsed())
+}
+
+/// Answers once what the page at `page` asks for can be judged, `within` at the latest.
+#[cfg(target_os = "linux")]
+pub async fn read_within(app: &AppHandle, page: &str, private: bool, within: Duration) {
+    let browser = app.state::<Browser>();
+    let _ = tokio::time::timeout(within, once_read(&browser.blocker, page, private)).await;
 }
 
 /// What `asked`, by tab `id` showing `page`, is answered here instead of by its site; none where it may go.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn judged(app: &AppHandle, id: u32, page: &str, private: bool, asked: &Asked) -> Option<Instead> {
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub fn judged(
+    app: &AppHandle,
+    id: u32,
+    page: &str,
+    private: bool,
+    asked: &Asked,
+) -> Option<Instead> {
     let engine = app.state::<Browser>().blocker().engine_for(page, private)?;
     let instead = instead(&engine, asked)?;
     // Told together: a page of adverts is stopped a hundred times in its first second.
@@ -507,7 +603,7 @@ fn judged(app: &AppHandle, id: u32, page: &str, private: bool, asked: &Asked) ->
 }
 
 /// Pure.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn instead(engine: &Engine, asked: &Asked) -> Option<Instead> {
     let request = Request::new(asked.url, asked.from, asked.kind, asked.method).ok()?;
     let found = engine.check_network_request(&request);
@@ -524,7 +620,7 @@ fn instead(engine: &Engine, asked: &Asked) -> Option<Instead> {
 }
 
 /// `data:<kind>;base64,<body>`, as the engine hands a stand-in over. Pure.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn stand_in(address: &str) -> Option<Instead> {
     use base64::Engine;
     let (kind, body) = address.strip_prefix("data:")?.split_once(";base64,")?;
@@ -539,7 +635,7 @@ fn stand_in(address: &str) -> Option<Instead> {
 
 /// A frame is given an empty page, since an engine draws its own over one that says no; all else is told no, which is what
 /// a site's own code is ready for. Pure.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn nothing(kind: &str) -> Instead {
     if kind == "subdocument" {
         Instead {
@@ -556,7 +652,7 @@ fn nothing(kind: &str) -> Instead {
     }
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn tell_stopped(app: &AppHandle, id: u32) {
     let browser = app.state::<Browser>();
     let Some(stopped) = browser.blocker().stopped.remove(&id) else {
@@ -614,11 +710,17 @@ const READING: Duration = Duration::from_secs(8);
 
 /// What to hide in the document at `url`, a page's own or a frame's of the page at `page`, as the package's `Given`. The
 /// first page of a start is up before the lists are read, and is answered once they are.
-pub async fn hidden(app: &AppHandle, page: &str, private: bool, url: String) -> Option<Value> {
+pub async fn hidden(
+    app: &AppHandle,
+    page: &str,
+    private: bool,
+    url: String,
+    tells: bool,
+) -> Option<Value> {
     let browser = app.state::<Browser>();
     let read = once_read(&browser.blocker, page, private);
     let engine = tokio::time::timeout(READING, read).await.ok()??;
-    tauri::async_runtime::spawn_blocking(move || given(&engine, &url))
+    tauri::async_runtime::spawn_blocking(move || given(&engine, &url, tells))
         .await
         .ok()
 }
@@ -637,7 +739,7 @@ async fn once_read(blocker: &Mutex<Blocker>, page: &str, private: bool) -> Optio
     None
 }
 
-fn given(judge: &Judge, url: &str) -> Value {
+fn given(judge: &Judge, url: &str, tells: bool) -> Value {
     let found = judge.url_cosmetic_resources(url);
     let (anywhere, own): (Vec<&String>, Vec<&String>) = found
         .hide_selectors
@@ -653,7 +755,7 @@ fn given(judge: &Judge, url: &str) -> Value {
         "anywhere": anywhere,
         "rules": rules,
         "generic": !found.generichide,
-        "tells": cfg!(windows),
+        "tells": tells,
     })
 }
 
@@ -791,7 +893,7 @@ mod tests {
         let judge = Judge::from(engine(
             "##div[data-ad]\nsite.test##.promo\nsite.test##.box:has-text(Ad)\nother.test##.other\n",
         ));
-        let told = given(&judge, "https://www.site.test/page");
+        let told = given(&judge, "https://www.site.test/page", true);
         assert_eq!(told["hide"], json!([".promo"]));
         assert_eq!(told["anywhere"], json!(["div[data-ad]"]));
         assert_eq!(told["rules"].as_array().map(Vec::len), Some(1));
@@ -873,20 +975,24 @@ mod tests {
         let mut blocker = Blocker::load(file);
         assert!(blocker.is_strict("https://b.test/", false));
         assert!(!blocker.is_strict("https://a.test/", false));
-        assert_eq!(blocker.open_to_others(), Some(vec!["a.test".to_string()]));
+        assert_eq!(
+            blocker.open_to_others(false),
+            Some(vec!["a.test".to_string()])
+        );
         let mut next = blocker.chosen.clone();
         next.sites.tell("b.test", false, true, true);
         blocker.choose(next);
         // A private choice is told to no one outside of the private windows.
         assert!(!blocker.is_strict("https://b.test/", true));
-        assert_eq!(blocker.open_to_others().map(|sites| sites.len()), Some(1));
+        let open = |private| blocker.open_to_others(private).map(|sites| sites.len());
+        assert_eq!((open(false), open(true)), (Some(1), Some(2)));
         let next = Chosen {
             strict: false,
             ..blocker.chosen.clone()
         };
         blocker.choose(next);
         assert!(!blocker.is_strict("https://b.test/", false) && !blocker.is_strict_anywhere());
-        assert_eq!(blocker.open_to_others(), None);
+        assert_eq!(blocker.open_to_others(false), None);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

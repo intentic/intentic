@@ -23,14 +23,21 @@ interface WebviewBridge {
     postMessageWithAdditionalObjects?(message: string, objects: ArrayLike<unknown>): void;
 }
 
-// No page is told where a file dropped on it is; the app is, of files posted to it. That is Windows's: on Linux no page
-// hears of files at all, and the app takes the drop itself (its browser/drops.rs).
+// No page is told where a file dropped on it is; the app is, of files posted to it. That is Windows's: under WebKitGTK no
+// page hears of files at all, and the app takes the drop itself (its browser/drops.rs). An engine of the browser's own knows
+// them, and is told only that they are the app's to open.
 const drop = (files: FileList): void => {
-    const bridge = (globalThis as { chrome?: { webview?: WebviewBridge } }).chrome?.webview;
-    bridge?.postMessageWithAdditionalObjects?.(JSON.stringify({ intentic: `browser-drop` }), files);
+    const { chrome, __INTENTIC_DROPPED__: dropped } = globalThis as { chrome?: { webview?: WebviewBridge }; __INTENTIC_DROPPED__?: () => void };
+    if (dropped !== undefined) {
+        dropped();
+        return;
+    }
+    chrome?.webview?.postMessageWithAdditionalObjects?.(JSON.stringify({ intentic: `browser-drop` }), files);
 };
 
 export const browserHost = (): LocalBrowserHost => ({
+    // On an engine of its own, which hands this page what it hears itself (browser/engine/window.rs `SHIM`).
+    seesThrough: `__INTENTIC_HEARD__` in window,
     state: () => invoke<LocalBrowserState>(`browser_state`),
     onState: (listener) => heard(`browser://state`, listener),
     onWanted: (listener) => heard<LocalBrowserWanted>(`browser://ask`, listener),

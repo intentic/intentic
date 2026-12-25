@@ -23,8 +23,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
+use crate::browser::view;
 use crate::os::Image;
 use crate::os_settings::{self, NetworkStatus, PowerStatus, SoundStatus};
 use crate::setup_link::OsPanel;
@@ -141,20 +142,12 @@ fn hears(label: &str) -> bool {
 /// Tell the pages that draw the bar which of its panels is up, or that none is (windows/os_panel.rs).
 pub(crate) fn tell_panel(app: &AppHandle, panel: Option<OsPanel>) {
     let script = panel_script(panel);
-    for page in app.webviews().into_values() {
-        if draws_bar(page.label()) {
-            let _ = page.eval(&script);
-        }
-    }
+    view::tell_all(app, draws_bar, &script);
 }
 
 fn tell_focus_now(app: &AppHandle, focus: Option<&FocusedSandbox>) {
     let script = focus_script(focus);
-    for page in app.webviews().into_values() {
-        if draws_bar(page.label()) {
-            let _ = page.eval(&script);
-        }
-    }
+    view::tell_all(app, draws_bar, &script);
 }
 
 /// The focused window's owner, told to the pages that draw the bar when it changed (spaces.rs follows sway's events).
@@ -169,11 +162,7 @@ pub(crate) fn tell_focus(app: &AppHandle, focus: Option<FocusedSandbox>) {
 
 fn tell(app: &AppHandle, status: &OsStatus) {
     let script = page_script(status);
-    for page in app.webviews().into_values() {
-        if hears(page.label()) {
-            let _ = page.eval(&script);
-        }
-    }
+    view::tell_all(app, hears, &script);
 }
 
 /// Tell every page the last reading again: the frame has shown a face, or a page asked. Nothing before the first reading

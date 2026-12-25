@@ -1,0 +1,9 @@
+# What of the browser's engine is ours to write: the program its windows are in, and what that and the app say to each
+# other, which the app is made on too (_editor/desktop-app/src-tauri).
+[workspace]
+members = ["window", "wire"]
+resolver = "3"
+
+[profile.release]
+strip = true
+lto = "thin"

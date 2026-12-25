@@ -1,0 +1,464 @@
+// ASKS A FINISHED BROWSER FOLDER (browser.sh) whether its windows do as the app says: this is the app's end of the socket,
+// with a strip of a few lines in place of the app's own.
+//
+//   node scripts/check/windows.ts <folder> x11|wayland
+//
+// Needs Xvfb and xdotool, or Weston: presses and what is seen are only checked on X11, where a test can do both. Run
+// as root it starts the program as nobody, or the page sandbox would have to be off.
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { chownSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { Duplex, Readable } from "node:stream";
+import { setTimeout as pause } from "node:timers/promises";
+
+const [folder = "", screen = "x11"] = process.argv.slice(2);
+const ANSWER_MS = 15_000;
+// The engine writes its profiles down as it ends, which a busy disk takes its time with.
+const END_MS = 60_000;
+const NOBODY = 65_534;
+const isRoot = process.getuid?.() === 0;
+
+const home = mkdtempSync(join(tmpdir(), "browser-windows-"));
+mkdirSync(join(home, "run"), { mode: 0o700 });
+if (isRoot) {
+    chownSync(home, NOBODY, NOBODY);
+    chownSync(join(home, "run"), NOBODY, NOBODY);
+}
+const log = join(home, "log");
+const started: ChildProcess[] = [];
+
+const start = (command: string, args: readonly string[], env: Record<string, string>, wire = false): ChildProcess => {
+    const out = openSync(log, "a");
+    const [program, ...rest] = isRoot
+        ? ["setpriv", `--reuid=${NOBODY}`, `--regid=${NOBODY}`, "--clear-groups", command, ...args]
+        : [command, ...args];
+    const child = spawn(program ?? command, rest, {
+        stdio: ["ignore", out, out, wire ? "pipe" : "ignore"],
+        env: { PATH: process.env["PATH"], HOME: home, XDG_RUNTIME_DIR: join(home, "run"), LANG: "en_US.UTF-8", ...env },
+    });
+    started.push(child);
+    return child;
+};
+
+const openScreen = async (): Promise<Record<string, string>> => {
+    if (screen === "wayland") {
+        start("weston", ["--backend=headless", "--renderer=pixman", "--socket=check", "--width=1400", "--height=900"], {});
+        for (let tries = 0; tries < 100 && !existsSync(join(home, "run/check")); tries += 1) {
+            await pause(100);
+        }
+        return { WAYLAND_DISPLAY: "check" };
+    }
+    const x = spawn("Xvfb", ["-displayfd", "3", "-screen", "0", "1400x900x24", "-fbdir", home], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
+    started.push(x);
+    const display = await new Promise<string>((done) => (x.stdio[3] as Readable).once("data", (said: Buffer) => done(said.toString().trim())));
+    return { DISPLAY: `:${display}` };
+};
+
+interface Word {
+    readonly say: string;
+    readonly page?: number;
+    readonly window?: string;
+    readonly ask?: number;
+    readonly about?: string;
+    readonly command?: string;
+    readonly loading?: boolean;
+    readonly url?: string;
+    readonly speaks?: number;
+    readonly press?: { readonly code: number };
+    readonly area?: { readonly x: number; readonly y: number };
+    readonly visible?: boolean;
+    readonly bytes: Buffer;
+}
+
+interface Answer {
+    readonly id?: number;
+    readonly result?: { readonly result?: { readonly value?: unknown } };
+    readonly error?: { readonly message: string };
+}
+
+/** The app's end: what is said is kept, asks are answered, and pages are run in over the DevTools protocol. */
+class App {
+    readonly words: Word[] = [];
+    readonly called: string[] = [];
+    readonly ended: Promise<number | null>;
+    isOver = false;
+    private readonly program: ChildProcess;
+    private readonly wire: Duplex;
+    private readonly waits = new Set<(word: Word) => void>();
+    private readonly protocol = new Map<number, (answer: Answer) => void>();
+    private left = Buffer.alloc(0);
+    private next = 1;
+
+    constructor(env: Record<string, string>) {
+        const args = ["--wire=3", `--home=${join(home, "profile")}`, "--name=intentic-browser", "--disable-gpu", "--disable-dev-shm-usage"];
+        this.program = start(resolve(folder, "intentic-browser"), args, env, true);
+        this.wire = this.program.stdio[3] as Duplex;
+        this.ended = new Promise((done) =>
+            this.program.once("exit", (code) => {
+                this.isOver = true;
+                done(code);
+            }),
+        );
+        this.wire.on("data", (more: Buffer) => this.take(more));
+        this.wire.on("error", () => {});
+    }
+
+    /** Holds the program as it is, as a disk that does not answer would. */
+    stop(): void {
+        this.program.kill("SIGSTOP");
+    }
+
+    goOn(): void {
+        this.program.kill("SIGCONT");
+    }
+
+    private take(more: Buffer): void {
+        this.left = Buffer.concat([this.left, more]);
+        while (this.left.length >= 8) {
+            const [line, bytes] = [this.left.readUInt32LE(0), this.left.readUInt32LE(4)];
+            if (this.left.length < 8 + line + bytes) {
+                return;
+            }
+            const word = JSON.parse(this.left.subarray(8, 8 + line).toString()) as Omit<Word, "bytes">;
+            this.hear({ ...word, bytes: Buffer.from(this.left.subarray(8 + line, 8 + line + bytes)) });
+            this.left = this.left.subarray(8 + line + bytes);
+        }
+    }
+
+    private hear(word: Word): void {
+        if (word.say === "protocol") {
+            const answer = JSON.parse(word.bytes.toString()) as Answer;
+            this.protocol.get(answer.id ?? 0)?.(answer);
+            return;
+        }
+        if (word.about === "file") {
+            this.send({ do: "answer", ask: word.ask, status: 200, mime: "text/html" }, "<!doctype html><title>file</title>a file");
+        } else if (word.about === "asset") {
+            this.send({ do: "answer", ask: word.ask, status: 200, mime: "text/html" }, STRIP);
+        } else if (word.about === "call") {
+            this.called.push(word.command ?? "");
+            this.send({ do: "answer", ask: word.ask, status: 200, mime: "application/json" }, "null");
+        } else if (word.about === "request") {
+            this.send({ do: "answer", ask: word.ask, yes: true, headers: [["Sec-GPC", "1"]] });
+        } else if (word.say === "ask") {
+            this.send({ do: "answer", ask: word.ask, yes: true });
+        }
+        this.words.push(word);
+        for (const wait of this.waits) {
+            wait(word);
+        }
+    }
+
+    send(order: object, bytes = ""): void {
+        const [line, rest] = [Buffer.from(JSON.stringify(order)), Buffer.from(bytes)];
+        const head = Buffer.alloc(8);
+        head.writeUInt32LE(line.length, 0);
+        head.writeUInt32LE(rest.length, 4);
+        this.wire.write(Buffer.concat([head, line, rest]));
+    }
+
+    until(what: string, is: (word: Word) => boolean): Promise<Word> {
+        const said = this.words.find(is);
+        return said !== undefined
+            ? Promise.resolve(said)
+            : new Promise((done, failed) => {
+                  const wait = (word: Word): void => {
+                      if (is(word)) {
+                          clearTimeout(late);
+                          this.waits.delete(wait);
+                          done(word);
+                      }
+                  };
+                  const late = setTimeout(() => failed(new Error(`waited for ${what}`)), ANSWER_MS);
+                  this.waits.add(wait);
+              });
+    }
+
+    run(page: number, expression: string): Promise<unknown> {
+        const id = this.next++;
+        return new Promise((done, failed) => {
+            const late = setTimeout(() => failed(new Error(`page ${page} does not answer`)), ANSWER_MS);
+            this.protocol.set(id, ({ result, error }) => {
+                clearTimeout(late);
+                this.protocol.delete(id);
+                if (error === undefined) {
+                    done(result?.result?.value);
+                } else {
+                    failed(new Error(error.message));
+                }
+            });
+            const params = { expression, awaitPromise: true, returnByValue: true, userGesture: true };
+            this.send({ do: "protocol", page }, JSON.stringify({ id, method: "Runtime.evaluate", params }));
+        });
+    }
+
+    async open(page: number, url: string, profile = "web", keeps?: string): Promise<void> {
+        this.send({ do: "page", window: WINDOW, page, profile, ground: 0xffffffff, keeps });
+        this.send({ do: "go", page, url });
+        await this.until(`page ${page}`, (word) => word.say === "loading" && word.page === page && word.loading === false);
+    }
+
+    /** What was said last of a window. */
+    stands(window: string): Word | undefined {
+        return this.words.findLast((word) => word.say === "window" && word.window === window);
+    }
+
+    lay(page: number, seen: boolean, menu = false): void {
+        this.send({ do: "lay", window: WINDOW, front: { page, seen }, keep: null, place: PLACE, cuts: menu ? [MENU] : [] });
+    }
+}
+
+const OWN = "tauri://localhost";
+const WINDOW = "browser-1";
+const OTHER = "browser-2";
+const AREA = { x: 50, y: 40, width: 1000, height: 700 };
+const PLACE = { x: 0, y: 60, width: 1000, height: 640, viewport: 1000, tall: 700 };
+const AWAY = { x: 300, y: 200, width: 600, height: 500 };
+const AWAY_PLACE = { x: 0, y: 60, width: 600, height: 440, viewport: 600, tall: 500 };
+const MENU = { x: 500, y: 40, width: 300, height: 200 };
+const STRIP = `<!doctype html><title>strip</title><style>html,body{margin:0;height:100%;background:transparent}
+#bar{height:60px;background:#303030}#menu{display:none;position:absolute;left:500px;top:40px;width:300px;height:200px;background:#107010}</style>
+<div id=bar></div><div id=menu></div><script>const call=(name)=>fetch("/__call/"+name,{method:"POST",body:"{}"});call("begun");addEventListener("mousedown",()=>call("pressed"));addEventListener("keydown",()=>call("typed"))</script>`;
+
+/** What came with each request for `/other`, a picture of another site's. */
+const sent: { readonly cookie: boolean; readonly told: boolean }[] = [];
+
+const site = createServer((request, response) => {
+    if (request.url === "/other") {
+        sent.push({ cookie: request.headers.cookie !== undefined, told: request.headers["sec-gpc"] === "1" });
+        response.setHeader("cache-control", "no-store");
+        response.setHeader("set-cookie", "other=1; SameSite=None; Secure");
+        response.end();
+        return;
+    }
+    response.setHeader("content-type", "text/html");
+    response.end(`<!doctype html><title>page</title><body style="margin:0;background:#ffcc88"><script>
+let drawn = 0; (function draw() { drawn++; requestAnimationFrame(draw); })();
+let pressed = 0; addEventListener("click", () => pressed++);</script>`);
+});
+
+let failures = 0;
+const check = async (name: string, look: () => Promise<boolean>): Promise<void> => {
+    let reason = "";
+    const good = await look().catch((error: unknown) => {
+        reason = `: ${error instanceof Error ? error.message : String(error)}`;
+        return false;
+    });
+    failures += good ? 0 : 1;
+    console.log(`${good ? "pass" : "FAIL"}  ${screen}  ${name}${reason}`);
+};
+
+const checks = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
+    const press = async (x: number, y: number): Promise<void> => {
+        spawnSync("xdotool", ["mousemove", String(AREA.x + x), String(AREA.y + y), "click", "1"], { env: { ...process.env, ...env } });
+        await pause(400);
+    };
+    // Xvfb keeps its screen in a file: a header as long as its first number says, colours of twelve bytes, rows of BGRX.
+    const seen = (x: number, y: number): string => {
+        const picture = readFileSync(join(home, "Xvfb_screen0"));
+        const [head, row, colours] = [picture.readUInt32BE(0), picture.readUInt32BE(48), picture.readUInt32BE(76)];
+        const from = head + colours * 12 + (AREA.y + y) * row + (AREA.x + x) * 4;
+        return [picture[from + 2], picture[from + 1], picture[from]].map((part) => (part ?? 0).toString(16).padStart(2, "0")).join("");
+    };
+    const rate = async (page: number): Promise<number> => {
+        const before = Number(await app.run(page, "drawn"));
+        await pause(500);
+        return Number(await app.run(page, "drawn")) - before;
+    };
+
+    await check("comes up", async () => ((await app.until("the engine", ({ say }) => say === "up")).speaks ?? 0) > 0);
+    app.send({
+        do: "open",
+        window: WINDOW,
+        url: `${OWN}/files/browser`,
+        title: "Check",
+        area: AREA,
+        maximized: false,
+        ground: 0xff202020,
+    });
+    app.send({ do: "show", window: WINDOW, quiet: false });
+    await check(
+        "the strip is the app's, and calls it",
+        async () => (await app.until("a call", ({ command }) => command === "begun")).window === WINDOW,
+    );
+
+    if (screen === "x11") {
+        await check("the system knows a window by the browser's name", async () => {
+            const found = spawnSync("xdotool", ["search", "--onlyvisible", "--class", "^intentic-browser$"], { env: { ...process.env, ...env } });
+            return found.stdout.toString().trim() !== "";
+        });
+        await check("a new window's strip has the keyboard", async () => {
+            // The screen may take a moment to give a new window the keyboard.
+            for (let tries = 0; tries < 20 && !app.called.includes("typed"); tries += 1) {
+                spawnSync("xdotool", ["key", "a"], { env: { ...process.env, ...env } });
+                await pause(300);
+            }
+            return app.called.includes("typed");
+        });
+    }
+
+    app.lay(7, false);
+    await app.open(7, `${at}/one`);
+    app.lay(7, false);
+    await check("a page draws before it is seen", async () => (await rate(7)) > 5);
+    app.lay(7, true);
+    await check("a page is as large as its place", async () => {
+        await pause(400);
+        return (await app.run(7, "innerWidth + 'x' + innerHeight")) === "1000x640";
+    });
+    if (screen === "x11") {
+        await check("a page lies in its place, below the strip", async () => seen(100, 30) === "303030" && seen(100, 300) === "ffcc88");
+        app.send({ do: "tell", window: WINDOW, script: "document.querySelector('#menu').style.display = 'block'" });
+        app.lay(7, true, true);
+        await pause(500);
+        await check("a menu hangs over a page that is still seen", async () => seen(600, 150) === "107010" && seen(100, 150) === "ffcc88");
+        await press(600, 150);
+        await check("a press on the menu is the menu's", async () => app.called.includes("pressed") && (await app.run(7, "pressed")) === 0);
+        await press(300, 600);
+        await check("a press below it is the page's", async () => (await app.run(7, "pressed")) === 1);
+        app.lay(7, true);
+        app.send({ do: "keys", web: [{ code: 0x54, ctrl: true, shift: false, alt: false }], workspace: [] });
+        app.send({ do: "keysTo", page: 7 });
+        await pause(300);
+        spawnSync("xdotool", ["key", "ctrl+t"], { env: { ...process.env, ...env } });
+        await check(
+            "a key of the browser's is told to the app",
+            async () => (await app.until("the key", ({ say }) => say === "key")).press?.code === 0x54,
+        );
+    }
+
+    await app.open(8, `${at}/two`);
+    app.lay(8, true);
+    await pause(300);
+    await check("a page out of sight rests", async () => (await rate(7)) < 3);
+    await check("a page gone back to loads before it is anywhere else", async () => {
+        app.send({ do: "go", page: 8, url: `${at}/three` });
+        await app.until("page three", ({ say, url }) => say === "address" && url === `${at}/three`);
+        await pause(500);
+        const before = app.words.length;
+        app.send({ do: "step", page: 8, step: "back" });
+        await pause(1000);
+        const said = app.words.slice(before);
+        const [loads, moves] = [
+            said.findIndex(({ say, loading }) => say === "loading" && loading === true),
+            said.findIndex(({ say }) => say === "address"),
+        ];
+        return loads !== -1 && loads < moves && said[moves]?.url === `${at}/two`;
+    });
+    await check("a page's new tab is the app's to open", async () => {
+        await app.run(8, "void window.open('/tab')");
+        return (await app.until("the tab", ({ say }) => say === "opens")).url === `${at}/tab`;
+    });
+    await check("a page that closes itself takes no window along", async () => {
+        await app.run(8, "void window.close()");
+        await pause(500);
+        return (await app.run(8, "1 + 1")) === 2;
+    });
+    app.send({ do: "open", window: OTHER, url: `${OWN}/files/browser`, title: "Other", area: AWAY, maximized: false, ground: 0xff202020 });
+    app.send({ do: "show", window: OTHER, quiet: true });
+    await check("a page goes to another window as it stands", async () => {
+        await app.run(8, "void (globalThis.kept = 42)");
+        app.send({ do: "rehost", page: 8, window: OTHER });
+        app.send({ do: "lay", window: OTHER, front: { page: 8, seen: true }, keep: null, place: AWAY_PLACE, cuts: [] });
+        await pause(800);
+        const [kept, size, drawn] = [await app.run(8, "kept"), await app.run(8, "innerWidth + 'x' + innerHeight"), await rate(8)];
+        if (kept !== 42 || size !== "600x440" || drawn < 5) {
+            throw new Error(`${String(kept)}, ${String(size)}, ${drawn} frames`);
+        }
+        return screen !== "x11" || seen(AWAY.x - AREA.x + 100, AWAY.y - AREA.y + 300) === "ffcc88";
+    });
+    if (screen === "x11") {
+        await check("a window is put where it is told to", async () => {
+            app.send({ do: "move", window: OTHER, x: 700, y: 300 });
+            await pause(500);
+            return app.stands(OTHER)?.area?.x === 700 && seen(700 - AREA.x + 100, 300 - AREA.y + 300) === "ffcc88";
+        });
+    }
+    await check("a window goes out of sight and comes back with its page", async () => {
+        app.send({ do: "hide", window: OTHER });
+        await pause(500);
+        const hidden = app.stands(OTHER)?.visible === false;
+        app.send({ do: "show", window: OTHER, quiet: true });
+        await pause(800);
+        return hidden && app.stands(OTHER)?.visible === true && (await rate(8)) > 5;
+    });
+    await check("a page outlives the window it was in", async () => {
+        app.send({ do: "rehost", page: 8, window: WINDOW });
+        app.lay(8, true);
+        app.send({ do: "close", window: OTHER });
+        await app.until("the window to go", ({ say, window }) => say === "windowGone" && window === OTHER);
+        return (await app.run(8, "kept")) === 42 && (await rate(8)) > 5;
+    });
+    // Two sites to the engine, and one to this server.
+    const other = `${at.replace("127.0.0.1", "localhost")}/other`;
+    const fetched = async (): Promise<(typeof sent)[number] | undefined> => {
+        for (let times = 0; times < 2; times += 1) {
+            await app.run(8, `new Promise((done) => { const picture = new Image(); picture.onerror = done; picture.src = "${other}"; })`);
+        }
+        return sent.at(-1);
+    };
+    await check("another site's cookies are let in as said", async () => (await fetched())?.cookie === true);
+    app.send({ do: "others", profile: "web", open: [] });
+    await check("and kept out as said", async () => (await fetched())?.cookie === false);
+    app.send({ do: "others", profile: "web", open: ["127.0.0.1"] });
+    await check("but of a site's pages that need them", async () => (await fetched())?.cookie === true);
+    app.send({ do: "judge", on: true });
+    await check("a request takes along what the app gives it", async () => (await fetched())?.told === true);
+    await app.open(9, `${OWN}/files/local`, "files", OWN);
+    await check("a page on a file is the app's, and calls nothing of it", async () => {
+        const called = app.called.length;
+        const status = await app.run(9, `fetch("/__call/begun", { method: "POST", body: "{}" }).then((said) => said.status)`);
+        return (await app.run(9, "document.body.textContent")) === "a file" && status === 403 && app.called.length === called;
+    });
+    await check("a site's page is never on the app's address", async () => {
+        const asked = await app.run(8, `fetch("${OWN}/files/local").then(() => "read", () => "refused")`);
+        await app.run(8, `void (location.href = "${OWN}/files/local")`);
+        await pause(500);
+        return asked === "refused" && (await app.run(8, "location.pathname")) === "/two";
+    });
+    await app.run(8, "void window.open('/popup', '', 'width=400,height=300')");
+    app.send({ do: "closePage", page: 7 });
+    await check(
+        "a page goes when it is told to",
+        async () => (await app.until("it to go", ({ say, page }) => say === "pageGone" && page === 7)).page === 7,
+    );
+    app.stop();
+    app.send({ do: "quit" });
+    const again = new App(env);
+    await pause(2000);
+    const isEarly = again.words.length > 0 || again.isOver;
+    app.goOn();
+    await check("ends whatever is open, with every page let go of", async () => {
+        const code = await Promise.race([app.ended, pause(END_MS, "nothing", { ref: false })]);
+        if (code !== 0) {
+            throw new Error(String(code));
+        }
+        return !readFileSync(log, "utf8").includes("ends without a page");
+    });
+    await check("one started meanwhile waits for it, and comes up", async () => {
+        await again.until("the engine", ({ say }) => say === "up");
+        return !isEarly;
+    });
+};
+
+try {
+    const env = await openScreen();
+    await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
+    await checks(new App(env), `http://127.0.0.1:${(site.address() as AddressInfo).port}`, env);
+} catch (error) {
+    failures += 1;
+    console.log(`FAIL  ${screen}  ${String(error)}`);
+}
+if (failures > 0) {
+    writeFileSync(1, `${readFileSync(log, "utf8").split("\n").slice(-20).join("\n")}\n`);
+}
+for (const child of started.toReversed()) {
+    child.kill();
+}
+site.close();
+await pause(500);
+rmSync(home, { recursive: true, force: true });
+process.exit(failures === 0 ? 0 : 1);

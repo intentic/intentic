@@ -18,7 +18,7 @@ it(`gives back what a surface left as it moved, and waits with what it moved ont
 });
 
 /** A page of the browser's with a web page laid over it, and what the app was told: where that is, or that it is away. */
-const laidOver = () => {
+const laidOver = (seesThrough = false) => {
     const box = (element: HTMLElement): HTMLElement => {
         element.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 600);
         return element;
@@ -36,7 +36,7 @@ const laidOver = () => {
     document.body.append(root);
     const app = createApp({
         setup: () => {
-            const host = { place, picture: async () => new Blob([`page`]) };
+            const host = { place, picture: async () => new Blob([`page`]), seesThrough };
             usePageStage(
                 host,
                 shallowRef(box(document.createElement(`main`))),
@@ -76,6 +76,15 @@ describe(`a dialog that takes the window`, () => {
             { isLaid: false, isStill: true },
             { isLaid: true, isStill: true },
         ]);
+        app.unmount();
+    });
+
+    it(`has the page itself behind it where this page is seen through`, async () => {
+        const { app, told, next, dialog, mount } = laidOver(true);
+        await next(mount);
+        await next(() => document.body.append(dialog));
+        await next(() => dialog.remove());
+        expect(told).toEqual(Array.from({ length: 3 }, () => ({ isLaid: true, isStill: false })));
         app.unmount();
     });
 

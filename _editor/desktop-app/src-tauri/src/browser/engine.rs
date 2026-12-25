@@ -1,0 +1,406 @@
+//! INTENTIC BROWSER ON AN ENGINE OF ITS OWN (2026-12-25): its windows are drawn by Chromium as this company builds it
+//! (`_editor/browser-engine`), in a program of their own, since no window of the app's toolkit can hold a page of that
+//! engine's on Wayland. This side decides everything it did before (tabs, history, permissions, what is blocked); that side
+//! puts on screen what it is told and says what happens there, over one socket (the `browser-engine/wire` crate).
+//!
+//! Linux alone, and only where the engine lies beside the app and starts: without it the browser is drawn by the system's
+//! engine as before (pages.rs), and so is the browser that is a tile of This computer's.
+//!
+//! - process.rs: the program, its start and its end.
+//! - window.rs: a window of the browser's own, and the app's page that fills it.
+//! - page.rs: a tab's page, or a sandbox's.
+//! - protocol.rs: the engine's DevTools protocol, by which a page is asked for most things.
+//! - calls.rs: the app's commands, as that page calls them.
+
+mod calls;
+mod page;
+mod process;
+mod protocol;
+pub mod window;
+
+pub use page::{Kind, FILES};
+
+use super::drops::{self, Onto};
+use super::pages::Step;
+use super::{documents, editor, pages, scripts, Browser};
+use intentic_browser_wire::{About, Order, Profile, Reply, Word};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use tauri::{AppHandle, Manager};
+
+#[derive(Default)]
+pub struct Engine {
+    process: process::Process,
+    windows: Mutex<HashMap<String, window::Stands>>,
+    pages: Mutex<HashMap<u32, page::Page>>,
+}
+
+impl Engine {
+    fn windows(&self) -> MutexGuard<'_, HashMap<String, window::Stands>> {
+        self.windows.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn pages(&self) -> MutexGuard<'_, HashMap<u32, page::Page>> {
+        self.pages.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// `work` on what is held of page `id`, while there is one. Never held while anything else of the browser's is asked.
+fn with_page<T>(app: &AppHandle, id: u32, work: impl FnOnce(&mut page::Page) -> T) -> Option<T> {
+    app.state::<Browser>().engine.pages().get_mut(&id).map(work)
+}
+
+fn send(app: &AppHandle, order: Order) {
+    send_with(app, order, Vec::new());
+}
+
+fn send_with(app: &AppHandle, order: Order, bytes: Vec<u8>) {
+    app.state::<Browser>().engine.process.send(order, bytes);
+}
+
+/// Whether the browser's windows are the engine's: it is started by the first that asks, which waits for it. Never on the
+/// main thread.
+pub fn is_up(app: &AppHandle) -> bool {
+    process::is_up(app)
+}
+
+/// Whether it runs now, without starting it.
+pub fn is_running(app: &AppHandle) -> bool {
+    app.state::<Browser>().engine.process.is_running()
+}
+
+/// A page the engine draws: a window's own, or one of the web's or a sandbox's in it.
+#[derive(Clone)]
+pub struct Sheet {
+    app: AppHandle,
+    label: String,
+    /// None for a window's own.
+    id: Option<u32>,
+}
+
+/// The page the engine draws under this label.
+pub fn sheet(app: &AppHandle, label: &str) -> Option<Sheet> {
+    let engine = &app.try_state::<Browser>()?.inner().engine;
+    let id = if engine.windows().contains_key(label) {
+        None
+    } else {
+        let id = [pages::LABEL, documents::LABEL]
+            .iter()
+            .find_map(|of| label.strip_prefix(of)?.parse().ok())
+            .or_else(|| editor::id_of(label))?;
+        engine
+            .pages()
+            .get(&id)
+            .is_some_and(|page| page.label == label)
+            .then_some(())?;
+        Some(id)
+    };
+    Some(Sheet {
+        app: app.clone(),
+        label: label.to_string(),
+        id,
+    })
+}
+
+impl Sheet {
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    pub fn app(&self) -> &AppHandle {
+        &self.app
+    }
+
+    /// The window it is in.
+    pub fn window(&self) -> Option<String> {
+        match self.id {
+            None => Some(self.label.clone()),
+            Some(id) => with_page(&self.app, id, |page| page.window.clone()),
+        }
+    }
+
+    /// To the window page `host` is of, with all it shows.
+    pub fn go_to(&self, host: &Sheet) {
+        let (Some(page), Some(window)) = (self.id, host.window()) else {
+            return;
+        };
+        with_page(&self.app, page, |page| page.window.clone_from(&window));
+        send(&self.app, Order::Rehost { page, window });
+    }
+
+    /// Its number, for one that is a tab's or a sandbox's.
+    pub fn id(&self) -> Option<u32> {
+        self.id
+    }
+
+    pub fn eval(&self, script: &str) {
+        match self.id {
+            Some(id) => page::eval(&self.app, id, script),
+            None => send(
+                &self.app,
+                Order::Tell {
+                    window: self.label.clone(),
+                    script: script.to_string(),
+                },
+            ),
+        }
+    }
+
+    /// Tells the app's own page of a window `event`, as Tauri would (window.rs `SHIM`).
+    pub fn say(&self, event: &str, said: &impl Serialize) {
+        match serde_json::to_string(said) {
+            Ok(said) => self.eval(&window::told(event, &said)),
+            Err(error) => eprintln!("intentic: {event} could not be said: {error}"),
+        }
+    }
+
+    pub fn go(&self, url: &str) {
+        if let Some(id) = self.id {
+            page::go(&self.app, id, url);
+        }
+    }
+
+    pub fn step(&self, step: Step) {
+        use intentic_browser_wire::Step as To;
+        if let Some(page) = self.id {
+            let step = match step {
+                Step::Back => To::Back,
+                Step::Forward => To::Forward,
+                Step::Reload => To::Reload,
+                Step::Stop => To::Stop,
+            };
+            send(&self.app, Order::Step { page, step });
+        }
+    }
+
+    pub fn close(&self) {
+        match self.id {
+            Some(id) => page::close(&self.app, id),
+            None => window::close(&self.app, &self.label),
+        }
+    }
+
+    pub fn focus(&self) {
+        send(
+            &self.app,
+            match self.id {
+                Some(page) => Order::KeysTo { page },
+                None => Order::Keyboard {
+                    window: self.label.clone(),
+                },
+            },
+        );
+    }
+
+    /// Runs `body`, that of an async function answering text, in its document and a world of its own named `world`.
+    pub fn run(&self, world: &str, body: String, said: pages::Ran) {
+        if let Some(id) = self.id {
+            page::run(&self.app, id, world, body, said);
+        }
+    }
+
+    /// Runs a user script (scripts.rs `run`).
+    pub fn run_script(
+        &self,
+        world: String,
+        say: Option<String>,
+        sources: Vec<String>,
+        last: Option<scripts::Last>,
+    ) {
+        if let Some(id) = self.id {
+            page::run_script(&self.app, id, world, say, sources, last);
+        }
+    }
+
+    /// What it shows now, as a JPEG.
+    pub async fn picture(&self) -> Option<Vec<u8>> {
+        use base64::Engine;
+        let given = json!({ "format": "jpeg", "quality": 85 });
+        let taken = self.call("Page.captureScreenshot", given).await.ok()?;
+        base64::engine::general_purpose::STANDARD
+            .decode(taken["data"].as_str()?)
+            .ok()
+    }
+
+    /// Whether the person can see it: its window is on screen, and nothing else in front there.
+    pub fn is_seen(&self) -> bool {
+        let window = match self.id {
+            None => Some(self.label.clone()),
+            Some(id) => self
+                .app
+                .state::<Browser>()
+                .with_host_of(id, |label, host| {
+                    (host.front() == Some(id)).then(|| label.to_string())
+                })
+                .flatten(),
+        };
+        window.is_some_and(|window| window::sight(&self.app, &window).seen)
+    }
+
+    /// One call of the engine's DevTools protocol to it.
+    pub async fn call(&self, method: &str, given: Value) -> Result<Value, String> {
+        let id = self.id.ok_or("That page has none of it.")?;
+        protocol::call(&self.app, id, protocol::PAGE, method, given)
+            .heard()
+            .await
+    }
+}
+
+/// Opens the page numbered `id` in `host`'s window, on `url` as soon as what it is to begin with is there.
+pub fn open(app: &AppHandle, host: &Sheet, id: u32, kind: Kind, url: &str) -> Sheet {
+    page::open(app, &host.label, id, kind, url);
+    Sheet {
+        app: app.clone(),
+        label: page::label(id, kind),
+        id: Some(id),
+    }
+}
+
+/// The sandboxes' pages there are.
+pub fn editors(app: &AppHandle) -> Vec<Sheet> {
+    let browser = app.state::<Browser>();
+    let pages = browser.engine.pages();
+    pages
+        .iter()
+        .filter(|(_, page)| page.is_editor())
+        .map(|(id, page)| Sheet {
+            app: app.clone(),
+            label: page.label.clone(),
+            id: Some(*id),
+        })
+        .collect()
+}
+
+/// The program, by the system's number for it.
+pub fn pid(app: &AppHandle) -> u32 {
+    app.state::<Browser>().engine.process.pid()
+}
+
+/// The app ends, and the engine before it.
+pub fn end(app: &AppHandle) {
+    process::end(app);
+}
+
+/* WHAT THE LOOKS, THE BLOCKER AND THE SCRIPTS ASK OF IT. */
+
+pub use page::{begins, begins_anew, disguise, handed, hear as hear_script, retell, say_to};
+
+/// Whether the engine asks about each thing a page asks for, and which sites' pages have other sites' cookies.
+pub fn tell_blocker(app: &AppHandle) {
+    let browser = app.state::<Browser>();
+    let (on, open) = {
+        let blocker = browser.blocker();
+        let open = [(Profile::Web, false), (Profile::Private, true)]
+            .map(|(profile, private)| (profile, blocker.open_to_others(private)));
+        (blocker.is_needed(), open)
+    };
+    send(app, Order::Judge { on });
+    for (profile, open) in open {
+        send(app, Order::Others { profile, open });
+    }
+}
+
+/// The keys that are the browser's, told again where a sandbox came or went (keys.rs, `is_taken`).
+pub fn tell_keys(app: &AppHandle) {
+    if is_running(app) {
+        window::tell_keys(app);
+    }
+}
+
+/* WHAT IT SAYS. */
+
+fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
+    match word {
+        Word::Up { chromium, speaks } => process::came_up(app, &chromium, speaks),
+        Word::Window {
+            window,
+            area,
+            scale,
+            visible,
+            maximized,
+            minimized,
+            fullscreen,
+            active,
+        } => window::stands(
+            app,
+            &window,
+            window::Stands {
+                area,
+                scale,
+                shown: visible,
+                maximized,
+                minimized,
+                fullscreen,
+                active,
+            },
+        ),
+        Word::WindowGone { window } => window::gone(app, &window),
+        Word::WindowLink { window, url } => window::link(app, &window, url),
+        Word::WindowDropped { window, files } => {
+            let files = files.into_iter().map(Into::into).collect();
+            drops::open(app, Onto::Host(window), files);
+        }
+        Word::Ask { ask, about } => asked(app, ask, about, bytes),
+        word => page::heard(app, word, bytes),
+    }
+}
+
+fn answer(app: &AppHandle, ask: u64, reply: Reply) {
+    answer_with(app, ask, reply, Vec::new());
+}
+
+fn answer_with(app: &AppHandle, ask: u64, reply: Reply, bytes: Vec<u8>) {
+    send_with(app, Order::Answer { ask, reply }, bytes);
+}
+
+/// Each is answered once, at the latest when its page is gone: the engine holds what it asked about until then.
+fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
+    match about {
+        About::Asset { window, path } => window::asset(app, ask, &window, &path),
+        About::File { page, path } => page::asset(app, ask, page, &path),
+        About::Call { window, command } => window::called(app, ask, &window, command, bytes),
+        About::Popup { page, url, size } => {
+            let yes = page::may_pop(app, page, &url, size);
+            answer(
+                app,
+                ask,
+                Reply {
+                    yes,
+                    ..Reply::default()
+                },
+            );
+        }
+        About::Menu {
+            page,
+            under,
+            theirs,
+        } => page::menu(app, ask, page, under, theirs),
+        About::Request {
+            page,
+            url,
+            from,
+            kind,
+            method,
+            origin,
+        } => {
+            let asked = page::Asked {
+                url,
+                from,
+                kind,
+                method,
+                origin,
+            };
+            page::judged(app, ask, page, asked);
+        }
+        About::Permission {
+            page,
+            origin,
+            wants,
+        } => page::may(app, ask, page, origin, &wants),
+        About::Download { page, name, .. } => page::downloads(app, ask, page, &name),
+        // Nobody is asked for a name and a password yet: the site says itself that it wants them.
+        About::Login { .. } => answer(app, ask, Reply::default()),
+    }
+}

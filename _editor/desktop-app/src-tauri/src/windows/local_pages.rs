@@ -46,22 +46,15 @@ macro_rules! bundle_page {
     ($builder:expr, $app:expr, $at:expr, $init:expr) => {{
         let app: &AppHandle = $app;
         let state = app.state::<AppState>();
+        let [told, look, prefs] = init_scripts(app, $at);
         $builder
             .background_color(face_background(state.ui_mode()))
             // Drops land in the page: the explorer copies a dragged file into the folder, as the workspace does.
             .disable_drag_drop_handler()
             .additional_browser_args(BROWSER_ARGS)
-            // No update: a local window draws no update banner (`update_told`).
-            .initialization_script(workspace_init_script(
-                &state.install_id(),
-                update_told(&crate::update::stage(app), true),
-                $at,
-            ))
-            // The look the reader was last seen in, as every hosted page is handed it (`hosted_page`).
-            .initialization_script(look_init_script(state.ui_look()))
-            // And the preferences the workspace keeps with the account, which local.html writes over this origin's own
-            // before it paints (prefs.rs).
-            .initialization_script(super::prefs::local_init_script(app))
+            .initialization_script(told)
+            .initialization_script(look)
+            .initialization_script(prefs)
             .initialization_script($init)
     }};
 }
@@ -129,6 +122,25 @@ macro_rules! local_page {
                 }
             })
     }};
+}
+
+/// What every page of the app's own bundle finds there before any script of its own runs, whatever draws it: the browser's
+/// own engine has other ways to hand it over (browser/engine).
+pub(crate) fn init_scripts(app: &AppHandle, at: PageIn) -> [String; 3] {
+    let state = app.state::<AppState>();
+    [
+        // No update: a local window draws no update banner (`update_told`).
+        workspace_init_script(
+            &state.install_id(),
+            update_told(&crate::update::stage(app), true),
+            at,
+        ),
+        // The look the reader was last seen in, as every hosted page is handed it (`hosted_page`).
+        look_init_script(state.ui_look()),
+        // And the preferences the workspace keeps with the account, which local.html writes over this origin's own before
+        // it paints (prefs.rs).
+        super::prefs::local_init_script(app),
+    ]
 }
 
 /// Build the window that shows one grant of the sidecar ([`local_page`]), or, for a [`FilesWindow::Spare`], one told
@@ -250,7 +262,9 @@ pub fn build_browser_window(
                 announce_frame(&page, false);
             }
         }
-        WindowEvent::CloseRequested { .. } => quit_with_last_window(&handle, &own),
+        WindowEvent::CloseRequested { .. } => {
+            quit_with_last_window(&handle, &own);
+        }
         WindowEvent::Destroyed => forget_chrome(&own),
         _ => {}
     });
@@ -265,7 +279,7 @@ pub fn build_browser_window(
 
 /// How long a browser's window waits for its page to draw before it is on screen anyway: past it, an empty window says
 /// more than none does.
-const DRAWS_WITHIN: Duration = Duration::from_millis(600);
+pub(crate) const DRAWS_WITHIN: Duration = Duration::from_millis(600);
 
 /// The browser's window on screen once its strip and address bar are drawn in it, so it never opens as a blank sheet.
 /// Blocks: for the thread that built it.

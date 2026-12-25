@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build server/desktop bootc images with Docker or OS_ENGINE=podman; desktop builds on the matching server version/channel.
 # Use release ic binaries and desktop RPMs when available, otherwise build ic/fetch the RPM; flags can override both.
+# The browser's own engine goes into the desktop edition where a folder of it was made (_editor/browser-engine/scripts/
+# browser.sh) at _editor/browser-engine/dist or --browser DIR; without one the browser draws with WebKitGTK.
 # Rootful podman rechunks against published layers (--previous none resets layout); push the rpm-ostree image kept in out/oci/.
 # --edition desktop --nvidia builds the NVIDIA image on the desktop edition (Containerfile.nvidia): its modules are signed
 # with --mok-key, the private half of signing/mok.pem (or of --mok-cert, a throwaway pair for a test).
@@ -16,6 +18,7 @@ VERSION="0.0.0"
 CHANNEL=stable
 IC=""
 APP_RPM=""
+BROWSER=""
 TAG=""
 BASE=""
 PREVIOUS="docker://ghcr.io/intentic"
@@ -30,6 +33,7 @@ while [ $# -gt 0 ]; do
         --channel) CHANNEL="$2"; shift 2 ;;
         --ic) IC="$2"; shift 2 ;;
         --app-rpm) APP_RPM="$2"; shift 2 ;;
+        --browser) BROWSER="$2"; shift 2 ;;
         --tag) TAG="$2"; shift 2 ;;
         --base) BASE="$2"; shift 2 ;;
         --previous) PREVIOUS="$2"; shift 2 ;;
@@ -37,7 +41,7 @@ while [ $# -gt 0 ]; do
         --nvidia) NVIDIA=1; shift ;;
         --mok-key) MOK_KEY="$2"; shift 2 ;;
         --mok-cert) MOK_CERT="$2"; shift 2 ;;
-        -h | --help) sed -n '2,6p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,8p' "$0"; exit 0 ;;
         *) echo "build.sh: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -208,6 +212,15 @@ build_desktop() {
             | grep -o '"browser_download_url": *"[^"]*x86_64\.rpm"' | head -n 1 | cut -d'"' -f4)"
         [ -n "$url" ] || { echo "build.sh: no .rpm on the newest release; pass --app-rpm" >&2; exit 1; }
         curl -fsSL -o "$HERE/desktop/rpm/intentic.rpm" "$url"
+    fi
+    # Always a folder, empty without an engine: Containerfile.desktop mounts it.
+    rm -rf "$HERE/desktop/browser"
+    mkdir -p "$HERE/desktop/browser"
+    BROWSER="${BROWSER:-$REPO/_editor/browser-engine/dist}"
+    if [ -x "$BROWSER/intentic-browser" ]; then
+        cp -a "$BROWSER/." "$HERE/desktop/browser/"
+    else
+        echo "build.sh: no browser engine at $BROWSER: Intentic Browser draws with WebKitGTK in this image"
     fi
     local built
     built="$(build_ref os-desktop "$tag")"

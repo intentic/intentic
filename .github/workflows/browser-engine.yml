@@ -6,8 +6,8 @@
 #
 # GitHub's own runners, which are free for a public repository. They stop a job at six hours and a build takes longer
 # (another project's Linux builds: 8 to 19), so `build` runs as parts, one after another: each compiles until its time is
-# up, leaves its work folder as the artifact `browser-engine-state`, and the next goes on from it. "Re-run failed jobs"
-# goes on from the last part that left one.
+# up, leaves its work folder as the artifact `state-<engine>`, and the next goes on from it. So does the next run, where
+# this one failed: a mistake in the last step costs that step and not the ten hours before it.
 #
 # The result is an artifact of the run and nothing else: no release and no download page. A build that will not start or
 # fails `check` is a failing run and nobody's browser.
@@ -61,7 +61,8 @@ jobs:
           CHROMIUM: ${{ steps.target.outputs.chromium }}
           CEF_CHROMIUM: ${{ steps.target.outputs.cefChromium }}
         run: |
-          builds="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select(.expired | not)] | length')"
+          # A fork's pull request can leave an artifact of any name: only this repository's own count.
+          builds="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length')"
           if [ "$builds" = 0 ]; then build=true; else build=false; fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "Chrome serves $CHROMIUM, CEF's branch is on $CEF_CHROMIUM. Building $NAME: $build." >> "$GITHUB_STEP_SUMMARY"
@@ -101,10 +102,14 @@ jobs:
         run: |
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.expired | not) | .name')"
+          # The newest state of this very engine, this run's or an earlier one's, and only this repository's own: what is
+          # unpacked from it is run.
+          left="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=state-$NAME" --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at) | .workflow_run.id // empty')"
           at=nothing
-          if grep -qxF browser-engine-state <<< "$names"; then at=started; fi
+          if [ -n "$left" ]; then at=started; fi
           if grep -qxF "$NAME" <<< "$names"; then at=finished; fi
           echo "at=$at" >> "$GITHUB_OUTPUT"
+          echo "left=$left" >> "$GITHUB_OUTPUT"
       - if: steps.before.outputs.at != 'finished'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,8 +121,10 @@ jobs:
       - if: steps.before.outputs.at == 'started'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: browser-engine-state
+          name: state-${{ env.NAME }}
           path: ${{ env.ENGINE_STATE }}
+          run-id: ${{ steps.before.outputs.left }}
+          github-token: ${{ github.token }}
       - if: steps.before.outputs.at == 'started'
         run: _editor/browser-engine/scripts/build.sh restore
       - if: steps.before.outputs.at != 'finished'
@@ -129,7 +136,7 @@ jobs:
       - if: steps.compile.outputs.status == 'running'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-engine-state
+          name: state-${{ env.NAME }}
           path: ${{ env.ENGINE_STATE }}
           if-no-files-found: error
           compression-level: 0
@@ -145,11 +152,12 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # The window Intentic Browser needs, on the engine that was just built, on X11 and on Wayland.
+  # The window Intentic Browser needs, on the engine that was just built, on X11 and on Wayland: first in a small program
+  # that asks the engine alone, then in the program the browser's windows are really in.
   check:
     needs: [target, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       NAME: ${{ needs.target.outputs.name }}
     steps:
@@ -169,10 +177,17 @@ jobs:
         run: |
           (cd engine-out && sha256sum --check "$NAME.tar.bz2.sha256")
           mkdir engine && tar -xjf "engine-out/$NAME.tar.bz2" -C engine --strip-components=1
-          sudo apt-get update -q && sudo apt-get install -y -q weston xvfb
-          printf '%s\n' 'abi <abi/4.0>,' 'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' > engine-check.apparmor
+          sudo apt-get update -q && sudo apt-get install -y -q weston xdotool xvfb
+          printf '%s\n' 'abi <abi/4.0>,' \
+            'profile engine-check /tmp/engine-check/app/host flags=(unconfined) {' '  userns,' '}' \
+            'profile intentic-browser /tmp/browser/intentic-browser flags=(unconfined) {' '  userns,' '}' > engine-check.apparmor
           sudo apparmor_parser --replace engine-check.apparmor
       - name: Can it carry the browser's window
         env:
           ENGINE_CHECK_BUILD: /tmp/engine-check
         run: _editor/browser-engine/scripts/check/run.sh engine
+      - name: Intentic Browser's windows on it
+        run: |
+          _editor/browser-engine/scripts/browser.sh engine /tmp/browser
+          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser x11
+          node _editor/browser-engine/scripts/check/windows.ts /tmp/browser wayland

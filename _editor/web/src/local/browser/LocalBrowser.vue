@@ -216,6 +216,9 @@ const { dragging, onDragEnter, onDragOver, onDragLeave, onDrop } = useFilesDropp
     take: ({ files }) => host.drop(files),
 });
 const filesOver = ref(false);
+// The web page is under this one while a menu hangs over it, and is seen through the place left for it.
+const isSeenThrough = computed(() => host.seesThrough === true && hasPage.value && (state.value?.laid ?? undefined) !== undefined);
+const ground = computed(() => (drawn.value === undefined ? (isSeenThrough.value ? `transparent` : (state.value?.ground ?? undefined)) : undefined));
 
 const hear = (said: LocalBrowserState): void => {
     if (state.value === undefined) {
@@ -461,7 +464,7 @@ onBeforeUnmount(() => {
 <template>
     <div
         ref="root"
-        class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card"
+        class="flex h-full min-h-0 w-full flex-col overflow-hidden"
         @contextmenu="quietMenu"
         @dragenter="onDragEnter"
         @dragover="(event) => filesOffered(event) && onDragOver(event)"
@@ -679,7 +682,7 @@ onBeforeUnmount(() => {
         <PageAsking v-if="state?.asking" :host="host" :asking="state.asking" />
         <ExtensionOffer v-if="offered" :host="host" :extension="offered" :asked="asked !== undefined" @done="offerDone" />
 
-        <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden bg-canvas" :style="{ background: drawn === undefined ? (state?.ground ?? undefined) : undefined }">
+        <div ref="stage" class="relative min-h-0 flex-1 overflow-hidden bg-canvas" :style="{ background: ground }">
             <BrowserLibrary v-if="drawn === `library`" v-model:mode="library.mode.value" @open="library.pick" @close="library.close" />
             <EmptyState
                 v-else-if="drawn === `private`"
@@ -702,7 +705,7 @@ onBeforeUnmount(() => {
             </EmptyState>
             <!-- What is dropped here opens; over a page in front, which is above it, the page's own say. -->
             <div v-if="dragging || filesOver" class="pointer-events-none absolute inset-2 rounded-sm border-2 border-dashed border-primary-500/60 bg-primary-500/6"></div>
-            <CardAhead :covered="hasPage" />
+            <CardAhead v-if="host.seesThrough !== true" :covered="hasPage" />
             <canvas ref="still" hidden aria-hidden="true" class="pointer-events-none absolute inset-0 size-full object-cover object-left-top" />
         </div>
         <SendToSandbox v-if="sending" :host="host" :sandbox="sending.sandbox" :tab="sending.tab" @done="sending = undefined" />

@@ -8,10 +8,11 @@
 use super::agent_access::{page_on, tab_of};
 use super::asking::{self, Question};
 use super::sandboxes::{self, Paired};
+use super::view::View;
 use super::{address, cookies, do_act, refused, Act, Browser};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager, Url, Webview};
+use tauri::{AppHandle, Manager, Url};
 
 /// The sandbox's door for a page (the contract's webext-links.ts `webextPageUrl`), the one for a sign-in that goes to an
 /// account (`webextSessionUrl`), and the one for an account's that comes here (`webextLendUrl`).
@@ -228,7 +229,7 @@ fn page_of(id: &str, page: &str) -> String {
 /// question this answers, and brings the workspace forward on it.
 #[tauri::command]
 pub async fn browser_send(
-    webview: Webview,
+    webview: View,
     id: u32,
     sandbox: String,
     sign_in: bool,

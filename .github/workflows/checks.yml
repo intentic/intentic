@@ -898,6 +898,14 @@ jobs:
         run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (desktop-app)" --keep-status -- cargo clippy --manifest-path _editor/desktop-app/src-tauri/Cargo.toml --all-targets
       - if: ${{ !cancelled() && steps.stage-scripts.outcome == 'success' && steps.stage-files.outcome == 'success' && steps.stage-ic.outcome == 'success' }}
         run: cargo test --manifest-path _editor/desktop-app/src-tauri/Cargo.toml
+      # What the app and the browser's own windows say to each other. The program those are in is compiled where its engine
+      # is (browser-engine.yml), so here it is only read.
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (browser-engine)" -- cargo fmt --manifest-path _editor/browser-engine/Cargo.toml --all --check
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (browser-engine)" --keep-status -- cargo clippy --manifest-path _editor/browser-engine/Cargo.toml -p intentic-browser-wire --all-targets
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: cargo test --manifest-path _editor/browser-engine/Cargo.toml -p intentic-browser-wire
 
   # The Rust that stays beside the desktop app: ic for Intel Macs, which Blood cannot build for yet
   # (_tools/scripts/build/build-ic.sh), with the crates the desktop app shares with it, and the two others the app builds

@@ -1,0 +1,13 @@
+[package]
+name = "intentic-browser-wire"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "What Intentic's app and the windows of its own browser engine say to each other."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

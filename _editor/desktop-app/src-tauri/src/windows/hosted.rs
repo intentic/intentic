@@ -117,7 +117,7 @@ pub(crate) fn watch_leaving(_window: &tauri::Webview, _origin: &Url) {}
 
 /// A link out of page `label`: a tab beside a sandbox in Intentic Browser's own window (browser/editor.rs), and the
 /// reader's default browser from every other page.
-fn take_out(app: &AppHandle, label: &str, url: &Url) {
+pub(crate) fn take_out(app: &AppHandle, label: &str, url: &Url) {
     if !crate::browser::editor::leaves(app, label, url) {
         open_in_browser(app, url.as_str());
     }
@@ -132,7 +132,7 @@ fn take_out(app: &AppHandle, label: &str, url: &Url) {
 /// press dies inside the webview. The page re-issues those as `window.open` before they are lost (`_editor/web`,
 /// `environments/desktop.ts` `installDesktopLinks`), which is why every `target="_blank"` in the app reaches
 /// this function at all.
-pub(super) fn open_in_browser(app: &AppHandle, url: &str) {
+pub(crate) fn open_in_browser(app: &AppHandle, url: &str) {
     if !openable(url) {
         eprintln!("refused to hand a link to the machine: {url} (only http, https, mailto and tel leave the app)");
         return;
@@ -167,6 +167,35 @@ pub(crate) fn app_origin(state: &AppState) -> Url {
 
 /* EVERY PAGE OF THE HOSTED EDITOR IS BUILT HERE — the workspace face, and each panel of it floating on its own. */
 
+/// What a page of the hosted editor finds there before any script of its own runs, whatever draws it (browser/engine/page.rs
+/// has another way to hand it over).
+pub(crate) fn init_scripts(app: &AppHandle, label: &str, origin: &Url) -> Vec<String> {
+    let state = app.state::<AppState>();
+    let at = if crate::browser::editor::is(label) {
+        PageIn::Browser
+    } else if label == WORKSPACE {
+        PageIn::Frame {
+            // Read as the page is built: a computer that takes up hosting later tells a workspace built after it.
+            machine_face: crate::machine_face::FACE_BUILT && state.hosts_sandboxes(),
+        }
+    } else {
+        PageIn::Window
+    };
+    let told = update_told(&crate::update::stage(app), false).map(str::to_string);
+    let mut scripts = vec![
+        workspace_init_script(&state.install_id(), told.as_deref(), at),
+        // The look the reader was last seen in, on whichever of the app's pages: this origin's storage is not theirs, and
+        // a first sandbox opened in a profile's daylight under a reader the app had just shown sanctum.
+        look_init_script(state.ui_look()),
+        crate::offline::init_script(origin),
+    ];
+    if label == WORKSPACE {
+        // A choice made on a local page while the workspace was not up, for it to take as its own (prefs.rs).
+        scripts.push(super::prefs::workspace_init_script(app));
+    }
+    scripts
+}
+
 /// What the workspace and a floating panel have in common, which is everything but their window: the page's own dark
 /// under it, the browser arguments, the page told what window it is in, and the same answer for every link out of it.
 /// One chain for two builders, since the workspace is a webview in the frame ([`page_webview`]) and a floating panel a
@@ -177,8 +206,11 @@ macro_rules! hosted_page {
         let label: &str = $label;
         let state = app.state::<AppState>();
         let origin = app_origin(&state);
-        let install_id = state.install_id();
-        $builder
+        let mut builder = $builder;
+        for script in init_scripts(app, label, &origin) {
+            builder = builder.initialization_script(script);
+        }
+        builder
             // The frame between "window mapped" and the REMOTE page's first paint, which is white by default and is
             // longest on the launch that has no HTTP cache to open from. The two local faces have always had this;
             // the windows that wait on a network were the ones without it. In the scheme the page was last seen in,
@@ -189,30 +221,6 @@ macro_rules! hosted_page {
             // The windows this is actually for — see BROWSER_ARGS, and `loopbackUngated` in the init script, which
             // tells the page it was done.
             .additional_browser_args(BROWSER_ARGS)
-            .initialization_script(workspace_init_script(
-                &install_id,
-                update_told(&crate::update::stage(app), false),
-                if crate::browser::editor::is(label) {
-                    PageIn::Browser
-                } else if label == WORKSPACE {
-                    PageIn::Frame {
-                        // Read as the page is built: a computer that takes up hosting later tells a workspace built after it.
-                        machine_face: crate::machine_face::FACE_BUILT && state.hosts_sandboxes(),
-                    }
-                } else {
-                    PageIn::Window
-                },
-            ))
-            // The look the reader was last seen in, on whichever of the app's pages: this origin's storage is not
-            // theirs, and a first sandbox opened in a profile's daylight under a reader the app had just shown sanctum.
-            .initialization_script(look_init_script(state.ui_look()))
-            // A choice made on a local page while the workspace was not up, for it to take as its own (prefs.rs).
-            .initialization_script(if label == WORKSPACE {
-                super::prefs::workspace_init_script(app)
-            } else {
-                String::new()
-            })
-            .initialization_script(crate::offline::init_script(&origin))
             .on_navigation({
                 let app = app.clone();
                 let label = label.to_string();
@@ -262,22 +270,8 @@ macro_rules! hosted_page {
                 let app = app.clone();
                 let label = label.to_string();
                 move |url, features| {
-                    match floating_panel(&url, &origin) {
-                        Some(panel) => {
-                            let app = app.clone();
-                            let size = features.size();
-                            let position = features.position();
-                            let label = label.clone();
-                            tauri::async_runtime::spawn(async move {
-                                // In the browser's window, where a sandbox's own pages are tabs, this is one too.
-                                let own = size.map(|size| (size.width, size.height));
-                                if !crate::browser::editor::floats(&app, &label, &url, own) {
-                                    show_floating(&app, &panel, url, size, position);
-                                }
-                            });
-                        }
-                        None => take_out(&app, &label, &url),
-                    }
+                    let (size, position) = (features.size(), features.position());
+                    new_window(&app, &label, url, &origin, size, position);
                     NewWindowResponse::Deny
                 }
             })
@@ -311,6 +305,28 @@ fn page_window<'a>(
 }
 
 /* A PANEL IN A WINDOW OF ITS OWN. */
+
+/// Page `label`, one of `origin`'s, opens a window on `url`, off the callback it says so in.
+pub(crate) fn new_window(
+    app: &AppHandle,
+    label: &str,
+    url: Url,
+    origin: &Url,
+    size: Option<LogicalSize<f64>>,
+    position: Option<tauri::LogicalPosition<f64>>,
+) {
+    let Some(panel) = floating_panel(&url, origin) else {
+        return take_out(app, label, &url);
+    };
+    let (app, label) = (app.clone(), label.to_string());
+    tauri::async_runtime::spawn(async move {
+        // In the browser's window, where a sandbox's own pages are tabs, this is one too.
+        let own = size.map(|size| (size.width, size.height));
+        if !crate::browser::editor::floats(&app, &label, &url, own) {
+            show_floating(&app, &panel, url, size, position);
+        }
+    });
+}
 
 /// The panel a `window.open` names, when it is the page floating one of its own panels: `/floating/<panel>`
 /// under the app's origin (and under its path, where the page is served under one). Anything else — another

@@ -2038,6 +2038,13 @@ name = "intentic-bounded"
 version = "0.0.0"
 
 [[package]]
+name = "intentic-browser-wire"
+version = "0.0.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "intentic-desktop"
 version = "0.0.0"
 dependencies = [
@@ -2051,6 +2058,7 @@ dependencies = [
  "gtk",
  "iana-time-zone",
  "intentic-bounded",
+ "intentic-browser-wire",
  "intentic-docker-host",
  "intentic-ic-client",
  "intentic-sway-ipc",

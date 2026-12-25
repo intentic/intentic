@@ -1,0 +1,425 @@
+//! INTENTIC BROWSER'S WINDOWS, ON OUR OWN ENGINE (2026-12-25). The app (`_editor/desktop-app`) starts this program,
+//! tells it what to show over a socket (wire.rs) and hears what happens; the tabs, the history, what is allowed and what is
+//! blocked are all the app's. It is a program of its own because the engine draws whole windows, and on Wayland no
+//! other program's window can hold a page of its.
+//!
+//! The same file is run again by the engine for each of its own processes, a page's among them.
+
+mod asks;
+mod assets;
+mod client;
+mod menu;
+mod popup;
+mod profiles;
+mod ui;
+mod windows;
+mod wire;
+
+use cef::args::Args;
+use cef::*;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use ui::on_ui;
+use wire::{Order, Word, say};
+
+/// The name the system knows the windows by, the one of the browser's entry in it (`--name`).
+static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Says which program of the system's a window belongs to, for its icon and its place in the bar.
+fn name_window(properties: Option<&mut LinuxWindowProperties>) -> i32 {
+    let (Some(properties), Some(name)) = (properties, NAME.get()) else {
+        return 0;
+    };
+    let name = || ui::given(name);
+    properties.wayland_app_id = name();
+    properties.wm_class_class = name();
+    properties.wm_class_name = name();
+    1
+}
+
+wrap_app! {
+    struct Engine;
+
+    impl App {
+        fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
+            let (true, Some(line)) = (ui::lent(process_type).is_empty(), command_line) else {
+                return;
+            };
+            for (switch, value) in switches() {
+                let switch = CefString::from(switch);
+                if line.has_switch(Some(&switch)) == 1 {
+                    continue;
+                }
+                match value {
+                    Some(value) => line.append_switch_with_value(Some(&switch), Some(&CefString::from(value.as_str()))),
+                    None => line.append_switch(Some(&switch)),
+                }
+            }
+        }
+
+        fn on_register_custom_schemes(&self, registrar: Option<&mut SchemeRegistrar>) {
+            assets::register(registrar);
+        }
+
+        fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
+            Some(Starts::new())
+        }
+    }
+}
+
+/// The engine's own switches, but for what the person's launch says otherwise.
+fn switches() -> Vec<(&'static str, Option<String>)> {
+    let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty());
+    let screen = if is_wayland { "wayland" } else { "x11" };
+    vec![
+        ("ozone-platform", Some(screen.to_string())),
+        // A page that waits behind the one before it has to draw, or it would never be seen.
+        ("disable-backgrounding-occluded-windows", None),
+        // Its folder is the person's alone to read, as WebKit's is; the system's keyring would ask for a password first.
+        ("password-store", Some("basic".to_string())),
+    ]
+}
+
+wrap_browser_process_handler! {
+    struct Starts;
+
+    impl BrowserProcessHandler {
+        fn on_context_initialized(&self) {
+            say(Word::Up { chromium: chromium(), speaks: wire::SPEAKS });
+            // The profile of nearly every page, so the first is not waited for.
+            profiles::with(wire::Profile::Web, |_| ());
+        }
+    }
+}
+
+unsafe extern "C" {
+    // The bindings leave it out.
+    fn cef_version_info(entry: i32) -> i32;
+}
+
+fn chromium() -> String {
+    // SAFETY: a plain question with a number for an argument (4 to 7 are Chromium's version).
+    let part = |entry| unsafe { cef_version_info(entry) };
+    format!("{}.{}.{}.{}", part(4), part(5), part(6), part(7))
+}
+
+fn value(name: &str) -> Option<String> {
+    let start = format!("--{name}=");
+    std::env::args().find_map(|arg| arg.strip_prefix(&start).map(str::to_string))
+}
+
+/// The languages the person reads, as the system has them: `pl_PL.UTF-8` and the like. Pure.
+fn languages(said: &[Option<String>]) -> Vec<String> {
+    let mut languages: Vec<String> = Vec::new();
+    let said = said.iter().flatten().flat_map(|said| said.split(':'));
+    for one in said {
+        let one = one.split(['.', '@']).next().unwrap_or_default();
+        if matches!(one, "" | "C" | "POSIX") {
+            continue;
+        }
+        let whole = one.replace('_', "-");
+        let alone = whole.split('-').next().unwrap_or_default().to_string();
+        for one in [whole, alone] {
+            if !languages.contains(&one) {
+                languages.push(one);
+            }
+        }
+    }
+    for one in ["en-US", "en"] {
+        if !languages.iter().any(|there| there == one) {
+            languages.push(one.to_string());
+        }
+    }
+    languages
+}
+
+/// The first of `languages` the engine is written in. Pure but for `is_there`.
+fn written_in(languages: &[String], is_there: impl Fn(&str) -> bool) -> String {
+    let found = languages.iter().find(|one| is_there(one));
+    found.map_or_else(|| "en-US".to_string(), Clone::clone)
+}
+
+fn settings(home: &Path) -> Settings {
+    let path = |path: &Path| CefString::from(path.to_string_lossy().as_ref());
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|program| program.parent().map(Path::to_path_buf))
+        .unwrap_or_default();
+    let said = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"].map(|name| std::env::var(name).ok());
+    let languages = languages(&said);
+    let locale = written_in(&languages, |one| {
+        beside.join("locales").join(format!("{one}.pak")).exists()
+    });
+    Settings {
+        root_cache_path: path(home),
+        cache_path: path(&home.join("app")),
+        locale: CefString::from(locale.as_str()),
+        accept_language_list: CefString::from(languages.join(",").as_str()),
+        log_file: path(&home.join("engine.log")),
+        log_severity: LogSeverity::WARNING,
+        // White, as every browser's page is until it says otherwise.
+        background_color: 0xFFFF_FFFF,
+        ..Default::default()
+    }
+}
+
+/// How long the one before may take to write down what its pages keep, on a disk that is busy: less than the app gives
+/// this one to come up.
+const LEAVES_WITHIN: Duration = Duration::from_secs(12);
+
+/// The one of the same home that still runs, which the engine marks with a link to its host and process.
+fn holder(home: &Path) -> Option<OwnedFd> {
+    let mark = std::fs::read_link(home.join("SingletonLock")).ok()?;
+    let process: libc::pid_t = mark.to_str()?.rsplit_once('-')?.1.parse().ok()?;
+    // SAFETY: a question with two numbers, answered with a descriptor of this process's own or with none.
+    let held = unsafe { libc::syscall(libc::SYS_pidfd_open, process, 0) };
+    let held = RawFd::try_from(held).ok().filter(|held| *held >= 0)?;
+    // SAFETY: it was opened just now, for this alone.
+    let held = unsafe { OwnedFd::from_raw_fd(held) };
+    // Read once it is held: the mark of one that crashed stays, and its number may be another program's by now.
+    let said = std::fs::read(format!("/proc/{process}/cmdline")).ok()?;
+    let ours = format!("--home={}", home.display());
+    let is_ours = said
+        .split(|byte| *byte == 0)
+        .any(|arg| arg == ours.as_bytes());
+    is_ours.then_some(held)
+}
+
+/// Whether `process` ended, waited for no longer than `within`.
+fn ends(process: &OwnedFd, within: Duration) -> bool {
+    let mut asked = libc::pollfd {
+        fd: process.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let within = i32::try_from(within.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: one descriptor, open for as long as this is asked.
+    unsafe { libc::poll(&raw mut asked, 1, within) == 1 }
+}
+
+fn main() -> std::process::ExitCode {
+    // The engine is asked for the version of its interface this was made on, before anything else of it.
+    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+    let args = Args::new();
+    let mut app = Engine::new();
+    let code = execute_process(
+        Some(args.as_main_args()),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    );
+    if code >= 0 {
+        return exit(code);
+    }
+    let (Some(wire), Some(home)) = (
+        value("wire").and_then(|fd| fd.parse::<RawFd>().ok()),
+        value("home"),
+    ) else {
+        eprintln!("intentic-browser: started by Intentic, never by itself");
+        return exit(2);
+    };
+    if let Some(name) = value("name") {
+        let _ = NAME.set(name);
+    }
+    let Ok(socket) = taken(wire) else {
+        return exit(2);
+    };
+    let Ok(words) = socket.try_clone() else {
+        return exit(2);
+    };
+    wire::say_to(words);
+    let home = PathBuf::from(home);
+    // The app is started again sooner than its engine has ended.
+    if let Some(before) = holder(&home) {
+        ends(&before, LEAVES_WITHIN);
+    }
+    profiles::at(home.clone());
+    if initialize(
+        Some(args.as_main_args()),
+        Some(&settings(&home)),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    ) != 1
+    {
+        // Another of the same home runs, or the engine cannot start here, which its own log says.
+        return exit(get_exit_code().max(1));
+    }
+    std::thread::spawn(move || {
+        hear(socket);
+        on_ui(windows::end);
+    });
+    run_message_loop();
+    shutdown();
+    exit(0)
+}
+
+/// The app's end of the wire, handed over as the descriptor `wire`: as one of this process's alone, since a page's has no
+/// business with the app. The number it came as is left on nothing, for it may be that of the standard input.
+fn taken(wire: RawFd) -> std::io::Result<UnixStream> {
+    // SAFETY: the app hands over this one descriptor, for this program to own.
+    let given = unsafe { UnixStream::from_raw_fd(wire) };
+    let socket = given.try_clone()?;
+    if wire <= 2 {
+        let nothing = std::fs::File::open("/dev/null")?;
+        // SAFETY: both are open, and the second is let go of by this as it is by being dropped.
+        unsafe { libc::dup2(nothing.as_raw_fd(), wire) };
+        // It stands for nothing now, and has to go on doing so.
+        std::mem::forget(given);
+    }
+    Ok(socket)
+}
+
+fn exit(code: i32) -> std::process::ExitCode {
+    std::process::ExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+/// Does what the app says, until it says no more or is gone.
+fn hear(mut socket: UnixStream) {
+    while let Ok(Some((line, bytes))) = wire::read(&mut socket) {
+        match serde_json::from_slice::<Order>(&line) {
+            Ok(Order::Quit) => return,
+            // What it answers may be waited for by the engine's own thread.
+            Ok(Order::Answer { ask, reply }) => asks::answered(ask, reply, bytes),
+            Ok(order) => on_ui(move || carry_out(order, &bytes)),
+            Err(error) => eprintln!("intentic-browser: an order that is none: {error}"),
+        }
+    }
+}
+
+fn carry_out(order: Order, bytes: &[u8]) {
+    match order {
+        Order::Open {
+            window: label,
+            url,
+            title,
+            area,
+            maximized,
+            ground,
+        } => {
+            windows::open(windows::Made {
+                label,
+                url,
+                title,
+                area,
+                maximized,
+                ground,
+            });
+        }
+        Order::Show { window, quiet } => windows::show(&window, quiet),
+        Order::Hide { window } => windows::hide(&window),
+        Order::Move { window, x, y } => windows::put(&window, x, y),
+        Order::Focus { window } => windows::focus(&window),
+        Order::Close { window } => {
+            if let Some(window) = windows::window(&window) {
+                window.close();
+            }
+        }
+        Order::Minimize { window } => {
+            if let Some(window) = windows::window(&window) {
+                window.minimize();
+            }
+        }
+        Order::Maximize { window, on } => windows::maximize(&window, on),
+        Order::Fullscreen { window, on } => windows::fullscreen(&window, on),
+        Order::Title { window, title } => {
+            if let Some(window) = windows::window(&window) {
+                window.set_title(Some(&CefString::from(title.as_str())));
+            }
+        }
+        Order::Tell { window, script } => windows::with_own(&window, move |browser| {
+            if let Some(frame) = browser.main_frame() {
+                frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+            }
+        }),
+        Order::Keyboard { window } => windows::keyboard(&window),
+        Order::Lay {
+            window,
+            front,
+            keep,
+            place,
+            cuts,
+        } => windows::laid(&window, front, keep, place, cuts),
+        Order::Page {
+            window,
+            page,
+            profile,
+            ground,
+            keeps,
+        } => windows::page(window, page, profile, ground, keeps),
+        Order::Rehost { page, window } => windows::rehost(page, window),
+        Order::Go { page, url } => windows::go(page, url),
+        Order::Step { page, step } => windows::step(page, step),
+        Order::KeysTo { page } => windows::keys_to(page),
+        Order::ClosePage { page } => windows::close_page(page),
+        Order::Protocol { page } => {
+            let bytes = bytes.to_vec();
+            windows::with_page(page, move |browser| {
+                if let Some(host) = browser.host() {
+                    host.send_dev_tools_message(Some(&bytes));
+                }
+            });
+        }
+        Order::Save { page, url } => windows::with_page(page, move |browser| {
+            if let Some(host) = browser.host() {
+                host.start_download(Some(&CefString::from(url.as_str())));
+            }
+        }),
+        Order::Inspect { page, x, y } => {
+            windows::with_page(page, move |browser| {
+                client::inspect(browser, Some(Point { x, y }))
+            });
+        }
+        Order::Judge { on } => client::judge(on),
+        Order::Others { profile, open } => profiles::others(profile, open),
+        Order::Keys { web, workspace } => client::take_keys(web, workspace),
+        // Both are taken before they come here.
+        Order::Answer { .. } | Order::Quit => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_home_is_held_by_one_of_its_own_until_that_ends() {
+        let home = std::env::temp_dir().join(format!("engine-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        assert!(holder(&home).is_none(), "nobody was here");
+        let mark = |process: u32| {
+            let link = home.join("SingletonLock");
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(format!("a-host-{process}"), link).unwrap();
+        };
+        mark(std::process::id());
+        assert!(
+            holder(&home).is_none(),
+            "another program has the number now"
+        );
+        let mut other = std::process::Command::new("sh")
+            .args(["-c", "read -r _", "sh"])
+            .arg(format!("--home={}", home.display()))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        mark(other.id());
+        let held = holder(&home).expect("it runs");
+        assert!(!ends(&held, Duration::ZERO));
+        other.kill().unwrap();
+        assert!(ends(&held, Duration::from_secs(60)));
+        other.wait().unwrap();
+        assert!(holder(&home).is_none(), "it ended");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn the_languages_of_the_system_come_before_english() {
+        let said = [None, Some("pl_PL.UTF-8".to_string())];
+        assert_eq!(languages(&said), ["pl-PL", "pl", "en-US", "en"]);
+        assert_eq!(languages(&[Some("C.UTF-8".into())]), ["en-US", "en"]);
+        let there = |one: &str| ["pl", "en-US"].contains(&one);
+        assert_eq!(written_in(&languages(&said), there), "pl");
+        assert_eq!(written_in(&["xx".to_string()], there), "en-US");
+    }
+}

@@ -239,9 +239,25 @@ pub(crate) fn announce_frame(page: &Webview, always: bool) {
     if !always && !changed {
         return;
     }
-    let _ = page.eval(format!(
+    let _ = page.eval(frame_script(maximized));
+}
+
+/// What a page is told of the window it is in. Pure.
+pub(crate) fn frame_script(maximized: bool) -> String {
+    format!(
         "window.dispatchEvent(new CustomEvent('{FRAME_EVENT}', {{ detail: {{ maximized: {maximized} }} }}));"
-    ));
+    )
+}
+
+/// The page `label`, in a window that is none of Tauri's, says its bar is up.
+#[cfg(target_os = "linux")]
+pub(crate) fn bar_is_up(label: &str, screen_follows: bool) {
+    let chrome = chrome_of(label);
+    if screen_follows {
+        chrome.screen_follows.store(true, Ordering::Relaxed);
+    }
+    chrome.ready.store(true, Ordering::Relaxed);
+    SAID.notify_waiters();
 }
 
 /// The page `label` has drawn its first screen.
@@ -253,8 +269,8 @@ pub(crate) fn page_drew(app: &AppHandle, label: &str) {
     }
     if crate::browser::editor::is(label) || crate::browser::documents::is(label) {
         // It draws no bar to say `ready` with, which is when every other page first hears whether it is seen.
-        if let Some(page) = app.get_webview(label) {
-            crate::shown::tell(&page, true);
+        if let Some(page) = crate::browser::view::of(app, label) {
+            crate::shown::tell_view(&page, true);
         }
     }
 }
@@ -263,6 +279,9 @@ pub(crate) fn page_drew(app: &AppHandle, label: &str) {
 ///
 /// A face's page works the frame it is drawn in.
 pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
+    let Some(verb) = crate::browser::view::work(app, label, verb) else {
+        return;
+    };
     let Some(page) = app.get_webview(label) else {
         return;
     };

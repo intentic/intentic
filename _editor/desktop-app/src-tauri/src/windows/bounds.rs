@@ -48,20 +48,24 @@ const IN_REACH: i64 = 80;
 /// `window` at `frame`, as it stood when it was last there; not where a screen has gone meanwhile and left it out of reach.
 pub(super) fn put(app: &AppHandle, window: &Window, frame: crate::browser::own_window::Frame) {
     let _ = window.set_size(PhysicalSize::new(frame.width, frame.height));
+    if in_reach(app, frame) {
+        let _ = window.set_position(PhysicalPosition::new(frame.x, frame.y));
+    } else {
+        let _ = window.center();
+    }
+}
+
+/// Whether a window at `frame` can be taken by its bar on a screen there is.
+pub(crate) fn in_reach(app: &AppHandle, frame: crate::browser::own_window::Frame) -> bool {
     let screens = app.available_monitors().unwrap_or_default();
-    let in_reach = screens.iter().any(|screen| {
+    screens.iter().any(|screen| {
         let area = screen.work_area();
         within_reach(
             (frame.x, frame.y, frame.width),
             (area.position.x, area.position.y),
             (area.size.width, area.size.height),
         )
-    });
-    if in_reach {
-        let _ = window.set_position(PhysicalPosition::new(frame.x, frame.y));
-    } else {
-        let _ = window.center();
-    }
+    })
 }
 
 /// Whether a window whose corner and width are `edge` can be taken by its bar on the screen at `corner`. Pure.
@@ -92,6 +96,19 @@ fn opening_position(work: WorkArea, inner: (f64, f64)) -> (f64, f64) {
         work.origin.0 + offset(work.size.0, inner.0),
         work.origin.1 + offset(work.size.1, inner.1),
     )
+}
+
+/// Where a window opens and how large, for one that is not Tauri's to place: `x`, `y`, `width`, `height`, logical. Of that
+/// `size` where it has one. None where the system does not say what screen there is, and places it itself.
+#[cfg(target_os = "linux")]
+pub(crate) fn opening_area(
+    app: &AppHandle,
+    size: Option<(f64, f64)>,
+) -> Option<(f64, f64, f64, f64)> {
+    let work = work_area(app)?;
+    let size = size.unwrap_or_else(|| opening_bounds(Some(work.size)).0);
+    let (x, y) = opening_position(work, size);
+    Some((x, y, size.0, size.1))
 }
 
 /* The work area of the screen a window is about to open on — its usable rectangle rather than its full size, so a taskbar. */

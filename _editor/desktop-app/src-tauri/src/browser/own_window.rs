@@ -12,10 +12,11 @@ use super::editor::{self, Editor};
 pub use super::session::Frame;
 use super::stage::Place;
 use super::tabs::{Own, Tab};
+use super::view::{self, Stood, View};
 use super::{apart, changed, save_soon, tell, Act, Browser, Host, WINDOW};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use tauri::{AppHandle, Manager, PhysicalPosition, Webview, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
 
 /// How high the bar is that such a window draws over its page (the web's local/browser/OwnBar.vue): where the page goes
 /// before the window's own page has laid itself out and said so.
@@ -207,7 +208,7 @@ pub(super) fn take_out(
     thing: Thing,
     held: Option<(Pointer, (f64, f64))>,
 ) {
-    let Some(strip) = app.get_webview(from).map(|host| host.window()) else {
+    let Some(strip) = view::stood(app, from) else {
         return;
     };
     let last = {
@@ -235,7 +236,7 @@ pub(super) fn take_out(
     };
     let mut frame = last.unwrap_or_else(|| beside(&strip));
     if let Some((at, grip)) = held {
-        (frame.x, frame.y) = under(&strip, at, grip).unwrap_or((frame.x, frame.y));
+        (frame.x, frame.y) = under(&strip, at, grip);
     }
     let browser = app.state::<Browser>();
     let label = format!("{WINDOW}{}", browser.id());
@@ -269,69 +270,71 @@ pub(super) fn take_out(
         });
     }
     let from = from.to_string();
-    super::build_host(app, label, Some(frame), move |app, window| {
-        if !move_in(app, window.label(), &from, &thing) {
-            app.state::<Browser>().hosts().remove(window.label());
-            let _ = window.destroy();
-            return;
+    super::build_host(app, label, Some(frame), move |app, label| {
+        if !move_in(app, label, &from, &thing) {
+            app.state::<Browser>().hosts().remove(label);
+            return view::destroy(app, label);
         }
-        if let Some(back) = let_go_of(app, window.label()) {
-            return put_back(app, window.label(), back.to);
+        if let Some(back) = let_go_of(app, label) {
+            return put_back(app, label, back.to);
         }
         changed(app, &from);
-        changed(app, window.label());
+        changed(app, label);
         tell_strips(app);
-        come_up(app, window);
+        come_up(app, label);
     });
 }
 
 /// A window `thing` was moved to comes up: under the pointer that took it there without the keyboard, which the strip's
 /// page has with the pointer until that lets go, and not at all while it is over the strip.
-fn come_up(app: &AppHandle, window: &WebviewWindow) {
+fn come_up(app: &AppHandle, label: &str) {
     let carried = {
         let browser = app.state::<Browser>();
         let carried = browser.carried();
         carried
             .as_ref()
-            .filter(|carried| carried.label == window.label())
+            .filter(|carried| carried.label == label)
             .map(|carried| carried.over)
     };
-    if comes_afloat(app, window) {
+    if comes_afloat(app, label) {
         return;
     }
     match carried {
         Some(true) => {}
         Some(false) => {
             follow_pointer(app);
-            show_quietly(&window.as_ref().window());
+            view::show(app, label, true);
         }
-        None => {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        None => view::raise(app, label),
     }
-    crate::webview_sync::shown(window.as_ref());
+    drawn_anew(app, label);
+}
+
+fn drawn_anew(app: &AppHandle, label: &str) {
+    if let Some(page) = app.get_webview(label) {
+        crate::webview_sync::shown(&page);
+    }
 }
 
 /// [`come_up`] on the screen of Intentic OS, where a window is on screen before it can be put anywhere. Whether it is that
 /// screen.
-pub(super) fn comes_afloat(app: &AppHandle, window: &WebviewWindow) -> bool {
+pub(super) fn comes_afloat(app: &AppHandle, label: &str) -> bool {
     if !afloat::here() {
         return false;
     }
     afloat::expect();
-    super::entitle(app, window.label());
-    let _ = window.show();
-    crate::webview_sync::shown(window.as_ref());
-    let (app, window) = (app.clone(), window.clone());
+    super::entitle(app, label);
+    view::show(app, label, false);
+    drawn_anew(app, label);
+    let (app, label) = (app.clone(), label.to_string());
     std::thread::spawn(move || {
-        let label = window.label();
-        if !afloat::find(label) {
+        let label = label.as_str();
+        if !afloat::find(label, view::program(&app, label)) {
             eprintln!("intentic: sway has no window for {label}");
             return;
         }
         super::entitle(&app, label);
-        let scale = window.scale_factor().unwrap_or(1.0);
+        let scale = view::scale(&app, label);
         let frame = {
             let browser = app.state::<Browser>();
             let hosts = browser.hosts();
@@ -359,42 +362,6 @@ pub(super) fn comes_afloat(app: &AppHandle, window: &WebviewWindow) -> bool {
         }
     });
     true
-}
-
-/// On screen, and the keyboard where it is.
-pub(super) fn show_quietly(window: &Window) {
-    #[cfg(windows)]
-    {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-        };
-        if let Ok(own) = window.hwnd() {
-            // SAFETY: a plain z-order call on this app's own window.
-            let _ = unsafe {
-                SetWindowPos(
-                    own,
-                    Some(HWND_TOP),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-                )
-            };
-        }
-    }
-    // Said before it is up, on the thread that brings it up.
-    #[cfg(target_os = "linux")]
-    {
-        use gtk::prelude::GtkWindowExt as _;
-        let own = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            if let Ok(own) = own.gtk_window() {
-                own.set_focus_on_map(false);
-            }
-        });
-    }
-    let _ = window.show();
 }
 
 /// Moves `thing` from the strip of `from` to window `label`, whose page draws it from now on. Whether it was there to take.
@@ -450,14 +417,13 @@ fn move_in(app: &AppHandle, label: &str, from: &str, thing: &Thing) -> bool {
 
 /// A page the editor asked for, as a tab of `strip` that is in a window of its own from the start.
 pub(super) fn open_out(app: &AppHandle, strip: &str, tab: Tab, size: Option<(f64, f64)>) {
-    let Some(home) = app.get_webview(strip).map(|host| host.window()) else {
+    let Some(home) = view::stood(app, strip) else {
         return;
     };
     let mut frame = beside(&home);
     if let Some((width, height)) = size {
-        let scale = home.scale_factor().unwrap_or(1.0);
-        frame.width = (width.max(LEAST.0) * scale) as u32;
-        frame.height = ((height + BAR).max(LEAST.1) * scale) as u32;
+        frame.width = (width.max(LEAST.0) * home.scale) as u32;
+        frame.height = ((height + BAR).max(LEAST.1) * home.scale) as u32;
     }
     if let Some(host) = app.state::<Browser>().hosts().get_mut(strip) {
         host.tabs.stand_in(Tab {
@@ -608,10 +574,7 @@ pub(super) fn put_back(app: &AppHandle, label: &str, to: Option<usize>) {
         strip
     };
     let Some(strip) = strip else {
-        if let Some(window) = app.get_window(label) {
-            let least = crate::windows::bounds::least(app);
-            let _ = window.set_min_size(Some(tauri::LogicalSize::new(least.0, least.1)));
-        }
+        view::is_strip_now(app, label);
         take_on(app, label);
         return changed(app, label);
     };
@@ -622,11 +585,7 @@ pub(super) fn put_back(app: &AppHandle, label: &str, to: Option<usize>) {
     let own = label.to_string();
     let _ = app.clone().run_on_main_thread({
         let app = app.clone();
-        move || {
-            if let Some(window) = app.get_window(&own) {
-                let _ = window.destroy();
-            }
-        }
+        move || view::destroy(&app, &own)
     });
     raise(app, &strip);
 }
@@ -661,13 +620,7 @@ fn come_home(home: &mut Host, host: Host, to: Option<usize>) {
 pub(super) fn raise(app: &AppHandle, label: &str) {
     let label = label.to_string();
     apart(app, move |app| {
-        let Some(host) = app.get_webview(&label) else {
-            return;
-        };
-        let window = host.window();
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+        view::raise(app, &label);
         // Where nothing but sway gives a window the keyboard.
         afloat::focus(&label);
         super::focus_drawn(app, &label);
@@ -736,11 +689,7 @@ pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String>
         return Some(label.to_string());
     };
     match act {
-        Act::Close { .. } => {
-            if let Some(window) = app.get_window(&own) {
-                let _ = window.close();
-            }
-        }
+        Act::Close { .. } => view::close_window(app, &own),
         Act::Sandbox { path } => {
             editor::open(app, &own, path);
             raise(app, &own);
@@ -854,27 +803,28 @@ pub(super) fn first_place(width: f64, height: f64) -> Place {
 }
 
 /// A frame beside the strip's own window, a little smaller, for what never had one.
-fn beside(strip: &tauri::Window) -> Frame {
-    let scale = strip.scale_factor().unwrap_or(1.0);
-    let size = strip.inner_size().unwrap_or_default();
-    let at = strip.outer_position().unwrap_or_default();
+fn beside(strip: &Stood) -> Frame {
+    let Stood {
+        corner,
+        size,
+        scale,
+        ..
+    } = *strip;
     let part = |whole: u32, share: f64, least: f64| {
         (f64::from(whole) * share).max(least * scale).round() as u32
     };
     let off = (56.0 * scale).round() as i32;
     Frame {
-        x: at.x + off,
-        y: at.y + off,
-        width: part(size.width, 0.75, LEAST.0),
-        height: part(size.height, 0.8, LEAST.1),
+        x: corner.0 + off,
+        y: corner.1 + off,
+        width: part(size.0, 0.75, LEAST.0),
+        height: part(size.1, 0.8, LEAST.1),
     }
 }
 
 /// The corner of a window held at `grip` by a pointer that is `at` this place of the strip.
-fn under(strip: &tauri::Window, at: Pointer, grip: (f64, f64)) -> Option<(i32, i32)> {
-    let corner = strip.inner_position().ok()?;
-    let width = strip.inner_size().ok()?.width;
-    Some(held_at((corner.x, corner.y), width, at, grip))
+fn under(strip: &Stood, at: Pointer, grip: (f64, f64)) -> (i32, i32) {
+    held_at(strip.inner, strip.size.0, at, grip)
 }
 
 /// Pure half of [`under`].
@@ -927,19 +877,13 @@ pub(super) fn carry(app: &AppHandle, from: &str, step: Carry) {
                 (std::mem::replace(&mut carried.over, over) != over).then(|| carried.label.clone())
             };
             // Its window may still be on its way, and comes up as this left it (`come_up`).
-            let window = turned
-                .filter(|label| is_moved_in(&browser, label))
-                // By the window: a webview's own finds none that has two in it, the bar and the page.
-                .and_then(|label| app.get_window(&label));
-            match window {
-                Some(window) if over && afloat::here() => afloat::put_away(window.label()),
-                Some(window) if over => {
-                    let _ = window.hide();
-                }
-                Some(window) => {
+            match turned.filter(|label| is_moved_in(&browser, label)) {
+                Some(label) if over && afloat::here() => afloat::put_away(&label),
+                Some(label) if over => view::hide_window(app, &label),
+                Some(label) => {
                     follow_pointer(app);
                     if !afloat::here() {
-                        show_quietly(&window);
+                        view::show(app, &label, true);
                     }
                 }
                 None if !over => follow_pointer(app),
@@ -1015,24 +959,20 @@ fn follow_pointer(app: &AppHandle) {
     let Some((label, home, at, grip, corner)) = held else {
         return;
     };
-    let strip = app.get_webview(&home).map(|host| host.window());
-    if afloat::here() {
-        if let (Some(strip), Some(corner)) = (strip, corner) {
-            let scale = strip.scale_factor().unwrap_or(1.0);
-            let width = f64::from(strip.inner_size().unwrap_or_default().width) / scale;
-            afloat::place(&label, held_at(corner, width.round() as u32, at, grip));
-        }
+    let Some(strip) = view::stood(app, &home) else {
         return;
+    };
+    if !afloat::here() {
+        return view::put(app, &label, under(&strip, at, grip));
     }
-    if let (Some(strip), Some(window)) = (strip, app.get_window(&label)) {
-        if let Some((x, y)) = under(&strip, at, grip) {
-            let _ = window.set_position(PhysicalPosition::new(x, y));
-        }
+    if let Some(corner) = corner {
+        let width = f64::from(strip.size.0) / strip.scale;
+        afloat::place(&label, held_at(corner, width.round() as u32, at, grip));
     }
 }
 
 #[tauri::command]
-pub async fn browser_carry(webview: Webview, step: Carry) -> Result<(), String> {
+pub async fn browser_carry(webview: View, step: Carry) -> Result<(), String> {
     super::refused(&webview)?;
     carry(webview.app_handle(), webview.label(), step);
     Ok(())

@@ -5,6 +5,7 @@
 //!
 //! The engines keep them, and answer on the thread that draws, like everything asked of a page (pages.rs).
 
+use super::view::View;
 use serde::{Deserialize, Deserializer, Serialize};
 use tauri::{Url, Webview};
 
@@ -68,18 +69,27 @@ fn sent_to(url: &Url, cookie: &Cookie) -> bool {
     there && (url.scheme() == "https" || !cookie.secure)
 }
 
-async fn everything(page: &Webview) -> Result<Vec<Cookie>, String> {
+const SAYS_NOTHING: &str = "The browser did not say what it keeps for that site.";
+
+async fn everything(page: &View) -> Result<Vec<Cookie>, String> {
     let (said, heard) = tokio::sync::oneshot::channel();
-    native::all(page, said);
+    match page {
+        View::Webview(page) => native::all(page, said),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => {
+            let all = tokio::time::timeout(READS, engine::all(sheet)).await;
+            return all.unwrap_or_else(|_| Err(SAYS_NOTHING.into()));
+        }
+    }
     tokio::time::timeout(READS, heard)
         .await
         .ok()
         .and_then(Result::ok)
-        .ok_or_else(|| "The browser did not say what it keeps for that site.".to_string())
+        .ok_or_else(|| SAYS_NOTHING.to_string())
 }
 
 /// The sign-in for the site at `url`, from the store the page `of` is kept in.
-pub async fn of(page: &Webview, url: &Url) -> Result<Vec<Cookie>, String> {
+pub async fn of(page: &View, url: &Url) -> Result<Vec<Cookie>, String> {
     let mut its: Vec<Cookie> = everything(page)
         .await?
         .into_iter()
@@ -105,11 +115,19 @@ pub fn writable(host: &str, jar: &[Cookie], cookie: &Cookie) -> bool {
 
 /// Writes `cookies` to the store the page `to` is kept in, each in the place of one of its name there, and how many are in
 /// it then: an engine may take one without a word and keep nothing.
-pub async fn keep(to: &Webview, cookies: Vec<Cookie>) -> Result<usize, String> {
-    let (writing, mut written) = tokio::sync::mpsc::channel(1);
-    native::keep(to, cookies.clone(), writing);
-    // Closed once the engine is through with the last of them.
-    let _ = tokio::time::timeout(READS, written.recv()).await;
+pub async fn keep(to: &View, cookies: Vec<Cookie>) -> Result<usize, String> {
+    match to {
+        View::Webview(to) => {
+            let (writing, mut written) = tokio::sync::mpsc::channel(1);
+            native::keep(to, cookies.clone(), writing);
+            // Closed once the engine is through with the last of them.
+            let _ = tokio::time::timeout(READS, written.recv()).await;
+        }
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => {
+            let _ = tokio::time::timeout(READS, engine::keep(sheet, &cookies)).await;
+        }
+    }
     let there = everything(to).await?;
     let is_there = |cookie: &&Cookie| {
         there.iter().any(|kept| {
@@ -118,6 +136,74 @@ pub async fn keep(to: &Webview, cookies: Vec<Cookie>) -> Result<usize, String> {
         })
     };
     Ok(cookies.iter().filter(is_there).count())
+}
+
+/// Forgets everything `site` keeps in the session `sheet` is in.
+#[cfg(target_os = "linux")]
+pub async fn clear(sheet: &super::engine::Sheet, site: &str) -> Result<(), String> {
+    let url = Url::parse(site).map_err(|error| error.to_string())?;
+    let mut its = engine::all(sheet).await?;
+    its.retain(|cookie| sent_to(&url, cookie));
+    for cookie in &its {
+        engine::forget(sheet, cookie).await?;
+    }
+    let given = serde_json::json!({ "origin": site, "storageTypes": "all" });
+    sheet.call("Storage.clearDataForOrigin", given).await?;
+    Ok(())
+}
+
+/// In Chromium's own words, which are nearly these: what a cookie is to a page's `fetch` it is to the DevTools protocol.
+#[cfg(target_os = "linux")]
+mod engine {
+    use super::super::engine::Sheet;
+    use super::*;
+    use serde_json::{json, Value};
+
+    /// Pure.
+    pub(super) fn read(mut said: Value) -> Option<Cookie> {
+        let fields = said.as_object_mut()?;
+        if fields.get("session") == Some(&Value::Bool(true)) {
+            fields.remove("expires");
+        }
+        fields.entry("sameSite").or_insert_with(|| json!("Lax"));
+        serde_json::from_value(said).ok()
+    }
+
+    /// One that is the host's alone is said by an address of the host's: named, its domain would share it with every host
+    /// under it. Pure.
+    pub(super) fn written(cookie: &Cookie) -> Value {
+        let mut said = json!(cookie);
+        if !cookie.domain.starts_with('.') {
+            let scheme = if cookie.secure { "https" } else { "http" };
+            said["url"] = format!("{scheme}://{}{}", cookie.domain, cookie.path).into();
+            if let Some(fields) = said.as_object_mut() {
+                fields.remove("domain");
+            }
+        }
+        said
+    }
+
+    pub async fn all(sheet: &Sheet) -> Result<Vec<Cookie>, String> {
+        let mut said = sheet.call("Storage.getCookies", json!({})).await?;
+        let Value::Array(all) = said["cookies"].take() else {
+            return Err(SAYS_NOTHING.into());
+        };
+        Ok(all.into_iter().filter_map(read).collect())
+    }
+
+    /// One by one, since the engine takes none of a list with one in it that it refuses.
+    pub async fn keep(sheet: &Sheet, cookies: &[Cookie]) {
+        for cookie in cookies {
+            let given = json!({ "cookies": [written(cookie)] });
+            // Which are there is asked once all are written.
+            let _ = sheet.call("Storage.setCookies", given).await;
+        }
+    }
+
+    pub async fn forget(sheet: &Sheet, cookie: &Cookie) -> Result<(), String> {
+        let given = json!({ "name": cookie.name, "domain": cookie.domain, "path": cookie.path });
+        sheet.call("Network.deleteCookies", given).await.map(drop)
+    }
 }
 
 /// Held by every write that is not done yet.

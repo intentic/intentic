@@ -90,7 +90,8 @@ export const resolveTarget = (chromium: string, cefCommit: string, compatibility
         cefCommit,
         cefChromium: cefChromiumOf(compatibility),
         gnDefines: defines,
-        name: `browser-engine-${chromium}-${hash.digest("hex").slice(0, 8)}-linux64`,
+        // Whoever takes one tells by its name whether it plays the licensed formats (newest.sh).
+        name: `browser-engine-${chromium}-${hash.digest("hex").slice(0, 8)}${policy.decoders === "none" ? "" : "-h264"}-linux64`,
     };
 };
 

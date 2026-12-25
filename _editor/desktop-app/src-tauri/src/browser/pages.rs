@@ -9,6 +9,7 @@ use super::address::{goes, Goes};
 use super::drops::{self, Onto};
 use super::keys::{Held, Key};
 use super::stage::{Cut, Place};
+use super::view::View;
 use super::{hear, opened_by_page, pressed, Word};
 use std::path::PathBuf;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
@@ -151,9 +152,8 @@ pub fn saves(app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> 
     page.on_download({
         let app = app.clone();
         move |_, event| {
-            use tauri::Manager;
             if let tauri::webview::DownloadEvent::Requested { destination, .. } = event {
-                if let Ok(folder) = app.path().download_dir() {
+                if let Some(folder) = super::downloads_folder(&app) {
                     let name = destination
                         .file_name()
                         .map_or_else(|| "download".into(), std::ffi::OsStr::to_os_string);
@@ -173,14 +173,37 @@ pub fn saves(app: &AppHandle, page: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> 
 /// out at another size is laid out twice. On the main thread.
 pub fn build(
     app: &AppHandle,
+    host: &View,
+    id: u32,
+    url: Url,
+    session: &Session,
+    place: Option<Place>,
+) -> tauri::Result<View> {
+    // The lists are read while the engine makes the page.
+    super::blocker::start(app);
+    match host {
+        View::Webview(host) => in_webview(app, host, id, url, session, place).map(View::Webview),
+        #[cfg(target_os = "linux")]
+        View::Engine(host) => {
+            let private = matches!(session, Session::Private(_));
+            if !private {
+                super::passwords::page_up(app);
+            }
+            let kind = super::engine::Kind::Web { private };
+            let page = super::engine::open(app, host, id, kind, url.as_str());
+            Ok(View::Engine(page))
+        }
+    }
+}
+
+fn in_webview(
+    app: &AppHandle,
     host: &Webview,
     id: u32,
     url: Url,
     session: &Session,
     place: Option<Place>,
 ) -> tauri::Result<Webview> {
-    // The lists are read while the engine makes the page.
-    super::blocker::start(app);
     let window = host.window();
     let profile = {
         use tauri::Manager;
@@ -233,21 +256,44 @@ pub fn lay_over(app: &AppHandle, host: &Webview, page: &Webview, id: u32) {
     native::hear_keys(app, page, id);
 }
 
-/// `page` from the window it is in to `host`'s, as it stands: what it shows, plays and has typed in it goes on. On the main
-/// thread.
-pub fn rehost(host: &Webview, page: &Webview) {
-    let window = host.window();
-    if let Err(error) = page.reparent(&window) {
-        eprintln!("intentic: a page could not be moved to another window: {error}");
-        return;
+/// `page` in `host`'s window, as it stands where it comes from another: what it shows, plays and has typed in it goes on.
+/// Whether it is there: a page of one engine's in a window of another's is closed, to be built again. On the main thread.
+pub fn rehost(host: &View, page: &View) -> bool {
+    if page.is_in(host) {
+        return true;
     }
-    native::settle(host, page);
-    crate::frame::borders(&window, page);
+    match (host, page) {
+        (View::Webview(host), View::Webview(page)) => {
+            let window = host.window();
+            if let Err(error) = page.reparent(&window) {
+                eprintln!("intentic: a page could not be moved to another window: {error}");
+                return true;
+            }
+            native::settle(host, page);
+            crate::frame::borders(&window, page);
+            true
+        }
+        #[cfg(target_os = "linux")]
+        (View::Engine(host), View::Engine(page)) => {
+            page.go_to(host);
+            true
+        }
+        #[cfg(target_os = "linux")]
+        _ => {
+            page.close();
+            false
+        }
+    }
 }
 
 /// Lays `page` at `place` of `host` with `cuts` out of it; not `seen`, it is there and draws, and is not to be seen yet.
-pub fn draw(host: &Webview, page: &Webview, place: Place, cuts: &[Cut], seen: bool) {
-    native::place(host, page, place, cuts, seen);
+pub fn draw(host: &View, page: &View, place: Place, cuts: &[Cut], seen: bool) {
+    match (host, page) {
+        (View::Webview(host), View::Webview(page)) => native::place(host, page, place, cuts, seen),
+        // The engine lays all of a window's pages at once (engine/window.rs `laid`).
+        #[cfg(target_os = "linux")]
+        _ => {}
+    }
 }
 
 /// Answers once the page has drawn what it shows: two frames, once it has a first word or picture of its own or is read to
@@ -264,7 +310,7 @@ return "drawn";
 
 /// Whether `page` has something to be seen now. One that never answers is taken to, better seen late than never; one that
 /// went on to another page as it was asked is not, and is asked again as that one comes (`hear`).
-pub async fn has_drawn(page: &Webview) -> bool {
+pub async fn has_drawn(page: &View) -> bool {
     let (say, heard) = tokio::sync::oneshot::channel();
     run(page, DRAWN.to_string(), say);
     let limit = std::time::Duration::from_millis(2500);
@@ -307,15 +353,23 @@ pub fn watch_keys(app: &AppHandle, host: &Webview) {
     native::watch_keys(app, host);
 }
 
-pub fn step(page: &Webview, step: Step) {
-    native::step(page, step);
+pub fn step(page: &View, step: Step) {
+    match page {
+        View::Webview(page) => native::step(page, step),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => sheet.step(step),
+    }
 }
 
 /// What the page shows now, as a JPEG: drawn by the host in the page's place while something of its own lies over it,
 /// which no HTML of the app's can do over another webview. None where the engine has no picture to give.
-pub async fn picture(page: &Webview) -> Option<Vec<u8>> {
+pub async fn picture(page: &View) -> Option<Vec<u8>> {
     let (said, heard) = tokio::sync::oneshot::channel();
-    native::picture(page, said);
+    match page {
+        View::Webview(page) => native::picture(page, said),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => return sheet.picture().await,
+    }
     heard.await.ok().flatten()
 }
 
@@ -324,9 +378,13 @@ type Said = tokio::sync::oneshot::Sender<Option<Vec<u8>>>;
 type Cleared = tokio::sync::oneshot::Sender<Result<(), String>>;
 
 /// Forgets everything `site` keeps in the session `page` is in: its cookies, its storage and what it cached.
-pub async fn clear(page: &Webview, site: &str) -> Result<(), String> {
+pub async fn clear(page: &View, site: &str) -> Result<(), String> {
     let (said, heard) = tokio::sync::oneshot::channel();
-    native::clear(page, site.to_string(), said);
+    match page {
+        View::Webview(page) => native::clear(page, site.to_string(), said),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => return super::cookies::clear(sheet, site).await,
+    }
     heard
         .await
         .unwrap_or_else(|_| Err("The page went away before it was cleared.".into()))
@@ -334,18 +392,22 @@ pub async fn clear(page: &Webview, site: &str) -> Result<(), String> {
 
 /// The world agents' scripts run in (agent_access.rs): the page's document, and none of the page's own variables.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
-const WORLD: &str = "intentic";
+pub const WORLD: &str = "intentic";
 
 pub type Ran = tokio::sync::oneshot::Sender<Result<String, String>>;
 
 /// Runs `body`, that of an async function answering text, in the page's document and a world of its own. `said` is dropped
 /// unheard where the page goes away first.
-pub fn run(page: &Webview, body: String, said: Ran) {
-    native::run(page, body, said);
+pub fn run(page: &View, body: String, said: Ran) {
+    match page {
+        View::Webview(page) => native::run(page, body, said),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => sheet.run(WORLD, body, said),
+    }
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-fn inline_png(bytes: &[u8]) -> String {
+pub fn inline_png(bytes: &[u8]) -> String {
     use base64::Engine;
     format!(
         "data:image/png;base64,{}",
@@ -1285,20 +1347,6 @@ mod native {
         });
     }
 
-    fn key_of(code: u32) -> Option<Key> {
-        Some(match code {
-            0x09 => Key::Tab,
-            0x21 => Key::PageUp,
-            0x22 => Key::PageDown,
-            0x25 => Key::Left,
-            0x27 => Key::Right,
-            0x74 => Key::F5,
-            0x75 => Key::F6,
-            0x30..=0x39 | 0x41..=0x5A => Key::Char(char::from_u32(code)?.to_ascii_lowercase()),
-            _ => return None,
-        })
-    }
-
     fn held() -> Held {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT,
@@ -1470,7 +1518,8 @@ mod native {
                     // Alt's chords arrive as system keys.
                     let down = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
                         || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
-                    if down && key_of(code).is_some_and(|key| pressed(&app, id, key, held())) {
+                    if down && Key::of_code(code).is_some_and(|key| pressed(&app, id, key, held()))
+                    {
                         args.SetHandled(true)?;
                     }
                     Ok(())

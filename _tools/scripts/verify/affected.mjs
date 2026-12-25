@@ -76,6 +76,7 @@ note(`image payload (${imagePayload.size}): ${[...imagePayload].sort().join(", "
 // read or write, and the daemon's end of netd's socket (src/netd, src/git/feed, src/hosts/remote), whose suites
 // blood-check runs on the binaries it builds.
 // terminals _devices/remoted/crates/terminals, which the desktop app builds by path too.
+// browser-engine _editor/browser-engine/wire, which the desktop app builds by path, and the program at its other end.
 // shims _site/site/public/scripts holds the connect/recreate one-liners bundled into the installer.
 // recipes Dockerfiles and feature packs: the image's own contents, invisible to pnpm.
 // assembly the shell scripts that build, verify and publish the artifacts.
@@ -87,7 +88,7 @@ note(`image payload (${imagePayload.size}): ${[...imagePayload].sort().join(", "
 // across families (the engine's rootfs rides in the Windows desktop artifact its smoke tier runs).
 const LOOSE = {
     desktop:
-        /^(_hosts\/(ic|os\/base)\/|_editor\/desktop-app\/explorer-menu\/|_tools\/blood\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|nightly|release|windows-smoke)\.yml))/,
+        /^(_hosts\/(ic|os\/base)\/|_editor\/desktop-app\/explorer-menu\/|_editor\/browser-engine\/(wire|window)\/|_editor\/browser-engine\/Cargo\.|_tools\/blood\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|nightly|release|windows-smoke)\.yml))/,
     ic: /^(_hosts\/ic\/|_devices\/remoted\/crates\/terminals\/|_shared\/pq-suite\/|_shared\/sandbox-(contract\/golden|run)\/|_site\/site\/public\/scripts\/|\.github\/workflows\/checks\.yml)/,
     blood: /^(workspace\.blood$|package\.lock$|_tools\/blood\/|_sandbox\/(netd|castd)\/|_sandbox\/sandbox\/(golden|src\/(netd|git\/feed|hosts\/remote))\/|_platform\/ingress\/|_devices\/(remoted|win-launcher)\/|_editor\/(mobile-core|desktop-app\/explorer-menu)\/|_hosts\/(ic|os-image|os\/base)\/|_shared\/(awslc|fetch|jsonx|pq-suite|quic|reactor|relay|rtc|vt100)\/|_shared\/(sandbox-contract\/(golden\/|contract\.lock\.json$|src\/(netd|ids|protocol)\/)|sandbox-run\/|api-contract\/src\/(schemas\.ts$|ingress\/))|\.github\/workflows\/checks\.yml)/,
     images: /^(_extensions\/delivery\.json$|_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/(netd|castd)\/|_shared\/(awslc|jsonx|quic|reactor|relay|rtc)\/|_tools\/blood\/|package\.lock$|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|release)\.yml))/,

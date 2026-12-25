@@ -145,7 +145,7 @@ fn place_of(folder: &Path) -> (Environment, String) {
 /// An AppImage starts the app with its own files put in front of the system's (`LD_LIBRARY_PATH`, `GTK_PATH`,
 /// `XDG_DATA_DIRS`…), which a program the person runs from their shell would load instead of the system's. What each
 /// variable reads without the image's folder: `None` for one that was only ever the image's.
-fn outside_the_image(
+pub(crate) fn outside_the_image(
     vars: impl IntoIterator<Item = (OsString, OsString)>,
     image: &Path,
 ) -> Vec<(OsString, Option<OsString>)> {

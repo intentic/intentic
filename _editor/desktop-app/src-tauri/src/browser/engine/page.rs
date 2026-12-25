@@ -1,0 +1,1087 @@
+//! A PAGE OF THE WEB'S, A SANDBOX'S, OR ONE ON A FILE OF THIS COMPUTER, IN THE ENGINE. It is made on nothing, handed what its documents are to begin with (the
+//! looks, what a filter list has run, the app's words to the editor), and sent on its way once that is there: a page told
+//! anything new while it is on its way hears it only when it has arrived. What the engine says of it goes where the
+//! system's engines' words go (browser.rs `hear`).
+
+use super::super::drops::{self, Onto};
+use super::super::menu::{self, Does};
+use super::super::permissions::{self, Permission};
+use super::super::{address, blocker, documents, editor, keys, looks, pages, passwords, scripts};
+use super::super::{Browser, Word as Said};
+use super::protocol::{bind, call, document, say, world, PAGE};
+use super::{answer, answer_with, protocol, send, window, with_page};
+use crate::setup_link::Source;
+use crate::state::AppState;
+use crate::windows::scripts::PageIn;
+use crate::windows::{hosted, local_pages};
+use intentic_browser_wire as wire;
+use intentic_browser_wire::{Order, Profile, Reply, Word};
+use serde_json::{json, Value};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, LogicalSize, Manager, Url};
+use tokio::sync::oneshot;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A tab's.
+    Web { private: bool },
+    /// The person's sandboxes' (editor.rs).
+    Editor,
+    /// The app's own, on a file or a folder (documents.rs).
+    File { private: bool },
+}
+
+/// Where the app's own pages are, and the one of a tab on a file.
+const OWN: &str = "tauri://localhost";
+pub const FILES: &str = "tauri://localhost/files/local";
+
+/// Hears a text a script says, or an address a page begins at.
+type Hears = Arc<dyn Fn(String) + Send + Sync>;
+
+/// What a filter list has run in one site's documents before anything of theirs.
+struct Before {
+    script: String,
+    /// The engine's name for it, to take it back by, once it has said so.
+    name: Option<String>,
+}
+
+pub struct Page {
+    pub label: String,
+    /// The window it is in.
+    pub window: String,
+    kind: Kind,
+    /// Where it goes once it has what it is to begin with; none once it went.
+    waits: Option<String>,
+    /// Where it is.
+    at: String,
+    pub next: i64,
+    pub calls: HashMap<i64, oneshot::Sender<Result<Value, String>>>,
+    /// The looks' script as the engine calls it, in each session it was put in.
+    looks: HashMap<String, Option<String>>,
+    /// And the disguise.
+    disguise: HashMap<String, Option<String>>,
+    /// By the host name it is for.
+    before: HashMap<String, Before>,
+    /// What hears each user script, by the function it says it with.
+    hears: HashMap<String, Hears>,
+    began: Option<Hears>,
+    /// What the menu that is up does, row by row, and what it was asked as.
+    menu: Option<(u64, Vec<Does>)>,
+}
+
+impl Page {
+    pub fn is_editor(&self) -> bool {
+        self.kind == Kind::Editor
+    }
+}
+
+/// Where the engine's names for one of its scripts are kept, by session.
+type Place = fn(&mut Page) -> &mut HashMap<String, Option<String>>;
+
+/// How long what it is to begin with may take to be there: past it the page goes without.
+const BEGINS_WITHIN: Duration = Duration::from_secs(2);
+
+/// How many sites' scripts a page keeps; with one more it begins again.
+const KEPT: usize = 32;
+
+const WHITE: u32 = 0xFFFF_FFFF;
+
+pub fn label(id: u32, kind: Kind) -> String {
+    match kind {
+        Kind::Web { .. } => pages::label(id),
+        Kind::Editor => editor::label(id),
+        Kind::File { .. } => documents::label(id),
+    }
+}
+
+/// `#rrggbb` as the engine takes a colour. Pure.
+fn argb(said: &str) -> Option<u32> {
+    let colour = u32::from_str_radix(said.strip_prefix('#')?, 16).ok()?;
+    Some(0xFF00_0000 | colour)
+}
+
+pub fn open(app: &AppHandle, window: &str, id: u32, kind: Kind, url: &str) {
+    let label = label(id, kind);
+    app.state::<Browser>().engine.pages().insert(
+        id,
+        Page {
+            label,
+            window: window.to_string(),
+            kind,
+            waits: Some(url.to_string()),
+            at: String::new(),
+            next: 0,
+            calls: HashMap::new(),
+            looks: HashMap::new(),
+            disguise: HashMap::new(),
+            before: HashMap::new(),
+            hears: HashMap::new(),
+            began: None,
+            menu: None,
+        },
+    );
+    let state = app.state::<AppState>();
+    let (profile, ground, keeps) = match kind {
+        Kind::Web { private } => (
+            if private {
+                Profile::Private
+            } else {
+                Profile::Web
+            },
+            looks::ground(app, url, private)
+                .and_then(argb)
+                .unwrap_or(WHITE),
+            None,
+        ),
+        Kind::Editor => (
+            Profile::Workspace,
+            window::ground(app),
+            Some(hosted::app_origin(&state).origin().ascii_serialization()),
+        ),
+        Kind::File { private } => (
+            if private {
+                Profile::FilesPrivate
+            } else {
+                Profile::Files
+            },
+            window::ground(app),
+            Some(OWN.to_string()),
+        ),
+    };
+    send(
+        app,
+        Order::Page {
+            window: window.to_string(),
+            page: id,
+            profile,
+            ground,
+            keeps,
+        },
+    );
+    begin(app, id, kind, url);
+}
+
+fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
+    call(app, id, PAGE, "Page.enable", json!({}));
+    match kind {
+        Kind::Web { private } => {
+            begin_disguise(app, id, PAGE, private);
+            begin_looks(app, id, PAGE, private, url);
+            handed(app, id, private, url);
+        }
+        Kind::Editor => {
+            let origin = hosted::app_origin(&app.state::<AppState>());
+            begin_own(
+                app,
+                id,
+                hosted::init_scripts(app, &editor::label(id), &origin),
+            );
+        }
+        Kind::File { .. } => {
+            begin_own(app, id, local_pages::init_scripts(app, PageIn::Browser));
+            // What the tab was lent, and what is all it may read.
+            begin_own(
+                app,
+                id,
+                crate::local::lent::of(app, id).map(|lent| lent.init),
+            );
+        }
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Answered where the scripts are kept, and after them.
+        let _ = tokio::time::timeout(BEGINS_WITHIN, document(&app, id, PAGE)).await;
+        if let Some(url) = with_page(&app, id, |page| page.waits.take()).flatten() {
+            send(&app, Order::Go { page: id, url });
+        }
+    });
+}
+
+/// Every document of page `id`'s own begins with `scripts`: a frame of it is somebody else's.
+fn begin_own(app: &AppHandle, id: u32, scripts: impl IntoIterator<Item = String>) {
+    for script in scripts {
+        let script = format!("if (window === window.top) {{\n{script}\n}}");
+        let given = json!({ "source": script });
+        call(
+            app,
+            id,
+            PAGE,
+            "Page.addScriptToEvaluateOnNewDocument",
+            given,
+        );
+    }
+}
+
+/// A file of the app's own, for page `id`, one on a file of this computer: what is on such a page is anybody's.
+pub fn asset(app: &AppHandle, ask: u64, id: u32, path: &str) {
+    let is_file = matches!(
+        with_page(app, id, |page| page.kind),
+        Some(Kind::File { .. })
+    );
+    window::served(app, ask, path, move |app, path| {
+        window::own_file(app, path).filter(|_| is_file)
+    });
+}
+
+pub fn go(app: &AppHandle, id: u32, url: &str) {
+    let went = with_page(app, id, |page| match &mut page.waits {
+        Some(waits) => {
+            *waits = url.to_string();
+            false
+        }
+        None => true,
+    });
+    if went == Some(true) {
+        let url = url.to_string();
+        send(app, Order::Go { page: id, url });
+    }
+}
+
+pub fn close(app: &AppHandle, id: u32) {
+    let gone = app.state::<Browser>().engine.pages().remove(&id);
+    if gone.is_some() {
+        send(app, Order::ClosePage { page: id });
+    }
+}
+
+pub fn eval(app: &AppHandle, id: u32, script: &str) {
+    let given = json!({ "expression": script });
+    call(app, id, PAGE, "Runtime.evaluate", given);
+}
+
+pub fn run(app: &AppHandle, id: u32, name: &str, body: String, said: pages::Ran) {
+    let (app, name) = (app.clone(), name.to_string());
+    tauri::async_runtime::spawn(async move {
+        let ran = async {
+            let frame = document(&app, id, PAGE).await?;
+            let world = world(&app, id, PAGE, frame, &name).await?;
+            protocol::run(&app, id, &world, &body).await
+        };
+        let _ = said.send(ran.await);
+    });
+}
+
+/* THE LOOKS (looks.rs), as looks/native.rs puts them in WebView2's pages. */
+
+fn like(app: &AppHandle, id: u32, session: &str, scheme: Option<&str>) {
+    let features = json!([{ "name": "prefers-color-scheme", "value": scheme.unwrap_or_default() }]);
+    let given = json!({ "features": features });
+    call(app, id, session, "Emulation.setEmulatedMedia", given);
+}
+
+fn begin_looks(app: &AppHandle, id: u32, session: &str, private: bool, url: &str) {
+    let Some(script) = looks::script(app, private) else {
+        return;
+    };
+    begin_with(app, id, session, &script, true);
+    like(app, id, session, looks::scheme(app, url, private));
+}
+
+/// Every document `session` begins from now on begins with the looks' `script`, and with the one before it no longer. The
+/// document there is runs it as well where it has `begun` without.
+fn begin_with(app: &AppHandle, id: u32, session: &str, script: &str, begun: bool) {
+    let given = json!({ "source": script, "worldName": looks::WORLD, "runImmediately": begun });
+    put(app, id, session, given, |page| &mut page.looks);
+}
+
+/// Has every document `session` begins from now on begin with the script `given`, and no longer with the one that was kept
+/// in its place.
+fn put(app: &AppHandle, id: u32, session: &str, given: Value, place: Place) {
+    let added = call(
+        app,
+        id,
+        session,
+        "Page.addScriptToEvaluateOnNewDocument",
+        given,
+    );
+    let (app, session) = (app.clone(), session.to_string());
+    tauri::async_runtime::spawn(async move {
+        let name = name_of(added).await;
+        let before = with_page(&app, id, |page| place(page).insert(session.clone(), name));
+        if let Some(before) = before.flatten().flatten() {
+            take_back(&app, id, &session, &before);
+        }
+    });
+}
+
+async fn name_of(added: protocol::Answer) -> Option<String> {
+    let added = added.heard().await.ok()?;
+    added["identifier"].as_str().map(str::to_string)
+}
+
+fn take_back(app: &AppHandle, id: u32, session: &str, name: &str) {
+    let given = json!({ "identifier": name });
+    call(
+        app,
+        id,
+        session,
+        "Page.removeScriptToEvaluateOnNewDocument",
+        given,
+    );
+}
+
+/// Every document of page `id`'s, and each it begins from now on, is as was just chosen.
+pub fn retell(app: &AppHandle, id: u32, private: bool, script: &str, told: &str) {
+    let Some((sessions, at)) = with_page(app, id, |page| {
+        let sessions: Vec<String> = page.looks.keys().cloned().collect();
+        (sessions, page.at.clone())
+    }) else {
+        return;
+    };
+    let scheme = looks::scheme(app, &at, private);
+    for session in sessions {
+        begin_with(app, id, &session, script, false);
+        like(app, id, &session, scheme);
+    }
+    // The page hands it down to its frames (page.ts).
+    say_to(app, id, told);
+}
+
+/// Runs `line` where the page's own document has the looks' script.
+pub fn say_to(app: &AppHandle, id: u32, line: &str) {
+    let (app, line) = (app.clone(), line.to_string());
+    tauri::async_runtime::spawn(async move {
+        if let Ok(world) = world_in(&app, id, looks::WORLD).await {
+            say(&app, id, PAGE, &world, &line);
+        }
+    });
+}
+
+async fn world_in(app: &AppHandle, id: u32, name: &str) -> Result<Value, String> {
+    let frame = document(app, id, PAGE).await?;
+    world(app, id, PAGE, frame, name).await
+}
+
+/// Gives the looks' script in `frame`'s document its way out, and hears what it had to say until now.
+fn hear_looks(app: &AppHandle, id: u32, session: &str, frame: Value) {
+    let (app, session) = (app.clone(), session.to_string());
+    tauri::async_runtime::spawn(async move {
+        if let Ok(world) = world(&app, id, &session, frame, looks::WORLD).await {
+            bind(&app, id, &session, &world, looks::SAY);
+            let heard = "globalThis.intenticLooksHeard?.()";
+            say(&app, id, &session, &world, heard);
+        }
+    });
+}
+
+/* WHAT A FILTER LIST HAS RUN (blocker.rs), as blocker/webview2.rs hands it to WebView2. */
+
+fn host_of(url: &str) -> Option<String> {
+    Url::parse(url).ok()?.host_str().map(str::to_string)
+}
+
+/// Hands page `id` what is to run at `url` before anything of its own does, unless it has it, and takes back what was to
+/// run there before.
+pub fn handed(app: &AppHandle, id: u32, private: bool, url: &str) {
+    let Some(host) = host_of(url) else {
+        return;
+    };
+    let script = blocker::before(app, url, private, url).unwrap_or_default();
+    let last: Option<Vec<Before>> = with_page(app, id, |page| {
+        let kept = &mut page.before;
+        // Most sites have none.
+        if kept.get(&host).map_or("", |kept| &kept.script) == script {
+            return None;
+        }
+        let last = if kept.len() < KEPT {
+            kept.remove(&host).into_iter().collect()
+        } else {
+            kept.drain().map(|(_, last)| last).collect()
+        };
+        if !script.is_empty() {
+            let script = script.clone();
+            kept.insert(host.clone(), Before { script, name: None });
+        }
+        Some(last)
+    })
+    .flatten();
+    let Some(last) = last else {
+        return;
+    };
+    for name in last.into_iter().filter_map(|last| last.name) {
+        take_back(app, id, PAGE, &name);
+    }
+    if script.is_empty() {
+        return;
+    }
+    let given = json!({ "source": script, "runImmediately": true });
+    let added = call(
+        app,
+        id,
+        PAGE,
+        "Page.addScriptToEvaluateOnNewDocument",
+        given,
+    );
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(name) = name_of(added).await else {
+            return;
+        };
+        let is_kept = with_page(&app, id, |page| {
+            let kept = page.before.get_mut(&host)?;
+            (kept.script == script).then(|| kept.name = Some(name.clone()))
+        });
+        if is_kept.flatten().is_none() {
+            take_back(&app, id, PAGE, &name);
+        }
+    });
+}
+
+/// What is blocked is chosen anew: every site page `id` has something for is asked about again.
+pub fn begins_anew(app: &AppHandle, id: u32, private: bool) {
+    let hosts: Vec<String> =
+        with_page(app, id, |page| page.before.keys().cloned().collect()).unwrap_or_default();
+    for host in hosts {
+        handed(app, id, private, &format!("https://{host}/"));
+    }
+}
+
+/* WHAT A SITE LEARNS OF THIS COMPUTER (blocker/disguise.rs). */
+
+/// Every document of `session` begins disguised, and has the engine say what is made in it: its frames, and where they are
+/// to be held, all it can be, since what is held and not said waits for ever. Not a service worker: held as its site puts
+/// it in the place of another, the engine forgets to let one of the two go (looks/native.rs has the same on Windows).
+fn begin_disguise(app: &AppHandle, id: u32, session: &str, private: bool) {
+    if let Some(script) = blocker::disguise::for_every_page(app, private) {
+        let given = json!({ "source": script, "runImmediately": true });
+        put(app, id, session, given, |page| &mut page.disguise);
+    }
+    attach(app, id, session);
+}
+
+fn attach(app: &AppHandle, id: u32, session: &str) {
+    let holds = blocker::holds(app);
+    let filter = if holds {
+        json!([
+            { "type": "browser", "exclude": true },
+            { "type": "tab", "exclude": true },
+            { "type": "service_worker", "exclude": true },
+            {},
+        ])
+    } else {
+        json!([{ "type": "iframe" }])
+    };
+    let given = json!({
+        "autoAttach": true,
+        "waitForDebuggerOnStart": holds,
+        "flatten": true,
+        "filter": filter,
+    });
+    call(app, id, session, "Target.setAutoAttach", given);
+}
+
+/// What a site is told was chosen anew: each document page `id` begins from now on goes by it.
+pub fn disguise(app: &AppHandle, id: u32, private: bool) {
+    let sessions: Vec<String> =
+        with_page(app, id, |page| page.disguise.keys().cloned().collect()).unwrap_or_default();
+    for session in sessions {
+        begin_disguise(app, id, &session, private);
+    }
+}
+
+/* USER SCRIPTS (scripts.rs). */
+
+/// Says each document page `id` begins, by its address.
+pub fn begins(app: &AppHandle, id: u32, began: impl Fn(String) + Send + Sync + 'static) {
+    with_page(app, id, |page| page.began = Some(Arc::new(began)));
+}
+
+/// Hears `say` from every document page `id` shows from now on. It is bound to one world as that world is made
+/// ([`run_script`]), so nothing else on the page can say it.
+pub fn hear(app: &AppHandle, id: u32, say: String, heard: impl Fn(String) + Send + Sync + 'static) {
+    with_page(app, id, |page| page.hears.insert(say, Arc::new(heard)));
+}
+
+/// Runs `sources` one after another in the world `name` of the document there, with `says` bound there first, and `last`
+/// after them.
+pub fn run_script(
+    app: &AppHandle,
+    id: u32,
+    name: String,
+    says: Option<String>,
+    sources: Vec<String>,
+    last: Option<scripts::Last>,
+) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Ok(world) = world_in(&app, id, &name).await else {
+            return;
+        };
+        if let Some(says) = says {
+            bind(&app, id, PAGE, &world, &says);
+        }
+        for source in sources {
+            say(&app, id, PAGE, &world, &source);
+        }
+        if let Some((body, said)) = last {
+            let _ = said.send(protocol::run(&app, id, &world, &body).await);
+        }
+    });
+}
+
+/* WHAT THE ENGINE SAYS OF IT. */
+
+pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
+    let kind = |id: u32| with_page(app, id, |page| page.kind);
+    // What the system's engines are heard to say of each (editor.rs and documents.rs, where they build one).
+    let hear = |id: u32, said: Said| {
+        let is_heard = match kind(id) {
+            Some(Kind::Editor) => matches!(said, Said::Title(_)),
+            Some(Kind::File { .. }) => matches!(said, Said::Loading(_) | Said::Crashed),
+            _ => true,
+        };
+        if is_heard {
+            super::super::hear(app, id, said);
+        }
+    };
+    match word {
+        // What an engine calls the page it draws where none came: the address stays the one that was asked for.
+        Word::Address { url, .. } if url.starts_with("chrome-error:") => {}
+        Word::Address { page, url } => {
+            let was = with_page(app, page, |page| {
+                std::mem::replace(&mut page.at, url.clone())
+            });
+            if was.is_some_and(|was| was.is_empty()) {
+                // What it was made on is no page to go back to.
+                call(app, page, PAGE, "Page.resetNavigationHistory", json!({}));
+            }
+            hear(page, Said::Address(url));
+        }
+        Word::Title { page, title } => hear(page, Said::Title(title)),
+        Word::Icon { page } => hear(
+            page,
+            Said::Icon(if bytes.is_empty() {
+                String::new()
+            } else {
+                pages::inline_png(&bytes)
+            }),
+        ),
+        Word::Going { page, url } => {
+            if let Some(Kind::Web { private }) = with_page(app, page, |page| page.kind) {
+                like(app, page, PAGE, looks::scheme(app, &url, private));
+                handed(app, page, private, &url);
+            }
+            hear(page, Said::Going(url));
+        }
+        Word::Loading { page, loading } => hear(page, Said::Loading(loading)),
+        Word::Steps {
+            page,
+            back,
+            forward,
+        } => hear(page, Said::Steps { back, forward }),
+        Word::Failed {
+            page, url, name, ..
+        } => failed(app, page, &url, &name),
+        Word::Crashed { page } => {
+            if kind(page) == Some(Kind::Editor) {
+                let step = wire::Step::Reload;
+                send(app, Order::Step { page, step });
+            }
+            hear(page, Said::Crashed);
+        }
+        Word::PageGone { page } => drop(app.state::<Browser>().engine.pages().remove(&page)),
+        Word::Protocol { page } => {
+            protocol::heard(app, page, &bytes, |session, method, given| {
+                happened(app, page, session, method, given);
+            });
+        }
+        Word::Link { page, url } => link(app, page, &url),
+        Word::Opens { page, url, front } => opens(app, page, &url, front),
+        // A sandbox has a use of its own for files, and what it does not take is nobody's.
+        Word::Dropped { page, files } if kind(page) != Some(Kind::Editor) => {
+            let files = files.into_iter().map(Into::into).collect();
+            drops::open(app, Onto::Tab(page), files);
+        }
+        Word::Key { page, press } => {
+            let held = keys::Held {
+                ctrl: press.ctrl,
+                shift: press.shift,
+                alt: press.alt,
+            };
+            let key = u32::try_from(press.code).ok().and_then(keys::Key::of_code);
+            if let Some(key) = key {
+                super::super::pressed(app, page, key, held);
+            }
+        }
+        Word::Chosen { page, ask, row } => {
+            let up = with_page(app, page, |page| page.menu.take()).flatten();
+            let does = up
+                .filter(|(of, _)| *of == ask)
+                .and_then(|(_, does)| does.into_iter().nth(usize::try_from(row).ok()?));
+            if let Some(does) = does {
+                super::super::chosen(app, page, does);
+            }
+        }
+        Word::Copy { page, text } => {
+            let (say, _) = oneshot::channel();
+            run(app, page, pages::WORLD, copying(&text), say);
+        }
+        // A page is spoken to before it is ready, which the other side keeps for it; and what is saved is where it was
+        // said to go. The rest is said of a window (engine.rs `heard`).
+        Word::Ready { .. }
+        | Word::Saved { .. }
+        | Word::Up { .. }
+        | Word::Window { .. }
+        | Word::WindowGone { .. }
+        | Word::WindowLink { .. }
+        | Word::WindowDropped { .. }
+        | Word::Dropped { .. }
+        | Word::Ask { .. } => {}
+    }
+}
+
+/// Has the page put `text` on the clipboard, by whichever of its hands works on a page without a secret to keep. Pure.
+fn copying(text: &str) -> String {
+    format!(
+        "const put = (event) => {{ event.clipboardData.setData('text/plain', {}); event.preventDefault(); event.stopImmediatePropagation(); }};\n\
+         window.addEventListener('copy', put, {{ capture: true, once: true }});\n\
+         document.execCommand('copy');\n\
+         window.removeEventListener('copy', put, true);\n\
+         return '';",
+        json!(text)
+    )
+}
+
+fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value) {
+    let Some(Kind::Web { private }) = with_page(app, id, |page| page.kind) else {
+        return;
+    };
+    match method {
+        "Runtime.bindingCalled" => said(app, id, session, given),
+        "Page.frameNavigated" => {
+            let frame = &given["frame"];
+            if session == PAGE && frame["parentId"].is_null() {
+                blocker::begun(app, id);
+                let began = with_page(app, id, |page| page.began.clone()).flatten();
+                if let (Some(began), Some(url)) = (began, frame["url"].as_str()) {
+                    began(url.to_string());
+                }
+            }
+            hear_looks(app, id, session, frame["id"].clone());
+        }
+        // Passwords run on each page once it is read.
+        "Page.domContentEventFired" if session == PAGE => {
+            if let Some(script) = passwords::script(app, private) {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(world) = world_in(&app, id, passwords::WORLD).await {
+                        bind(&app, id, PAGE, &world, passwords::SAY);
+                        say(&app, id, PAGE, &world, &script);
+                    }
+                });
+            }
+        }
+        "Target.attachedToTarget" => {
+            let Some(own) = given["sessionId"].as_str() else {
+                return;
+            };
+            let at = with_page(app, id, |page| page.at.clone()).unwrap_or_default();
+            // As it is now: a choice may have been made since the page was.
+            match given["targetInfo"]["type"].as_str() {
+                Some("iframe") => {
+                    let url = given["targetInfo"]["url"].as_str().unwrap_or_default();
+                    frame_begins(app, id, own, private, &at, url);
+                }
+                Some("worker") => {
+                    if let Some(script) = blocker::disguise::for_page(app, &at, private) {
+                        let given = json!({ "expression": script });
+                        call(app, id, own, "Runtime.evaluate", given);
+                    }
+                    // It may have workers of its own.
+                    attach(app, id, own);
+                }
+                _ => {}
+            }
+            // Whatever it is, and whatever became of the above.
+            if given["waitingForDebugger"] == true {
+                call(app, id, own, "Runtime.runIfWaitingForDebugger", json!({}));
+            }
+        }
+        "Target.detachedFromTarget" => {
+            if let Some(gone) = given["sessionId"].as_str() {
+                with_page(app, id, |page| {
+                    page.looks.remove(gone);
+                    page.disguise.remove(gone);
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A frame of another site's at `url` was made in the page at `at`, with the session `own`.
+fn frame_begins(app: &AppHandle, id: u32, own: &str, private: bool, at: &str, url: &str) {
+    call(app, id, own, "Page.enable", json!({}));
+    begin_disguise(app, id, own, private);
+    begin_looks(app, id, own, private, at);
+    if let Some(script) = blocker::before(app, at, private, url) {
+        let given = json!({ "source": script, "runImmediately": true });
+        call(app, id, own, "Page.addScriptToEvaluateOnNewDocument", given);
+    }
+    // A document that came before anybody listened for one.
+    let (app, own) = (app.clone(), own.to_string());
+    tauri::async_runtime::spawn(async move {
+        if let Ok(frame) = document(&app, id, &own).await {
+            hear_looks(&app, id, &own, frame);
+        }
+    });
+}
+
+/// A script said something by the function it was given, out of a world of its own.
+fn said(app: &AppHandle, id: u32, session: &str, given: Value) {
+    let name = given["name"].as_str().unwrap_or_default();
+    let text = given["payload"].as_str().unwrap_or_default();
+    // Back into the very world that asked, which is gone with its document.
+    let back = {
+        let (app, session) = (app.clone(), session.to_string());
+        let world = given["executionContextId"].clone();
+        move |line: String| say(&app, id, &session, &world, &line)
+    };
+    match name {
+        looks::SAY => looks::heard(app, id, text, move |answer| {
+            back(format!("globalThis.intenticLooksGive?.(...{answer});"));
+        }),
+        passwords::SAY => passwords::heard(app, id, text, back),
+        name => {
+            let hears = with_page(app, id, |page| page.hears.get(name).cloned());
+            if let Some(hears) = hears.flatten() {
+                hears(text.to_string());
+            }
+        }
+    }
+}
+
+/// What is shown where no page came: which one, and what the engine calls the reason. Pure.
+fn nothing_came(url: &str, reason: &str) -> String {
+    let safe = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let host = host_of(url).unwrap_or_else(|| url.to_string());
+    let why = match reason {
+        "ERR_NAME_NOT_RESOLVED" => "There is no site at that address.",
+        "ERR_INTERNET_DISCONNECTED" => "This computer is not connected to the internet.",
+        "ERR_CONNECTION_REFUSED" => "The site refused to connect.",
+        "ERR_CONNECTION_TIMED_OUT" | "ERR_TIMED_OUT" => "The site took too long to answer.",
+        reason if reason.starts_with("ERR_CERT_") || reason.starts_with("ERR_SSL_") => {
+            "The site could not prove that it is what it says, so nothing was sent to it."
+        }
+        _ => "The page could not be opened.",
+    };
+    format!(
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><title>{host}</title>\
+         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem}}h1{{font-size:1.25rem;font-weight:600}}\
+         p{{opacity:.75}}code{{font-size:.8rem;opacity:.6}}button{{font:inherit;padding:.4rem 1rem;border-radius:.5rem;border:1px solid;background:none;color:inherit;cursor:pointer}}</style>\
+         <h1>{host}</h1><p>{why}</p><p><button onclick=\"location.reload()\">Try again</button></p><code>{reason}</code>",
+        host = safe(&host),
+        reason = safe(reason),
+    )
+}
+
+/// The engine draws nothing where no page came.
+fn failed(app: &AppHandle, id: u32, url: &str, reason: &str) {
+    let (app, html) = (app.clone(), nothing_came(url, reason));
+    tauri::async_runtime::spawn(async move {
+        if let Ok(frame) = document(&app, id, PAGE).await {
+            let given = json!({ "frameId": frame, "html": html });
+            call(&app, id, PAGE, "Page.setDocumentContent", given);
+        }
+    });
+}
+
+/// It was to go where no page is: to the app, or to another program.
+fn link(app: &AppHandle, id: u32, url: &str) {
+    let Some((label, kind)) = with_page(app, id, |page| (page.label.clone(), page.kind)) else {
+        return;
+    };
+    let Ok(to) = Url::parse(url) else {
+        return;
+    };
+    // Off the thread that hears the engine, which every other page waits for.
+    let (app, link) = (app.clone(), url.to_string());
+    tauri::async_runtime::spawn(async move {
+        match (address::goes(&to), kind) {
+            (address::Goes::App, Kind::Web { .. }) => {
+                crate::handle_intentic_link(&app, &link, Source::External);
+            }
+            (address::Goes::App, Kind::Editor) => {
+                let source = Source::App { window: &label };
+                crate::handle_intentic_link(&app, &link, source);
+            }
+            (_, Kind::Editor) => hosted::take_out(&app, &label, &to),
+            (_, Kind::File { .. }) => documents::leaves(&app, id, &to),
+            (address::Goes::System, _) => {
+                use tauri_plugin_opener::OpenerExt;
+                let _ = app.opener().open_url(link, None::<&str>);
+            }
+            _ => {}
+        }
+    });
+}
+
+/// It asks for a tab.
+fn opens(app: &AppHandle, id: u32, url: &str, front: bool) {
+    let Some((label, kind)) = with_page(app, id, |page| (page.label.clone(), page.kind)) else {
+        return;
+    };
+    match (kind, Url::parse(url)) {
+        (Kind::Editor, Ok(url)) => hosted::take_out(app, &label, &url),
+        (Kind::File { .. }, Ok(url)) => documents::leaves(app, id, &url),
+        (Kind::Web { .. }, Ok(_)) if !blocker::is_advert(app, id, url) => {
+            super::super::opened_from(app, id, url, front);
+        }
+        _ => {}
+    }
+}
+
+/* WHAT IT ASKS. */
+
+/// Whether page `id` may have a window on `url`, one that asked for a `size`. Only a web page has one of the engine's: what
+/// a sandbox opens is a tab, or a window with a strip's way back (windows/hosted.rs `new_window`), and what a file does, a
+/// tab.
+pub fn may_pop(app: &AppHandle, id: u32, url: &str, size: Option<(f64, f64)>) -> bool {
+    let Some((label, kind)) = with_page(app, id, |page| (page.label.clone(), page.kind)) else {
+        return false;
+    };
+    let Ok(to) = Url::parse(url) else {
+        return false;
+    };
+    match kind {
+        Kind::Web { .. } => return !blocker::is_advert(app, id, url),
+        Kind::File { .. } => documents::leaves(app, id, &to),
+        Kind::Editor => {
+            let origin = hosted::app_origin(&app.state::<AppState>());
+            let size = size.map(|(width, height)| LogicalSize::new(width, height));
+            hosted::new_window(app, &label, to, &origin, size, None);
+        }
+    }
+    false
+}
+
+pub fn menu(app: &AppHandle, ask: u64, id: u32, under: wire::Under, theirs: Vec<wire::Theirs>) {
+    let web = |url: Option<String>| Some(address::web(&url?)?.to_string());
+    let under = menu::Under {
+        link: web(under.link),
+        image: web(under.image),
+        selected: under.selected,
+        field: under.field,
+    };
+    let theirs: Vec<menu::Theirs> = theirs
+        .into_iter()
+        .map(|row| menu::Theirs {
+            name: row.name.into_owned(),
+            line: row.line,
+        })
+        .collect();
+    let is_tab = with_page(app, id, |page| page.kind) != Some(Kind::Editor);
+    let (words, private) = super::super::menu_words(app, id);
+    let mut does = Vec::new();
+    let rows = menu::rows(&theirs, &under, words.as_ref().filter(|_| is_tab), private)
+        .into_iter()
+        .map(|row| match row {
+            menu::Row::Theirs(at) => wire::Row::Theirs(at),
+            menu::Row::Line => wire::Row::Line,
+            menu::Row::Own(label, what) => {
+                does.push(what);
+                wire::Row::Own(label, i32::try_from(does.len() - 1).unwrap_or_default())
+            }
+        })
+        .collect();
+    with_page(app, id, |page| page.menu = Some((ask, does)));
+    let reply = Reply {
+        rows: Some(rows),
+        ..Reply::default()
+    };
+    answer(app, ask, reply);
+}
+
+/// The headers of what is answered in a site's place. A stand-in is for whoever asked, on another site or not. One told no
+/// is told nothing more, as of a site that cannot be reached. Pure.
+fn heads(status: i32, origin: Option<String>) -> Vec<(String, String)> {
+    let mut heads = vec![("Cache-Control".to_string(), "no-store".to_string())];
+    if status == 200 {
+        let credentials = origin.is_some();
+        heads.push((
+            "Access-Control-Allow-Origin".into(),
+            origin.unwrap_or_else(|| "*".into()),
+        ));
+        if credentials {
+            heads.push(("Access-Control-Allow-Credentials".into(), "true".into()));
+        }
+    }
+    heads
+}
+
+/// What a page, or a frame of it, asks for.
+pub struct Asked {
+    pub url: String,
+    pub from: String,
+    pub kind: Cow<'static, str>,
+    pub method: String,
+    pub origin: Option<String>,
+}
+
+pub fn judged(app: &AppHandle, ask: u64, id: u32, mut asked: Asked) {
+    let page = with_page(app, id, |page| (page.at.clone(), page.kind));
+    let Some((mut at, Kind::Web { private })) = page else {
+        return goes(app, ask, false);
+    };
+    // The page itself is always let through.
+    if asked.kind == "document" {
+        return goes(app, ask, blocker::is_strict(app, &asked.url, private));
+    }
+    // A frame that is only being made is on nothing yet, and a page may ask before it has said where it is.
+    if address::web(&asked.from).is_none() {
+        asked.from.clone_from(&at);
+    } else if address::web(&at).is_none() {
+        at.clone_from(&asked.from);
+    }
+    let Some(within) = blocker::waits(app, &at, private) else {
+        return judge(app, ask, id, &at, private, asked);
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        blocker::read_within(&app, &at, private, within).await;
+        judge(&app, ask, id, &at, private, asked);
+    });
+}
+
+/// It may go, and where its page is `strict` it says that its reader is not to be sold (globalprivacycontrol.org).
+fn goes(app: &AppHandle, ask: u64, strict: bool) {
+    let said = strict.then(|| ("Sec-GPC".to_string(), "1".to_string()));
+    let reply = Reply {
+        yes: true,
+        headers: said.into_iter().collect(),
+        ..Reply::default()
+    };
+    answer(app, ask, reply);
+}
+
+fn judge(app: &AppHandle, ask: u64, id: u32, at: &str, private: bool, asked: Asked) {
+    let request = blocker::Asked {
+        url: &asked.url,
+        from: &asked.from,
+        kind: &asked.kind,
+        method: &asked.method,
+    };
+    match blocker::judged(app, id, at, private, &request) {
+        None => goes(app, ask, blocker::is_strict(app, at, private)),
+        Some(instead) => {
+            let reply = Reply {
+                status: instead.status,
+                headers: heads(instead.status, asked.origin),
+                mime: instead.kind,
+                ..Reply::default()
+            };
+            answer_with(app, ask, reply, instead.body);
+        }
+    }
+}
+
+/// What a page may use of this computer is asked of the person (permissions.rs); what the sandboxes' page needs of it, the
+/// app gave it already (microphone.rs).
+pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'static, str>]) {
+    let said = move |app: &AppHandle, yes: bool| {
+        let reply = Reply {
+            yes,
+            ..Reply::default()
+        };
+        answer(app, ask, reply);
+    };
+    let Some((kind, at)) = with_page(app, id, |page| (page.kind, page.at.clone())) else {
+        return said(app, false);
+    };
+    if kind == Kind::Editor {
+        let own = hosted::app_origin(&app.state::<AppState>());
+        let is_own = Url::parse(&origin).is_ok_and(|origin| origin.origin() == own.origin());
+        const GIVEN: [&str; 3] = ["microphone", "clipboard-read", "local-network"];
+        return said(
+            app,
+            is_own && wants.iter().all(|want| GIVEN.contains(&want.as_ref())),
+        );
+    }
+    // Its file is read from the app's own server, on this computer.
+    if let Kind::File { .. } = kind {
+        return said(app, wants.iter().all(|want| want == "local-network"));
+    }
+    let wanted: Option<Vec<Permission>> = wants
+        .iter()
+        .map(|want| match want.as_ref() {
+            "camera" => Some(Permission::Camera),
+            "microphone" => Some(Permission::Microphone),
+            "geolocation" => Some(Permission::Geolocation),
+            "notifications" => Some(Permission::Notifications),
+            "clipboard-read" => Some(Permission::ClipboardRead),
+            _ => None,
+        })
+        .collect();
+    let Some(wanted) = wanted else {
+        return said(app, false);
+    };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let answer = handle.clone();
+        permissions::asked(
+            &handle,
+            id,
+            &at,
+            wanted,
+            Box::new(move |yes| said(&answer, yes)),
+        );
+    });
+}
+
+/// Where a download goes: the person's own folder for them, under a name nothing there has.
+pub fn downloads(app: &AppHandle, ask: u64, _page: u32, name: &str) {
+    let to = super::super::downloads_folder(app).map(|folder| {
+        super::super::free_name(&folder, name.as_ref(), std::path::Path::exists)
+            .to_string_lossy()
+            .into_owned()
+    });
+    let reply = Reply {
+        text: to,
+        ..Reply::default()
+    };
+    answer(app, ask, reply);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ground_is_the_colour_it_says() {
+        assert_eq!(argb("#1f1f1f"), Some(0xFF1F_1F1F));
+        assert_eq!(argb("red"), None);
+    }
+
+    /// The address is a site's to choose, and so is the reason a page of its own might be made to read.
+    #[test]
+    fn nothing_of_an_address_is_read_as_a_page() {
+        let page = nothing_came("https://a.test/<script>", "<b>");
+        assert!(!page.contains("<script>") && !page.contains("<b>"));
+        let odd = nothing_came("weird:<img src=x onerror=alert(1)>", "ERR_FAILED");
+        assert!(!odd.contains("<img"), "{odd}");
+    }
+
+    #[test]
+    fn a_stand_in_is_let_through_to_whoever_asked() {
+        assert_eq!(heads(403, Some("https://a.test".into())).len(), 1);
+        let given = heads(200, Some("https://a.test".into()));
+        assert!(given.contains(&(
+            "Access-Control-Allow-Origin".into(),
+            "https://a.test".into()
+        )));
+        assert!(heads(200, None).contains(&("Access-Control-Allow-Origin".into(), "*".into())));
+    }
+
+    #[test]
+    fn what_is_copied_is_said_as_text_and_not_as_script() {
+        assert!(copying("a'); alert(1); ('\n").contains(r#""a'); alert(1); ('\n""#));
+    }
+}

@@ -22,13 +22,14 @@ pub mod popup;
 #[cfg(any(windows, test))]
 pub mod store;
 
+use super::view::View;
 use super::{act_on, address, history, now, pages, Act, Browser, Place};
 use loader::Turn;
 use package::Reach;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Url, Webview};
+use tauri::{AppHandle, Manager, Url, Webview};
 
 pub const EVENT: &str = "browser://extensions";
 
@@ -189,7 +190,7 @@ fn told(app: &AppHandle) {
     let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
     let list = list(app);
     for label in labels {
-        let _ = app.emit_to(EventTarget::webview(label), EVENT, &list);
+        super::view::say(app, &label, EVENT, &list);
     }
 }
 
@@ -383,7 +384,7 @@ fn page_of(app: &AppHandle, id: &str, settings: bool) -> Option<Url> {
 /// Opens `id`'s settings in a tab of `host`'s, or the page its button opens in a panel under that button, `at` this place.
 pub async fn open(
     app: &AppHandle,
-    host: &Webview,
+    host: &View,
     id: &str,
     settings: bool,
     at: Option<Place>,
@@ -391,6 +392,7 @@ pub async fn open(
     let url = page_of(app, id, settings).ok_or("That extension has no such page.")?;
     #[cfg(windows)]
     if let (false, Some(at)) = (settings, at) {
+        let View::Webview(host) = host;
         return popup::open(app, host, id, url, at).await;
     }
     #[cfg(not(windows))]

@@ -2,7 +2,7 @@
 //! gone at the first press anywhere else. WebView2 draws none for an extension by itself. A page that does not come is
 //! never seen: whoever pressed is told, in place of the engine's own words for it.
 
-use super::super::{act_on, address, focus_page, pages, Act, Browser, Place};
+use super::super::{act_on, address, focus_page, pages, view::View, Act, Browser, Place};
 use super::fitted::Fitted;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -209,10 +209,11 @@ fn draw(page: &Webview, host: &Webview, at: Place, came: Came) {
 async fn fit(page: Webview, host: Webview, at: Place) {
     let mut fitted = Fitted::default();
     let mut given = Instant::now();
+    let asked = View::from(page.clone());
     loop {
         let (said, heard) = tokio::sync::oneshot::channel();
         let had = serde_json::json!([fitted.now, fitted.not]);
-        pages::run(&page, format!("const had = {had};\n{FIT}"), said);
+        pages::run(&asked, format!("const had = {had};\n{FIT}"), said);
         let Ok(Ok(size)) = heard.await else {
             return;
         };

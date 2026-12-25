@@ -1,7 +1,9 @@
 //! The tabs of one place the browser is drawn in (a window's page), with no window behind them: what opens where, what is
 //! in front once a tab goes, and what comes back. Pure, so the rules a person's hands know are tested by value.
 
+use super::address;
 use super::session::{Frame, Kept};
+use crate::local::shown_name;
 use serde::Serialize;
 
 /// How many closed tabs are kept to bring back.
@@ -84,6 +86,8 @@ impl Tab {
         Tab {
             id,
             url: url.to_string(),
+            // A site's page says what it is called, and one on a file never does.
+            title: address::file(url).map(|path| shown_name(&path)),
             loading: !url.is_empty(),
             ..Tab::default()
         }
@@ -506,6 +510,18 @@ mod tests {
         let mut none = Tabs::default();
         none.dropped(None, files(1));
         assert_eq!((ids(&none), none.active()), (vec![1, 2, 3], Some(1)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tab_on_a_file_is_called_after_it_however_it_was_opened() {
+        let title = |url: &str| Tab::new(1, url).title;
+        assert_eq!(
+            title("file:///home/me/A%20scan%231.pdf").as_deref(),
+            Some("A scan#1.pdf")
+        );
+        assert_eq!(title("file:///home/me/trip/").as_deref(), Some("trip"));
+        assert_eq!((title("https://a.test/x.pdf"), title("")), (None, None));
     }
 
     #[test]

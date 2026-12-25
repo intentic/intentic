@@ -42,18 +42,20 @@ fn face_close(folder_window_on_screen: bool, chosen: Option<CloseAction>) -> Opt
 
 /// The reader closed the folder or document window `own`. When it was the last window of the app on screen, the app does
 /// what the reader chose the × to do: "Quit" ends it, as a face's × would; the tray, or nothing chosen yet, leaves it
-/// running there as before. Never in kiosk mode, where the session would only start the app again.
-pub(super) fn quit_with_last_window(app: &AppHandle, own: &str) {
+/// running there as before. Never in kiosk mode, where the session would only start the app again. Whether the app ends.
+pub(crate) fn quit_with_last_window(app: &AppHandle, own: &str) -> bool {
     if crate::os::kiosk() {
-        return;
+        return false;
     }
     let another_on_screen = crate::frame::on_screen(app) || folder_window_on_screen(app, Some(own));
     let chosen = app.state::<crate::state::AppState>().close_action();
-    if quits_with_last_window(another_on_screen, chosen) {
+    let quits = quits_with_last_window(another_on_screen, chosen);
+    if quits {
         // Its close goes ahead (nothing unsaved, or the reader let it go), so the Quit does not ask about it again.
         forget_unsaved(own);
         app.exit(0);
     }
+    quits
 }
 
 /// Pure, for the tests: whether a folder or document window's close ends the app.

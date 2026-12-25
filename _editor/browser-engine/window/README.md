@@ -1,0 +1,20 @@
+# intentic-browser-window
+
+The program Intentic Browser's windows are in, on our own Chromium. It draws what the desktop app tells it to and says what happens there.
+
+The app starts it with one end of a [socket](../wire). A window is the app's own page (the strip, its menus) lying over the web pages, so a menu can hang over a page that is still live.
+
+## Rules
+
+- It decides nothing about tabs, history, blocking or permission: it asks the app.
+- Lay a page out with its panel's insets. A CEF panel fills its window whatever bounds it is given.
+- A page ends when the panel holding it is let go. Asked to close, it takes its whole window along.
+- DevTools messages get no answer before a page has a document, so every page begins on `about:blank`.
+- Tests that need a screen are in [scripts/check/windows.ts](../scripts/check/windows.ts). `cargo test` covers only the sums.
+
+## Key files
+
+- [src/main.rs](src/main.rs): the socket and what each order does.
+- [src/windows.rs](src/windows.rs): windows, pages, where they lie and who has the keyboard.
+- [src/client.rs](src/client.rs): what the engine says of a page.
+- [src/assets.rs](src/assets.rs): the app's own page, served over the socket.

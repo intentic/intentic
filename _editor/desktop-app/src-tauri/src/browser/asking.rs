@@ -13,6 +13,7 @@
 
 use super::sandboxes::{self, Paired};
 use super::scripts::{self, About, Written};
+use super::view::{self, View};
 use super::{agent_access, refused, Browser, WINDOW};
 use agent_access::{Mode, PAUSED};
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, Webview, Window};
+use tauri::{AppHandle, Manager};
 use tokio::sync::watch;
 
 /// Said to one page that draws the browser: open the Agents card, where a question is waiting.
@@ -485,28 +486,25 @@ fn closed(app: &AppHandle, settled: &[Open]) {
 
 /* THE PERSON'S EYE: asked for, never taken. */
 
-/// The page drawing the browser where the person can see it, and its window: the one they are typing in, or the newest.
-fn in_sight(app: &AppHandle) -> Option<(String, Window, bool)> {
+/// The page drawing the browser where the person can see it, and whether they are typing in its window: that one, or the
+/// newest.
+fn in_sight(app: &AppHandle) -> Option<(String, bool)> {
     let watching = app.state::<Asking>().held().watching.clone();
     watching
         .into_iter()
         .filter_map(|label| {
-            let page = app.get_webview(&label)?;
-            let window = page.window();
-            let seen =
-                crate::frame::drawn(&page) && crate::windows::bounds::window_on_screen(&window);
-            let focused = window.is_focused().unwrap_or(false);
-            seen.then_some((label, window, focused))
+            let view::Sight { seen, focused } = view::sight(app, &label)?;
+            seen.then_some((label, focused))
         })
-        .max_by_key(|(label, _, focused)| (*focused, label.len(), label.clone()))
+        .max_by_key(|(label, focused)| (*focused, label.len(), label.clone()))
 }
 
 fn attend(app: &AppHandle, ask: &Ask) {
     match in_sight(app) {
-        Some((label, window, focused)) => {
-            let _ = app.emit_to(EventTarget::webview(label), OPEN_EVENT, ());
+        Some((label, focused)) => {
+            view::say(app, &label, OPEN_EVENT, ());
             if !focused && ask.question.by_agent() {
-                let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+                view::beckon(app, &label);
             }
         }
         // `bring` shows this one itself.
@@ -568,20 +566,14 @@ fn notice_words(ask: &Ask) -> (String, Option<String>) {
 /// a new one, with its card open on what is asked (a page that just came up opens it by itself).
 pub fn bring(app: &AppHandle) {
     let up = in_sight(app)
-        .map(|(label, window, _)| (label, window))
-        .or_else(|| {
-            let label = newest_window(app)?;
-            let window = app.get_window(&label)?;
-            Some((label, window))
-        });
-    let Some((label, window)) = up else {
+        .map(|(label, _)| label)
+        .or_else(|| newest_window(app).filter(|label| view::of(app, label).is_some()));
+    let Some(label) = up else {
         return super::open_window(app, None, false);
     };
-    let _ = window.unminimize();
-    let _ = window.show();
-    let _ = window.set_focus();
+    view::raise(app, &label);
     if !shown(app).is_empty() {
-        let _ = app.emit_to(EventTarget::webview(label), OPEN_EVENT, ());
+        view::say(app, &label, OPEN_EVENT, ());
     }
 }
 
@@ -603,7 +595,7 @@ pub(super) fn newest_window(app: &AppHandle) -> Option<String> {
 
 /// A page that draws the browser came up, or went: whether a question can be shown there.
 #[tauri::command]
-pub async fn browser_watch_agents(webview: Webview, on: bool) -> Result<(), String> {
+pub async fn browser_watch_agents(webview: View, on: bool) -> Result<(), String> {
     refused(&webview)?;
     let asking = webview.app_handle().state::<Asking>();
     let mut held = asking.held();
@@ -616,11 +608,7 @@ pub async fn browser_watch_agents(webview: Webview, on: bool) -> Result<(), Stri
 }
 
 #[tauri::command]
-pub async fn browser_answer_agents(
-    webview: Webview,
-    id: u32,
-    answer: Answer,
-) -> Result<(), String> {
+pub async fn browser_answer_agents(webview: View, id: u32, answer: Answer) -> Result<(), String> {
     refused(&webview)?;
     answered(webview.app_handle(), id, answer)
 }

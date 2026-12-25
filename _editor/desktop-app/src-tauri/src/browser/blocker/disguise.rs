@@ -62,7 +62,7 @@ fn made(app: &AppHandle, given: &Value) -> Option<String> {
 }
 
 /// For every document a tab ever shows: it looks by itself whether it is on a site that is let through.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub fn for_every_page(app: &AppHandle, private: bool) -> Option<String> {
     let given = {
         let browser = app.state::<Browser>();

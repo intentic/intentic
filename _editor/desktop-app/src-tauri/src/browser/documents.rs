@@ -11,17 +11,18 @@
 use super::drops::{self, Onto};
 use super::stage::Place;
 use super::tabs::Tab;
+use super::view::View;
 use super::{address, changed, hear, menu, opened_by_page, pages, Browser, Word};
-use crate::local::{lent, shown_name};
+use crate::local::lent;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{MutexGuard, PoisonError};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, LogicalPosition, Manager, Url, Webview};
+use tauri::{AppHandle, LogicalPosition, Manager, Url};
 
-/// The label prefix of such a tab's webview.
-const LABEL: &str = "document-";
+/// The label prefix of such a tab's page.
+pub const LABEL: &str = "document-";
 
 pub fn label(id: u32) -> String {
     format!("{LABEL}{id}")
@@ -67,7 +68,6 @@ pub(super) fn tab(id: u32, path: &Path, asleep: bool) -> Option<Tab> {
     }
     .ok()?;
     Some(Tab {
-        title: Some(shown_name(path)),
         loading: !asleep,
         asleep,
         ..Tab::new(id, url.as_str())
@@ -78,12 +78,12 @@ pub(super) fn tab(id: u32, path: &Path, asleep: bool) -> Option<Tab> {
 /// the window again. On the main thread.
 pub(super) fn page(
     app: &AppHandle,
-    host: &Webview,
+    host: &View,
     id: u32,
     path: PathBuf,
     private: bool,
     place: Option<Place>,
-) -> Option<Webview> {
+) -> Option<View> {
     match lent::of(app, id) {
         Some(lent) => build(app, host, id, &lent.init, private, place)
             .map_err(|error| eprintln!("intentic: a file's page could not be opened: {error}"))
@@ -130,12 +130,22 @@ fn fetch(app: &AppHandle, id: u32, path: PathBuf) {
 
 fn build(
     app: &AppHandle,
-    host: &Webview,
+    host: &View,
     id: u32,
     init: &str,
     private: bool,
     place: Option<Place>,
-) -> tauri::Result<Webview> {
+) -> tauri::Result<View> {
+    let host = match host {
+        View::Webview(host) => host,
+        #[cfg(target_os = "linux")]
+        View::Engine(host) => {
+            // Which takes what it was lent by itself, as that page's own (engine/page.rs).
+            use super::engine::{open, Kind, FILES};
+            let page = open(app, host, id, Kind::File { private }, FILES);
+            return Ok(View::Engine(page));
+        }
+    };
     let window = host.window();
     let page = crate::windows::local_pages::tab_page(app, &label(id), init)
         // What a private window looked at is not kept by the page either.
@@ -169,23 +179,16 @@ fn build(
     menu::watch(app, &page, Some(id));
     drops::watch(app, &page, Onto::Tab(id));
     crate::frame::borders(&window, &page);
-    Ok(page)
+    Ok(View::Webview(page))
 }
 
 /// Whether the page itself goes to `url`: it stays in the app's bundle.
 fn goes(app: &AppHandle, id: u32, url: &Url) -> bool {
-    if url.scheme() == "intentic" {
-        // Of all a page of the app's may say, this one has only that it is drawn.
-        if says_drawn(url) {
-            crate::windows::chrome::page_drew(app, &label(id));
-        }
-        return false;
+    let stays = crate::windows::local_pages::stays_in_files_window(url);
+    if !stays {
+        leaves(app, id, url);
     }
-    if crate::windows::local_pages::stays_in_files_window(url) {
-        return true;
-    }
-    leaves(app, id, url);
-    false
+    stays
 }
 
 fn says_drawn(url: &Url) -> bool {
@@ -195,13 +198,17 @@ fn says_drawn(url: &Url) -> bool {
             .any(|(key, value)| key == "do" && value == "drawn")
 }
 
-/// A link in what the tab shows, or a file dropped on it.
-fn leaves(app: &AppHandle, id: u32, url: &Url) {
+/// The page's own word, a link in what the tab shows, or a file dropped on it.
+pub(super) fn leaves(app: &AppHandle, id: u32, url: &Url) {
     match address::goes(url) {
         address::Goes::Here => opened_by_page(app, id, url.as_str()),
         address::Goes::System => {
             use tauri_plugin_opener::OpenerExt;
             let _ = app.opener().open_url(url.as_str(), None::<&str>);
+        }
+        // Of all a page of the app's may say, this one has only that it is drawn.
+        address::Goes::App if says_drawn(url) => {
+            crate::windows::chrome::page_drew(app, &label(id));
         }
         address::Goes::App => {}
         address::Goes::Refused => {

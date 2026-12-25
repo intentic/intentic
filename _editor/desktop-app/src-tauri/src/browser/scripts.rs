@@ -16,13 +16,14 @@
 
 use super::address::origin;
 use super::agent_access::{self, Allowed, Mode};
+use super::view::{self, View};
 use super::{pages, Browser};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use tauri::{AppHandle, Manager, Url, Webview};
+use tauri::{AppHandle, Manager, Url};
 
 /// The newest this many lines of what a script logged, each this long, and this many a minute: enough to debug the last few
 /// page loads, never a history.
@@ -617,14 +618,14 @@ pub fn log(app: &AppHandle, id: &str, clear: bool) -> Value {
 /// Runs what a sandbox's agent tries on a page standing on `site`, once, in a world of that sandbox's own: `first` one after
 /// another, then `last`, the body of an async function answering text, whose answer comes back.
 pub fn try_in(
-    page: &Webview,
+    page: &View,
     sandbox: &super::sandboxes::Paired,
     site: &str,
     first: Vec<String>,
     last: Last,
 ) {
     let world = format!("intentic-try-{}", sandbox.host());
-    native::run(page, world, None, on_site(site, first), Some(last));
+    run(page, world, None, on_site(site, first), Some(last));
 }
 
 /* A PAGE. */
@@ -658,10 +659,26 @@ fn around([opening, body, after]: &Parts, script: &Script) -> Vec<String> {
 }
 
 /// Follows the page of tab `tab`, just made, for every document it begins. Never a private window's.
-pub fn page_up(app: &AppHandle, page: &Webview, tab: u32) {
+pub fn page_up(app: &AppHandle, page: &View, tab: u32) {
     scripts(app).page_gone(tab);
-    let app = app.clone();
-    native::begins(page, move |address| page_began(&app, tab, &address));
+    let began = {
+        let app = app.clone();
+        move |address: String| page_began(&app, tab, &address)
+    };
+    match page {
+        View::Webview(page) => native::begins(page, began),
+        #[cfg(target_os = "linux")]
+        View::Engine(_) => super::engine::begins(app, tab, began),
+    }
+}
+
+/// Runs `sources` one after another in `world` of the document `page` shows, with `say` its way out, and `last` after them.
+fn run(page: &View, world: String, say: Option<String>, sources: Vec<String>, last: Option<Last>) {
+    match page {
+        View::Webview(page) => native::run(page, world, say, sources, last),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => sheet.run_script(world, say, sources, last),
+    }
 }
 
 /// Tab `tab` began the document at `address`: every script that is for it and may run now runs.
@@ -679,7 +696,7 @@ fn page_began(app: &AppHandle, tab: u32, address: &str) {
         return;
     }
     let allowed = agent_access::allowed(app);
-    let (Some(page), Some(parts)) = (app.get_webview(&pages::label(tab)), parts(app)) else {
+    let (Some(page), Some(parts)) = (view::of(app, &pages::label(tab)), parts(app)) else {
         return;
     };
     let site = url.origin().ascii_serialization();
@@ -691,14 +708,21 @@ fn page_began(app: &AppHandle, tab: u32, address: &str) {
         if scripts(app).hears_anew(tab, &script.id) {
             let (app, id, own, back) =
                 (app.clone(), script.id.clone(), page.clone(), world.clone());
-            native::hear(&page, world.clone(), say.clone(), move |text| {
+            let hears = move |text: String| {
                 if let Some(answer) = heard(&app, tab, &id, &text) {
-                    native::run(&own, back.clone(), None, vec![answer], None);
+                    run(&own, back.clone(), None, vec![answer], None);
                 }
-            });
+            };
+            match &page {
+                View::Webview(page) => native::hear(page, world.clone(), say.clone(), hears),
+                #[cfg(target_os = "linux")]
+                View::Engine(sheet) => {
+                    super::engine::hear_script(sheet.app(), tab, say.clone(), hears)
+                }
+            }
         }
         let sources = around(&parts, &script);
-        native::run(&page, world, Some(say), on_site(&site, sources), None);
+        run(&page, world, Some(say), on_site(&site, sources), None);
     }
 }
 

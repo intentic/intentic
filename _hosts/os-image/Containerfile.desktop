@@ -52,6 +52,18 @@ RUN --mount=type=bind,source=desktop/rpm,target=/tmp/intentic-rpm \
     && rm -rf /var/log/dnf5.log* /var/lib/dnf /run/dnf /run/selinux-policy \
         /var/cache/ldconfig /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
 
+# Intentic Browser's own engine, Chromium through CEF, with the program its windows are in: where the app looks for it. No
+# package owns it, so it is marked as a component: a layer of its own that a machine fetches again only with a new
+# engine. The libraries it is linked to all come with the packages above, which ldd holds them to.
+RUN --mount=type=bind,source=desktop/browser,target=/tmp/browser \
+    if [ -x /tmp/browser/intentic-browser ]; then \
+        cp -r /tmp/browser /usr/lib/intentic-browser \
+        && chown -R root:root /usr/lib/intentic-browser \
+        && missing="$(ldd /usr/lib/intentic-browser/intentic-browser /usr/lib/intentic-browser/*.so* | grep 'not found' || true)" \
+        && if [ -n "$missing" ]; then echo "the browser's engine lacks: $missing" >&2; exit 1; fi \
+        && find /usr/lib/intentic-browser -type f -print0 | xargs -0 setfattr -n user.component -v intentic-browser; \
+    fi
+
 # Below the package layer, as in the server edition (Containerfile says why).
 ARG VERSION=0.0.0
 ARG CHANNEL=stable

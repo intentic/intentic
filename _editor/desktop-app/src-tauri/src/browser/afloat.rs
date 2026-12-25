@@ -74,11 +74,11 @@ pub(super) fn expect() {
     });
 }
 
-/// Waits for the window `label`, just shown, to be sway's.
-pub(super) fn find(label: &str) -> bool {
+/// Waits for the window `label`, just shown by program `pid`, to be sway's.
+pub(super) fn find(label: &str, pid: u32) -> bool {
     // allow(product-polling): bounded wait for sway to map a window just shown, as windows/os_panel.rs waits for its own
     for _ in 0..TICKS {
-        if let Some(node) = among(|windows, _| node_of(windows, std::process::id(), label)) {
+        if let Some(node) = among(|windows, _| node_of(windows, pid, label)) {
             nodes().insert(label.to_string(), node);
             return true;
         }

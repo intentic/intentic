@@ -6,6 +6,7 @@
 //! A private window needs none: the engine keeps them out of those by itself, but where a site is let through in the others.
 
 use super::super::extensions::{loader, some_page};
+use super::super::view::View;
 use super::super::{cookies, Browser};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -60,7 +61,7 @@ fn chosen(app: &AppHandle) -> (Option<Vec<String>>, PathBuf) {
     let browser = app.state::<Browser>();
     let blocker = browser.blocker();
     let folder = blocker.file.with_extension("").join("third-party");
-    (blocker.open_to_others(), folder)
+    (blocker.open_to_others(false), folder)
 }
 
 /// Has the engine keep out what was chosen, and answers once it does.
@@ -128,11 +129,12 @@ fn write(folder: &Path, sites: Vec<String>, word: &str) -> std::io::Result<()> {
 /// Waits until the extension wrote `word`: a page loaded before that would still be judged as before.
 async fn done(page: &Webview, word: &str) -> Result<(), String> {
     let place = Url::parse(TOLD).map_err(|error| error.to_string())?;
+    let page = View::from(page.clone());
     let until = tokio::time::Instant::now() + TOLD_WITHIN;
     // allow(product-polling): WebView2 has no event for a cookie or for what an extension set; ten looks a second for two seconds at most, only once it was told something
     while tokio::time::Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let there = cookies::of(page, &place).await?;
+        let there = cookies::of(&page, &place).await?;
         if there.iter().any(|cookie| cookie.value == word) {
             return Ok(());
         }

@@ -3,6 +3,7 @@ use std::sync::{LazyLock, Mutex};
 
 use tauri::{AppHandle, Manager, Webview, Window, WindowEvent};
 
+use crate::browser::view::{self, View};
 use crate::windows::{is_local_window, WORKSPACE};
 
 /* Report visible, non-minimized, active-face windows through intentic-desktop-shown { shown, mirrored }, and seed the state at chrome_is_up.
@@ -39,10 +40,15 @@ static MINIMIZED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::defaul
 /// Whether `page` is on screen. A window that cannot answer counts as shown: a page told it is unseen goes quiet
 /// towards its sandbox, and the wrong way round that loses the reader's push rather than adding one. A face the frame
 /// is not drawing is out of sight, which the app knows without asking anything.
-fn on_screen(page: &Webview) -> bool {
+fn on_screen(page: &View) -> bool {
+    let page = match page {
+        View::Webview(page) => page,
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => return sheet.is_seen(),
+    };
     let window = page.window();
     crate::frame::drawn(page)
-        && crate::browser::editor::drawn(page)
+        && crate::browser::editor::drawn(page.app_handle(), page.label())
         && window.is_visible().unwrap_or(true)
         && !minimized(&window)
 }
@@ -77,9 +83,12 @@ fn draws_presence(label: &str) -> bool {
 
 /// Whether one that does is on screen, leaving out `gone`, one being destroyed.
 fn presence_on_screen(app: &AppHandle, gone: Option<&str>) -> bool {
-    app.webviews()
-        .into_values()
-        .any(|page| draws_presence(page.label()) && Some(page.label()) != gone && on_screen(&page))
+    view::any_seen(app, gone)
+        || app.webviews().into_values().any(|page| {
+            draws_presence(page.label())
+                && Some(page.label()) != gone
+                && on_screen(&View::Webview(page))
+        })
 }
 
 /// The pages that read how the sandboxes stand hear whether anything on screen draws it ([`Sight::mirrored`]).
@@ -87,6 +96,7 @@ fn tell_readers(app: &AppHandle, gone: Option<&str>) {
     let workspace = crate::frame::face(app, WORKSPACE);
     for page in workspace
         .into_iter()
+        .map(View::Webview)
         .chain(crate::browser::editor::pages_up(app))
     {
         tell_without(&page, false, gone);
@@ -112,11 +122,24 @@ fn record(told: &Mutex<HashMap<String, Sight>>, label: &str, sight: Sight) -> Op
 ///
 /// Never with the browser's windows held ([`crate::browser::Browser`]'s lock): it asks them which page is in front.
 pub fn tell(window: &Webview, always: bool) {
-    tell_without(window, always, None);
+    tell_view(&View::from(window.clone()), always);
+}
+
+/// [`tell`], for a page whatever draws it.
+pub fn tell_view(page: &View, always: bool) {
+    tell_without(page, always, None);
+}
+
+/// The window that page `label` filled went, one of the browser's own that is none of Tauri's ([`watch`] says it of those).
+#[cfg(target_os = "linux")]
+pub fn window_gone(app: &AppHandle, label: &str) {
+    forget(label);
+    // It may have been the last one drawing what the editor's pages read.
+    tell_readers(app, Some(label));
 }
 
 /// [`tell`], with the local window `gone` no longer counted: it is being destroyed, and may still be listed.
-fn tell_without(window: &Webview, always: bool, gone: Option<&str>) {
+fn tell_without(window: &View, always: bool, gone: Option<&str>) {
     let app = window.app_handle();
     let sight = Sight {
         shown: on_screen(window),
@@ -125,14 +148,17 @@ fn tell_without(window: &Webview, always: bool, gone: Option<&str>) {
     };
     let before = record(&TOLD, window.label(), sight);
     let moved = before.map(|before| before.shown) != Some(sight.shown);
-    if moved {
-        memory_target(window, sight.shown);
-    }
-    if moved && sight.shown {
-        crate::badge::window_shown(window);
+    match window {
+        View::Webview(page) if moved => {
+            memory_target(page, sight.shown);
+            if sight.shown {
+                crate::badge::window_shown(page);
+            }
+        }
+        _ => {}
     }
     if (always || before != Some(sight)) && !crate::browser::is_page(window.label()) {
-        let _ = window.eval(told_script(sight));
+        window.eval(&told_script(sight));
     }
     if moved && draws_presence(window.label()) {
         tell_readers(app, gone);
