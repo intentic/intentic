@@ -46,6 +46,7 @@
         "@intentic/ui": "workspace:*",
         "@intentic/workspace-ignore": "workspace:*",
         "@intentic/workspace-setup": "workspace:*",
+        "@mozilla/readability": "catalog:",
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
         "@orpc/openapi-client": "catalog:",

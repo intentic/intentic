@@ -2,6 +2,7 @@
 //! (`BrowsingHistory`, _shared/sandbox-contract/src/schemas/browsing.ts). One file on this computer, sent nowhere.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 /// Pages kept; past it the ones least worth suggesting go.
@@ -144,22 +145,24 @@ impl History {
         }
     }
 
-    pub fn forget(&mut self, what: &Forget) -> usize {
-        let before = self.entries.len();
-        self.entries.retain(|entry| match what {
-            Forget::Urls { urls } => !urls.contains(&entry.url),
-            Forget::Range { from, to } => !(*from..*to).contains(&(entry.last as f64)),
-            Forget::All => false,
-        });
-        let removed = before - self.entries.len();
-        if removed > 0 {
+    /// The addresses it knows no longer.
+    pub fn forget(&mut self, what: &Forget) -> HashSet<String> {
+        let (stay, gone): (Vec<Entry>, Vec<Entry>) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| match what {
+                Forget::Urls { urls } => !urls.contains(&entry.url),
+                Forget::Range { from, to } => !(*from..*to).contains(&(entry.last as f64)),
+                Forget::All => false,
+            });
+        self.entries = stay;
+        if !gone.is_empty() {
             self.changed();
         }
-        removed
+        gone.into_iter().map(|entry| entry.url).collect()
     }
 
     /// The sites it still knows a page of (icons.rs).
-    pub fn sites(&self) -> std::collections::HashSet<String> {
+    pub fn sites(&self) -> HashSet<String> {
         self.entries
             .iter()
             .filter_map(|entry| super::icons::site_of(&entry.url))
@@ -255,16 +258,16 @@ mod tests {
                 from: 20.0,
                 to: 30.0
             }),
-            1
+            HashSet::from(["https://b.test/".to_string()])
         );
         assert_eq!(
             history.forget(&Forget::Urls {
                 urls: vec!["https://a.test/".into(), "https://none.test/".into()]
             }),
-            1
+            HashSet::from(["https://a.test/".to_string()])
         );
         assert_eq!(history.entries.len(), 1);
-        assert_eq!(history.forget(&Forget::All), 1);
+        assert_eq!(history.forget(&Forget::All).len(), 1);
     }
 
     #[test]

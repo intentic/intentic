@@ -649,6 +649,7 @@ pub(super) async fn page_on(app: &AppHandle, tab: u32, on: &str) -> Result<View,
         draw(app, &label);
         settled(app, tab).await?;
     }
+    app.state::<Browser>().stands().used(tab);
     let (_, held) = tab_of(app, tab)?;
     match origin(&held.url) {
         Some(site) if never(app, &site) => Err(OWN.to_string()),

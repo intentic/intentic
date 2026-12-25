@@ -8,7 +8,7 @@ import { primaryHeld } from "@intentic/ui/keys";
 // bar, its tab menu), and the keys a browser answers to while the app's page has the keyboard.
 
 // A file of this computer has no site: its whole address says what one's host does.
-const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host || addressShown(url) : url);
+export const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host || addressShown(url) : url);
 
 /** An address as the bar shows it: a file's name in its own letters, and still the same file when read back. A site's is
  *  shown as written. */
@@ -128,10 +128,16 @@ const show =
     (what: Extract<Pressed, { show: unknown }>[`show`]): Answers =>
     () => ({ show: what });
 
+const reads: Answers = ({ tabs, active }) => {
+    const tab = tabs.find(({ id }) => id === active);
+    return tab?.readable === true || tab?.reading !== undefined ? { act: { do: `read`, id: tab.id, on: tab.reading === undefined } } : undefined;
+};
+
 // `mod` is ⌘ on a Mac and Ctrl elsewhere; shift is told apart only with it or Alt.
 const CHORDS: ReadonlyMap<string, Answers> = new Map([
     [`f5`, own(`reload`)],
     [`f6`, show(`address`)],
+    [`f9`, reads],
     [`alt+arrowleft`, own(`back`)],
     [`alt+arrowright`, own(`forward`)],
     [`alt+d`, show(`address`)],

@@ -2875,29 +2875,29 @@
           "what": ": the gates and each grant's handlers."
         },
         {
+          "path": "_devices/local-files/src/window-socket.ts",
+          "what": ": the one socket a page's calls share."
+        },
+        {
           "path": "_devices/local-files/src/paths.ts",
           "what": ": where a path may resolve."
         },
         {
           "path": "_devices/local-files/src/search.ts",
           "what": ": search, by the sandbox's own text-search."
-        },
-        {
-          "path": "_devices/local-files/src/ripgrep.ts",
-          "what": ": where its ripgrep runs."
         }
       ],
       "behind": 0,
       "component": "desktop-app",
       "dir": "_devices/local-files",
-      "files": 46,
+      "files": 54,
       "hasTests": true,
-      "loc": 6838,
+      "loc": 8127,
       "name": "@intentic/local-files",
       "oneLiner": "intentic-files, the desktop app's sidecar: it serves the folders and documents the app opens from the user's own disk to the editor's file views, over loopback, one grant per window.",
-      "readmeRev": "a7631fb5c2a497921fa2e83b537ea80f9ebfc5e8",
+      "readmeRev": "25808281cafedf05ea361a71fb7a4678832dfb5c",
       "stale": false,
-      "updatedAt": 1798110121000
+      "updatedAt": 1798175468000
     },
     {
       "anchors": [
@@ -2926,16 +2926,16 @@
           "what": ": what old installs get put right."
         }
       ],
-      "behind": 8,
+      "behind": 9,
       "component": "your-computers",
       "dir": "_devices/machine",
       "files": 538,
       "hasTests": true,
-      "loc": 93606,
+      "loc": 93765,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on your own computer: it lets a paired sandbox work there, and syncs the sandbox's folder and ports to it.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "8 commits have touched this package since its README was written",
+      "reason": "9 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -2958,21 +2958,80 @@
           "what": ": what a filter list may run."
         },
         {
-          "path": "_devices/page-looks/src/blocker/hiding.ts",
-          "what": ": what gets hidden."
+          "path": "_devices/page-looks/src/blocker/leftovers.ts",
+          "what": ": the empty boxes adverts leave, and when they may be closed."
+        },
+        {
+          "path": "_devices/page-looks/src/disguise/disguise.ts",
+          "what": ": what a site is told of the computer, and how that is taken back."
+        },
+        {
+          "path": "_devices/page-looks/src/stands/standing.ts",
+          "what": ": how a page stands, and how it is put back."
         }
       ],
       "behind": 0,
       "component": "browser",
       "dir": "_devices/page-looks",
-      "files": 42,
+      "files": 64,
       "hasTests": true,
-      "loc": 6033,
+      "loc": 8600,
       "name": "@intentic/page-looks",
-      "oneLiner": "The script Intentic Browser runs on every web page: it shows light sites in the dark, takes adverts out of sight, and opens links beside the page.",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "oneLiner": "The scripts Intentic Browser runs on every web page.",
+      "readmeRev": "7e5274ffcd117e3c84d3ebac3d2afa81dd49bcb4",
       "stale": false,
-      "updatedAt": 1798056570000
+      "updatedAt": 1798188761000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_devices/remoted/src/uplink.blood",
+          "what": ": dialling a sandbox."
+        },
+        {
+          "path": "_devices/remoted/src/http.blood",
+          "what": ": every route and its token check."
+        },
+        {
+          "path": "_devices/remoted/src/daemon.blood",
+          "what": ": the config as it stands, enforced."
+        },
+        {
+          "path": "_devices/remoted/src/control.blood",
+          "what": ": being adopted by an agent."
+        },
+        {
+          "path": "_devices/remoted/src/media/media.blood",
+          "what": ": the screen pipeline."
+        },
+        {
+          "path": "_devices/remoted/crates/terminals",
+          "what": ": the shells."
+        }
+      ],
+      "behind": 0,
+      "component": "your-computers",
+      "dir": "_devices/remoted",
+      "files": 149,
+      "hasTests": true,
+      "loc": 29056,
+      "oneLiner": "intentic-remoted, the daemon on your computer that gives people its screen and terminals in the editor, and lends the sandbox its sound and cameras.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [],
+      "behind": 0,
+      "component": "your-computers",
+      "dir": "_devices/remoted/crates/camera-probe",
+      "files": 2,
+      "hasTests": false,
+      "loc": 324,
+      "oneLiner": "A program that looks at a computer's cameras through remoted's own camera code: which there are, what they offer, and a picture from one.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
     },
     {
       "anchors": [
@@ -2996,9 +3055,9 @@
       "behind": 0,
       "component": "your-computers",
       "dir": "_devices/remoted/crates/terminals",
-      "files": 9,
+      "files": 30,
       "hasTests": true,
-      "loc": 3161,
+      "loc": 5969,
       "oneLiner": "A person's own shells on a pseudo-terminal, each with a hub that any number of viewers can join and leave, with no network in it.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
@@ -3046,33 +3105,122 @@
     {
       "anchors": [
         {
-          "path": "_editor/browser-engine/scripts/target.ts",
-          "what": ": picks the version and the build settings."
+          "path": "_devices/win-launcher/src/launch.blood",
+          "what": ": the hidden start and --wait."
         },
+        {
+          "path": "_devices/win-launcher/src/log.blood",
+          "what": ": the log file and its rotation."
+        },
+        {
+          "path": "_devices/win-launcher/src/capture.blood",
+          "what": ": screen reading."
+        },
+        {
+          "path": "_devices/win-launcher/src/ctrl_break.blood",
+          "what": ": asking a console program to stop."
+        },
+        {
+          "path": "_devices/win-launcher/src/win32.blood",
+          "what": ": the calls into Windows."
+        },
+        {
+          "path": "_tools/scripts/build/build-win-launcher.sh",
+          "what": ": build, check and sign."
+        }
+      ],
+      "behind": 0,
+      "component": "your-computers",
+      "dir": "_devices/win-launcher",
+      "files": 19,
+      "hasTests": true,
+      "loc": 2071,
+      "oneLiner": "intentic-launch.exe starts an intentic program on Windows with no console window and its output in a log file.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
         {
           "path": "_editor/browser-engine/scripts/build.sh",
           "what": ": the build, in parts that can be stopped."
         },
         {
-          "path": "_editor/browser-engine/scripts/check/host.cc",
-          "what": ": the smallest window like the browser's."
+          "path": "_editor/browser-engine/wire/src/lib.rs",
+          "what": ": everything the app and the windows say to each other."
         },
         {
-          "path": "_editor/browser-engine/scripts/check/drive.ts",
-          "what": ": the questions an engine is asked."
+          "path": "_editor/browser-engine/window/src/windows.rs",
+          "what": ": a window, its strip and its pages."
+        },
+        {
+          "path": "_editor/desktop-app/src-tauri/src/browser/engine.rs",
+          "what": ": the app's side."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "browser",
       "dir": "_editor/browser-engine",
-      "files": 6,
+      "files": 7,
       "hasTests": true,
-      "loc": 460,
+      "loc": 953,
       "name": "@intentic/browser-engine",
-      "oneLiner": "Our own Chromium for Intentic Browser: which version it is, how it is built, and what a build must pass.",
-      "readmeRev": "849759edaf577ca9fbdcde2961568425e7118dce",
-      "stale": false,
-      "updatedAt": 1798060534000
+      "oneLiner": "Our own Chromium for Intentic Browser: which version it is, how it is built, the program its windows are in, and what a build must pass.",
+      "readmeRev": "d62847676b7501dd701507ca7688bd6aedb357f5",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798186812000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_editor/browser-engine/window/src/main.rs",
+          "what": ": the socket and what each order does."
+        },
+        {
+          "path": "_editor/browser-engine/window/src/windows.rs",
+          "what": ": windows, pages, where they lie and who has the keyboard."
+        },
+        {
+          "path": "_editor/browser-engine/window/src/client.rs",
+          "what": ": what the engine says of a page."
+        },
+        {
+          "path": "_editor/browser-engine/window/src/assets.rs",
+          "what": ": the app's own page, served over the socket."
+        }
+      ],
+      "behind": 1,
+      "component": "browser",
+      "dir": "_editor/browser-engine/window",
+      "files": 11,
+      "hasTests": false,
+      "loc": 3460,
+      "oneLiner": "The program Intentic Browser's windows are in, on our own Chromium.",
+      "readmeRev": "d62847676b7501dd701507ca7688bd6aedb357f5",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798186812000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_editor/browser-engine/wire/src/lib.rs",
+          "what": ": Order is what the app says, Word what the windows say back, About what they need answered."
+        }
+      ],
+      "behind": 1,
+      "component": "browser",
+      "dir": "_editor/browser-engine/wire",
+      "files": 1,
+      "hasTests": false,
+      "loc": 549,
+      "oneLiner": "What the desktop app and the program Intentic Browser's windows are in say to each other, and how it is put on their socket.",
+      "readmeRev": "d62847676b7501dd701507ca7688bd6aedb357f5",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798186812000
     },
     {
       "anchors": [
@@ -3101,18 +3249,51 @@
           "what": ": the local editor's entry."
         }
       ],
-      "behind": 5,
+      "behind": 0,
       "component": "desktop-app",
       "dir": "_editor/desktop-app",
-      "files": 223,
+      "files": 230,
       "hasTests": true,
-      "loc": 27713,
+      "loc": 28223,
       "name": "@intentic/desktop-app",
-      "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and…",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "5 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1798056570000
+      "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and…",
+      "readmeRev": "7e5274ffcd117e3c84d3ebac3d2afa81dd49bcb4",
+      "stale": false,
+      "updatedAt": 1798188761000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_editor/desktop-app/explorer-menu/src/menu.blood",
+          "what": ": the menu entry."
+        },
+        {
+          "path": "_editor/desktop-app/explorer-menu/src/register.blood",
+          "what": ": registers and removes the package."
+        },
+        {
+          "path": "_editor/desktop-app/explorer-menu/src/trust.blood",
+          "what": ": whether its signer is trusted, and the one-off certificate."
+        },
+        {
+          "path": "_editor/desktop-app/explorer-menu/src/manifest.blood",
+          "what": "and AppxManifest.xml: the package manifest."
+        },
+        {
+          "path": "_editor/desktop-app/explorer-menu/tests/README.md",
+          "what": ": trying it on a Windows PC."
+        }
+      ],
+      "behind": 0,
+      "component": "desktop-app",
+      "dir": "_editor/desktop-app/explorer-menu",
+      "files": 15,
+      "hasTests": true,
+      "loc": 1576,
+      "oneLiner": "\"Open with Intentic\" in Windows 11's own context menu, on folders, the empty space inside one, and the document types the app opens.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
     },
     {
       "anchors": [
@@ -3137,15 +3318,15 @@
           "what": ": what a local window may call."
         }
       ],
-      "behind": 5,
+      "behind": 13,
       "component": "desktop-app",
       "dir": "_editor/desktop-app/src-tauri",
-      "files": 141,
+      "files": 167,
       "hasTests": true,
-      "loc": 88356,
+      "loc": 99007,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "13 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3206,9 +3387,9 @@
       "behind": 0,
       "component": "phone",
       "dir": "_editor/mobile-core",
-      "files": 109,
+      "files": 262,
       "hasTests": true,
-      "loc": 36635,
+      "loc": 64192,
       "oneLiner": "The native mobile client's core: everything the app does that is not drawing or platform APIs.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
@@ -3237,7 +3418,7 @@
           "what": ": the sandboxed frame."
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "shared-links",
       "dir": "_editor/share-viewer",
       "files": 53,
@@ -3246,7 +3427,7 @@
       "name": "@intentic/share-viewer",
       "oneLiner": "The page a shared link opens on the share host: it takes the key from the link's #fragment, decrypts the copy in the recipient's browser, and shows it.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3281,16 +3462,16 @@
           "what": ": the one stylesheet import."
         }
       ],
-      "behind": 10,
+      "behind": 14,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 278,
       "hasTests": false,
-      "loc": 36876,
+      "loc": 36906,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "9aa7613cf87d5b6558e1167bcea87e3c0106d111",
-      "reason": "10 commits have touched this package since its README was written",
+      "reason": "14 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798067160000
     },
@@ -3321,16 +3502,16 @@
           "what": ": build settings, shared with the demo."
         }
       ],
-      "behind": 53,
+      "behind": 82,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4873,
+      "files": 4860,
       "hasTests": true,
-      "loc": 653288,
+      "loc": 594032,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "53 commits have touched this package since its README was written",
+      "reason": "82 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -3932,7 +4113,7 @@
           "what": ": the entry the desktop app imports."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "passwords",
       "dir": "_extensions/passwords",
       "files": 39,
@@ -3941,7 +4122,8 @@
       "name": "@intentic/ext-passwords",
       "oneLiner": "The screens of Passwords, your password manager, shown in the desktop app under This computer.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798056570000
     },
     {
@@ -4002,7 +4184,7 @@
           "what": ": a run's job graph."
         }
       ],
-      "behind": 3,
+      "behind": 4,
       "component": "code-issues",
       "dir": "_extensions/pipelines",
       "files": 106,
@@ -4011,7 +4193,7 @@
       "name": "@intentic/ext-pipelines",
       "oneLiner": "A board of CI runs from your GitHub and GitLab repositories, with agents that fix failing branches.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -4412,9 +4594,9 @@
       "behind": 1,
       "component": "sandbox-runner",
       "dir": "_hosts/ic",
-      "files": 215,
+      "files": 905,
       "hasTests": true,
-      "loc": 138071,
+      "loc": 255290,
       "oneLiner": "The command-line tool on a computer that starts, updates, repairs and removes that computer's sandboxes.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "reason": "1 commit has touched this package since its README was written",
@@ -4435,9 +4617,9 @@
       "behind": 0,
       "component": "sandbox-runner",
       "dir": "_hosts/ic/bounded",
-      "files": 1,
-      "hasTests": false,
-      "loc": 528,
+      "files": 9,
+      "hasTests": true,
+      "loc": 1759,
       "oneLiner": "Runs a child process with a time limit and keeps everything it printed, for ic and the desktop app.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
@@ -4461,9 +4643,9 @@
       "behind": 0,
       "component": "sandbox-runner",
       "dir": "_hosts/ic/docker-host",
-      "files": 6,
-      "hasTests": false,
-      "loc": 909,
+      "files": 17,
+      "hasTests": true,
+      "loc": 1606,
       "oneLiner": "Reads what Docker's errors mean and where Docker Desktop is installed, the same way for ic and the desktop app.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
@@ -4495,9 +4677,9 @@
       "behind": 0,
       "component": "sandbox-runner",
       "dir": "_hosts/ic/ic-client",
-      "files": 7,
-      "hasTests": false,
-      "loc": 1338,
+      "files": 15,
+      "hasTests": true,
+      "loc": 2498,
       "oneLiner": "The types ic uses to talk to programs, shared by ic and the desktop app.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
@@ -4517,9 +4699,9 @@
       "behind": 0,
       "component": "os",
       "dir": "_hosts/ic/sway-ipc",
-      "files": 1,
-      "hasTests": false,
-      "loc": 307,
+      "files": 5,
+      "hasTests": true,
+      "loc": 804,
       "oneLiner": "The few sway IPC messages Intentic OS's desktop needs, shared by ic and the desktop app so a fix reaches both.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
@@ -4546,20 +4728,24 @@
         {
           "path": "_hosts/os/test/system.py",
           "what": ": what is known to work."
+        },
+        {
+          "path": "_hosts/os/metal/rescue-start.sh",
+          "what": ": how a test PC always comes back."
         }
       ],
-      "behind": 4,
+      "behind": 2,
       "component": "os",
       "dir": "_hosts/os",
-      "files": 5,
+      "files": 7,
       "hasTests": true,
-      "loc": 1485,
+      "loc": 2284,
       "name": "@intentic/os",
       "oneLiner": "An operating system for running sandboxes: one Linux kernel, one static program in Blood, and the container engine.",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "4 commits have touched this package since its README was written",
+      "readmeRev": "d23ca5057fc2c45f1f0dd32cad73c98f2d875dd1",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1798056570000
+      "updatedAt": 1798160219000
     },
     {
       "anchors": [
@@ -4584,7 +4770,7 @@
           "what": ": the verified boot pilot."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "os",
       "dir": "_hosts/os-image",
       "files": 7,
@@ -4593,9 +4779,23 @@
       "name": "@intentic/os-image",
       "oneLiner": "The Intentic OS images: bootc images built from Fedora's packages that boot into Docker, ic and a first sandbox.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
+    },
+    {
+      "anchors": [],
+      "behind": 2,
+      "component": "os",
+      "dir": "_hosts/os/base",
+      "files": 62,
+      "hasTests": true,
+      "loc": 6737,
+      "oneLiner": "The one program of Intentic OS between the Linux kernel and the container engine: init, installer, updater, and the os command.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "reason": "2 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798122965000
     },
     {
       "anchors": [
@@ -4620,16 +4820,16 @@
           "what": ": what a payment must pass before it is signed."
         }
       ],
-      "behind": 10,
+      "behind": 14,
       "component": "account",
       "dir": "_platform/api",
-      "files": 337,
+      "files": 338,
       "hasTests": true,
-      "loc": 61880,
+      "loc": 62026,
       "name": "@intentic/api",
       "oneLiner": "The platform's HTTP server (@intentic/api): sign-in, the registry of sandboxes and their addresses, hosted machines, billing, the agent wallet and shared links.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "10 commits have touched this package since its README was written",
+      "reason": "14 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -4659,9 +4859,9 @@
       "behind": 0,
       "component": "relay",
       "dir": "_platform/ingress",
-      "files": 0,
-      "hasTests": false,
-      "loc": 0,
+      "files": 62,
+      "hasTests": true,
+      "loc": 10404,
       "name": "@intentic/ingress",
       "oneLiner": "The edge every sandbox hostname points at: it terminates TLS and carries browser traffic down the tunnels sandboxes dial.",
       "readmeRev": "d7ce7a89834311b468a14b2511183ff721b3d19f",
@@ -4766,6 +4966,503 @@
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
       "updatedAt": 1798056570000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/src/main.blood",
+          "what": ": wires the engine to the X11 display."
+        },
+        {
+          "path": "_sandbox/castd/src/config.blood",
+          "what": ": every command line flag."
+        },
+        {
+          "path": "_sandbox/castd/src/works.blood",
+          "what": ": which encoder and sound a machine gets."
+        },
+        {
+          "path": "_sandbox/castd/xvfb.Dockerfile",
+          "what": ": the image's Xvfb, patched for smooth scrolling."
+        }
+      ],
+      "behind": 2,
+      "component": "live-screen",
+      "dir": "_sandbox/castd",
+      "files": 10,
+      "hasTests": true,
+      "loc": 1837,
+      "oneLiner": "One browser window's media daemon: it captures an X screen and streams picture, sound, pointer, keys and clipboard to viewers on a Unix socket.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "reason": "2 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/browser-bench/src/room.blood",
+          "what": ": the engine wired as castd wires it, for one screen in memory."
+        },
+        {
+          "path": "_sandbox/castd/crates/browser-bench/src/link.blood",
+          "what": ": the proxy that delays connections and caps what goes down."
+        },
+        {
+          "path": "_sandbox/castd/crates/browser-bench/src/exact.blood",
+          "what": ": the exact server. Its head says how to bundle the two scripts it needs."
+        },
+        {
+          "path": "_sandbox/castd/crates/browser-bench/src/wan.blood",
+          "what": ": the wan server, its schedule of caps and its report."
+        },
+        {
+          "path": "_sandbox/castd/crates/browser-bench/wan/matrix.sh",
+          "what": ": every round trip with every loss, then analyze.mjs over the reports."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/browser-bench",
+      "files": 10,
+      "hasTests": true,
+      "loc": 1471,
+      "oneLiner": "castd's engine in front of a real Chrome, measuring what the browser shows.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-core/src/capture.blood",
+          "what": ": what a platform implements for the picture."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-core/src/encoder.blood",
+          "what": ": encoder kinds, fallback and self-test."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-core/src/video.blood",
+          "what": ": damage, sharpening, and what each viewer is sent or skips."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-core/src/hub.blood",
+          "what": ": one window's viewers and what they share."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-core/src/rate.blood",
+          "what": ": which viewer sets the bitrate."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-core/src/packed.blood",
+          "what": ": exact pixels for a still screen across a network."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-core/src/token.blood",
+          "what": ": the media socket's token."
+        }
+      ],
+      "behind": 1,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-core",
+      "files": 60,
+      "hasTests": true,
+      "loc": 11388,
+      "oneLiner": "castd's streaming engine without a platform, a socket or an encoder library: what is encoded for whom, at which rate, and what each viewer is sent.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-nvenc/src/encoder.blood",
+          "what": "the encoder kind Nvenc of cast-core's cast.encoder.Encoders, and how castd's quality under a cap becomes NVENC's rate control."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-nvenc/src/driver.blood",
+          "what": "what the encoder asks of the driver, and the words for each refusal."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-nvenc/src/textures.blood",
+          "what": "the same encoder over Direct3D 11 textures, read where they are: cast-win's."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-nvenc/src/wsl.blood",
+          "what": "starting the program again with WSL2's driver directory on its library path."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-nvenc/shim/nvenc.h",
+          "what": "the whole C surface. The shim keeps the structs, the handles and dlopen; every number comes from Blood."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-nvenc/shim/nvenc_api.h",
+          "what": "the part of NVIDIA's API 12.1 header it uses, under that header's MIT licence."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-nvenc",
+      "files": 9,
+      "hasTests": true,
+      "loc": 1194,
+      "oneLiner": "NVIDIA's hardware H.264 encoder for castd on Linux: NVENC sessions on a CUDA context, through the driver's own libraries, which are opened when the first encoder is asked for.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-openh264/src/encoder.blood",
+          "what": "the layer: rates, and how a still picture is painted over."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-openh264/src/still.blood",
+          "what": "the QP of a still pass, and what screen-content mode does with it."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-openh264/shim/shim.c",
+          "what": "openh264's settings, and the checks before it reads a picture."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-openh264/shim/decoder.c",
+          "what": "its decoder, for the tests: only a program that asks for it links it."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-openh264/build.sh",
+          "what": "the static library per target, from the release tools/blood/pins.env pins."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-openh264",
+      "files": 6,
+      "hasTests": true,
+      "loc": 817,
+      "oneLiner": "Cisco's openh264 as an encoder of castd's pipeline: the software encoder with no GPL in it, for a program that may not carry x264.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-opus/src/opus.blood",
+          "what": "the layer."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-opus/shim/shim.c",
+          "what": "the encoder; shim/decoder.c is libopus's decoder, for the tests."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-opus/build.sh",
+          "what": "the static library per target, from the release tools/blood/pins.env pins."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-opus",
+      "files": 3,
+      "hasTests": true,
+      "loc": 199,
+      "oneLiner": "libopus as castd's sound encoder: Opus at 48 kHz, mono or stereo.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-pulse/src/pulse.blood",
+          "what": "the layer."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-pulse/shim/shim.c",
+          "what": "the library opened by name, and the stream."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-pulse",
+      "files": 3,
+      "hasTests": true,
+      "loc": 166,
+      "oneLiner": "A PulseAudio source as castd's sound, on Linux; PipeWire's Pulse server answers it too.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-rtc/src/host.blood",
+          "what": "the port, its peers and its STUN questions."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-rtc/src/peer.blood",
+          "what": "one viewer: its channels, its track, and when it is let go."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-rtc/src/feedback.blood",
+          "what": "the queue the rate controller reads, and when packets go out twice."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-rtc/src/route.blood",
+          "what": "which address a datagram to a server leaves from, through shim/route.c."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-rtc/src/viewer.blood",
+          "what": "what the editor's mediaRtc.ts does, for the tests."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-rtc/src/host_tests.blood",
+          "what": "the port and its viewers in memory."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-rtc",
+      "files": 9,
+      "hasTests": true,
+      "loc": 1583,
+      "oneLiner": "castd's side of a viewer's peer connection: one UDP port for every viewer, and each viewer's stream on the channels and the video track its browser offers.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-server/src/run.blood",
+          "what": ": cast.server.run, the loop a program calls. It returns when the program's Desk is told to"
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-server/src/server.blood",
+          "what": ": the upgrade and its tokens, and which request goes where."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-server/src/media.blood",
+          "what": ": one viewer's socket, from its hello to its end. src/act.blood is what"
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-server/src/controls.blood",
+          "what": "and src/answers.blood: /health, /geometry, /pin,"
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-server/src/records.blood",
+          "what": "and src/desk.blood: recordings and screenshots, whose slow parts"
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-server/src/port.blood",
+          "what": ": the UDP port."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-server/src/client.blood",
+          "what": "and src/clientpeer.blood: a viewer without a decoder, for"
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-server",
+      "files": 20,
+      "hasTests": true,
+      "loc": 3148,
+      "oneLiner": "castd's sockets: the media socket every viewer of a window opens, the control endpoints beside it, and the UDP port their peer connections use.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-vaapi/src/encoder.blood",
+          "what": "the encoder kinds Vaapi (takes I420) and VaapiVpp (takes BGRA too, converted by the GPU) of cast-core's cast.encoder.Encoders."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-vaapi/src/device.blood",
+          "what": "which render node, driver, profile and entry point."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-vaapi/src/h264.blood",
+          "what": "the level, the SPS and the PPS, written here and handed to the driver."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-vaapi/src/driver.blood",
+          "what": "what the encoder asks of libva, and the words for each refusal."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-vaapi/shim/vaapi.h",
+          "what": "the whole C surface. The shim keeps the structs, the handles and dlopen; every number comes from Blood."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-vaapi/shim/va_api.h",
+          "what": "the part of libva 2.22's headers it uses, under their MIT licence."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-vaapi",
+      "files": 8,
+      "hasTests": true,
+      "loc": 1584,
+      "oneLiner": "VA-API's H.264 encoder for castd on Linux: Intel's, AMD's and, on WSL2, the GPU behind Mesa's D3D12 driver, through the machine's own libva, which is opened when the first encoder is asked for.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-win/src/duplicate.blood",
+          "what": ": desktop duplication, and losing and regaining the desktop."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-win/src/select.blood",
+          "what": ": which encoder a monitor gets."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-win/src/input.blood",
+          "what": ": keys, text and pointer."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-win/src/session.blood",
+          "what": ": why a desktop cannot be captured."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-win/src/helper/helper.blood",
+          "what": ": the SYSTEM helper for the secure desktop."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-win-programs",
+          "what": ": the program to look at all of it with on a PC."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-win",
+      "files": 54,
+      "hasTests": true,
+      "loc": 9451,
+      "oneLiner": "The Windows side of cast-core: captures each monitor, encodes it on the GPU where it can, and carries input, clipboard and sound.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-win-programs",
+      "files": 11,
+      "hasTests": false,
+      "loc": 1379,
+      "oneLiner": "A program for a Windows PC that shows what cast-win does there: monitors, encoders, capture, input and sound.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-x11/src/capture.blood",
+          "what": ": reads the screen, three ways depending on the server."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-x11/src/resizer.blood",
+          "what": ": resizing and refitting windows."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-x11/src/input.blood",
+          "what": ": keys, text, buttons and scrolling, per viewer."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-x11/src/desktop.blood",
+          "what": ": cursor shape and clipboard."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-x11/src/connection.blood",
+          "what": ": connecting to a display with a given cookie file."
+        }
+      ],
+      "behind": 1,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-x11",
+      "files": 29,
+      "hasTests": true,
+      "loc": 6542,
+      "oneLiner": "The X11 side of cast-core: screen capture, resizing, input, the cursor and the clipboard, on Xvfb or a real X server.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-x264/src/encoder.blood",
+          "what": "the layer: rates, times and what is asked of each picture."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-x264/shim/shim.c",
+          "what": "x264's settings, and the checks before it reads a picture or a map."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-x264/build.sh",
+          "what": "the static library per target, from the commit tools/blood/pins.env pins."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-x264",
+      "files": 5,
+      "hasTests": true,
+      "loc": 655,
+      "oneLiner": "x264 as an encoder of castd's pipeline, castd's default: tuned for low-latency streaming of a screen, with castd's own patches.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/castd/crates/cast-yuv/src/convert.blood",
+          "what": "the layer."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-yuv/shim/shim.c",
+          "what": "the one call, and the checks before it."
+        },
+        {
+          "path": "_sandbox/castd/crates/cast-yuv/build.sh",
+          "what": "the static library per target, from the source archive tools/blood/pins.env pins."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/cast-yuv",
+      "files": 3,
+      "hasTests": true,
+      "loc": 138,
+      "oneLiner": "libyuv as castd's converter from the screen's BGRX to the 4:2:0 its encoders take.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_sandbox/castd/crates/castd-bench",
+      "files": 3,
+      "hasTests": false,
+      "loc": 377,
+      "oneLiner": "One viewer of a castd that measures what it is sent: how many pictures, how large, how late and at what cost.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
     },
     {
       "anchors": [
@@ -4882,6 +5579,163 @@
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
       "stale": false,
       "updatedAt": 1798056570000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/netd/crates/browser-wire/src/browser_wire.blood",
+          "what": ": paths, vitals, the terminal's messages and the verdict."
+        },
+        {
+          "path": "_sandbox/netd/crates/browser-wire/src/view.blood",
+          "what": ": the browser view's messages."
+        },
+        {
+          "path": "_sandbox/netd/crates/browser-wire/src/media.blood",
+          "what": "and src/frame.blood: the media socket's messages and binary frames."
+        },
+        {
+          "path": "_sandbox/netd/crates/browser-wire/src/uplink.blood",
+          "what": ": a connected computer's uplink."
+        },
+        {
+          "path": "_sandbox/netd/crates/browser-wire/src/generated.blood",
+          "what": ": the TypeScript and its manifest."
+        }
+      ],
+      "behind": 0,
+      "component": "relay",
+      "dir": "_sandbox/netd/crates/browser-wire",
+      "files": 12,
+      "hasTests": true,
+      "loc": 1701,
+      "oneLiner": "Everything a browser sees of a sandbox's netd and of the edge in front of it, outside the daemon's oRPC contract: the terminal socket, the browser view and media sockets, the vitals, the…",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/netd/crates/netd/src/main.blood",
+          "what": ": how the process starts."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/route.blood",
+          "what": ": which side answers a request."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/proxy.blood",
+          "what": ": how each request is relayed."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/supervise.blood",
+          "what": ": runs Node, restarts it and ends what it left behind."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/fallback.blood",
+          "what": ": starts the last build that booted, after three failed starts."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/memguard/guard.blood",
+          "what": ": kills a runaway process before the kernel picks one."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/feed.blood",
+          "what": ": tells the daemon which files of the checkouts changed."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/dials.blood",
+          "what": ": holds the tunnels to the edge."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/uplinks.blood",
+          "what": ": the uplinks of connected computers."
+        }
+      ],
+      "behind": 2,
+      "component": "relay",
+      "dir": "_sandbox/netd/crates/netd",
+      "files": 135,
+      "hasTests": true,
+      "loc": 20988,
+      "oneLiner": "The binary of the sandbox's network daemon: it owns every port and the ingress tunnel, relays each request to the Node daemon or a preview, and runs Node as its child across restarts.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "reason": "2 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/netd/crates/netd-wire/src/netd_wire.blood",
+          "what": ": the framing and its limits, and the environment netd gives the daemon it starts."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd-wire/src/messages.blood",
+          "what": ": every frame."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd-wire/src/config.blood",
+          "what": "and src/routes.blood: what Node tells netd to listen on and where requests go."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd-wire/src/generated.blood",
+          "what": ": the TypeScript and its manifest."
+        },
+        {
+          "path": "_sandbox/netd/crates/netd/src/link.blood",
+          "what": ": netd's half of the socket."
+        }
+      ],
+      "behind": 0,
+      "component": "relay",
+      "dir": "_sandbox/netd/crates/netd-wire",
+      "files": 9,
+      "hasTests": true,
+      "loc": 784,
+      "oneLiner": "The control socket between netd and the Node daemon: length-prefixed JSON frames over one Unix socket, with netd owning every socket and byte and Node making every decision about them.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_sandbox/netd/crates/tunnel/src/tunnel.blood",
+          "what": ": headers, close codes and timings."
+        },
+        {
+          "path": "_sandbox/netd/crates/tunnel/src/wire.blood",
+          "what": ": how a stream starts, and who it is for."
+        },
+        {
+          "path": "_sandbox/netd/crates/tunnel/src/carrier.blood",
+          "what": ": the tunnel over a WebSocket."
+        },
+        {
+          "path": "_sandbox/netd/crates/tunnel/src/quic.blood",
+          "what": ": the tunnel over QUIC."
+        },
+        {
+          "path": "_sandbox/netd/crates/tunnel/src/bulk.blood",
+          "what": ": which socket an exchange takes."
+        },
+        {
+          "path": "_sandbox/netd/crates/tunnel/src/identity.blood",
+          "what": ": who dialled, and whether they still hear."
+        }
+      ],
+      "behind": 0,
+      "component": "relay",
+      "dir": "_sandbox/netd/crates/tunnel",
+      "files": 15,
+      "hasTests": true,
+      "loc": 2290,
+      "oneLiner": "The ingress tunnel's wire as both of its ends speak it: the edge that holds a sandbox's tunnels and the netd that dials them, with one byte stream per exchange carrying plain HTTP/1.1.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
     },
     {
       "anchors": [
@@ -5024,16 +5878,16 @@
           "what": ": every environment variable it reads."
         }
       ],
-      "behind": 41,
+      "behind": 73,
       "component": "daemon",
       "dir": "_sandbox/sandbox",
-      "files": 5098,
+      "files": 5095,
       "hasTests": true,
-      "loc": 816011,
+      "loc": 768998,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "41 commits have touched this package since its README was written",
+      "reason": "73 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -5130,16 +5984,60 @@
           "what": ": the organisation procedures."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "account",
       "dir": "_shared/api-contract",
-      "files": 36,
+      "files": 38,
       "hasTests": true,
-      "loc": 5045,
+      "loc": 5162,
       "name": "@intentic/api-contract",
       "oneLiner": "The typed agreement with the platform api: the editor's /rpc procedures, and the plain routes that machines call.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/awslc/src/awslc.blood",
+          "what": "every operation, as Blood calls it."
+        },
+        {
+          "path": "_shared/awslc/src/tls.blood",
+          "what": "configurations, trusted roots, and certificate slots that can be refilled while a server runs."
+        },
+        {
+          "path": "_shared/awslc/src/tls_session.blood",
+          "what": "one TLS connection, as bytes in and bytes out."
+        },
+        {
+          "path": "_shared/awslc/src/argon2.blood",
+          "what": "Argon2id (RFC 9106)."
+        },
+        {
+          "path": "_shared/awslc/src/certificate.blood",
+          "what": "PEM, a certificate's dates, and certificates made for tests."
+        },
+        {
+          "path": "_shared/awslc/shim/shim.h",
+          "what": "and shim/tls.h — the C side: what each function takes and refuses."
+        },
+        {
+          "path": "_shared/awslc/build.sh",
+          "what": "the static libraries, per target."
+        }
+      ],
+      "behind": 1,
+      "component": "contracts",
+      "dir": "_shared/awslc",
+      "files": 16,
+      "hasTests": true,
+      "loc": 2868,
+      "oneLiner": "AWS-LC for Blood: the hashes, ciphers, signatures, key exchange and TLS that every Blood program in this repository uses.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1798122965000
     },
     {
@@ -5307,7 +6205,7 @@
           "what": ": when each public member arrived."
         }
       ],
-      "behind": 4,
+      "behind": 5,
       "component": "extension-kit",
       "dir": "_shared/extension-api",
       "files": 47,
@@ -5316,7 +6214,7 @@
       "name": "@intentic/extension-api",
       "oneLiner": "The versioned API an extension compiles against, for its screens in the editor and its backend in the sandbox.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -5375,18 +6273,94 @@
           "what": ": the checks behind intentic-kit-check."
         }
       ],
-      "behind": 2,
+      "behind": 4,
       "component": "extension-kit",
       "dir": "_shared/extension-ui",
       "files": 12,
       "hasTests": false,
-      "loc": 1516,
+      "loc": 1532,
       "name": "@intentic/extension-ui",
       "oneLiner": "The buttons, rows, icons and other parts extensions draw with, supplied by the running editor.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/fetch/src/http.blood",
+          "what": ": the service, and call and events on top of it."
+        },
+        {
+          "path": "_shared/fetch/src/request.blood",
+          "what": ": what a request can say, and how it looks on the wire."
+        },
+        {
+          "path": "_shared/fetch/src/live.blood",
+          "what": ": the client itself: redirects, kept connections, streamed bodies."
+        },
+        {
+          "path": "_shared/fetch/src/stub.blood",
+          "what": ": the client for tests, which answers from a table."
+        },
+        {
+          "path": "_shared/fetch/src/dial.blood",
+          "what": ": connecting to the first address that answers, IPv6 or IPv4."
+        },
+        {
+          "path": "_shared/fetch/src/download.blood",
+          "what": ": files that survive a broken connection."
+        },
+        {
+          "path": "_shared/fetch/shim/resolve.c",
+          "what": ": a name lookup that can be given up on, which getaddrinfo alone cannot."
+        }
+      ],
+      "behind": 0,
+      "component": "contracts",
+      "dir": "_shared/fetch",
+      "files": 33,
+      "hasTests": true,
+      "loc": 4689,
+      "oneLiner": "An HTTPS client that waits for its answer, for the Blood code of ic and the mobile app.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/jsonx/src/jsonx.blood",
+          "what": ": the trait, every attribute, decode and encodeinto."
+        },
+        {
+          "path": "_shared/jsonx/src/reader.blood",
+          "what": ": the cursor."
+        },
+        {
+          "path": "_shared/jsonx/src/plan.blood",
+          "what": ": what the attributes mean, checked, for derive.blood and derivewrite.blood."
+        },
+        {
+          "path": "_shared/jsonx/src/describe.blood",
+          "what": ": a type as data, for ts.blood and jsonschema.blood."
+        },
+        {
+          "path": "_shared/jsonx/golden/serde.jsonl",
+          "what": ": what serde made of 840 random and damaged texts."
+        }
+      ],
+      "behind": 0,
+      "component": "contracts",
+      "dir": "_shared/jsonx",
+      "files": 16,
+      "hasTests": true,
+      "loc": 3401,
+      "oneLiner": "JSON exactly as Rust's serde and serdejson write and accept it, for the Blood packages whose other end is serde or was built against it.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
     },
     {
       "anchors": [
@@ -5442,10 +6416,104 @@
       "behind": 0,
       "component": "contracts",
       "dir": "_shared/pq-suite",
-      "files": 5,
+      "files": 14,
       "hasTests": true,
-      "loc": 813,
+      "loc": 1614,
       "oneLiner": "The crypto suites for the parts that are not TypeScript: hkem/1 encrypts to a public key with X25519 and ML-KEM-1024 combined, hsig/1 verifies an Ed25519 + ML-DSA-87 signature, and hsig-root/1 an…",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/quic/src/endpoint.blood",
+          "what": "and src/streams.blood — connections, and their streams and datagrams."
+        },
+        {
+          "path": "_shared/quic/src/types.blood",
+          "what": "settings, limits, events, and why a connection ended."
+        },
+        {
+          "path": "_shared/quic/src/h3/server.blood",
+          "what": "HTTP/3's connections and control streams; exchange.blood requests and answers,"
+        },
+        {
+          "path": "_shared/quic/src/world_tests.blood",
+          "what": "the network and the clock the tests run on."
+        },
+        {
+          "path": "_shared/quic/shim/quic.h",
+          "what": "the C side: what each function takes and refuses."
+        },
+        {
+          "path": "_shared/quic/build.sh",
+          "what": "ngtcp2 as a static library per target, from the source archive tools/blood/pins.env pins."
+        },
+        {
+          "path": "_shared/quic/tests/identity/make.sh",
+          "what": "makes the tests' certificates."
+        }
+      ],
+      "behind": 0,
+      "component": "relay",
+      "dir": "_shared/quic",
+      "files": 27,
+      "hasTests": true,
+      "loc": 5687,
+      "oneLiner": "QUIC for the Blood code in this repository, client and server, with HTTP/3 and WebTransport on it: what netd's tunnel to the edge and a browser's requests to the edge run over.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/reactor/src/loop.blood",
+          "what": ": the loop, its events and its settings."
+        },
+        {
+          "path": "_shared/reactor/src/duplex.blood",
+          "what": ": the stream everything is made of, and why one can break."
+        },
+        {
+          "path": "_shared/reactor/src/streams.blood",
+          "what": ": what a program does with a stream."
+        },
+        {
+          "path": "_shared/reactor/src/turn.blood",
+          "what": ": one turn, and what makes a stream run again."
+        },
+        {
+          "path": "_shared/reactor/src/http2/session.blood",
+          "what": ": an HTTP/2 connection and what it may cost."
+        },
+        {
+          "path": "_shared/reactor/src/stack_tests.blood",
+          "what": ": every pile of layers, with sizes around each limit."
+        }
+      ],
+      "behind": 3,
+      "component": "relay",
+      "dir": "_shared/reactor",
+      "files": 59,
+      "hasTests": true,
+      "loc": 15204,
+      "oneLiner": "The event loop the Blood servers of this repository run on, with the protocols that run over its streams: TLS, HTTP/1.1, HTTP/2, WebSocket, yamux and the terminals' deflate.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "reason": "3 commits have touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [],
+      "behind": 0,
+      "component": "relay",
+      "dir": "_shared/reactor/examples",
+      "files": 3,
+      "hasTests": true,
+      "loc": 336,
+      "oneLiner": "A small complete server on reactor, to copy from: it answers requests, relays some to another server, and shares state between them.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
       "stale": false,
       "updatedAt": 1798122965000
@@ -5484,6 +6552,82 @@
     {
       "anchors": [
         {
+          "path": "_shared/relay/src/exchange.blood",
+          "what": ": one HTTP/1.1 exchange over any stream, and the splice after a 101."
+        },
+        {
+          "path": "_shared/relay/src/headers.blood",
+          "what": ": hop-by-hop headers, upgrades, and the host a request names."
+        },
+        {
+          "path": "_shared/relay/src/backoff.blood",
+          "what": ": the jittered waits netd's tunnels and supervisor share."
+        },
+        {
+          "path": "_shared/relay/src/keepalive.blood",
+          "what": ": ends a TCP connection whose peer went away without closing it."
+        }
+      ],
+      "behind": 0,
+      "component": "relay",
+      "dir": "_shared/relay",
+      "files": 8,
+      "hasTests": true,
+      "loc": 571,
+      "oneLiner": "How the tunnel's two ends relay HTTP: one list of what never crosses a hop, one reading of a request's host, one HTTP/1.1 exchange over any byte stream with upgrades spliced, and one schedule for…",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/rtc/src/rtc.blood",
+          "what": "rtc.Connection, the way in: offers and answers, datagrams, events, times."
+        },
+        {
+          "path": "_shared/rtc/src/ice.blood",
+          "what": ", src/stun.blood, src/candidate.blood — finding an address that works, and noticing when it stops."
+        },
+        {
+          "path": "_shared/rtc/src/sdp.blood",
+          "what": "reads a description, src/describe.blood writes one."
+        },
+        {
+          "path": "_shared/rtc/src/media.blood",
+          "what": "RTP and RTCP together: outgoing and incoming streams, h264 packets, srtp."
+        },
+        {
+          "path": "_shared/rtc/src/bwe.blood",
+          "what": "the estimate, from delay, loss, what arrived and probes. src/pacer.blood spreads the packets to match it."
+        },
+        {
+          "path": "_shared/rtc/src/sctp.blood",
+          "what": "with sctpsend and sctpreceive, and the data channels on it in channel."
+        },
+        {
+          "path": "_shared/rtc/src/driver.blood",
+          "what": "one connection on one socket with a loop of its own, for tests and tools."
+        },
+        {
+          "path": "_shared/rtc/src/rtc_tests.blood",
+          "what": "two connections through a network that loses, delays, repeats, reorders and damages."
+        }
+      ],
+      "behind": 0,
+      "component": "live-screen",
+      "dir": "_shared/rtc",
+      "files": 40,
+      "hasTests": true,
+      "loc": 9019,
+      "oneLiner": "WebRTC for castd and remoted: one peer connection to a browser, with H.264 pictures one way, data channels both ways, and an estimate of what the network between them can carry.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
+    },
+    {
+      "anchors": [
+        {
           "path": "_shared/sandbox-contract/src/index.ts",
           "what": ": sandboxContract and its route tables."
         },
@@ -5508,16 +6652,16 @@
           "what": ": the committed fingerprint."
         }
       ],
-      "behind": 1,
+      "behind": 20,
       "component": "contracts",
       "dir": "_shared/sandbox-contract",
-      "files": 812,
+      "files": 817,
       "hasTests": true,
-      "loc": 114683,
+      "loc": 115588,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its data shapes and who may call it.",
       "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "20 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798122965000
     },
@@ -5592,6 +6736,40 @@
       "reason": "1 commit has touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
+    },
+    {
+      "anchors": [
+        {
+          "path": "_shared/vt100/src/terminal.blood",
+          "what": "the state machine: characters, control sequences, the title, the answers."
+        },
+        {
+          "path": "_shared/vt100/src/screen.blood",
+          "what": "the normal and the alternate screen, the modes, and drawing all of it."
+        },
+        {
+          "path": "_shared/vt100/src/grid.blood",
+          "what": "the lines, the cursor, the region that scrolls, and the history."
+        },
+        {
+          "path": "_shared/vt100/src/row.blood",
+          "what": "one line, and what draws it."
+        },
+        {
+          "path": "_shared/vt100/src/width.blood",
+          "what": "how many columns a character takes: Unicode 16, as in the crate unicode-width 0.2.3."
+        }
+      ],
+      "behind": 0,
+      "component": "your-computers",
+      "dir": "_shared/vt100",
+      "files": 11,
+      "hasTests": true,
+      "loc": 1964,
+      "oneLiner": "The screen of a terminal, in Blood: what a program writes goes in, and out comes the text, the cursor, and the bytes that draw the same screen on another terminal.",
+      "readmeRev": "60be0a64be175bd7c7fe9b7be1c7fb069a622f7f",
+      "stale": false,
+      "updatedAt": 1798122965000
     },
     {
       "anchors": [
@@ -5715,16 +6893,16 @@
           "what": ": the sample data."
         }
       ],
-      "behind": 28,
+      "behind": 45,
       "component": "website",
       "dir": "_site/demo",
-      "files": 391,
+      "files": 395,
       "hasTests": false,
-      "loc": 47665,
+      "loc": 48288,
       "name": "@intentic/demo",
       "oneLiner": "The demo at intentic.dev/demo/: the real editor, with the platform and sandboxes faked in your browser.",
       "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
-      "reason": "28 commits have touched this package since its README was written",
+      "reason": "45 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798056570000
     },
@@ -5956,13 +7134,13 @@
       "dir": "_tools/constants",
       "files": 38,
       "hasTests": true,
-      "loc": 6747,
+      "loc": 6798,
       "name": "@intentic/constants",
       "oneLiner": "Ports, paths, addresses, limits and prices that several packages must agree on.",
-      "readmeRev": "d8ed506fb90f9b7da778abeec635d60454726229",
+      "readmeRev": "4667350f96c82803e522ae58a2ae65cdeaf5426a",
       "reason": "2 commits have touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1798056570000
+      "updatedAt": 1798144908000
     },
     {
       "anchors": [
@@ -6077,16 +7255,16 @@
           "what": ": the released sandbox check."
         }
       ],
-      "behind": 3,
+      "behind": 5,
       "component": "build-test",
       "dir": "_tools/e2e",
       "files": 47,
       "hasTests": true,
-      "loc": 5561,
+      "loc": 5590,
       "name": "@intentic/e2e",
       "oneLiner": "Playwright tests that drive the real web app in Chromium, plus screenshots and the promo video.",
       "readmeRev": "9aa7613cf87d5b6558e1167bcea87e3c0106d111",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1798067160000
     },
@@ -6274,7 +7452,7 @@
           "what": "everything the scan writes for the workflow to pick up."
         }
       ],
-      "behind": 6,
+      "behind": 7,
       "component": "extension-kit",
       "dir": "_tools/registry-scan",
       "files": 8,
@@ -6283,7 +7461,7 @@
       "name": "@intentic/registry-scan",
       "oneLiner": "The CLI behind the extension registry: it finds topic-tagged extension repos, refreshes their facts, proposes listings, and prepares the security audit that admits new code.",
       "readmeRev": "2fed33289bd16dbbbcdacdca4398a9f919c87c50",
-      "reason": "6 commits have touched this package since its README was written",
+      "reason": "7 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1790266332000
     },
@@ -6355,7 +7533,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1798138606968,
+  "generatedAt": 1798188800396,
   "guides": [
     {
       "id": "autonomous-employees",
@@ -6371,6 +7549,11 @@
       "id": "blocked-senders",
       "oneLiner": "When an agent meets abuse in work that started by itself, it flags who sent it.",
       "title": "Stop spam and attacks from starting agents"
+    },
+    {
+      "id": "browser-direction",
+      "oneLiner": "The four outcomes the browser is built towards, and how far each one is.",
+      "title": "Where Intentic Browser is going"
     },
     {
       "id": "bug-reports",

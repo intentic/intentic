@@ -222,6 +222,9 @@ catalogs:
     '@jitl/quickjs-singlefile-cjs-release-sync':
       specifier: 0.32.0
       version: 0.32.0
+    '@mozilla/readability':
+      specifier: 0.6.0
+      version: 0.6.0
     '@muse-code/sdk':
       specifier: 1.5.5
       version: 1.5.5
@@ -1567,6 +1570,9 @@ importers:
       '@intentic/workspace-setup':
         specifier: workspace:*
         version: link:../../_shared/workspace-setup
+      '@mozilla/readability':
+        specifier: 'catalog:'
+        version: 0.6.0
       '@orpc/client':
         specifier: 'catalog:'
         version: 1.16.1(@opentelemetry/api@1.10.0)
@@ -5713,6 +5719,10 @@ packages:
     peerDependenciesMeta:
       '@cfworker/json-schema':
         optional: true
+
+  '@mozilla/readability@0.6.0':
+    resolution: {integrity: sha512-juG5VWh4qAivzTAeMzvY9xs9HY5rAcr2E4I7tiSSCokRFi7XIZCAu92ZkSTsIj1OPceCifL3cpfteP3pDT9/QQ==}
+    engines: {node: '>=14.0.0'}
 
   '@muse-code/sdk@1.5.5':
     resolution: {integrity: sha512-NLi5Cf3sI//yxVWNaxdulez5yGKJLEq0IN0rvJd8JPKZMuGMGK4i8SQg2V3/4j4UD4QODOcPbnJtuoK1CUdhGw==}
@@ -13975,6 +13985,8 @@ snapshots:
       zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
+
+  '@mozilla/readability@0.6.0': {}
 
   '@muse-code/sdk@1.5.5(@types/node@24.19.5)':
     dependencies:

@@ -34,11 +34,14 @@ pub mod own_window;
 mod pages;
 mod passwords;
 mod permissions;
+mod reading;
+mod rest;
 pub mod sandboxes;
 pub mod scripts;
 pub mod send;
 mod session;
 mod stage;
+mod stands;
 mod tabs;
 pub mod view;
 
@@ -49,9 +52,11 @@ use keys::{chord, Chord, Held, Key};
 use own_window::{Away, Carried, Out, Thing};
 use pages::Step;
 use permissions::{Asking, Asks, Permission, Permissions, Reply, Setting};
+use reading::Readings;
 use serde::{Deserialize, Serialize};
 use session::{Kept, Session};
 use stage::{Cut, Front, Place, Stage};
+use stands::Stands;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -125,12 +130,12 @@ impl Host {
     }
 
     /// What is kept of it past its window: its tabs, and the sandbox in front of them.
-    fn kept(&self) -> Option<Kept> {
+    fn kept(&self, stands: &Stands) -> Option<Kept> {
         let sandbox = self.in_front().and_then(|editor| editor.sandbox.clone());
         // The last tab closed is worth keeping only for a window that has nothing else.
         let tabs = self
             .tabs
-            .kept()
+            .kept(stands)
             .filter(|_| sandbox.is_none() || !self.tabs.list().is_empty());
         (tabs.is_some() || sandbox.is_some()).then(|| Kept {
             out: self
@@ -153,7 +158,7 @@ impl Host {
             front: false,
             back: None,
         });
-        let mut tabs = Tabs::restored(kept, true, || browser.id());
+        let mut tabs = tabs_of(browser, kept, true);
         // Every one of them in a window of its own: the strip they are on has something of its own too.
         if editor.is_none() && tabs.active().is_none() {
             tabs.open(Tab::new(browser.id(), ""));
@@ -177,9 +182,16 @@ enum Word {
     /// It set out for another address, which has not answered yet.
     Going(String),
     Loading(bool),
+    #[cfg_attr(not(windows), allow(dead_code))]
     Steps {
         back: bool,
         forward: bool,
+    },
+    /// Its engine's list of where it has been, oldest first, and where in it the page is.
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    Stops {
+        list: Vec<String>,
+        at: usize,
     },
     /// Its process died, and what it showed with it.
     #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -198,6 +210,10 @@ pub struct Browser {
     /// Which sites' adverts are kept out, and what knows one (blocker.rs).
     blocker: Mutex<blocker::Blocker>,
     session: Mutex<Session>,
+    /// What each tab is without its page (stands.rs). Taken after the hosts where both are, never before.
+    stands: Mutex<Stands>,
+    /// What its tabs read as documents (reading.rs). Taken after the hosts and what the tabs are, never before.
+    readings: Mutex<Readings>,
     /// Which sites agents may work on (agent_access.rs).
     agents: Mutex<agent_access::Allowed>,
     /// What they did here (activity.rs).
@@ -225,6 +241,11 @@ pub struct Browser {
     next: AtomicU32,
     /// A save of the history and the session is on its way.
     saving: AtomicBool,
+    /// So is one of how far a page was read, which changes all the time and is written less often.
+    saving_later: AtomicBool,
+    /// Held from what is to be written being put together until it is: two at once would each write the file the other
+    /// renames, or leave the older one there.
+    writing: Mutex<()>,
     /// The profile's folder: cookies, storage and cache, as the engine keeps them.
     profile: PathBuf,
 }
@@ -246,6 +267,8 @@ impl Browser {
             looks: Mutex::new(looks::Looks::load(folder.join("looks.json"))),
             blocker: Mutex::new(blocker::Blocker::load(folder.join("blocker.json"))),
             session: Mutex::new(Session::load(folder.join("session.json"))),
+            stands: Mutex::default(),
+            readings: Mutex::new(Readings::load(folder.join("reading"))),
             agents: Mutex::new(agent_access::Allowed::load(&folder.join("agents.json"))),
             activity: Mutex::new(Activity::load(folder.join("activity.json"))),
             permissions: Mutex::new(Permissions::load(folder.join("permissions.json"))),
@@ -264,6 +287,8 @@ impl Browser {
             carried: Mutex::default(),
             next: AtomicU32::new(1),
             saving: AtomicBool::new(false),
+            saving_later: AtomicBool::new(false),
+            writing: Mutex::default(),
             profile: folder.join("profile"),
         })
     }
@@ -290,6 +315,14 @@ impl Browser {
 
     fn session(&self) -> MutexGuard<'_, Session> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn stands(&self) -> MutexGuard<'_, Stands> {
+        self.stands.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn readings(&self) -> MutexGuard<'_, Readings> {
+        self.readings.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn agents(&self) -> MutexGuard<'_, agent_access::Allowed> {
@@ -543,7 +576,11 @@ fn draw(app: &AppHandle, label: &str) {
             let active = held.tab();
             let front = match (held.in_front(), active.and_then(|id| held.tabs.get(id))) {
                 (Some(editor), _) if drawn => Front::Page(editor.id),
-                (_, Some(tab)) if !drawn || tab.crashed || tab.trouble.is_some() => Front::Nothing,
+                (_, Some(tab))
+                    if !drawn || tab.crashed || tab.trouble.is_some() || tab.reading.is_some() =>
+                {
+                    Front::Nothing
+                }
                 (_, Some(tab)) if tab.url.is_empty() => Front::New,
                 (_, Some(tab)) => Front::Page(tab.id),
                 _ => Front::Nothing,
@@ -580,10 +617,16 @@ fn draw(app: &AppHandle, label: &str) {
             lay(editor.id, page);
         }
         for tab in tabs.iter().filter(|tab| !tab.url.is_empty()) {
+            let is_front = active == Some(tab.id);
+            if is_front && tab.reading.is_some_and(|reading| !reading.here) {
+                reading::wants(&handle, tab.id);
+            }
             let page = ours(view_of(&handle, tab.id)).or_else(|| {
-                if tab.crashed || tab.trouble.is_some() || (tab.asleep && active != Some(tab.id)) {
+                let rests = tab.asleep && (!is_front || tab.reading.is_some());
+                if tab.crashed || tab.trouble.is_some() || rests {
                     return None;
                 }
+                rest::wakes(&handle, tab.id);
                 if let Some(path) = address::file(&tab.url) {
                     let private = matches!(session, pages::Session::Private(_));
                     return documents::page(&handle, &host, tab.id, path, private, place);
@@ -604,6 +647,7 @@ fn draw(app: &AppHandle, label: &str) {
             });
             lay(tab.id, page);
         }
+        rest::begin(&handle);
         for id in &plan.close {
             if let Some(page) = view_of(&handle, *id) {
                 page.close();
@@ -745,6 +789,7 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     let mut iconed = None;
     let mut stands = None;
     let mut waited = None;
+    let mut moved_on = false;
     let arrived = match word {
         Word::Loading(loading) => Some(loading),
         _ => None,
@@ -752,7 +797,8 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     let told = browser.with_host_of(id, |label, host| {
         let typed = host.typed.contains(&id);
         let private = host.private.is_some();
-        let tab = host.tabs.get_mut(id)?;
+        // One that has no page is as it was let go of, whatever that says on its way out.
+        let tab = host.tabs.get_mut(id).filter(|tab| !tab.asleep)?;
         let before = tab.clone();
         match word {
             // Blank is what an engine says before its first page and between two.
@@ -761,6 +807,11 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                 if tab.url != url {
                     // The title and icon belong to the page that is leaving.
                     let same_site = site(&tab.url) == site(&url);
+                    if !stands::same(&tab.url, &url) {
+                        // It says of itself anew whether it is one to read.
+                        (tab.readable, tab.reading) = (false, None);
+                        moved_on = true;
+                    }
                     tab.url = url;
                     if !same_site {
                         tab.favicon = None;
@@ -789,7 +840,13 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
                 tab.crashed &= !loading;
             }
             Word::Crashed => (tab.crashed, tab.loading, tab.going) = (true, false, None),
-            Word::Steps { back, forward } => (tab.back, tab.forward) = (back, forward),
+            Word::Steps { back, forward } => {
+                let beyond = browser.stands().beyond(id);
+                (tab.back, tab.forward) = (back || beyond.0, forward || beyond.1);
+            }
+            Word::Stops { list, at } => {
+                (tab.back, tab.forward) = browser.stands().listed(id, list, at);
+            }
             Word::BareStore => tab.bare_store = true,
         }
         titled = tab.title.clone().map(|title| (tab.url.clone(), title));
@@ -826,6 +883,14 @@ fn hear(app: &AppHandle, id: u32, word: Word) {
     if let Some(page) = stands {
         permissions::moved(app, id, Some(&page));
     }
+    if moved_on {
+        // One that moved without loading has its script in it already. Asked once this is over: where the app itself sent the
+        // page on, the engine says so before that call returns, and until it does the page is not to be had by another.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            looks::say_to(&app, id, "globalThis.intenticLooksReads?.();".into());
+        });
+    }
     if let Some(read) = waited {
         look(app, id, read);
     }
@@ -850,10 +915,32 @@ fn save_soon(app: &AppHandle) {
     });
 }
 
+/// The same for how far a page was read and what is being typed in it, which a crash may lose a moment of.
+fn save_later(app: &AppHandle) {
+    let browser = app.state::<Browser>();
+    if browser.saving_later.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        let browser = app.state::<Browser>();
+        browser.saving_later.store(false, Ordering::SeqCst);
+        save_soon(&app);
+    });
+}
+
 fn save(app: &AppHandle) {
     let browser = app.state::<Browser>();
-    let session = {
+    let _writing = browser
+        .writing
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let (session, read) = {
         let hosts = browser.hosts();
+        let mut stands = browser.stands();
+        stands.keep(|id| hosts.values().any(|host| host.tabs.has(id)));
+        browser.readings().keep(|id| stands.knows(id));
         let mut session = browser.session();
         let mut windows: Vec<(&String, Kept)> = Vec::new();
         for (label, host) in hosts
@@ -861,14 +948,20 @@ fn save(app: &AppHandle) {
             .filter(|(_, host)| host.private.is_none() && !host.is_kept_there())
         {
             match &host.key {
-                Some(key) => session.keep(key, host.kept()),
-                None => windows.extend(host.kept().map(|kept| (label, kept))),
+                Some(key) => session.keep(key, host.kept(&stands)),
+                None => windows.extend(host.kept(&stands).map(|kept| (label, kept))),
             }
         }
         // In the order they were opened: labels count up.
         windows.sort_by_key(|(label, _)| (label.len(), label.as_str()));
-        session.unsaved(windows.into_iter().map(|(_, kept)| kept).collect())
+        let windows: Vec<Kept> = windows.into_iter().map(|(_, kept)| kept).collect();
+        let mut read: HashSet<String> = HashSet::new();
+        let open = windows.iter().flat_map(|kept| &kept.tabs);
+        read.extend(open.filter_map(session::KeptTab::read));
+        session.each_tab(|tab| read.extend(tab.read()));
+        (session.unsaved(windows), read)
     };
+    browser.readings().sweep(&read);
     let history = browser.history().unsaved();
     let activity = browser.activity().unsaved();
     let icons = browser.icons().unsaved();
@@ -1097,6 +1190,7 @@ fn carry_out(app: &AppHandle, label: &str, chord: Chord) {
                 None => return,
             },
             (Chord::CloseTab, Some(id)) => Act::Close { id },
+            (Chord::Read, Some(id)) => return reading::turn(app, id, None),
             (Chord::Dark, Some(_)) => {
                 // A page that is no site's has nothing to turn, and nowhere to say so.
                 let _ = looks::turn_site(app, label, None);
@@ -1166,6 +1260,23 @@ pub enum Act {
     Reopen {
         id: Option<u32>,
     },
+    /// The page read as a document, or as it is (reading.rs).
+    Read {
+        id: u32,
+        on: bool,
+    },
+    /// A link of the document a tab is on.
+    ReadLink {
+        id: u32,
+        url: String,
+    },
+    /// How far the document at `url` is read, and what it calls itself.
+    ReadTo {
+        id: u32,
+        url: String,
+        at: f64,
+        title: Option<String>,
+    },
     /// The person's sandboxes in front of the tabs, at `path` of the editor's (editor.rs).
     Sandbox {
         path: String,
@@ -1209,8 +1320,29 @@ fn act_on(app: &AppHandle, label: &str, act: Act) -> Option<String> {
             native::close(window);
             return None;
         }
-        _ => {}
+        Act::Read { id, on } if is_own(app, label, id) => reading::turn(app, id, Some(on)),
+        Act::ReadLink { id, url } if is_own(app, label, id) => reading::follow(app, id, &url),
+        Act::ReadTo { id, url, at, title } if is_own(app, label, id) => {
+            reading::stands(app, id, &url, at, title.as_deref());
+        }
+        act => return turn_tabs(app, label, act),
     }
+    None
+}
+
+/// Whether tab `id`'s page is in window `label`: a host acts on its own tabs alone.
+fn is_own(app: &AppHandle, label: &str, id: u32) -> bool {
+    let browser = app.state::<Browser>();
+    let hosts = browser.hosts();
+    let mut own = hosts
+        .get(label)
+        .into_iter()
+        .flat_map(|host| host.tabs.here());
+    own.any(|tab| tab.id == id)
+}
+
+/// What is done to the tabs themselves.
+fn turn_tabs(app: &AppHandle, label: &str, act: Act) -> Option<String> {
     // The keyboard goes to the page these bring to the front, as in every browser; a new tab's is the address bar's.
     let to_front = match &act {
         Act::Open { url } => url.is_some(),
@@ -1244,6 +1376,7 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
     let step = |step: Step| -> Box<dyn FnOnce(&View) + Send> {
         Box::new(move |page| pages::step(page, step))
     };
+    let is_forward = matches!(act, Act::Forward { .. });
     let mut emptied = false;
     let mut closed = None;
     // The tab goes on under another id.
@@ -1267,7 +1400,15 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 to_tab = true;
             }
             Act::Reopen { id } => {
-                to_tab = host.tabs.reopen(id, browser.id());
+                let now = browser.id();
+                if let Some(was) = host.tabs.reopen(id, now) {
+                    to_tab = true;
+                    browser.readings().goes_on_as(was, now);
+                    let ways = browser.stands().goes_on_as(was, now);
+                    if let Some(tab) = host.tabs.get_mut(now) {
+                        (tab.back, tab.forward) = ways;
+                    }
+                }
                 if !to_tab && id.is_none() && host.private.is_none() {
                     // No tab of its own to bring back: the window closed last, as in any browser.
                     window_back = browser.session().reopen_window();
@@ -1304,6 +1445,11 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 };
                 host.typed.insert(id);
                 if let Some(tab) = host.tabs.get_mut(id) {
+                    if tab.reading.take().is_some() && tab.asleep {
+                        // The page its document was of is gone, and one is made on this.
+                        (tab.back, tab.forward) = browser.stands().went(id, url.as_str());
+                        tab.asleep = false;
+                    }
                     tab.loading = true;
                     tab.crashed = false;
                     // A new tab's first page is built on its address by `draw`; any other goes there itself.
@@ -1318,8 +1464,20 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                     }),
                 );
             }
-            Act::Back { id } if own(host, id) => to(id, step(Step::Back)),
-            Act::Forward { id } if own(host, id) => to(id, step(Step::Forward)),
+            Act::Back { id } | Act::Forward { id } if own(host, id) => {
+                // Past the ends of what its page has been through, it was another page of this tab's.
+                if browser.stands().past(id, is_forward).is_some() {
+                    return rest::step_past(app, id, is_forward);
+                }
+                to(
+                    id,
+                    step(if is_forward {
+                        Step::Forward
+                    } else {
+                        Step::Back
+                    }),
+                );
+            }
             Act::Reload { id }
                 if host
                     .tabs
@@ -1337,6 +1495,13 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
                 closed = Some(id);
                 renamed = Some((id, next));
             }
+            Act::Reload { id }
+                if own(host, id) && host.tabs.get(id).is_some_and(|tab| tab.reading.is_some()) =>
+            {
+                if let Some(tab) = host.tabs.get_mut(id) {
+                    tab.reading = Some(browser.readings().again(id, &tab.url));
+                }
+            }
             Act::Reload { id } if own(host, id) => {
                 // One whose webview went with its process is built again by `draw`, on the address it had.
                 if let Some(tab) = host.tabs.get_mut(id) {
@@ -1353,6 +1518,9 @@ fn do_act(app: &AppHandle, label: &str, act: Act) {
             | Act::PutBack { .. }
             | Act::RaiseNative { .. }
             | Act::CloseNative { .. }
+            | Act::Read { .. }
+            | Act::ReadLink { .. }
+            | Act::ReadTo { .. }
             | Act::Sandbox { .. } => return,
         }
         if let Some(editor) = &mut host.editor {
@@ -1448,7 +1616,7 @@ fn window_gone(app: &AppHandle, label: &str) {
         return;
     };
     let browser = app.state::<Browser>();
-    let kept = gone.kept();
+    let kept = gone.kept(&browser.stands());
     match (gone.key, kept) {
         // Its tab is among the closed ones of the strip it stood on.
         _ if gone.private.is_some() || gone.out.is_some() => {}
@@ -1510,7 +1678,9 @@ fn came_down(app: &AppHandle, lost: &[String]) {
         own_window::restore(app, &home);
     }
     for (_, gone) in gone {
-        match gone.kept() {
+        // By itself: what is restored from it asks for the same.
+        let kept = gone.kept(&browser.stands());
+        match kept {
             // Opened again with the strip it stands on.
             _ if gone.private.is_some() || gone.is_kept_there() => {}
             Some(kept) => open_host(app, Host::restored(&browser, kept)),
@@ -1586,15 +1756,34 @@ fn key_of(app: &AppHandle, label: &str) -> Option<String> {
     crate::local::folder_of(app, label).map(|folder| folder.to_string_lossy().into_owned())
 }
 
+/// Tabs as they were kept, each with where it has been and how its page stood.
+fn tabs_of(browser: &Browser, mut kept: Kept, out: bool) -> Tabs {
+    let stood: Vec<stands::Kept> = kept
+        .tabs
+        .iter_mut()
+        .map(|tab| std::mem::take(&mut tab.stands))
+        .collect();
+    let mut tabs = Tabs::restored(kept, out, || browser.id());
+    let ids: Vec<u32> = tabs.list().iter().map(|tab| tab.id).collect();
+    let mut stands = browser.stands();
+    for (id, stood) in ids.into_iter().zip(stood) {
+        if let Some(tab) = tabs.get_mut(id) {
+            (tab.back, tab.forward) = stands.restored(id, &tab.url, stood);
+            if let Some(reading) = tab.reading {
+                browser.readings().begins(id, &tab.url, reading.at, None);
+            }
+        }
+    }
+    tabs
+}
+
 fn host_of(browser: &Browser, key: Option<String>) -> Host {
     let kept = key
         .as_deref()
         .and_then(|key| browser.session().place(key).cloned());
     Host {
         // This computer's own page comes up without anybody asking for windows: its tabs are all on its strip again.
-        tabs: kept.map_or_else(Tabs::default, |kept| {
-            Tabs::restored(kept, false, || browser.id())
-        }),
+        tabs: kept.map_or_else(Tabs::default, |kept| tabs_of(browser, kept, false)),
         key,
         ..Host::default()
     }
@@ -1707,6 +1896,33 @@ pub async fn browser_focus_page(webview: View) -> Result<(), String> {
     Ok(())
 }
 
+/// What tab `id`'s document is made of, where that has come (reading.rs).
+#[tauri::command]
+pub async fn browser_reading(webview: View, id: u32) -> Result<Option<reading::Source>, String> {
+    refused(&webview)?;
+    Ok(reading::shown(webview.app_handle(), webview.label(), id))
+}
+
+/// A picture of that document, as a `data:` address: asked of its site with no cookie, and none where it is not one.
+#[tauri::command]
+pub async fn browser_reading_picture(
+    webview: View,
+    id: u32,
+    url: String,
+) -> Result<Option<String>, String> {
+    refused(&webview)?;
+    Ok(reading::picture(webview.app_handle(), webview.label(), id, &url).await)
+}
+
+/// The tabs of the browser's other windows, for the address bar to find.
+#[tauri::command]
+pub async fn browser_elsewhere(webview: View) -> Result<Vec<Tab>, String> {
+    refused(&webview)?;
+    let browser = webview.app_handle().state::<Browser>();
+    let there = own_window::elsewhere(&browser.hosts(), webview.label());
+    Ok(there.into_iter().map(|(_, tab)| tab).collect())
+}
+
 #[tauri::command]
 pub async fn browser_history(webview: View, since: Option<String>) -> Result<Answer, String> {
     refused(&webview)?;
@@ -1722,13 +1938,35 @@ pub async fn browser_forget(webview: View, what: Forget) -> Result<usize, String
     refused(&webview)?;
     let app = webview.app_handle();
     let browser = app.state::<Browser>();
-    let (removed, sites) = {
+    let (gone, sites) = {
         let mut history = browser.history();
         (history.forget(&what), history.sites())
     };
     browser.icons().keep(&sites);
+    // Nor is there a way back to it in any tab, whether its window is open or not.
+    let all = what == Forget::All;
+    let is_gone = |url: &str| all || gone.contains(url);
+    {
+        let mut hosts = browser.hosts();
+        let mut stands = browser.stands();
+        stands.forget(is_gone);
+        for host in hosts.values_mut() {
+            host.tabs.each(|tab| {
+                if let Some(ways) = stands.ways(tab.id) {
+                    (tab.back, tab.forward) = ways;
+                }
+            });
+        }
+    }
+    let mut session = browser.session();
+    session.each_tab(|tab| tab.stands.forget(&is_gone));
+    drop(session);
+    let labels: Vec<String> = browser.hosts().keys().cloned().collect();
+    for label in labels {
+        tell(app, &label);
+    }
     save_soon(app);
-    Ok(removed)
+    Ok(gone.len())
 }
 
 /// What a page's right-click menu says from now on: the editor's page knows the reader's language and search engine.
@@ -1919,6 +2157,14 @@ pub async fn browser_clear_site(webview: View) -> Result<(), String> {
         .and_then(|page| address::origin(&page))
         .ok_or_else(gone)?;
     permissions::clear(app, webview.label(), &site)?;
+    {
+        let browser = app.state::<Browser>();
+        let is_of_site = |page: &str| address::origin(page).as_deref() == Some(site.as_str());
+        browser.stands().cleared(is_of_site);
+        browser
+            .session()
+            .each_tab(|tab| tab.stands.cleared(&tab.url, &is_of_site));
+    }
     pages::clear(&page, &site).await?;
     let _ = app.run_on_main_thread(move || pages::step(&page, Step::Reload));
     Ok(())
@@ -2204,9 +2450,9 @@ pub fn rebuild(app: &AppHandle) {
         if let Some(editor) = &gone.editor {
             editor::gone(editor);
         }
-        let mut host = gone
-            .kept()
-            .map_or_else(Host::default, |kept| Host::restored(&browser, kept));
+        // By itself: what is restored from it asks for the same.
+        let kept = gone.kept(&browser.stands());
+        let mut host = kept.map_or_else(Host::default, |kept| Host::restored(&browser, kept));
         host.private = gone.private;
         if host.front().is_none() {
             host.tabs.open(Tab::new(browser.id(), ""));

@@ -10,6 +10,7 @@
 //!   learns by it nothing that anyone could not fetch.
 
 use super::by_site::{site_of, Sites};
+use super::stands::{same, Stood};
 use super::view::{self, View};
 use super::{blocker, history, pages, Browser};
 use crate::state::{AppState, Mode};
@@ -171,10 +172,43 @@ pub(super) fn script(app: &AppHandle, private: bool) -> Option<String> {
     ))
 }
 
+/// The script tab `id`'s page, just made, begins with. The first document of it is given back what it had where the tab let
+/// go of its page (stands.rs), and says so as it begins ([`heard`]).
+pub(super) fn first(app: &AppHandle, id: u32, private: bool) -> Option<String> {
+    let script = script(app, private)?;
+    let address = shown_in(app, id).map(|(address, _)| address);
+    let comes = address.and_then(|address| {
+        let browser = app.state::<Browser>();
+        let comes = browser.stands().comes(id, &address);
+        comes
+    });
+    Some(match comes {
+        Some(comes) => {
+            format!("if (window.top === window) globalThis.intenticCame = {comes};\n{script}")
+        }
+        None => script,
+    })
+}
+
 /// Puts the script into tab `id`'s page, just made, for every document it begins and every frame of one.
 pub fn page_up(app: &AppHandle, page: &Webview, id: u32, private: bool) {
-    if let Some(script) = script(app, private) {
+    if let Some(script) = first(app, id, private) {
         native::put(app, page, id, private, script);
+    }
+}
+
+fn retell_one(app: &AppHandle, id: u32, private: bool) {
+    let page = view::of(app, &pages::label(id));
+    if let (Some(page), Some(script)) = (page, script(app, private)) {
+        let told = format!(
+            "globalThis.intenticLooksTold?.({});",
+            settings(app, private)
+        );
+        match page {
+            View::Webview(page) => native::retell(app, &page, id, private, script, told),
+            #[cfg(target_os = "linux")]
+            View::Engine(_) => super::engine::retell(app, id, private, &script, &told),
+        }
     }
 }
 
@@ -190,18 +224,7 @@ fn retell(app: &AppHandle) {
         })
         .collect();
     for (id, private) in private {
-        let page = view::of(app, &pages::label(id));
-        if let (Some(page), Some(script)) = (page, script(app, private)) {
-            let told = format!(
-                "globalThis.intenticLooksTold?.({});",
-                settings(app, private)
-            );
-            match page {
-                View::Webview(page) => native::retell(app, &page, id, private, script, told),
-                #[cfg(target_os = "linux")]
-                View::Engine(_) => super::engine::retell(app, id, private, &script, &told),
-            }
-        }
+        retell_one(app, id, private);
     }
     let labels: Vec<String> = app.state::<Browser>().hosts().keys().cloned().collect();
     for label in labels {
@@ -293,6 +316,17 @@ enum Word {
         url: String,
         front: bool,
     },
+    /// Whether it is one to read, an article say, which can be read as a document (reading.rs).
+    Reads {
+        page: String,
+        yes: bool,
+    },
+    /// How it stands now (stands.rs), and whether something typed in it was not sent.
+    Stands {
+        page: String,
+        stood: Stood,
+        unsent: bool,
+    },
 }
 
 /// Tab `id`'s page said `text`; `answer` hands what it is given ([`given`]) back to the very document that said it.
@@ -323,6 +357,40 @@ pub(super) fn heard(
             tauri::async_runtime::spawn(async move {
                 super::opened_from(&app, id, &url, front);
             });
+        }
+        Word::Reads { page, yes } => {
+            let told = browser.with_host_of(id, |label, host| {
+                let tab = host.tabs.get_mut(id).filter(|tab| same(&tab.url, &page))?;
+                let changed = std::mem::replace(&mut tab.readable, yes) != yes;
+                changed.then(|| label.to_string())
+            });
+            if let Some(label) = told.flatten() {
+                super::tell(app, &label);
+            }
+        }
+        Word::Stands {
+            page,
+            stood,
+            unsent,
+        } => {
+            // Of a private window nothing is kept.
+            if shown_in(app, id).is_none_or(|(_, private)| private) {
+                return;
+            }
+            let (new, came) = {
+                let mut stands = browser.stands();
+                (stands.said(id, page, stood, unsent), stands.came(id))
+            };
+            if new {
+                super::save_later(app);
+            }
+            // It has what it was given, which is not for the pages after it.
+            if came {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    retell_one(&app, id, false);
+                });
+            }
         }
         Word::Toward { url } => {
             if let Some((_, private)) = shown_in(app, id) {
@@ -435,7 +503,18 @@ mod native {
     pub fn put(_: &AppHandle, _: &Webview, _: u32, _: bool, _: String) {}
     pub fn retell(_: &AppHandle, _: &Webview, _: u32, _: bool, _: String, _: String) {}
     pub fn say_to(_: &Webview, _: String) {}
+    pub fn hush(_: &Webview) {}
     pub fn gone(_: u32) {}
+}
+
+/// `page` is let go of while its tab goes on. On the main thread.
+pub fn hush(page: &View) {
+    match page {
+        View::Webview(page) => native::hush(page),
+        // Nothing is heard of one that was closed (engine/page.rs `heard`).
+        #[cfg(target_os = "linux")]
+        View::Engine(_) => {}
+    }
 }
 
 /// Tab `id` closed.
@@ -497,6 +576,16 @@ mod tests {
         assert!(matches!(
             read(r#"{"say":"open","url":"https://a.test/","front":false}"#),
             Ok(Word::Open { front: false, .. })
+        ));
+        assert!(matches!(
+            read(
+                r#"{"say":"stands","page":"https://a.test/","stood":{"scroll":[0,40],"parts":[],"fields":[{"at":"a","value":"b"}]},"unsent":true}"#
+            ),
+            Ok(Word::Stands { unsent: true, .. })
+        ));
+        assert!(matches!(
+            read(r#"{"say":"reads","page":"https://a.test/","yes":true}"#),
+            Ok(Word::Reads { yes: true, .. })
         ));
         assert!(read(r#"{"say":"other"}"#).is_err());
     }

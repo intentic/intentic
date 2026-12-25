@@ -40,6 +40,13 @@ describe(`the keys a browser answers to`, () => {
         expect(pressedOf(press(chord), THREE)).toEqual(asked as never);
     });
 
+    it(`turns a page worth reading into a document and back with F9, and no other`, () => {
+        const pressed = (more: Partial<LocalBrowserTab>) => pressedOf(press(`F9`), state(1, tab(1, more)));
+        expect(pressed({ readable: true })).toEqual({ act: { do: `read`, id: 1, on: true } });
+        expect(pressed({ readable: true, reading: { at: 2.5, here: true } })).toEqual({ act: { do: `read`, id: 1, on: false } });
+        expect(pressed({})).toBeUndefined();
+    });
+
     it(`takes ⌘ for Ctrl on a Mac, and leaves it to the system elsewhere`, () => {
         expect(pressedOf(press(`Meta+t`), THREE)).toBeUndefined();
         const held = Object.getOwnPropertyDescriptor(navigator, `platform`);

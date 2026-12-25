@@ -6,6 +6,7 @@ import type {
     LocalBrowserExtension,
     LocalBrowserHost,
     LocalBrowserRoster,
+    LocalBrowserSource,
     LocalBrowserState,
     LocalBrowserWanted,
 } from "@intentic/web/local-host";
@@ -54,6 +55,9 @@ export const browserHost = (): LocalBrowserHost => ({
         return bytes.byteLength === 0 ? undefined : new Blob([bytes], { type: `image/jpeg` });
     },
     focusPage: () => invoke(`browser_focus_page`),
+    readingSource: async (id) => (await invoke<LocalBrowserSource | null>(`browser_reading`, { id })) ?? undefined,
+    readingPicture: async (id, url) => (await invoke<string | null>(`browser_reading_picture`, { id, url })) ?? undefined,
+    elsewhere: () => invoke(`browser_elsewhere`),
     history: (since) => invoke(`browser_history`, { since: since ?? null }),
     forget: (what) => invoke(`browser_forget`, { what }),
     menuWords: (words) => invoke(`browser_menu_words`, { words }),

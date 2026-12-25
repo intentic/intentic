@@ -8,8 +8,8 @@ import { engineName, type Keyword, parseKeyword, searchUrl } from "./engines";
 // rather than of a round trip. Measured in rank.test.ts: 5,000 pages ranked well inside a frame.
 //
 // The first row is what Enter does: the page the text completes to inline ("192" to "192.168.0.168", the rest selected),
-// a keyword search, the address typed, or a search. Below it: pages from history, open tabs to switch to, the search
-// itself when it is not first, past searches, and the engine's suggestions. A bookmarked page is found whether or not it
+// a keyword search, the sandbox the text names in full, the address typed, or a search. Below it: sandboxes, pages from
+// history, open tabs to switch to, the search itself when it is not first, past searches, and the engine's suggestions. A bookmarked page is found whether or not it
 // was ever visited, and ranks above plain history at an equal match (`markHistory`).
 
 // One history page, with what matching reads precomputed once per snapshot rather than per keystroke.
@@ -93,6 +93,13 @@ export interface TabCandidate {
     readonly favicon?: string | undefined;
 }
 
+/** One of the person's sandboxes, gone to by its name. */
+export interface PlaceCandidate {
+    readonly id: string;
+    readonly name: string;
+    readonly image?: string | undefined;
+}
+
 interface RowBase {
     // Stable across keystrokes, for the dropdown's keys and the active option's id.
     readonly id: string;
@@ -113,7 +120,8 @@ export type OmniboxRow =
     | (RowBase & { readonly kind: `search`; readonly url: string; readonly query: string; readonly engine: string })
     | (RowBase & { readonly kind: `keyword`; readonly url: string; readonly query: string; readonly site: Keyword })
     | (RowBase & { readonly kind: `suggestion`; readonly url: string; readonly query: string; readonly past: boolean; readonly text: Segment[] })
-    | (RowBase & { readonly kind: `tab`; readonly tab: TabCandidate; readonly title: Segment[]; readonly address: Segment[] });
+    | (RowBase & { readonly kind: `tab`; readonly tab: TabCandidate; readonly title: Segment[]; readonly address: Segment[] })
+    | (RowBase & { readonly kind: `place`; readonly place: PlaceCandidate; readonly name: Segment[] });
 
 // Where Enter goes from the default row while the field shows the inline completion.
 export interface InlineCompletion {
@@ -126,6 +134,7 @@ export interface OmniboxQuery {
     readonly text: string;
     readonly history: readonly PreparedEntry[];
     readonly tabs: readonly TabCandidate[];
+    readonly places: readonly PlaceCandidate[];
     readonly terms: readonly BrowsingTerm[];
     // The engine's suggestions for this text (or the last text, while this one's are on their way).
     readonly remote: readonly string[];
@@ -141,6 +150,7 @@ export interface OmniboxResult {
 
 const MAX_HISTORY = 5;
 const MAX_TABS = 2;
+const MAX_PLACES = 3;
 const MAX_PAST = 2;
 const MAX_REMOTE = 4;
 const MAX_EMPTY = 6;
@@ -375,6 +385,18 @@ const matchedTabs = (tabs: readonly TabCandidate[], tokens: readonly string[]): 
         .slice(0, MAX_TABS);
 };
 
+const placeRow = (place: PlaceCandidate, tokens: readonly string[]): OmniboxRow => ({
+    kind: `place`,
+    id: `p:${place.id}`,
+    fill: place.name,
+    place,
+    name: segmentsOf(place.name, tokens),
+});
+
+// The sandboxes the text finds, each word at the start of one of the name's, in the person's own order.
+const matchedPlaces = (places: readonly PlaceCandidate[], tokens: readonly string[]): PlaceCandidate[] =>
+    places.filter((place) => tokens.every((token) => boundaryMatch(place.name.toLowerCase(), token))).slice(0, MAX_PLACES);
+
 export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const text = query.text.trim();
     if (text === ``) {
@@ -385,8 +407,12 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     const inline = query.complete && query.text === text ? inlineCompletion(text, query.history) : undefined;
     const tabs = matchedTabs(query.tabs, tokens);
     const openUrls = new Set(tabs.map((tab) => trimSlash(tab.url)));
-    const first = plainly(defaultRow(query, text, inline, tokens), openUrls);
-    const searching = first.kind === `search` || first.kind === `keyword`;
+    const places = matchedPlaces(query.places, tokens);
+    // Named in full it is what is meant, unless the text is on its way to a page's address.
+    const named = inline === undefined ? places.find((place) => place.name.toLowerCase() === lower) : undefined;
+    const usual = plainly(defaultRow(query, text, inline, tokens), openUrls);
+    const first = named === undefined ? usual : placeRow(named, tokens);
+    const searching = usual.kind === `search` || usual.kind === `keyword`;
 
     // Best few pages, kept in a short sorted list rather than sorting every page that matched.
     const top: { page: PreparedEntry; score: number }[] = [];
@@ -436,6 +462,7 @@ export const rankOmnibox = (query: OmniboxQuery): OmniboxResult => {
     return {
         rows: [
             first,
+            ...places.filter((place) => place !== named).map((place) => placeRow(place, tokens)),
             ...pages,
             ...tabRows,
             ...(first.kind === `search` ? [] : [searchRow(text, query.engine)]),

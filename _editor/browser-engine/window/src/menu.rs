@@ -205,7 +205,7 @@ wrap_context_menu_handler! {
             match self.whose {
                 Who::Page(page) => fill(page, params, model),
                 Who::Window(_) => fill_own(params, model),
-                Who::Popup(_) => {}
+                Who::Popup(_) | Who::Gone => {}
             }
         }
 

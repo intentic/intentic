@@ -28,6 +28,7 @@ const query = (text: string, more: Partial<OmniboxQuery> = {}): OmniboxQuery => 
     text,
     history: HISTORY,
     tabs: [],
+    places: [],
     terms: [],
     remote: [],
     engine: `brave`,
@@ -36,7 +37,7 @@ const query = (text: string, more: Partial<OmniboxQuery> = {}): OmniboxQuery => 
 });
 
 const kinds = (rows: readonly OmniboxRow[]): string[] =>
-    rows.map((row) => `${row.kind} ${`url` in row ? row.url : `tab` in row ? row.tab.url : ``}`.trim());
+    rows.map((row) => `${row.kind} ${`url` in row ? row.url : `tab` in row ? row.tab.url : `place` in row ? row.place.name : ``}`.trim());
 
 describe("inline completion", () => {
     test("a host's first digits complete to the host visited, the rest selected", () => {
@@ -123,6 +124,19 @@ describe("ranking", () => {
             `keyword https://www.youtube.com/results?search_query=lofi%20beats`,
             `search https://search.brave.com/search?q=yt%20lofi%20beats`,
         ]);
+    });
+
+    test("a sandbox is found by the start of any word of its name, and is what Enter does once named in full", () => {
+        const places = [`intentic`, `GitHub mirror`, `Tax office`].map((name) => ({ id: name, name }));
+        const rows = (text: string, more: Partial<OmniboxQuery> = {}): string[] => kinds(rankOmnibox(query(text, { places, ...more })).rows);
+        expect(rows(`tax`)).toEqual([`search https://search.brave.com/search?q=tax`, `place Tax office`]);
+        expect(rows(`office t`)[1]).toBe(`place Tax office`);
+        expect(rows(`fice`)).toEqual([`search https://search.brave.com/search?q=fice`]);
+        expect(rows(`tax office`)).toEqual([`place Tax office`, `search https://search.brave.com/search?q=tax%20office`]);
+        // An address being completed is still where Enter goes.
+        expect(rows(`git`).slice(0, 2)).toEqual([`history https://github.com/`, `place GitHub mirror`]);
+        const [first] = rankOmnibox(query(`INTENTIC`, { places })).rows;
+        expect(first).toEqual({ kind: `place`, id: `p:intentic`, fill: `intentic`, place: places[0], name: [{ text: `intentic`, match: true }] });
     });
 
     test("an open tab is offered to switch to, in place of its page in history", () => {

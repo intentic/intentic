@@ -50,6 +50,7 @@ import BrowserBlocker from "./BrowserBlocker.vue";
 import BrowserDark from "./BrowserDark.vue";
 import BrowserExtensions from "./BrowserExtensions.vue";
 import BrowserPlaces from "./places/BrowserPlaces.vue";
+import { sandboxPath } from "./places/sandboxPaths";
 import CardAhead from "./CardAhead.vue";
 import ExtensionOffer from "./ExtensionOffer.vue";
 import { extensionAt, type StoreExtension } from "./extensionStores";
@@ -57,6 +58,7 @@ import LocalNewTab from "./LocalNewTab.vue";
 import { provideLocalBrowsing } from "./localBrowsing";
 import { addressShown, closedOf, fileIconOf, nativeTabOf, pageOf, placeOnStrip, pressedOf, stripTabOf } from "./localTabs";
 import PageAsking from "./PageAsking.vue";
+import ReadingView from "./reading/ReadingView.vue";
 import OwnBar from "./strip/OwnBar.vue";
 import { stripCarrier, useDocking } from "./strip/ownWindows";
 import PutBack from "./strip/PutBack.vue";
@@ -142,7 +144,10 @@ const library = useHistoryOverlay(go);
 watch([front, () => active.value?.url], () => library.close());
 
 const stands = computed(() => page.value !== undefined && active.value?.crashed !== true && active.value?.trouble === undefined);
-const hasPage = computed(() => (isPlace.value || stands.value) && !library.shown.value);
+// Read as a document, which this page draws: there is no page of the site's.
+const isRead = computed(() => stands.value && active.value?.reading !== undefined);
+const site = computed(() => (isRead.value ? undefined : page.value?.url));
+const hasPage = computed(() => (isPlace.value || (stands.value && !isRead.value)) && !library.shown.value);
 
 // Come to, the browser has the keyboard: the page in front once it is laid, or a new tab's address bar (the watch below).
 // Never later, when it may be somebody's who is writing in the chat beside it.
@@ -184,6 +189,9 @@ const own = computed(() => {
     }
     if (page.value === undefined) {
         return state.value === undefined ? undefined : isPrivate.value ? `private` : `newTab`;
+    }
+    if (isRead.value) {
+        return `reading`;
     }
     if (stands.value) {
         return arriving.value ? `arriving` : undefined;
@@ -337,9 +345,15 @@ const menuOf = (tab: StripTab): MenuItem[] => {
         },
     });
 };
+// What else is open is asked for as the reader comes to the address bar, and changes nothing while they write.
+const elsewhere = shallowRef<readonly LocalBrowserTab[]>([]);
+const lookElsewhere = async (): Promise<void> => {
+    elsewhere.value = await host.elsewhere();
+};
+// Their pages in the order of the strips, this window's first: a sandbox's own page is found by the sandbox's name.
 const switchable = computed(() =>
-    pages.value
-        .filter((other) => !other.active && other.url !== ``)
+    [...pages.value.filter((other) => !other.active), ...elsewhere.value.map((tab) => pageOf(tab, null))]
+        .filter((other) => other.url !== ``)
         .map((other) => ({ session: ``, pageId: other.id, url: other.url, title: other.title, favicon: other.favicon })),
 );
 
@@ -556,6 +570,7 @@ onBeforeUnmount(() => {
                 :placeholder="t(`browsers.browsers.addressPlaceholder`)"
                 :engine="engine.engine.value"
                 :tabs="switchable"
+                :places="roster?.sandboxes"
                 :marks="marks"
                 :offering="false"
                 :site-label="t(`browsers.tools.siteInfo`)"
@@ -563,11 +578,24 @@ onBeforeUnmount(() => {
                 class="mx-1.5"
                 :class="isOwn ? `max-w-2xl flex-8` : `flex-1`"
                 @submit="(url) => go(url, false)"
+                @focusin="lookElsewhere"
                 @switch-tab="(tab) => act({ do: `select`, id: Number(tab.pageId) })"
+                @place="(place) => act({ do: `sandbox`, path: sandboxPath(place.id) })"
                 @cancel="host.focusPage()"
                 @site="pageSite.show"
             >
                 <template #end>
+                    <button
+                        v-if="active?.readable || isRead"
+                        type="button"
+                        :class="ui.iconButton({ round: true }, `shrink-0`)"
+                        :aria-pressed="isRead"
+                        :aria-label="t(`local.browser.readingView`)"
+                        v-tooltip.bottom="t(`local.browser.readingView`)"
+                        @click="active && act({ do: `read`, id: active.id, on: !isRead })"
+                    >
+                        <Icon name="book" class="text-2xs" :class="isRead ? 'text-link' : ''" />
+                    </button>
                     <Teleport :to="stripEnd" :disabled="!isPlace || stripEnd === null">
                         <BrowserAgents
                             v-if="!isPrivate"
@@ -581,7 +609,7 @@ onBeforeUnmount(() => {
                         v-if="state?.blocker"
                         ref="blocker"
                         :host="host"
-                        :url="page?.url"
+                        :url="site"
                         :state="state.blocker"
                         :stopped="active?.blocked ?? 0"
                         :menu="menuTrigger ?? undefined"
@@ -589,7 +617,7 @@ onBeforeUnmount(() => {
                     <BrowserDark
                         ref="dark"
                         :host="host"
-                        :url="page?.url"
+                        :url="site"
                         :look="active?.look"
                         :when="state?.dark ?? `never`"
                         :menu="menuTrigger ?? undefined"
@@ -692,6 +720,7 @@ onBeforeUnmount(() => {
                 :description="t(`local.browser.privateNote`)"
             />
             <LocalNewTab v-else-if="drawn === `newTab`" @open="go" />
+            <ReadingView v-else-if="drawn === `reading` && active" :host="host" :tab="active" @open-tab="(url) => act({ do: `open`, url })" />
             <Icon v-else-if="drawn === `arriving`" name="spinner" spin class="absolute inset-0 m-auto text-lg text-subtle" aria-hidden="true" />
             <EmptyState v-else-if="drawn === `trouble` && trouble" class="absolute inset-0" :title="trouble.title">
                 <template v-if="trouble.again" #actions>

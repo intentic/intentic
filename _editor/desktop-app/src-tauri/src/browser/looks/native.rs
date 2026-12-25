@@ -403,6 +403,9 @@ pub fn retell(
     });
 }
 
+/// A page closed here raises nothing any more.
+pub fn hush(_: &Webview) {}
+
 pub fn gone(id: u32) {
     PUT.with_borrow_mut(|put| put.remove(&id));
 }

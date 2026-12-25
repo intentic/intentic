@@ -19,6 +19,7 @@ import type {
     LocalBrowserThing,
     LocalBrowserTrouble,
 } from "@intentic/web/local-host";
+import { articleHtml, articlePicture } from "./devArticle";
 import { installDevOs } from "./devOs";
 import { type DevWindow, devWindow } from "./devOwnWindow";
 
@@ -27,7 +28,8 @@ import { type DevWindow, devWindow } from "./devOwnWindow";
    to be framed is drawn as its address, and one at `crash.` dies once it has loaded, until it is reloaded. What is dropped
    opens under its name alone, one that starts with a trouble's (`locked.zip`) as if it had it.
    `?tabs` starts with a few open, an app of a sandbox's among them; `?own=tab|app|sandbox` is a window with one thing in it,
-   taken out of a strip; `?os` is Intentic OS's screen. */
+   taken out of a strip; `?os` is Intentic OS's screen. Any page but the front of its site is an article, and `?read` starts
+   on one read as a document; one at `thin.` has nothing in it to read. */
 
 let next = 1;
 let state: { tabs: LocalBrowserTab[]; active: number | null; closed: LocalBrowserTab[] } = { tabs: [], active: null, closed: [] };
@@ -238,7 +240,9 @@ const sandboxHtml = (path: string): string =>
     `<body style="margin:0;font:14px system-ui;background:#fff;color:#223;display:grid;grid-template-columns:48px 1fr;height:100vh"><nav style="background:#eef0f4"></nav><main style="padding:48px"><h1>${editor?.sandbox ?? `No sandbox`}</h1><p>${path}</p></main></body>`;
 const appHtml = (title: string): string =>
     `<body style="margin:0;font:14px system-ui;background:#23272e;color:#e8eaed;display:grid;place-items:center;height:100vh"><h1>${title}</h1></body>`;
-const htmlOf = (tab: LocalBrowserTab): string => (tab.sandbox === undefined ? pageHtml(tab.url) : appHtml(tab.title ?? ``));
+const isArticle = (url: string): boolean => /^https?:/u.test(url) && new URL(url).pathname !== `/`;
+const htmlOf = (tab: LocalBrowserTab): string =>
+    tab.sandbox === undefined ? (isArticle(tab.url) ? articleHtml(tab.url) : pageHtml(tab.url)) : appHtml(tab.title ?? ``);
 let shown = ``;
 const draw = (): void => {
     if (editor?.front === true) {
@@ -275,12 +279,13 @@ const arrive = (id: number, url: string, step = false): void => {
     }
     steps.set(id, own);
     const name = nameAt(url);
-    put(id, { url, loading: true, back: own.at > 0, forward: own.at < own.urls.length - 1, ...(name === undefined ? {} : { title: name }) });
+    put(id, { url, loading: true, readable: false, back: own.at > 0, forward: own.at < own.urls.length - 1, ...(name === undefined ? {} : { title: name }) });
     setTimeout(() => {
         const trouble = name === undefined ? undefined : troubleOf(name);
         put(id, {
             loading: false,
             title: name ?? `${new URL(url).host.replace(/^www\./, ``)}: a page`,
+            readable: isArticle(url),
             crashed: new URL(url).host.startsWith(`crash.`),
             ...(trouble === undefined ? {} : { trouble }),
         });
@@ -432,8 +437,39 @@ const step = (id: number, by: number): void => {
     const url = own?.urls[own.at + by];
     if (own !== undefined && url !== undefined) {
         own.at += by;
+        turnToRead(id, false);
         arrive(id, url, true);
+        if (read.has(`${id} ${url}`)) {
+            reading(id, url, true);
+        }
     }
+};
+
+/* READ AS A DOCUMENT: which addresses are, in each tab, and how far. */
+const read = new Map<string, number>();
+const reading = (id: number, url: string, here: boolean): void => put(id, { reading: { at: read.get(`${id} ${url}`) ?? 0, here } });
+const readOn = (id: number, url: string): void => {
+    read.set(`${id} ${url}`, 0);
+    arrive(id, url);
+    reading(id, url, false);
+    setTimeout(() => {
+        reading(id, url, true);
+        tell();
+    }, 700);
+};
+const turnToRead = (id: number, on: boolean): void => {
+    const url = state.tabs.find((tab) => tab.id === id)?.url ?? ``;
+    if (on) {
+        read.set(`${id} ${url}`, 0);
+        reading(id, url, true);
+    } else {
+        read.delete(`${id} ${url}`);
+        state = { ...state, tabs: state.tabs.map(({ reading: was, ...tab }) => (tab.id === id || was === undefined ? tab : { ...tab, reading: was })) };
+    }
+};
+const readTo = ({ id, url, at, title }: Extract<LocalBrowserAct, { do: `readTo` }>): void => {
+    read.set(`${id} ${url}`, at);
+    put(id, title === undefined ? {} : { title });
 };
 
 const load = (id: number, loading: boolean): void => {
@@ -485,7 +521,17 @@ const act = (asked: LocalBrowserAct): void => {
             natives = natives.filter((native) => native.window !== asked.window);
             break;
         case `navigate`:
+            turnToRead(asked.id, false);
             arrive(asked.id, asked.url);
+            break;
+        case `read`:
+            turnToRead(asked.id, asked.on);
+            break;
+        case `readLink`:
+            readOn(asked.id, asked.url);
+            break;
+        case `readTo`:
+            readTo(asked);
             break;
         case `takeOut`:
             takeOut(asked.thing);
@@ -722,12 +768,22 @@ const startWith = (): void => {
         openApp(`Blender`, `box2`);
     } else if (only === `sandbox`) {
         goInto(`/?sandbox=box1`);
+    } else if (query.has(`read`)) {
+        open(`https://review.example/harbour`);
+        const [tab] = state.tabs;
+        setTimeout(() => tab !== undefined && act({ do: `read`, id: tab.id, on: true }), 900);
     } else if (query.has(`tabs`)) {
         [`https://github.com/`, `https://news.ycombinator.com/`].forEach(open);
         openApp(`Blender`, `box2`);
         open(`https://www.wikipedia.org/`);
     }
 };
+
+// What another window of the browser's would have open.
+const ELSEWHERE: readonly LocalBrowserTab[] = [
+    { id: 9001, url: `https://docs.rs/tauri/latest/tauri/`, title: `tauri - Rust`, loading: false, back: false, forward: false },
+    { id: 9002, url: `https://github.com/intentic/intentic/pulls`, title: `Pull requests · intentic`, favicon: ICON, loading: false, back: false, forward: false },
+];
 
 /** The tabs, the page in front and what is kept of the pages seen. */
 const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
@@ -749,6 +805,13 @@ const pageVerbs = (given: Given, args: InvokeArgs | undefined): Verbs => ({
     browser_picture: picture,
     browser_focus_page: () => undefined,
     browser_history: history,
+    browser_elsewhere: () => (isPrivate ? [] : ELSEWHERE),
+    browser_reading: () => {
+        const tab = state.tabs.find((candidate) => candidate.id === Number(given.id));
+        const text = tab === undefined || tab.url.includes(`//thin.`) ? `<p>Nothing.</p>` : articleHtml(tab.url);
+        return tab === undefined ? null : { url: tab.url, kind: `html`, text };
+    },
+    browser_reading_picture: () => articlePicture,
     browser_forget: () => 0,
     browser_menu_words: () => undefined,
     browser_icons: () => ({ "github.com": ICON }),

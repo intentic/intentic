@@ -8,6 +8,7 @@
 //!
 //! What comes back is asleep (tabs.rs `Tab::asleep`): it loads when it is looked at, not all at once.
 
+use super::stands::{self, Stands};
 use super::tabs::Tab;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -43,6 +44,19 @@ pub struct KeptTab {
     /// It was in a window of its own, there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub out: Option<Frame>,
+    /// It is read as a document, from this block of it on (reading.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<f64>,
+    /// Where it has been, and how its page stood (stands.rs).
+    #[serde(default, skip_serializing_if = "stands::Kept::is_empty")]
+    pub stands: stands::Kept,
+}
+
+impl KeptTab {
+    /// The address of the document it reads, where it reads one.
+    pub fn read(&self) -> Option<String> {
+        self.reading.map(|_| self.url.clone())
+    }
 }
 
 /// The tabs of one place, left to right, and which was in front.
@@ -61,7 +75,7 @@ pub struct Kept {
 
 impl Kept {
     /// What is worth keeping of `tabs`: every page, none of the new tabs. None when nothing is.
-    pub fn of(tabs: &[Tab], active: Option<u32>) -> Option<Self> {
+    pub fn of(tabs: &[Tab], active: Option<u32>, stands: &Stands) -> Option<Self> {
         let pages: Vec<&Tab> = tabs.iter().filter(|tab| !tab.url.is_empty()).collect();
         // A new tab in front leaves the page left of it there.
         let front = tabs.iter().position(|tab| Some(tab.id) == active);
@@ -84,6 +98,8 @@ impl Kept {
                     pinned: tab.pinned,
                     sandbox: tab.sandbox.clone(),
                     out: tab.frame.filter(|_| tab.window.is_some()),
+                    reading: tab.reading.map(|reading| reading.at),
+                    stands: stands.kept(tab.id, &tab.url),
                 })
                 .collect(),
         })
@@ -186,6 +202,15 @@ impl Session {
         self.closed.pop()
     }
 
+    /// Every tab kept of a window that is not open now.
+    pub fn each_tab(&mut self, mut does: impl FnMut(&mut KeptTab)) {
+        let places = self.places.iter_mut().map(|place| &mut place.kept);
+        let windows = self.left.iter_mut().chain(&mut self.closed);
+        for tab in places.chain(windows).flat_map(|kept| &mut kept.tabs) {
+            does(tab);
+        }
+    }
+
     /// The file and its next bytes with `open` the browser's own windows now, when they differ from what is on disk.
     pub fn unsaved(&mut self, open: Vec<Kept>) -> Option<(PathBuf, Vec<u8>)> {
         let written = Written {
@@ -218,12 +243,18 @@ mod tests {
                     pinned: false,
                     sandbox: None,
                     out: None,
+                    reading: None,
+                    stands: stands::Kept::default(),
                 })
                 .collect(),
             active,
             sandbox: None,
             out: None,
         }
+    }
+
+    fn of(tabs: &[Tab], active: Option<u32>) -> Option<Kept> {
+        Kept::of(tabs, active, &Stands::default())
     }
 
     fn tabs(urls: &[&str]) -> Vec<Tab> {
@@ -234,15 +265,15 @@ mod tests {
     fn pages_are_kept_with_the_one_in_front_and_new_tabs_are_not() {
         let open = tabs(&["https://a.test/", "", "https://b.test/", ""]);
         assert_eq!(
-            Kept::of(&open, Some(3)),
+            of(&open, Some(3)),
             Some(kept(&["https://a.test/", "https://b.test/"], 1))
         );
         assert_eq!(
-            Kept::of(&open, Some(2)),
+            of(&open, Some(2)),
             Some(kept(&["https://a.test/", "https://b.test/"], 0)),
             "a new tab in front leaves the page left of it there"
         );
-        assert_eq!(Kept::of(&tabs(&["", ""]), Some(1)), None);
+        assert_eq!(of(&tabs(&["", ""]), Some(1)), None);
     }
 
     #[test]
@@ -257,7 +288,7 @@ mod tests {
         open[0].frame = Some(frame);
         open[1].frame = Some(frame);
         open[1].window = Some(crate::browser::tabs::Own::default());
-        let kept = Kept::of(&open, Some(1)).unwrap();
+        let kept = of(&open, Some(1)).unwrap();
         assert_eq!(kept.tabs[0].out, None, "back on the strip since");
         assert_eq!(kept.tabs[1].out, Some(frame));
         // A file from before any was is read as it always was.
@@ -270,7 +301,7 @@ mod tests {
     fn an_icon_too_long_to_keep_is_left_out() {
         let mut open = tabs(&["https://a.test/"]);
         open[0].favicon = Some("x".repeat(ICON_MAX + 1));
-        let kept = Kept::of(&open, Some(1)).unwrap();
+        let kept = of(&open, Some(1)).unwrap();
         assert_eq!(kept.tabs[0].favicon, None);
     }
 

@@ -7260,6 +7260,7 @@
                 "onComputer": "Signed in to this computer",
                 "onBrowser": "Signed in to Intentic Browser"
             },
+            "readingView": "Reading view",
             "runsHere": "Runs on this computer",
             "streamed": "Streamed from the sandbox"
         }

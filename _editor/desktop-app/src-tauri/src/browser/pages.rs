@@ -130,6 +130,9 @@ fn builder(
                 // A window asked for with a size is a popup, most often a sign-in that answers the page that opened it
                 // (`window.opener`), which only the engine's own window keeps. Anything else is a tab.
                 if features.size().is_some() {
+                    // Which has nobody to answer once the page has gone.
+                    use tauri::Manager;
+                    app.state::<super::Browser>().stands().busy(id);
                     return NewWindowResponse::Allow;
                 }
                 opened_by_page(&app, id, url.as_str());
@@ -330,6 +333,47 @@ pub fn size_of(host: &Webview) -> (f64, f64) {
     })
 }
 
+/// Says whether nothing is heard from `page` and it hears and sees nothing; `said` is dropped unheard where it goes away
+/// first, or its engine cannot tell.
+pub fn quiet(page: &View, said: Quiet) {
+    match page {
+        View::Webview(page) => native::quiet(page, said),
+        #[cfg(target_os = "linux")]
+        View::Engine(sheet) => {
+            let _ = said.send(sheet.is_quiet());
+        }
+    }
+}
+
+/// The process `page` runs in ends now, on an engine that would keep it for the next page of the same site, with all the
+/// memory it had, for half an hour. Any other's goes with the page. On the main thread.
+pub fn end(page: &View) {
+    match page {
+        View::Webview(page) => native::end(page),
+        #[cfg(target_os = "linux")]
+        View::Engine(_) => {}
+    }
+}
+
+/// Where a page has been, by what Chromium answers `Page.getNavigationHistory`. Pure.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub fn stops_in(been: &serde_json::Value) -> Option<Word> {
+    let at = usize::try_from(been["currentIndex"].as_u64()?).ok()?;
+    let list: Vec<&str> = been["entries"]
+        .as_array()?
+        .iter()
+        .map(|stop| stop["url"].as_str().unwrap_or_default())
+        .collect();
+    // Every page begins on a blank one here, which is no place it has been.
+    let blank = |url: &&str| url.is_empty() || *url == "about:blank";
+    let before = list.iter().take(at).filter(|url| blank(url)).count();
+    let list = list.iter().filter(|url| !blank(url));
+    Some(Word::Stops {
+        list: list.map(ToString::to_string).collect(),
+        at: at - before,
+    })
+}
+
 /// The label of an extension's panel (extensions/popup.rs): a page's too, so granted nothing either.
 #[cfg(windows)]
 pub fn panel_label(id: u32) -> String {
@@ -375,6 +419,8 @@ pub async fn picture(page: &View) -> Option<Vec<u8>> {
 
 type Said = tokio::sync::oneshot::Sender<Option<Vec<u8>>>;
 
+type Quiet = tokio::sync::oneshot::Sender<bool>;
+
 type Cleared = tokio::sync::oneshot::Sender<Result<(), String>>;
 
 /// Forgets everything `site` keeps in the session `page` is in: its cookies, its storage and what it cached.
@@ -418,11 +464,13 @@ pub fn inline_png(bytes: &[u8]) -> String {
 #[cfg(target_os = "linux")]
 mod native {
     use super::super::permissions::{any_allowed, asked, Permission};
+    use super::super::stands;
     use super::*;
     use gtk::glib::translate::ToGlibPtr;
     use gtk::prelude::*;
     use webkit2gtk::{
-        PermissionRequest, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
+        BackForwardListExt, BackForwardListItemExt, MediaCaptureState, PermissionRequest,
+        PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
         UserMediaPermissionRequestExt, WebContextExt, WebViewExt, WebsiteDataManagerExt,
         WebsiteDataManagerExtManual,
     };
@@ -625,6 +673,23 @@ mod native {
         });
     }
 
+    pub fn end(page: &Webview) {
+        let _ = page.with_webview(|view| view.inner().terminate_web_process());
+    }
+
+    pub fn quiet(page: &Webview, said: Quiet) {
+        let _ = page.with_webview(move |view| {
+            let view = view.inner();
+            let off = |state| state == MediaCaptureState::None;
+            let _ = said.send(
+                !view.is_playing_audio()
+                    && off(view.camera_capture_state())
+                    && off(view.microphone_capture_state())
+                    && off(view.display_capture_state()),
+            );
+        });
+    }
+
     thread_local! {
         /// WebKit forgets a world the moment nothing refers to it, and what a script left there for the next one (the
         /// elements a snapshot numbered) with it. A script for that world, added to no page, refers to it.
@@ -668,6 +733,7 @@ mod native {
             gdk::Right => Key::Right,
             gdk::F5 => Key::F5,
             gdk::F6 => Key::F6,
+            gdk::F9 => Key::F9,
             other => Key::Char(other.to_unicode()?.to_ascii_lowercase()),
         })
     }
@@ -913,14 +979,24 @@ mod native {
                     if let Some(address) = view.uri() {
                         hear(&app, id, Word::Address(address.to_string()));
                     }
-                    hear(
-                        &app,
-                        id,
-                        Word::Steps {
-                            back: view.can_go_back(),
-                            forward: view.can_go_forward(),
-                        },
-                    );
+                    if let Some(been) = view.back_forward_list() {
+                        // Each way the nearest is first.
+                        let before = been.back_list_with_limit(stands::BACK as u32);
+                        let after = been.forward_list_with_limit(stands::FORWARD as u32);
+                        let here = been.current_item();
+                        let list = before.iter().rev().chain(&here);
+                        hear(
+                            &app,
+                            id,
+                            Word::Stops {
+                                list: list
+                                    .chain(&after)
+                                    .filter_map(|stop| Some(stop.uri()?.to_string()))
+                                    .collect(),
+                                at: before.len(),
+                            },
+                        );
+                    }
                 }
             };
             view.connect_favicon_notify({
@@ -986,10 +1062,11 @@ mod native {
     use webview2_com::{
         take_pwstr, AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler,
         CapturePreviewCompletedHandler, DOMContentLoadedEventHandler,
-        DevToolsProtocolEventReceivedEventHandler, FaviconChangedEventHandler,
-        FocusChangedEventHandler, GetFaviconCompletedHandler, HistoryChangedEventHandler,
-        NavigationCompletedEventHandler, NavigationStartingEventHandler,
-        PermissionRequestedEventHandler, ProcessFailedEventHandler, SourceChangedEventHandler,
+        DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler,
+        FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
+        HistoryChangedEventHandler, NavigationCompletedEventHandler,
+        NavigationStartingEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+        SourceChangedEventHandler,
     };
     use windows::core::{Interface, BOOL, HSTRING, PWSTR};
     use windows::Win32::Foundation::HWND;
@@ -1114,6 +1191,24 @@ mod native {
                     Ok(())
                 })),
             );
+        });
+    }
+
+    pub fn end(_page: &Webview) {}
+
+    pub fn quiet(page: &Webview, said: Quiet) {
+        let _ = page.with_webview(move |view| unsafe {
+            let Ok(core) = view.controller().CoreWebView2() else {
+                return;
+            };
+            let mut is_heard = BOOL(0);
+            let asked = core
+                .cast::<ICoreWebView2_8>()
+                .and_then(|core| core.IsDocumentPlayingAudio(&mut is_heard));
+            // A camera or a microphone is only ever used by a site that was allowed one, which rest.rs lets be.
+            if asked.is_ok() {
+                let _ = said.send(!is_heard.as_bool());
+            }
         });
     }
 
@@ -1359,6 +1454,21 @@ mod native {
         }
     }
 
+    /// Where the page has been, or only whether it has been anywhere, where the engine does not list it.
+    fn stops(app: &AppHandle, id: u32, core: &ICoreWebView2) {
+        let (app, own) = (app.clone(), core.clone());
+        let given = serde_json::json!({});
+        call(
+            core,
+            "Page.getNavigationHistory",
+            &given,
+            move |been| match been.ok().as_ref().and_then(stops_in) {
+                Some(been) => hear(&app, id, been),
+                None => steps(&app, id, &own),
+            },
+        );
+    }
+
     fn steps(app: &AppHandle, id: u32, core: &ICoreWebView2) {
         let (mut back, mut forward) = (BOOL(0), BOOL(0));
         unsafe {
@@ -1448,12 +1558,25 @@ mod native {
             let _ = core.add_HistoryChanged(
                 &HistoryChangedEventHandler::create(Box::new(move |core, _| {
                     if let Some(core) = core {
-                        steps(&on_history, id, &core);
+                        stops(&on_history, id, &core);
                     }
                     Ok(())
                 })),
                 &mut token,
             );
+            // The engine ends a download with the page it came from.
+            if let Ok(core) = core.cast::<ICoreWebView2_4>() {
+                let on_download = app.clone();
+                let _ = core.add_DownloadStarting(
+                    &DownloadStartingEventHandler::create(Box::new(move |_, _| {
+                        use tauri::Manager;
+                        let browser = on_download.state::<super::super::Browser>();
+                        browser.stands().busy(id);
+                        Ok(())
+                    })),
+                    &mut token,
+                );
+            }
             if let Ok(core) = core.cast::<ICoreWebView2_15>() {
                 let on_icon = app.clone();
                 let _ = core.add_FaviconChanged(
@@ -1553,6 +1676,8 @@ mod native {
     pub fn picture(_page: &Webview, said: Said) {
         let _ = said.send(None);
     }
+    pub fn end(_page: &Webview) {}
+    pub fn quiet(_page: &Webview, _said: Quiet) {}
     pub fn run(_page: &Webview, _body: String, said: Ran) {
         let _ = said.send(Err(
             "This computer's browser takes no agents yet.".to_string()

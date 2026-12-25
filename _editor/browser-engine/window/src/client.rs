@@ -64,7 +64,7 @@ fn went(browser: Option<&mut Browser>) -> Option<u32> {
 fn of_page(browser: Option<&mut Browser>) -> Option<u32> {
     match whose(browser)? {
         Who::Page(id) | Who::Popup(id) => Some(id),
-        Who::Window(_) => None,
+        Who::Window(_) | Who::Gone => None,
     }
 }
 
@@ -144,6 +144,10 @@ wrap_client! {
             Some(menu::Menus::new(self.whose.clone()))
         }
 
+        fn audio_handler(&self) -> Option<AudioHandler> {
+            Some(Sounds::new())
+        }
+
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(Displays::new())
         }
@@ -185,6 +189,12 @@ thread_local! {
     static ASKED: RefCell<Option<Area>> = const { RefCell::new(None) };
     /// What hears each browser's DevTools protocol.
     static HEARING: RefCell<HashMap<i32, Registration>> = RefCell::default();
+}
+
+/// `browser` says nothing by the DevTools protocol any more.
+pub fn unheard(browser: i32) {
+    let hears = HEARING.with_borrow_mut(|hearing| hearing.remove(&browser));
+    drop(hears);
 }
 
 pub fn asked_area() -> Option<Area> {
@@ -235,7 +245,7 @@ wrap_life_span_handler! {
                     say(Word::WindowLink { window, url });
                     return 1;
                 }
-                None => return 1,
+                Some(Who::Gone) | None => return 1,
             };
             let area = features.filter(|features| features.is_popup == 1).map(|features| Area {
                 x: f64::from(features.x),
@@ -292,12 +302,33 @@ wrap_life_span_handler! {
                 return;
             };
             let browser = browser.identifier();
+            let was = who(browser);
             died(browser);
-            HEARING.with_borrow_mut(|hearing| hearing.remove(&browser));
-            if let Who::Page(page) = self.whose {
+            unheard(browser);
+            // One the app closed and has another of already is not said to be gone: that would be the other.
+            if let Who::Page(page) = self.whose
+                && (was != Some(Who::Gone) || !windows::is_there(page))
+            {
                 say(Word::PageGone { page });
             }
             on_ui(windows::ended);
+        }
+    }
+}
+
+/* WHETHER IT IS HEARD. */
+
+wrap_audio_handler! {
+    struct Sounds;
+
+    impl AudioHandler {
+        /// Asked each time a page that was silent is heard, for whoever would have the sound in the loudspeakers' place:
+        /// nobody, so it is played. That it is silent again the engine tells only who took it.
+        fn audio_parameters(&self, browser: Option<&mut Browser>, _params: Option<&mut AudioParameters>) -> i32 {
+            if let Some(Who::Page(page)) = whose(browser) {
+                say(Word::Sounds { page });
+            }
+            0
         }
     }
 }
@@ -524,6 +555,7 @@ wrap_request_handler! {
                     0
                 }
                 Who::Popup(_) => 0,
+                Who::Gone => 1,
             }
         }
 

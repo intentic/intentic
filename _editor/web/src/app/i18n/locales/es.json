@@ -7260,6 +7260,7 @@
                 "onComputer": "Sesión iniciada en este ordenador",
                 "onBrowser": "Sesión iniciada en Intentic Browser"
             },
+            "readingView": "Modo lectura",
             "runsHere": "Se ejecuta en este ordenador",
             "streamed": "Transmitido desde el sandbox"
         }

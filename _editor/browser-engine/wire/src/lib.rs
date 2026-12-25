@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 
 /// Counted up with every change to what is said here: an app and an engine that differ in it do not go together, and the
 /// app then uses the system's engine.
-pub const SPEAKS: u32 = 2;
+pub const SPEAKS: u32 = 3;
 
 /// Longest frame taken: a file of the app's, or a picture of a large screen.
 const LONGEST: usize = 256 * 1024 * 1024;
@@ -175,7 +175,8 @@ pub enum Order {
         /// What of the window's own page lies over the web's.
         cuts: Vec<Area>,
     },
-    /// A page of `window`'s, on nothing until it is sent somewhere (`Go`).
+    /// A page of `window`'s, on nothing until it is sent somewhere (`Go`). Its number may be that of one that was closed:
+    /// from its [`Word::Ready`] on, nothing said under it is the other's.
     Page {
         window: String,
         page: u32,
@@ -380,6 +381,10 @@ pub enum Word {
     PageGone {
         page: u32,
     },
+    /// It is heard, having been silent. When that ends is not said.
+    Sounds {
+        page: u32,
+    },
     /// A message of the DevTools protocol from a page, in the frame's bytes.
     Protocol {
         page: u32,
@@ -513,7 +518,7 @@ mod tests {
             });
         assert_eq!(
             (SPEAKS, format!("{mark:x}").as_str()),
-            (2, "10cf0ebda37f1fb1")
+            (3, "ad6b8ed351b7d24b")
         );
     }
 

@@ -1,4 +1,6 @@
 import type { Look } from "./dark/engine.js";
+import type { Reads } from "./reading/readable.js";
+import type { Stands } from "./stands/standing.js";
 
 /** What the person chose, as the app hands it to every page (`looks.rs`). */
 export interface Settings {
@@ -26,6 +28,8 @@ export type Word =
     | { readonly say: `look`; readonly look: Look }
     | { readonly say: `open`; readonly url: string; readonly front: boolean }
     | { readonly say: `toward`; readonly url: string }
+    | Stands
+    | Reads
     | (Asked & { readonly id: number });
 
 /** The site whose page this is, for a frame its page's: what is chosen for a site holds for all that it shows. */

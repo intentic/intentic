@@ -11,7 +11,7 @@ import { computed, ref, toRef, useId } from "vue";
 import { addressParts, securityOf } from "./address";
 import { NO_MARKS, type PageMarks } from "./bookmarks/bookmarkTree";
 import OmniboxDropdown from "./omnibox/OmniboxDropdown.vue";
-import type { TabCandidate } from "./omnibox/rank";
+import type { PlaceCandidate, TabCandidate } from "./omnibox/rank";
 import { useOmniboxField } from "./omnibox/useOmniboxField";
 import { useNavigationLine } from "./pageProgress";
 
@@ -27,6 +27,7 @@ const {
     profile = OWN_BROWSING_PROFILE,
     engine = DEFAULT_SEARCH_ENGINE,
     tabs = [],
+    places = [],
     variant = `bar`,
     busy = false,
     siteLabel,
@@ -53,6 +54,8 @@ const {
     engine?: SearchEngine;
     // The open tabs, offered to switch to rather than open again.
     tabs?: readonly TabCandidate[];
+    // The sandboxes found by their names.
+    places?: readonly PlaceCandidate[];
     // `hero` is the start page's big search box; `bar` the toolbar's.
     variant?: `bar` | `hero`;
     // Something is on its way (the browser starting): the field waits, with a spinner.
@@ -68,10 +71,10 @@ const {
 const loading = computed(() => page?.loading === true);
 const status = useNavigationLine(computed(() => page));
 
-// `submit` is an address to go to (a search already made one); `switchTab` is an open tab picked from the list; `cancel`
-// is Escape with nothing left to undo: the caller puts the keyboard back on the page; `site` is the padlock pressed, with
+// `submit` is an address to go to (a search already made one); `switchTab` is an open tab picked from the list and `place` a
+// sandbox; `cancel` is Escape with nothing left to undo: the caller puts the keyboard back on the page; `site` is the padlock pressed, with
 // itself to anchor the site's information to.
-const emit = defineEmits<{ submit: [url: string]; switchTab: [tab: TabCandidate]; cancel: []; site: [anchor: HTMLElement] }>();
+const emit = defineEmits<{ submit: [url: string]; switchTab: [tab: TabCandidate]; place: [place: PlaceCandidate]; cancel: []; site: [anchor: HTMLElement] }>();
 
 const input = ref<HTMLInputElement | undefined>();
 const writable = computed(() => editable && !busy);
@@ -81,11 +84,13 @@ const field = useOmniboxField({
     profile: toRef(() => profile),
     engine: toRef(() => engine),
     tabs: toRef(() => tabs),
+    places: toRef(() => places),
     marks: toRef(() => marks),
     offering: toRef(() => offering),
     input,
     submit: (url) => emit(`submit`, url),
     switchTab: (tab) => emit(`switchTab`, tab),
+    openPlace: (place) => emit(`place`, place),
     cancel: () => emit(`cancel`),
 });
 const { focused, open, rows, highlight } = field;

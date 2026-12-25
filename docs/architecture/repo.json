@@ -471,6 +471,9 @@
                 "A tab stays where it was opened: this computer, or a sandbox.",
                 "Agents are allowed site by site. One press pauses them all."
             ],
+            "tasks": [
+                "browser-direction"
+            ],
             "packages": [
                 "_devices/page-looks",
                 "_editor/browser-engine",

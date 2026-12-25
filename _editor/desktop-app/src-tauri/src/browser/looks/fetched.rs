@@ -18,6 +18,9 @@ use tokio::sync::Semaphore;
 pub enum What {
     Style,
     Picture,
+    /// A page to be read as a document (reading.rs), which no page's script asks for.
+    #[serde(skip)]
+    Page,
 }
 
 impl What {
@@ -25,6 +28,7 @@ impl What {
         match self {
             What::Style => 4 << 20,
             What::Picture => 8 << 20,
+            What::Page => 4 << 20,
         }
     }
 
@@ -32,6 +36,8 @@ impl What {
         match self {
             What::Style => "text/css,*/*;q=0.1",
             What::Picture => "image/avif,image/webp,image/svg+xml,image/*,*/*;q=0.8",
+            // Written for reading first, where its site has it so.
+            What::Page => "text/markdown,text/html;q=0.9,application/xhtml+xml;q=0.8",
         }
     }
 
@@ -39,12 +45,16 @@ impl What {
         match self {
             What::Style => kind.starts_with("text/css"),
             What::Picture => kind.starts_with("image/"),
+            What::Page => ["text/markdown", "text/html", "application/xhtml+xml"]
+                .iter()
+                .any(|page| kind.starts_with(page)),
         }
     }
 }
 
-/// A stylesheet's text, or a picture in base64, and what its site calls it.
+/// A stylesheet's or a page's text, or a picture in base64, what its site calls it, and where it was in the end.
 pub struct Found {
+    pub url: Url,
     pub body: String,
     pub kind: String,
 }
@@ -134,6 +144,7 @@ async fn ask(what: What, url: Url, page: &Url) -> Option<Found> {
     if !what.is(&kind) {
         return None;
     }
+    let url = answer.url().clone();
     let mut bytes = Vec::new();
     while let Some(part) = answer.chunk().await.ok()? {
         bytes.extend_from_slice(&part);
@@ -143,12 +154,14 @@ async fn ask(what: What, url: Url, page: &Url) -> Option<Found> {
     }
     let body = match what {
         What::Style => String::from_utf8_lossy(&bytes).into_owned(),
+        // One written another way is for the engine, which knows them all.
+        What::Page => String::from_utf8(bytes).ok()?,
         What::Picture => {
             use base64::Engine;
             base64::engine::general_purpose::STANDARD.encode(&bytes)
         }
     };
-    Some(Found { body, kind })
+    Some(Found { url, body, kind })
 }
 
 /// Whether `url` may be asked at all: a web address that is not one of this computer's or its network's, but for the
@@ -281,6 +294,10 @@ mod tests {
         assert!(What::Style.is("text/css; charset=utf-8"));
         assert!(!What::Style.is("text/html"));
         assert!(!What::Style.is("application/json"));
+        assert!(What::Page.is("text/markdown; charset=utf-8"));
+        assert!(What::Page.is("text/html"));
+        assert!(!What::Page.is("application/pdf"));
+        assert!(serde_json::from_str::<What>(r#""page""#).is_err());
         assert!(What::Picture.is("image/svg+xml"));
         assert!(!What::Picture.is("text/css"));
     }

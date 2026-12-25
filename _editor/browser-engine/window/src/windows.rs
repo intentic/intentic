@@ -23,6 +23,8 @@ pub enum Who {
     Popup(u32),
     /// A window's own page.
     Window(String),
+    /// The app closed the page it was, which may be another by now: nothing it says on its way out is that one's.
+    Gone,
 }
 
 static WHO: LazyLock<RwLock<HashMap<i32, Who>>> = LazyLock::new(RwLock::default);
@@ -39,6 +41,10 @@ pub fn born(browser: i32, whose: Who) {
     WHO.write()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(browser, whose);
+}
+
+fn gone(browser: i32) {
+    born(browser, Who::Gone);
 }
 
 pub fn died(browser: i32) {
@@ -354,7 +360,7 @@ pub fn bare(whose: &Who) {
         let label = match whose {
             Who::Page(id) => shell.pages.get(id)?.window.clone(),
             Who::Window(label) => label.clone(),
-            Who::Popup(_) => return None,
+            Who::Popup(_) | Who::Gone => return None,
         };
         let held = shell.windows.get_mut(&label)?;
         held.bare = !held.bare;
@@ -877,6 +883,11 @@ pub fn went(id: u32) -> bool {
     shell(|shell| shell.pages.get(&id).is_some_and(|sheet| sheet.went))
 }
 
+/// Whether there is a page `id`, whichever browser that is.
+pub fn is_there(id: u32) -> bool {
+    shell(|shell| shell.pages.contains_key(&id))
+}
+
 /// Runs `then` with the browser of page `id`, now or once it is there.
 pub fn with_page(id: u32, then: impl FnOnce(&Browser) + 'static) {
     let browser = shell(|shell| shell.pages.get(&id)?.view.clone()).and_then(|view| view.browser());
@@ -911,7 +922,7 @@ pub fn is_up(whose: &Who, browser: &Browser) {
             });
             (begins.into_iter().collect(), Some(label.clone()))
         }
-        Who::Popup(_) => (Vec::new(), None),
+        Who::Popup(_) | Who::Gone => (Vec::new(), None),
     });
     for then in waiting {
         then(browser);
@@ -951,6 +962,11 @@ pub fn close_page(id: u32) {
         let private_gone = no_private(shell, gone.as_slice());
         (gone, all, private_gone)
     });
+    let was = gone.as_ref().and_then(|gone| gone.view.as_ref()?.browser());
+    if let Some(was) = was {
+        self::gone(was.identifier());
+        client::unheard(was.identifier());
+    }
     // The page ends with what holds it, once nothing else does: asked to close, it would close its whole window.
     if let (Some(holds), Some(all)) = (gone.and_then(|gone| gone.holds), all) {
         all.remove_child_view(Some(&mut View::from(&holds)));

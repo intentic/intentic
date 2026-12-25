@@ -13,6 +13,7 @@ pub enum Key {
     Right,
     F5,
     F6,
+    F9,
 }
 
 impl Key {
@@ -27,6 +28,7 @@ impl Key {
             0x27 => Key::Right,
             0x74 => Key::F5,
             0x75 => Key::F6,
+            0x78 => Key::F9,
             0x30..=0x39 | 0x41..=0x5A => Key::Char(char::from_u32(code)?.to_ascii_lowercase()),
             _ => return None,
         })
@@ -60,6 +62,8 @@ pub enum Chord {
     Reload,
     /// Show this site in the dark, or as it was made.
     Dark,
+    /// Read this page as a document, or see it as it is (reading.rs).
+    Read,
 }
 
 impl Chord {
@@ -94,6 +98,7 @@ pub fn chord(key: Key, held: Held) -> Option<Chord> {
         (Key::Char('d'), true, false, false) => Chord::Star,
         (Key::Char('b'), true, true, false) => Chord::BookmarksBar,
         (Key::Char('d'), false, true, true) => Chord::Dark,
+        (Key::F9, false, false, false) => Chord::Read,
         (Key::Tab | Key::PageDown, true, false, false) => Chord::Along(1),
         (Key::Tab, true, true, false) | (Key::PageUp, true, false, false) => Chord::Along(-1),
         (Key::Char(digit @ '1'..='9'), true, false, false) => Chord::Nth(digit as u8 - b'0'),
@@ -140,6 +145,8 @@ mod tests {
         assert_eq!(chord(Key::Char('h'), CTRL), Some(Chord::History));
         assert_eq!(chord(Key::Char('b'), CTRL_SHIFT), Some(Chord::BookmarksBar));
         assert_eq!(chord(Key::F5, Held::default()), Some(Chord::Reload));
+        let f9 = Key::of_code(0x78).and_then(|key| chord(key, Held::default()));
+        assert_eq!(f9, Some(Chord::Read));
         assert_eq!(chord(Key::Char('2'), ALT), Some(Chord::Sandbox(2)));
         let alt_shift = Held { shift: true, ..ALT };
         assert_eq!(chord(Key::Char('d'), alt_shift), Some(Chord::Dark));

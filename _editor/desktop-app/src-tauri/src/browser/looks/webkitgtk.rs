@@ -132,6 +132,16 @@ pub fn say_to(page: &Webview, line: String) {
     let _ = page.with_webview(move |view| run(&view.inner(), &line));
 }
 
+/// What `page` still has to say as it goes is not heard: another page of its tab may be up by then, whose it would be
+/// taken for.
+pub fn hush(page: &Webview) {
+    let _ = page.with_webview(|view| {
+        if let Some(manager) = view.inner().user_content_manager() {
+            manager.unregister_script_message_handler_in_world(SAY, WORLD);
+        }
+    });
+}
+
 /// Tab `id` closed.
 pub fn gone(id: u32) {
     PUT.with_borrow_mut(|put| put.remove(&id));

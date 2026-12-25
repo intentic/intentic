@@ -2,7 +2,9 @@ import { freed, withoutNumbers } from "./blocker/addresses.js";
 import { Hiding } from "./blocker/hiding.js";
 import { DarkPage } from "./dark/engine.js";
 import { hearLinks } from "./links.js";
+import { Readable } from "./reading/readable.js";
 import { type Asked, darkFor, type Settings, type Word } from "./settings.js";
+import { type Came, Standing } from "./stands/standing.js";
 
 // THE ONE SCRIPT Intentic Browser runs in each page and each frame of it, before anything of the page's own, in a world the
 // page cannot reach. What it is to do comes with it (`intenticLooks`, written before it by the app), so the first frame is
@@ -15,10 +17,14 @@ interface Link {
     /** A document has come, or the ear has. */
     intenticLooksHeard?: () => void;
     intenticLooksTold?: (settings: Settings) => void;
+    /** The page is at another address, with no new document. */
+    intenticLooksReads?: () => void;
     /** What the app answers a question with, by its number. */
     intenticLooksGive?: (id: number, body: string | null, kind: string) => void;
     /** Addresses this page asked for and was not let have. */
     intenticLooksBlocked?: (urls: readonly string[]) => void;
+    /** What the page's first document is given back, where it is of a tab that was let go of. */
+    intenticCame?: Came | undefined;
     /** The app's ear where the engine is WebKit, whose answer is each word's own. */
     readonly webkit?: { readonly messageHandlers?: Readonly<Record<string, { postMessage(word: string): Promise<unknown> } | undefined>> };
 }
@@ -90,6 +96,10 @@ const fetchPicture = async (url: string): Promise<Blob | undefined> =>
     );
 
 const isTop = window.top === window;
+// A tab comes back as its own page was, not as the frames in it were.
+const standing = isTop ? new Standing(say) : undefined;
+const readable = isTop ? new Readable(say) : undefined;
+link.intenticLooksReads = () => readable?.again();
 let dark: DarkPage | undefined;
 
 const told = (settings: Settings, live: boolean): void => {
@@ -162,6 +172,9 @@ const begin = (settings: Settings): void => {
     // A page written anew (`document.open`) stays the document it was, and drops everybody who listened to it.
     new MutationObserver(listen).observe(document, { childList: true });
     told(settings, false);
+    standing?.begin(link.intenticCame);
+    link.intenticCame = undefined;
+    readable?.begin();
     void hide(location.href);
 };
 const beginAnew = (): void => {
@@ -188,6 +201,8 @@ const listen = (): void => {
     // Should that have been missed, once it is read.
     addEventListener(`pageshow`, beginAnew);
     hearAsked();
+    standing?.listen();
+    readable?.listen();
     dark?.listen();
 };
 

@@ -1,20 +1,23 @@
 # desktop-app
 
-The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and its sandboxes in the same window, runs sandboxes on that computer, and includes Intentic Browser.
+The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, shows the hosted workspace in the same window, runs sandboxes on that computer, and includes Intentic Browser.
 
-The main window holds two webviews: the local editor, built into the app, and the hosted workspace. Local folders are served by [local-files](../../_devices/local-files). Sandbox work goes through [`ic`](../../_hosts/ic) and the same scripts a person can paste into a terminal.
+The main window holds two webviews: the local editor, built into the app, and the hosted workspace. Local folders are served by [local-files](../../_devices/local-files). Sandbox work goes through [`ic`](../../_hosts/ic).
 
 ## Rules
 
 - The hosted workspace and web pages in Intentic Browser are strangers: no command of the app. The workspace reaches it only through `intentic://` links. Name a webview in a capability, never a window: the window also holds remote content.
 - Only a person's press switches the view or raises the window. A run that needs an answer flashes the taskbar or sends a notification.
 - Browser tabs, history and bookmarks are files on this computer and ask no server of Intentic's. A sign-in moves to a sandbox only on a yes given that time.
-- A tab taken out of the strip moves with its page still running, so a call or a half-written form survives.
-- A file or archive in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.
-- On Linux, Intentic Browser draws with [our own Chromium](../browser-engine) where installed, else WebKitGTK. Ask its pages anything through `browser/view.rs`, which knows both.
-- Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. Moving that floor means changing `tauri.conf.json` (deb and rpm), the download page and the quickstart.
+- A tab taken out of the strip moves with its page still running.
+- A tab sleeps (`browser/rest.rs`) only if it can come back as it was.
+- A page read as a document (`browser/reading.rs`) runs no code of its site's and sends no cookie.
+- What the browser's page calls must be in `capabilities/browser.json` and `browser/engine/calls.rs` too.
+- A file in a browser tab is a read-only page of the app's (`document-<id>`). Name it in no capability; tell no page or agent of it.
+- On Linux, Intentic Browser draws with [our own Chromium](../browser-engine) where installed, else WebKitGTK. Ask its pages anything through `browser/view.rs`.
+- Linux builds need glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, Leap 16.0 or newer. That floor is also in `tauri.conf.json`, the download page and the quickstart.
 - Every cargo command needs the staged scripts and binaries, so use the package scripts, not bare `cargo`.
-- A machine that installs the app over and over (CI, a VM) sets `INTENTIC_TELEMETRY_INTERNAL=1`, so it is not counted as a user.
+- A machine that installs the app over and over sets `INTENTIC_TELEMETRY_INTERNAL=1`, or counts as a user.
 
 ## Key files
 

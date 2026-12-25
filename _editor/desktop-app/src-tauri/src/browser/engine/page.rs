@@ -57,6 +57,12 @@ pub struct Page {
     waits: Option<String>,
     /// Where it is.
     at: String,
+    /// The engine has it. Until then what is said under its number is of the page before it.
+    is_up: bool,
+    /// Something was heard from what it shows.
+    pub is_heard: bool,
+    /// How many times it was asked where it has been: only the last answer counts.
+    lists: u32,
     pub next: i64,
     pub calls: HashMap<i64, oneshot::Sender<Result<Value, String>>>,
     /// The looks' script as the engine calls it, in each session it was put in.
@@ -113,6 +119,9 @@ pub fn open(app: &AppHandle, window: &str, id: u32, kind: Kind, url: &str) {
             kind,
             waits: Some(url.to_string()),
             at: String::new(),
+            is_up: false,
+            is_heard: false,
+            lists: 0,
             next: 0,
             calls: HashMap::new(),
             looks: HashMap::new(),
@@ -169,7 +178,11 @@ fn begin(app: &AppHandle, id: u32, kind: Kind, url: &str) {
     match kind {
         Kind::Web { private } => {
             begin_disguise(app, id, PAGE, private);
-            begin_looks(app, id, PAGE, private, url);
+            // Not in the document it waits on, which would take what the first of its own is to be given back.
+            if let Some(script) = looks::first(app, id, private) {
+                begin_with(app, id, PAGE, &script, false);
+                like(app, id, PAGE, looks::scheme(app, url, private));
+            }
             handed(app, id, private, url);
         }
         Kind::Editor => {
@@ -270,14 +283,6 @@ fn like(app: &AppHandle, id: u32, session: &str, scheme: Option<&str>) {
     let features = json!([{ "name": "prefers-color-scheme", "value": scheme.unwrap_or_default() }]);
     let given = json!({ "features": features });
     call(app, id, session, "Emulation.setEmulatedMedia", given);
-}
-
-fn begin_looks(app: &AppHandle, id: u32, session: &str, private: bool, url: &str) {
-    let Some(script) = looks::script(app, private) else {
-        return;
-    };
-    begin_with(app, id, session, &script, true);
-    like(app, id, session, looks::scheme(app, url, private));
 }
 
 /// Every document `session` begins from now on begins with the looks' `script`, and with the one before it no longer. The
@@ -524,7 +529,67 @@ pub fn run_script(
 
 /* WHAT THE ENGINE SAYS OF IT. */
 
+/// The page `word` is of, where it is of one. Pure.
+fn of(word: &Word) -> Option<u32> {
+    match word {
+        Word::Address { page, .. }
+        | Word::Title { page, .. }
+        | Word::Icon { page }
+        | Word::Going { page, .. }
+        | Word::Loading { page, .. }
+        | Word::Steps { page, .. }
+        | Word::Failed { page, .. }
+        | Word::Crashed { page }
+        | Word::Ready { page }
+        | Word::PageGone { page }
+        | Word::Sounds { page }
+        | Word::Protocol { page }
+        | Word::Link { page, .. }
+        | Word::Opens { page, .. }
+        | Word::Dropped { page, .. }
+        | Word::Key { page, .. }
+        | Word::Chosen { page, .. }
+        | Word::Saved { page, .. }
+        | Word::Copy { page, .. } => Some(*page),
+        Word::Up { .. }
+        | Word::Window { .. }
+        | Word::WindowGone { .. }
+        | Word::WindowLink { .. }
+        | Word::WindowDropped { .. }
+        | Word::Ask { .. } => None,
+    }
+}
+
+/// Has the engine say where page `id` has been; `else_` is heard where it does not.
+fn list(app: &AppHandle, id: u32, else_: Option<Said>) {
+    let been = call(app, id, PAGE, "Page.getNavigationHistory", json!({}));
+    let asked = with_page(app, id, |page| {
+        page.lists += 1;
+        page.lists
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let been = been.heard().await.ok();
+        let is_last = asked.is_some() && with_page(&app, id, |page| page.lists) == asked;
+        let been = been.as_ref().and_then(pages::stops_in).or(else_);
+        if let Some(been) = been.filter(|_| is_last) {
+            super::super::hear(&app, id, been);
+        }
+    });
+}
+
 pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
+    // Nothing is heard of a page that was closed, which its tab may go on without, or have another in the place of.
+    if let Some(id) = of(&word) {
+        let is_ready = matches!(word, Word::Ready { .. });
+        let is_heard = with_page(app, id, |page| {
+            page.is_up |= is_ready;
+            page.is_up
+        });
+        if is_heard != Some(true) {
+            return;
+        }
+    }
     let kind = |id: u32| with_page(app, id, |page| page.kind);
     // What the system's engines are heard to say of each (editor.rs and documents.rs, where they build one).
     let hear = |id: u32, said: Said| {
@@ -544,11 +609,15 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             let was = with_page(app, page, |page| {
                 std::mem::replace(&mut page.at, url.clone())
             });
-            if was.is_some_and(|was| was.is_empty()) {
+            if was.as_ref().is_some_and(String::is_empty) {
                 // What it was made on is no page to go back to.
                 call(app, page, PAGE, "Page.resetNavigationHistory", json!({}));
             }
+            let is_new = was.is_some_and(|was| was != url);
             hear(page, Said::Address(url));
+            if is_new && matches!(kind(page), Some(Kind::Web { .. })) {
+                list(app, page, None);
+            }
         }
         Word::Title { page, title } => hear(page, Said::Title(title)),
         Word::Icon { page } => hear(
@@ -571,7 +640,14 @@ pub fn heard(app: &AppHandle, word: Word, bytes: Vec<u8>) {
             page,
             back,
             forward,
-        } => hear(page, Said::Steps { back, forward }),
+        } => {
+            if let Some(Kind::Web { .. }) = kind(page) {
+                list(app, page, Some(Said::Steps { back, forward }));
+            }
+        }
+        Word::Sounds { page } => {
+            with_page(app, page, |page| page.is_heard = true);
+        }
         Word::Failed {
             page, url, name, ..
         } => failed(app, page, &url, &name),
@@ -655,6 +731,7 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
             let frame = &given["frame"];
             if session == PAGE && frame["parentId"].is_null() {
                 blocker::begun(app, id);
+                with_page(app, id, |page| page.is_heard = false);
                 let began = with_page(app, id, |page| page.began.clone()).flatten();
                 if let (Some(began), Some(url)) = (began, frame["url"].as_str()) {
                     began(url.to_string());
@@ -716,7 +793,10 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
 fn frame_begins(app: &AppHandle, id: u32, own: &str, private: bool, at: &str, url: &str) {
     call(app, id, own, "Page.enable", json!({}));
     begin_disguise(app, id, own, private);
-    begin_looks(app, id, own, private, at);
+    if let Some(script) = looks::script(app, private) {
+        begin_with(app, id, own, &script, true);
+        like(app, id, own, looks::scheme(app, at, private));
+    }
     if let Some(script) = blocker::before(app, at, private, url) {
         let given = json!({ "source": script, "runImmediately": true });
         call(app, id, own, "Page.addScriptToEvaluateOnNewDocument", given);
@@ -1037,7 +1117,9 @@ pub fn may(app: &AppHandle, ask: u64, id: u32, origin: String, wants: &[Cow<'sta
 }
 
 /// Where a download goes: the person's own folder for them, under a name nothing there has.
-pub fn downloads(app: &AppHandle, ask: u64, _page: u32, name: &str) {
+pub fn downloads(app: &AppHandle, ask: u64, id: u32, name: &str) {
+    // It is that page's to the engine, and may end with it.
+    app.state::<Browser>().stands().busy(id);
     let to = super::super::downloads_folder(app).map(|folder| {
         super::super::free_name(&folder, name.as_ref(), std::path::Path::exists)
             .to_string_lossy()
@@ -1078,6 +1160,22 @@ mod tests {
             "https://a.test".into()
         )));
         assert!(heads(200, None).contains(&("Access-Control-Allow-Origin".into(), "*".into())));
+    }
+
+    #[test]
+    fn a_page_has_been_where_the_engine_lists_but_for_what_it_was_made_on() {
+        let been = |at: usize, list: &[&str]| {
+            let list: Vec<Value> = list.iter().map(|url| json!({ "url": url })).collect();
+            pages::stops_in(&json!({ "currentIndex": at, "entries": list }))
+        };
+        let stops = |at: usize, list: &[&str]| {
+            let list = list.iter().map(ToString::to_string).collect();
+            Some(Said::Stops { list, at })
+        };
+        let (a, b) = ("https://a.test/", "https://b.test/");
+        assert_eq!(been(1, &["about:blank", a, b]), stops(0, &[a, b]));
+        assert_eq!(been(1, &[a, b]), stops(1, &[a, b]));
+        assert_eq!(pages::stops_in(&json!({ "error": "gone" })), None);
     }
 
     #[test]

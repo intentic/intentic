@@ -1,9 +1,9 @@
-<!-- The address bar's suggestions, hung under the field: what Enter does first, then pages from history, open tabs, the
-     search and the engine's suggestions (rank.ts orders them). A listbox the field owns (ARIA's combobox pattern): the
+<!-- The address bar's suggestions, hung under the field: what Enter does first, then sandboxes, pages from history, open
+     tabs, the search and the engine's suggestions (rank.ts orders them). A listbox the field owns (ARIA's combobox pattern): the
      keyboard stays in the field, which names the highlighted row as its active descendant, and a press on a row never
      takes the focus away from it. -->
 <script setup lang="ts">
-import { Icon, type IconName, ui } from "@intentic/ui";
+import { Icon, type IconName, SandboxLogo, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { OmniboxRow, Segment } from "./rank";
 
@@ -32,6 +32,8 @@ const glyphOf = (row: OmniboxRow): IconName => {
         case `search`:
         case `keyword`:
             return `search`;
+        case `place`:
+            return `box`;
     }
 };
 
@@ -63,6 +65,8 @@ const partsOf = (row: OmniboxRow): RowParts => {
             return { main: plain(row.query), note: plain(t(`browsers.omnibox.siteSearch`, { site: row.site.name })), link: false };
         case `suggestion`:
             return { main: row.text, note: undefined, link: false };
+        case `place`:
+            return { main: row.name, note: plain(t(`agents.words.sandbox`)), link: false };
     }
 };
 </script>
@@ -90,7 +94,10 @@ const partsOf = (row: OmniboxRow): RowParts => {
             <!-- The site's icon where a bookmark or an open tab carries one, else the row's glyph: a fixed square, so rows
                  line up whatever fills it. -->
             <span class="flex size-4 shrink-0 items-center justify-center text-subtle" aria-hidden="true">
-                <img v-if="faviconOf(row)" :src="faviconOf(row)" alt="" class="size-4 rounded-sm object-contain" />
+                <span v-if="row.kind === `place`" class="flex size-4 items-center justify-center overflow-hidden rounded-sm text-3xs">
+                    <SandboxLogo :image="row.place.image ?? null" :name="row.place.name" />
+                </span>
+                <img v-else-if="faviconOf(row)" :src="faviconOf(row)" alt="" class="size-4 rounded-sm object-contain" />
                 <Icon v-else :name="glyphOf(row)" class="text-2xs" />
             </span>
             <span class="flex min-w-0 flex-1 items-baseline gap-1.5 truncate">

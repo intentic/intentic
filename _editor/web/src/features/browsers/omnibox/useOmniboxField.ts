@@ -3,7 +3,7 @@ import { primaryHeld } from "@intentic/ui/keys";
 import { computed, type ComputedRef, nextTick, type Ref, ref, watch } from "vue";
 import { toUrl, wrappedUrl } from "../address";
 import type { PageMarks } from "../bookmarks/bookmarkTree";
-import { type InlineCompletion, markHistory, type OmniboxRow, rankOmnibox, type TabCandidate } from "./rank";
+import { type InlineCompletion, markHistory, type OmniboxRow, type PlaceCandidate, rankOmnibox, type TabCandidate } from "./rank";
 import { useBrowsingHistory } from "./useBrowsingHistory";
 import { useSearchSuggestions } from "./useSearchSuggestions";
 
@@ -20,6 +20,8 @@ export interface OmniboxFieldOptions {
     readonly profile: Ref<string>;
     readonly engine: Ref<SearchEngine>;
     readonly tabs: Ref<readonly TabCandidate[]>;
+    /** The sandboxes the text may name; none where they are not gone to from here. */
+    readonly places?: Ref<readonly PlaceCandidate[]>;
     // The bookmarks and site icons the pages are marked with (bookmarks/bookmarkTree.ts).
     readonly marks: Ref<PageMarks>;
     /** Whether an empty field offers pages before anything is typed; it does unless this says not. */
@@ -27,6 +29,7 @@ export interface OmniboxFieldOptions {
     readonly input: Ref<HTMLInputElement | undefined>;
     readonly submit: (url: string) => void;
     readonly switchTab: (tab: TabCandidate) => void;
+    readonly openPlace?: (place: PlaceCandidate) => void;
     readonly cancel: () => void;
 }
 
@@ -93,6 +96,7 @@ const useRanking = (options: OmniboxFieldOptions, state: FieldState, focused: Re
             text: text.value,
             history: marked.value,
             tabs: options.tabs.value,
+            places: options.places?.value ?? [],
             terms: history.value.terms,
             remote: remote.value,
             engine: options.engine.value,
@@ -254,6 +258,8 @@ export const useOmniboxField = (options: OmniboxFieldOptions): OmniboxField => {
         finish();
         if (row.kind === `tab`) {
             options.switchTab(row.tab);
+        } else if (row.kind === `place`) {
+            options.openPlace?.(row.place);
         } else {
             options.submit(row.url);
         }

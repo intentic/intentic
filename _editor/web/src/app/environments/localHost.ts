@@ -531,6 +531,7 @@ export type {
     LocalBrowserRoster,
     LocalBrowserSandbox,
     LocalBrowserScript,
+    LocalBrowserSource,
     LocalBrowserState,
     LocalBrowserTab,
     LocalBrowserNative,

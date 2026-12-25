@@ -99,6 +99,27 @@ fn newest_strip(hosts: &HashMap<String, Host>, private: bool) -> Option<String> 
         .cloned()
 }
 
+/// The tabs on the strips of the browser's other windows, each with its strip: what window `label` can go to beside its own.
+/// A private window's are told to private ones alone, and the others' to the others.
+pub(super) fn elsewhere(hosts: &HashMap<String, Host>, label: &str) -> Vec<(String, Tab)> {
+    let Some(own) = hosts.get(label) else {
+        return Vec::new();
+    };
+    let mut others: Vec<(&String, &Host)> = hosts
+        .iter()
+        .filter(|(other, host)| {
+            is_strip(other, host) && host.private.is_some() == own.private.is_some()
+        })
+        .collect();
+    others.sort_by_key(|(other, _)| (other.len(), other.as_str()));
+    others
+        .into_iter()
+        .flat_map(|(other, host)| host.tabs.list().iter().map(move |tab| (other, tab)))
+        .filter(|(_, tab)| !tab.url.is_empty() && own.tabs.get(tab.id).is_none())
+        .map(|(other, tab)| (other.clone(), tab.clone()))
+        .collect()
+}
+
 /// The strip the window `label` stands on, or would go back to.
 fn strip_of(hosts: &HashMap<String, Host>, label: &str) -> Option<String> {
     let host = hosts.get(label)?;
@@ -627,14 +648,24 @@ pub(super) fn raise(app: &AppHandle, label: &str) {
     });
 }
 
-/// The window `act` is done in, asked for in window `label`: that one; or, of what is in a window of its own, nothing but
-/// that window coming to the front or closing; or, in such a window, of what needs a strip, the strip's.
+/// The window `act` is done in, asked for in window `label`: that one; or, of a tab of another window's strip, that one,
+/// which comes to the front; or, of what is in a window of its own, nothing but that window coming to the front or closing;
+/// or, in such a window, of what needs a strip, the strip's.
 pub(super) fn done_in(app: &AppHandle, label: &str, act: &Act) -> Option<String> {
     let browser = app.state::<Browser>();
     let hosts = browser.hosts();
     let Some(host) = hosts.get(label) else {
         return Some(label.to_string());
     };
+    if let Act::Select { id } = act {
+        if host.tabs.get(*id).is_none() {
+            let there = elsewhere(&hosts, label);
+            drop(hosts);
+            let (strip, _) = there.into_iter().find(|(_, tab)| tab.id == *id)?;
+            raise(app, &strip);
+            return done_in(app, &strip, act);
+        }
+    }
     if let Some(out) = &host.out {
         let needs_strip = match act {
             Act::Open { .. } | Act::Reopen { .. } => true,
@@ -980,6 +1011,7 @@ pub async fn browser_carry(webview: View, step: Carry) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Permissions;
     use super::*;
 
     fn out_of(home: Option<&str>, tab: u32) -> Host {
@@ -1024,6 +1056,34 @@ mod tests {
         // With no strip left it is a window of the browser's own, private as that one is.
         hosts.remove("browser-1");
         assert_eq!(strip_from(&hosts, "browser-2"), Some(Err(false)));
+    }
+
+    #[test]
+    fn a_window_is_offered_the_tabs_of_the_others_and_never_a_private_ones() {
+        let mut hosts = hosts();
+        let ids = |hosts: &HashMap<String, Host>, label: &str| -> Vec<u32> {
+            let there = elsewhere(hosts, label);
+            there.iter().map(|(_, tab)| tab.id).collect()
+        };
+        assert_eq!(ids(&hosts, "browser-1"), Vec::<u32>::new());
+        assert_eq!(ids(&hosts, "browser-2"), [1], "the strip's it stands on");
+        let one = |id: u32, private: bool| {
+            let mut host = Host {
+                private: private.then(Permissions::default),
+                ..Host::default()
+            };
+            host.tabs.open(Tab::new(id, "https://a.test/"));
+            host.tabs.open(Tab::new(id + 1, ""));
+            host
+        };
+        hosts.insert("browser-10".into(), one(10, false));
+        hosts.insert("browser-20".into(), one(20, true));
+        hosts.insert("browser-30".into(), one(30, true));
+        hosts.insert("home".into(), one(40, false));
+        assert_eq!(ids(&hosts, "browser-1"), [10]);
+        assert_eq!(ids(&hosts, "browser-10"), [1, 2]);
+        assert_eq!(ids(&hosts, "browser-20"), [30]);
+        assert_eq!(ids(&hosts, "home"), [1, 2, 10]);
     }
 
     #[test]

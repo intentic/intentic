@@ -7260,6 +7260,7 @@
                 "onComputer": "Connecté sur cet ordinateur",
                 "onBrowser": "Connecté à Intentic Browser"
             },
+            "readingView": "Mode lecture",
             "runsHere": "S’exécute sur cet ordinateur",
             "streamed": "Diffusé depuis le sandbox"
         }

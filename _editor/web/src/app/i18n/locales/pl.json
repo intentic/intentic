@@ -17674,6 +17674,7 @@
                 "onComputer": "Zalogowano na tym komputerze",
                 "onBrowser": "Zalogowano w Intentic Browser"
             },
+            "readingView": "Tryb czytania",
             "runsHere": "Działa na tym komputerze",
             "streamed": "Strumieniowane z sandboxa"
         }

@@ -224,6 +224,15 @@ impl Sheet {
             .ok()
     }
 
+    /// Whether nothing was heard from it since what it shows came. Once something was, it stays one that may be heard: the
+    /// engine does not say when it fell silent, and between two songs it is silent too.
+    pub fn is_quiet(&self) -> bool {
+        self.id.is_some_and(|id| {
+            let is_heard = with_page(&self.app, id, |page| page.is_heard);
+            is_heard == Some(false)
+        })
+    }
+
     /// Whether the person can see it: its window is on screen, and nothing else in front there.
     pub fn is_seen(&self) -> bool {
         let window = match self.id {
@@ -363,6 +372,10 @@ fn asked(app: &AppHandle, ask: u64, about: About, bytes: Vec<u8>) {
         About::Call { window, command } => window::called(app, ask, &window, command, bytes),
         About::Popup { page, url, size } => {
             let yes = page::may_pop(app, page, &url, size);
+            if yes {
+                // It has nobody to answer once that page has gone.
+                app.state::<Browser>().stands().busy(page);
+            }
             answer(
                 app,
                 ask,

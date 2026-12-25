@@ -45,6 +45,11 @@ export interface LocalBrowserTab {
     readonly forward: boolean;
     /** Not known until its page has come. */
     readonly look?: LocalBrowserLook;
+    /** Its page is one to read, an article say, and can be read as a document. */
+    readonly readable?: boolean;
+    /** It is read as one, which this page draws (its browser/reading.rs): how far, in parts of it, and whether what it is made
+     *  of has come. */
+    readonly reading?: { readonly at: number; readonly here: boolean };
     /** How much its page asked for and was not let have. */
     readonly blocked?: number;
     /** The Chrome Web Store's page has no button of its own that works in it. */
@@ -62,6 +67,14 @@ export interface LocalBrowserTab {
     /** It is in a window of its own (its browser/own_window.rs), and stands on the strip as out; `front`: that window has the
      *  keyboard. */
     readonly window?: { readonly front: boolean };
+}
+
+/** What a document is made of, as its page or its site gave it: text, of which nothing runs. */
+export interface LocalBrowserSource {
+    /** Where it was found, which its links are meant from. */
+    readonly url: string;
+    readonly kind: `html` | `markdown`;
+    readonly text: string;
 }
 
 /** What can be in a window of its own: a tab, or a sandbox by its id. */
@@ -259,6 +272,12 @@ export type LocalBrowserAct =
     | { readonly do: `move`; readonly id: number; readonly to: number }
     | { readonly do: `pin`; readonly id: number; readonly pinned: boolean }
     | { readonly do: `reopen`; readonly id?: number }
+    /** Its page read as a document, or seen as it is. */
+    | { readonly do: `read`; readonly id: number; readonly on: boolean }
+    /** A link of that document: another document in its place, or the page where there is none to read. */
+    | { readonly do: `readLink`; readonly id: number; readonly url: string }
+    /** How far the document at `url` is read, and what it calls itself. */
+    | { readonly do: `readTo`; readonly id: number; readonly url: string; readonly at: number; readonly title?: string }
     /** The sandboxes in front of the tabs, at `path` of the editor's. */
     | { readonly do: `sandbox`; readonly path: string }
     | { readonly do: `takeOut`; readonly thing: LocalBrowserThing }
@@ -347,6 +366,8 @@ export interface LocalBrowserHost {
     onFilesOver(listener: (over: boolean) => void): () => void;
     /** The person's sandboxes for the strip's left end; none in a window that has none (a private one). */
     roster(): Promise<LocalBrowserRoster | undefined>;
+    /** The tabs of the browser's other windows. Selected, one is brought to the front there. */
+    elsewhere(): Promise<readonly LocalBrowserTab[]>;
     onRoster(listener: (roster: LocalBrowserRoster) => void): () => void;
     /** Where the page in front is laid, less the parts something of this page's lies over; nowhere while this page draws
      *  there itself. `tab` is the one this page had in front as it said so, a tab's page or the sandboxes'. */
@@ -355,6 +376,10 @@ export interface LocalBrowserHost {
     picture(): Promise<Blob | undefined>;
     /** The keyboard to the page in front. */
     focusPage(): Promise<void>;
+    /** What the document tab `id` reads is made of, once that has come. */
+    readingSource(id: number): Promise<LocalBrowserSource | undefined>;
+    /** A picture of that document as an address to draw, had from its site with no cookie; none where there is none. */
+    readingPicture(id: number, url: string): Promise<string | undefined>;
     history(since: string | undefined): Promise<BrowsingHistory>;
     forget(what: BrowsingForget): Promise<number>;
     /** What a page's right-click menu says of what it can do with a link, a picture or a selection. */

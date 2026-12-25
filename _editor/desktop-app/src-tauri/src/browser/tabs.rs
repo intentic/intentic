@@ -2,7 +2,9 @@
 //! in front once a tab goes, and what comes back. Pure, so the rules a person's hands know are tested by value.
 
 use super::address;
+use super::reading::Reading;
 use super::session::{Frame, Kept};
+use super::stands::Stands;
 use crate::local::shown_name;
 use serde::Serialize;
 
@@ -43,6 +45,12 @@ pub struct Tab {
     /// Dark by itself, made dark here, or as it was made (looks.rs); not said until its page has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<super::looks::Look>,
+    /// Its page is one to read, an article say (looks.rs), and can be read as a document.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub readable: bool,
+    /// It is read as one: what is drawn is the app's, and no page of the site's (reading.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<Reading>,
     /// How much its page asked for and was not let have (blocker.rs).
     #[serde(skip_serializing_if = "is_none")]
     pub blocked: u32,
@@ -71,7 +79,8 @@ pub struct Tab {
     /// Where that window is, or was when it was last in one.
     #[serde(skip)]
     pub frame: Option<Frame>,
-    /// Brought back from before (session.rs) and not looked at yet: its page is made when it is.
+    /// It has no page now: brought back from before (session.rs), or not looked at for long (rest.rs). One is made when it is
+    /// looked at.
     #[serde(skip)]
     pub asleep: bool,
 }
@@ -118,6 +127,8 @@ impl Tabs {
                 favicon: tab.favicon,
                 pinned: tab.pinned,
                 sandbox: tab.sandbox,
+                readable: tab.reading.is_some(),
+                reading: tab.reading.map(|at| Reading { at, here: false }),
                 window: tab.out.filter(|_| out).map(|_| Own::default()),
                 frame: tab.out,
                 asleep: true,
@@ -133,10 +144,10 @@ impl Tabs {
     }
 
     /// What is kept of these tabs; of a place whose last one was just closed, that one.
-    pub fn kept(&self) -> Option<Kept> {
-        Kept::of(&self.list, self.active).or_else(|| {
+    pub fn kept(&self, stands: &Stands) -> Option<Kept> {
+        Kept::of(&self.list, self.active, stands).or_else(|| {
             let (_, last) = self.closed.last().filter(|_| self.list.is_empty())?;
-            Kept::of(std::slice::from_ref(last), Some(last.id))
+            Kept::of(std::slice::from_ref(last), Some(last.id), stands)
         })
     }
 
@@ -171,6 +182,10 @@ impl Tabs {
 
     pub fn get_mut(&mut self, id: u32) -> Option<&mut Tab> {
         self.list.iter_mut().find(|tab| tab.id == id)
+    }
+
+    pub fn each(&mut self, does: impl FnMut(&mut Tab)) {
+        self.list.iter_mut().for_each(does);
     }
 
     /// How many are pinned, which are the first ones.
@@ -364,15 +379,19 @@ impl Tabs {
             .collect()
     }
 
+    /// Whether tab `id` is on the strip, or closed and to be brought back.
+    pub fn has(&self, id: u32) -> bool {
+        self.at(id).is_some() || self.closed.iter().any(|(_, tab)| tab.id == id)
+    }
+
     /// A closed tab, by the id it had or else the last one, back where it was and in front, under the id the caller gives.
-    pub fn reopen(&mut self, which: Option<u32>, id: u32) -> bool {
+    /// The id it had.
+    pub fn reopen(&mut self, which: Option<u32>, id: u32) -> Option<u32> {
         let kept = match which {
             Some(which) => self.closed.iter().position(|(_, tab)| tab.id == which),
             None => self.closed.len().checked_sub(1),
         };
-        let Some((at, was)) = kept.map(|kept| self.closed.remove(kept)) else {
-            return false;
-        };
+        let (at, was) = self.closed.remove(kept?);
         let tab = Tab {
             title: was.title,
             favicon: was.favicon,
@@ -383,7 +402,7 @@ impl Tabs {
         };
         self.put(at, tab);
         self.active = Some(id);
-        true
+        Some(was.id)
     }
 
     /// `tab` at place `at` of the strip, or as near to it as its own kind goes: the pinned ones first.
@@ -561,7 +580,7 @@ mod tests {
         tabs.pin(2, false);
         assert_eq!(ids(&tabs), vec![3, 2, 10, 1]);
         tabs.close(3);
-        assert!(tabs.reopen(None, 11));
+        assert_eq!(tabs.reopen(None, 11), Some(3));
         assert_eq!(ids(&tabs), vec![11, 2, 10, 1]);
         assert!(tabs.get(11).is_some_and(|tab| tab.pinned));
         tabs.open(Tab::new(12, ""));
@@ -597,21 +616,24 @@ mod tests {
         tabs.open(Tab::new(4, ""));
         tabs.close(4);
         assert_eq!(ids_of(&tabs.closed()), vec![3, 1]);
-        assert!(tabs.reopen(None, 5));
+        assert!(tabs.has(3), "closed, and to be brought back");
+        assert_eq!(tabs.reopen(None, 5), Some(3));
+        assert!(!tabs.has(3) && tabs.has(5));
         assert_eq!(
             tabs.get(5).map(|tab| tab.url.as_str()),
             Some("https://3.test/")
         );
-        assert!(tabs.reopen(Some(1), 6));
+        assert_eq!(tabs.reopen(Some(1), 6), Some(1));
         assert_eq!((ids(&tabs), tabs.active()), (vec![6, 2, 5], Some(6)));
-        assert!(!tabs.reopen(None, 7));
+        assert_eq!(tabs.reopen(None, 7), None);
     }
 
     #[test]
     fn tabs_come_back_asleep_with_the_same_one_in_front() {
         let mut tabs = three();
         tabs.select(2);
-        let kept = tabs.kept().unwrap();
+        let stands = Stands::default();
+        let kept = tabs.kept(&stands).unwrap();
         let mut next = 20;
         let back = Tabs::restored(kept.clone(), true, || {
             next += 1;
@@ -619,16 +641,18 @@ mod tests {
         });
         assert_eq!((ids(&back), back.active()), (vec![21, 22, 23], Some(22)));
         assert!(back.list().iter().all(|tab| tab.asleep && !tab.loading));
-        assert_eq!(back.kept(), Some(kept));
+        assert_eq!(back.kept(&stands), Some(kept));
         // The last tab closed takes the window with it, and is what bringing the window back brings.
         let mut one = Tabs::default();
         one.open(Tab::new(1, "https://1.test/"));
         one.close(1);
         assert_eq!(
-            one.kept().map(|kept| kept.tabs[0].url.clone()).as_deref(),
+            one.kept(&stands)
+                .map(|kept| kept.tabs[0].url.clone())
+                .as_deref(),
             Some("https://1.test/")
         );
-        assert_eq!(Tabs::default().kept(), None);
+        assert_eq!(Tabs::default().kept(&stands), None);
     }
 
     #[test]
@@ -693,7 +717,7 @@ mod tests {
         tabs.take_out(1);
         tabs.close(1);
         assert_eq!((ids(&tabs), tabs.active()), (vec![2, 3], Some(3)));
-        assert!(tabs.reopen(None, 5));
+        assert_eq!(tabs.reopen(None, 5), Some(1));
         assert_eq!(ids(&tabs), vec![5, 2, 3]);
         assert!(tabs.get(5).is_some_and(|tab| tab.window.is_none()));
         tabs.take_out(2);

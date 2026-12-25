@@ -7260,6 +7260,7 @@
                 "onComputer": "Auf diesem Computer angemeldet",
                 "onBrowser": "In Intentic Browser angemeldet"
             },
+            "readingView": "Leseansicht",
             "runsHere": "Läuft auf diesem Computer",
             "streamed": "Aus der Sandbox gestreamt"
         }

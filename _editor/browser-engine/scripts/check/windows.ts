@@ -425,6 +425,32 @@ const checks = async (app: App, at: string, env: Record<string, string>): Promis
         "a page goes when it is told to",
         async () => (await app.until("it to go", ({ say, page }) => say === "pageGone" && page === 7)).page === 7,
     );
+    await check("a page is said to be heard", async () => {
+        const isHeard = ({ say, page }: Word): boolean => say === "sounds" && page === 8;
+        const wasHeard = app.words.some(isHeard);
+        await app.run(8, "const sound = new AudioContext(); const tone = sound.createOscillator(); tone.connect(sound.destination); tone.start()");
+        await app.until("a sound", isHeard);
+        return !wasHeard;
+    });
+    await check("one made under the number of another is that one alone", async () => {
+        const isOf8 = ({ page }: Word): boolean => page === 8;
+        for (let round = 0; round < 5; round += 1) {
+            // All of it there to be done at once, as the app says it.
+            app.stop();
+            app.send({ do: "closePage", page: 8 });
+            app.send({ do: "page", window: WINDOW, page: 8, profile: "web", ground: 0xffffffff });
+            app.send({ do: "go", page: 8, url: `${at}/again${round}` });
+            const from = app.words.length;
+            app.goOn();
+            await pause(700);
+            const said = app.words.slice(from).filter(isOf8);
+            const ready = said.findIndex(({ say }) => say === "ready");
+            if (ready < 0 || said.slice(ready).some(({ say }) => say === "pageGone")) {
+                throw new Error(said.map(({ say }) => say).join(", "));
+            }
+        }
+        return (await app.run(8, "location.pathname")) === "/again4";
+    });
     app.stop();
     app.send({ do: "quit" });
     const again = new App(env);
