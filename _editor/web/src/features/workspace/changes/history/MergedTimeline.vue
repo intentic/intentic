@@ -9,6 +9,7 @@ import { computed, reactive, ref } from "vue";
 import type { TimelineDay } from "../../../../models/changes/merged/mergedTimeline";
 import { useMergedWork } from "../../../../models/changes/merged/useMergedWork";
 import type { OpenMode } from "../../../../models/workspace/tabs/workspaceTabs";
+import MergedRowMenu from "./MergedRowMenu.vue";
 import MergedTimelineRow from "./MergedTimelineRow.vue";
 import TimelineRail from "./TimelineRail.vue";
 
@@ -17,6 +18,7 @@ const { days, loaded, refetch, fetching, hasMore, reaching, showOlder } = useMer
 defineExpose({ refresh: (): Promise<unknown> => refetch(), loading: computed(() => fetching.value) });
 const emit = defineEmits<{ "open-diff": [payload: DiffPayload, mode: OpenMode] }>();
 
+const rowMenu = ref<InstanceType<typeof MergedRowMenu>>();
 const openRow = ref<string>();
 const toggle = (key: string): void => {
     openRow.value = openRow.value === key ? undefined : key;
@@ -49,6 +51,7 @@ const drawn = (day: TimelineDay) =>
                             :first="index === 0"
                             :last="index === drawn(day).length - 1"
                             @toggle="toggle(entry.key)"
+                            @menu="(event) => rowMenu?.open(event, entry)"
                             @open-diff="(payload, mode) => emit(`open-diff`, payload, mode)"
                         />
                         <li v-else-if="entry.type === `release`" class="relative flex items-center gap-2 py-1 pr-3 pl-3 text-2xs text-link">
@@ -77,6 +80,7 @@ const drawn = (day: TimelineDay) =>
             <div v-if="hasMore" class="px-3 pt-4">
                 <Button size="small" thumb tier="boring" :label="t(`workspace.historyPanel.older`)" :loading="reaching" @click="showOlder()" />
             </div>
+            <MergedRowMenu ref="rowMenu" />
         </div>
     </Await>
 </template>
