@@ -63,6 +63,7 @@ import dev.intentic.app.core.OutcomeSentInner
 import dev.intentic.app.core.OutcomeUploadedInner
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.Request
+import dev.intentic.app.core.RequestOpenFixtureInner
 import dev.intentic.app.core.Ring
 import dev.intentic.app.core.RingSeal
 import dev.intentic.app.core.RunnerChoice
@@ -90,7 +91,9 @@ import java.util.UUID
  * `--es web http://127.0.0.1:47148/demo` points the shell's web tabs at a demo copy of the web editor, as PreviewWeb
  * does. `--ez away true` lights the board's moon: the owner said they were leaving an hour ago (redesign area 3b). `--es theme
  * light` (or `dark`, `system`) wears that look for this process, as PreviewLook does, so a cold start can be timed in
- * either look whatever the phone's own setting.
+ * either look whatever the phone's own setting. `--ez running false` has nothing running: no turning mark on Run, and
+ * no agent at work whose clock counts the seconds, so a board standing still has nothing on it that moves. `--ei rows 60`
+ * has every card open into PreviewConversation's fixture with that many rows, so opening one can be timed.
  *
  * The board's own requests are answered here too ([FixtureAsks.board]): a card archived, restored or continued moves,
  * and a search finds what [FixtureAsks.said] quotes, the archive's one card included ("the invoices").
@@ -116,6 +119,7 @@ class PreviewBoard : Activity() {
             WebHost.heard = { message -> Log.i("WebBridge", message) }
         }
         unconnected = intent.getBooleanExtra("unconnected", false)
+        opened = intent.getIntExtra("rows", 0)
         Catalog.providers = models()
         Calls.preview = ::answer
         // After the core's first word, which would otherwise come after the fixture and sign it out.
@@ -149,6 +153,7 @@ class PreviewBoard : Activity() {
                 familyGoing = false, watching = false, reactions = emptyList(), branch = "agent/$id",
             )
         val asks = FixtureAsks.reset()
+        val running = intent.getBooleanExtra("running", true)
         val cards = listOf(
             // The mock's Attention lane: a question answered on the card, a plan, work ready to land, a failure.
             card("q1", "Pick the checkout flow for annual plans", BoardLane.Attention, 2 * minute, "awaiting")
@@ -183,7 +188,7 @@ class PreviewBoard : Activity() {
             card("f1", "Phase 0 skeleton", BoardLane.Finished, 3 * 60 * minute, "landed").copy(ring = ring(seal = RingSeal.Closed, filled = 1)),
             card("f2", "Fix the flaky upload test", BoardLane.Finished, 2 * 24 * 60 * minute, "stopped").copy(standing = Standing.Stopped),
             card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),
-        )
+        ).map { if (running) it else it.copy(working = false, startedAt = null) }
         // Their logos: acme-shop's an uploaded picture, website's made with the web's Stylize logo, the others none.
         val sandboxes = listOf(
             SandboxRow(id = "demo", name = "acme-shop", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false, logo = SandboxLogo.Picture(SandboxLogoPictureInner(logoPicture()))),
@@ -199,7 +204,7 @@ class PreviewBoard : Activity() {
             leftAt = if (intent.getBooleanExtra("away", false)) now - 60 * minute else null,
         )
         val counts = BarCounts(
-            agents = 0u, workspace = 6u, messages = 2u, running = true, more = 0u,
+            agents = 0u, workspace = 6u, messages = 2u, running = running, more = 0u,
             needs = listOf(NeedsRow(kind = NeedsKind.Unread, owed = true, count = 2u), NeedsRow(kind = NeedsKind.Contacts, owed = true, count = 1u)),
             live = 3u, whenAway = away,
         )
@@ -337,6 +342,7 @@ class PreviewBoard : Activity() {
         is Request.Upload -> Outcome.Uploaded(OutcomeUploadedInner(".intentic/uploads/${request.content.name}"))
         is Request.Draft -> Outcome.Draft(OutcomeDraftInner(drafts[request.content.agent] ?: DraftWords("", emptyList())))
         is Request.KeepDraft -> Outcome.Done.also { drafts[request.content.agent] = request.content.words }
+        is Request.OpenConversation -> if (opened > 0) Outcome.Done.also { fixture(request.content.agent) } else null
         Request.ArchivedAgents -> Outcome.Cards(OutcomeCardsInner(FixtureAsks.filed))
         is Request.Archive -> Outcome.Done.also { FixtureAsks.file(request.content.agents) }
         is Request.Restore -> Outcome.Done.also { FixtureAsks.unfile(request.content.agents) }
@@ -344,6 +350,11 @@ class PreviewBoard : Activity() {
         is Request.Continue -> Outcome.Done.also { FixtureAsks.work(request.content.agent) }
         is Request.Send -> if (request.content.agent == null) started(request.content.text) else null
         else -> null
+    }
+
+    private fun fixture(agent: String) {
+        val json = assets.open(FIXTURE).use { it.readBytes().decodeToString() }
+        Calls.send(Request.OpenFixture(RequestOpenFixtureInner(agent = agent, json = json, rows = opened.toUInt(), streamMs = 0u, streamDelayMs = 0u)))
     }
 
     // The core's card for a conversation this phone just started, at the top of Active, titled from its first words.
@@ -380,6 +391,8 @@ class PreviewBoard : Activity() {
         const val PICTURE_H = 1140
         const val TITLE_WORDS = 7
         var unconnected = false
+        /** The rows a pressed card's conversation opens with; 0 leaves it to the signed-out core, which has none. */
+        var opened = 0
         fun models(): List<ModelProvider> = if (unconnected) MODELS.map { it.copy(runnable = false) } else MODELS
         val drafts = HashMap<String?, DraftWords>()
         /** Claude's sign-in ladder, Low to Max (`effortScale.ts`). */

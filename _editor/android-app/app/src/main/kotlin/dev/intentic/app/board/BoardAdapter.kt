@@ -32,12 +32,28 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
     private val ages = AgeText(ui.context)
     private var now = System.currentTimeMillis()
 
+    // The cards in the list now, whose clocks run; one that comes into it is put right as it does.
+    private val attached = HashSet<AgentCard>()
+
     class Holder(view: View) : RecyclerView.ViewHolder(view)
 
-    /** Moves every card's clock on to [at], without rebuilding a row. */
+    /**
+     * Moves the clock of every card in the list on to [at]. The rows are not told of a change: that lays the whole list
+     * out again, and a list laid out draws the whole window.
+     */
     fun tick(at: Long) {
         now = at
-        notifyItemRangeChanged(0, itemCount, TICK)
+        for (card in attached) card.tick(at)
+    }
+
+    override fun onViewAttachedToWindow(holder: Holder) {
+        val card = holder.itemView as? AgentCard ?: return
+        attached += card
+        card.tick(now)
+    }
+
+    override fun onViewDetachedFromWindow(holder: Holder) {
+        attached -= holder.itemView as? AgentCard ?: return
     }
 
     override fun getItemViewType(position: Int): Int =
@@ -64,14 +80,6 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
             },
         )
 
-    override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it === TICK }) {
-            (holder.itemView as? AgentCard)?.tick(now)
-            return
-        }
-        onBindViewHolder(holder, position)
-    }
-
     override fun onBindViewHolder(holder: Holder, position: Int) {
         when (val row = getItem(position)) {
             is BoardRow.Lane -> (holder.itemView as LaneHeading).lane(row, lanes)
@@ -91,7 +99,6 @@ class BoardAdapter(private val ui: Ui, private val acts: CardActs, private val l
         const val LANE = 0
         const val CARD = 1
         const val ELSEWHERE = 2
-        val TICK = Any()
 
         val SAME = object : DiffUtil.ItemCallback<BoardRow>() {
             override fun areItemsTheSame(old: BoardRow, new: BoardRow): Boolean =

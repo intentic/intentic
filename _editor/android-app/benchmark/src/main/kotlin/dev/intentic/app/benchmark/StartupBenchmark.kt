@@ -1,5 +1,6 @@
 package dev.intentic.app.benchmark
 
+import android.os.SystemClock
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
@@ -12,10 +13,16 @@ import org.junit.runners.Parameterized
 /**
  * A cold start into a conversation: timeToInitialDisplay is the first frame, timeToFullDisplay the first frame with
  * rows, which the screen reports itself (reportFullyDrawn), the spike's start rule.
+ *
+ * Macrobenchmark empties the phone's cache of compiled shaders before each cold start, so what it times is the first
+ * start after an install, 50 ms or more of it shaders. `-e androidx.benchmark.dropShaders.enable false` times the
+ * starts after that one, which are the ones people wait for.
  */
 @RunWith(Parameterized::class)
 class StartupBenchmark(private val mode: CompilationMode) {
     companion object {
+        private const val SHADERS_KEPT = 6_000L
+
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun parameters() = modes()
@@ -25,13 +32,26 @@ class StartupBenchmark(private val mode: CompilationMode) {
     val rule = MacrobenchmarkRule()
 
     @Test
-    fun conversation() = rule.measureRepeated(
+    fun conversation() = started(StartupMode.COLD)
+
+    /** The same screen with the app already up, as a press on a card or a notification opens it. */
+    @Test
+    fun conversationWarm() = started(StartupMode.WARM)
+
+    private fun started(from: StartupMode) = rule.measureRepeated(
         packageName = APP,
         metrics = listOf(StartupTimingMetric()),
         compilationMode = mode,
-        startupMode = StartupMode.COLD,
+        startupMode = from,
         iterations = 10,
-        setupBlock = { pressHome() },
+        setupBlock = {
+            // Android writes the shaders a start compiled some four seconds after it, longer than a timed start lives.
+            if (iteration == 0) {
+                startActivityAndWait(conversation())
+                SystemClock.sleep(SHADERS_KEPT)
+            }
+            pressHome()
+        },
     ) {
         startActivityAndWait(conversation())
         rows()

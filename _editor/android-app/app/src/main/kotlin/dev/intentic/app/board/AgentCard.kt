@@ -1,7 +1,9 @@
 package dev.intentic.app.board
 
 import android.content.res.ColorStateList
+import android.graphics.Rect
 import android.graphics.drawable.InsetDrawable
+import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -19,6 +21,7 @@ import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.CardAnswer
 import dev.intentic.app.ui.Ui
+import kotlin.math.ceil
 
 /** What a card's presses reach: the board answers each (BoardView). */
 interface CardActs {
@@ -275,10 +278,10 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     /** Moves the clocks on to [now] without rebinding the rest. */
     fun tick(now: Long) {
         val card = card ?: return
-        if (clock.visibility == VISIBLE) clock.text = clockOf(card, now) else age.text = clockOf(card, now)
+        (if (clock.visibility == VISIBLE) clock else age).moveTo(clockOf(card, now))
         head.contentDescription = describe(card)
         for ((child, corner) in riderClocks) {
-            corner.text = clockOf(child, now)
+            corner.moveTo(clockOf(child, now))
             (corner.parent as? View)?.contentDescription = "${titleOf(child)}, ${CardWords.status(context, child.status)}, ${corner.text}"
         }
     }
@@ -429,6 +432,21 @@ class AgentCard(private val ui: Ui, private val acts: CardActs, private val ages
     private companion object {
         const val SPAN = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
     }
+}
+
+/**
+ * A clock's next words, in a box as wide as they are: "4m 6s" after "4m 5s" only draws this view again. One left to wrap
+ * its words lays the screen out for each, and a board that is laid out draws the whole window, once a second for as long
+ * as an agent works.
+ */
+internal fun TextView.moveTo(words: String) {
+    if (text.contentEquals(words)) return
+    // Never narrower than the ink itself, which Android 15 and up break a line by: "4m 6s" would lose its seconds.
+    val ink = Rect().also { paint.getTextBounds(words, 0, words.length, it) }
+    val room = maxOf(ceil(Layout.getDesiredWidth(words, paint)).toInt(), maxOf(0, ink.right) - minOf(0, ink.left))
+    val wide = room + compoundPaddingLeft + compoundPaddingRight
+    if (layoutParams.width != wide) layoutParams = layoutParams.apply { width = wide }
+    text = words
 }
 
 /** A press that is on or off, as TalkBack says a toggle ("checked", "not checked"). */

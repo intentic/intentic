@@ -126,7 +126,7 @@ class BoardView(
         // The cards run on under the dock's glass; the list's end is padded by the dock and New agent ([dock]).
         clipToPadding = false
         setPadding(0, ui.dp(4), 0, ui.dp(FAB_ROOM))
-        // The tick rebinds rows in place; the default animator would cross-fade every card once a second.
+        // A word from the board rebinds its cards in place; the default animator would cross-fade each of them.
         itemAnimator = null
         // A card's face casts its drop below and beside it (Ui.cardFace), past its own bounds.
         clipChildren = false

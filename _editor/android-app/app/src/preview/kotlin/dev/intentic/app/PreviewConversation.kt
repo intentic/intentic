@@ -32,6 +32,9 @@ import dev.intentic.app.core.RequestOpenFixtureInner
 import dev.intentic.app.core.RequestOpenSpecimenInner
 import org.json.JSONObject
 
+/** The conversation the previews show, which the core opens and streams itself. */
+internal const val FIXTURE = "soft-deletes.json"
+
 /**
  * Debug builds only. The conversation screen over the spike's fixture (`_editor/mobile-core/fixtures/soft-deletes.json`), which the
  * core opens and streams itself (OpenFixture), so no sandbox or sign-in is needed. It takes the spike bench's extras
@@ -135,7 +138,6 @@ class PreviewConversation : ConversationActivity() {
 
     private companion object {
         const val TAG = "Spike"
-        const val FIXTURE = "soft-deletes.json"
         const val SPECIMEN = "specimen.json"
         const val FIXTURE_AGENT = "fixture"
         const val SANDBOX = "preview"
