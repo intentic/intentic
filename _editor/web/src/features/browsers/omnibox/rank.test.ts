@@ -136,7 +136,7 @@ describe("ranking", () => {
         // An address being completed is still where Enter goes.
         expect(rows(`git`).slice(0, 2)).toEqual([`history https://github.com/`, `place GitHub mirror`]);
         const [first] = rankOmnibox(query(`INTENTIC`, { places })).rows;
-        expect(first).toEqual({ kind: `place`, id: `p:intentic`, fill: `intentic`, place: places[0], name: [{ text: `intentic`, match: true }] });
+        expect(first).toEqual({ kind: `place`, id: `p:intentic`, fill: `intentic`, place: { id: `intentic`, name: `intentic` }, name: [{ text: `intentic`, match: true }] });
     });
 
     test("an open tab is offered to switch to, in place of its page in history", () => {
