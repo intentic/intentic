@@ -125,14 +125,14 @@ const turnFigure = (entry: BreakdownEntry): string => {
                         <component
                             :is="pressable(entry) ? `button` : `div`"
                             :type="pressable(entry) ? `button` : undefined"
-                            class="grid w-full grid-cols-[minmax(0,1fr)_5.5rem_3rem] items-center gap-x-4 rounded-md px-2 py-2 text-left @2xl:grid-cols-[minmax(0,1fr)_4.5rem_5rem_5.5rem_3rem]"
+                            class="grid w-full grid-cols-[minmax(0,1fr)_auto_2.5rem] items-center gap-x-3 rounded-md px-2 py-2 text-left @2xl:grid-cols-[minmax(0,1fr)_4.5rem_5rem_5.5rem_3rem] @2xl:gap-x-4"
                             :class="pressable(entry) ? `cursor-pointer hover:bg-content/5` : ``"
                             v-tooltip.top="pressable(entry) ? t(`sandbox.usageBreakdown.focusAgent`) : undefined"
                             @click="press(entry)"
                         >
                             <span class="flex min-w-0 flex-col gap-1.5">
-                                <span class="flex min-w-0 items-baseline gap-2 text-xs">
-                                    <span class="min-w-0 truncate" :class="entry.key === undefined ? `italic text-muted` : `text-content`">{{
+                                <span class="flex min-w-0 items-baseline gap-2 text-xs pointer-coarse:flex-wrap pointer-coarse:gap-y-0">
+                                    <span class="truncate-hover min-w-0" :class="entry.key === undefined ? `italic text-muted` : `text-content`">{{
                                         entry.label
                                     }}</span>
                                     <span v-if="providerNote(entry) !== undefined" class="shrink-0 truncate text-2xs text-subtle">{{

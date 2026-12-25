@@ -20,4 +20,13 @@ class WebHostTest {
         assertTrue(waits.first() <= 5_000)
         assertEquals(60_000, waits.last())
     }
+
+    // One pressed after another is covered while the page moves; a step inside one place is not.
+    @Test
+    fun eachPlaceAViewAddsIsAPlaceOfItsOwn() {
+        assertEquals("ext/asks", WebHost.sectionOf("/ext/asks?sandbox=a"))
+        assertEquals("ext/inbox", WebHost.sectionOf("/ext/inbox/issues?sandbox=a#top"))
+        assertEquals("sandbox", WebHost.sectionOf("/sandbox/environment?sandbox=a"))
+        assertEquals("", WebHost.sectionOf("/"))
+    }
 }

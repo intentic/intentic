@@ -14,7 +14,7 @@ const { entry, requests = false } = defineProps<{ entry?: string | undefined; re
 <template>
     <a
         :href="requests ? passwordsRequestsLink : passwordsLink(entry)"
-        class="text-2xs text-link hover:underline"
+        class="touch-target text-2xs text-link hover:underline"
         data-open-passwords
         >{{ t(`sandbox.sandboxSecrets.openInPasswords`) }}</a
     >

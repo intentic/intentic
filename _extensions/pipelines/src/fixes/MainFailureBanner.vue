@@ -20,6 +20,7 @@ import {
     toneRim,
     ui,
     useAgentRunPick,
+    useDevice,
 } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, watch } from "vue";
 import { host } from "../host";
@@ -72,6 +73,8 @@ const emit = defineEmits<{
 }>();
 
 const api = host();
+// A phone's card gives its width to the words: no plate and no lane, its runs from edge to edge, each press by its name.
+const { mobile } = useDevice();
 
 const failure = computed(() => props.view.failure);
 // The commit the fix agent pushed, as short as the forge spells it.
@@ -376,7 +379,7 @@ onBeforeUnmount(() => {
 
         <div :class="toneFill(`danger`, `strong`, `flex items-start gap-3 py-3.5 pr-3 pl-4`)">
             <!-- A square plate where every run row has a round glyph: the lane starts here. -->
-            <span data-lane-head :class="tonePlate(`danger`, `flex size-8 shrink-0 items-center justify-center rounded-lg`)">
+            <span v-if="!mobile" data-lane-head :class="tonePlate(`danger`, `flex size-8 shrink-0 items-center justify-center rounded-lg`)">
                 <Icon name="exclamation-circle" class="text-sm" />
             </span>
 
@@ -428,7 +431,8 @@ onBeforeUnmount(() => {
                          title's line (the group above is `order-last`) and the pill and the press share the next one. -->
                     <Button
                         data-resolve
-                        class="order-last hidden @md:inline-flex"
+                        class="order-last"
+                        :class="mobile ? `-ml-3` : `hidden @md:inline-flex`"
                         :label="t(`mainFailure.resolve`)"
                         size="small"
                         tier="quiet"
@@ -437,6 +441,7 @@ onBeforeUnmount(() => {
                         @click="resolving = true"
                     />
                     <Button
+                        v-if="!mobile"
                         data-resolve
                         class="@md:hidden"
                         size="small"
@@ -527,7 +532,7 @@ onBeforeUnmount(() => {
                                 <!-- Any workflow can be let go of by hand; one whose line already offers it as its way forward
                                      carries no second press. Quiet, and shown on the row's hover where a pointer can. -->
                                 <button
-                                    v-if="workflow.blocker.kind !== `quiet`"
+                                    v-if="workflow.blocker.kind !== `quiet` && !mobile"
                                     type="button"
                                     data-stop-tracking
                                     :class="ui.iconButton({ size: `sm` }, `shrink-0 md:opacity-0 md:group-hover/row:opacity-100 md:focus-visible:opacity-100`)"
@@ -554,7 +559,7 @@ onBeforeUnmount(() => {
 
         <!-- The runs this incident speaks for, indented off the lane; hairlines between them start where they do, so none
              crosses the lane. -->
-        <div v-if="covered.length > 0" :class="toneRim(`danger`, `soft`, `ml-10 divide-y divide-line-subtle border-t`)">
+        <div v-if="covered.length > 0" :class="[toneRim(`danger`, `soft`, `divide-y divide-line-subtle border-t`), mobile ? `` : `ml-10`]">
             <slot />
         </div>
 

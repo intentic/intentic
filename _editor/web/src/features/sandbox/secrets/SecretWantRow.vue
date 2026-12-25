@@ -11,8 +11,8 @@ const { want } = defineProps<{ want: WantRow }>();
     <Row :title="want.title" data-secret-want>
         <template #lead="{ mark }"><BrandMark plain :size="mark" :name="want.title" :icon="want.icon" /></template>
         <template #description>
-            <span class="block truncate text-subtle">{{ want.detail }}</span>
-            <span class="block truncate text-warning">{{ want.note }}</span>
+            <span class="truncate-hover block text-subtle">{{ want.detail }}</span>
+            <span class="truncate-hover block text-warning">{{ want.note }}</span>
         </template>
         <template #control><OpenInPasswords requests /></template>
     </Row>

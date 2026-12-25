@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { type IconName, StatusBadge, type StatusVariant, type Tip } from "@intentic/ui";
+import type { IconName, StatusVariant, Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import MeasurementChange from "./MeasurementChange.vue";
 import type { Outcome, ResultRow, ResultTable } from "./experimentReadings";
 import { formatCompact, formatCount, formatDayMonth, formatFixed, formatPercent } from "@intentic/ui/format";
 
@@ -173,9 +174,11 @@ const anyEarly = computed<boolean>(() => lines.value.some((line) => line.early))
 <template>
     <!-- No background or border of its own: the row's `#below` spine and the group's `divide-y` already provide the boundaries.
          Capped: on a wide pane an uncapped table strands its figures a hand's width from the names they belong to. -->
-    <div class="flex min-w-0 max-w-xl flex-col gap-3">
+    <div class="@container flex min-w-0 max-w-xl flex-col gap-3">
         <!-- Fixed columns, not sized to content: preserve comparisons in a local scroller rather than crushing the
-             effect column when the pane is narrow. Keyboard readers can reach and scroll the same region. -->
+             effect column when the pane is narrow. Keyboard readers can reach and scroll the same region. Too narrow for
+             the four columns (a phone), each change stands under what it is of: past the scroller's edge it was the one
+             column that answers and the one nobody saw. -->
         <div
             v-if="table !== undefined"
             role="region"
@@ -183,19 +186,19 @@ const anyEarly = computed<boolean>(() => lines.value.some((line) => line.early))
             tabindex="0"
             class="min-w-0 max-w-full overflow-x-auto"
         >
-            <table class="w-full min-w-[32rem] table-fixed border-collapse text-xs tabular-nums">
+            <table class="w-full table-fixed border-collapse text-xs tabular-nums">
                 <colgroup>
                     <col />
-                    <col class="w-20" />
-                    <col class="w-20" />
-                    <col class="w-40" />
+                    <col class="w-16 @lg:w-20" />
+                    <col class="w-16 @lg:w-20" />
+                    <col class="hidden w-40 @lg:table-column" />
                 </colgroup>
                 <thead>
                     <tr class="text-2xs text-subtle">
                         <th scope="col" class="pb-1.5 text-left font-medium">{{ t(`sandbox.measurementPanel.effect`) }}</th>
                         <th scope="col" class="pb-1.5 pl-4 text-right font-medium">{{ onLabel }}</th>
                         <th scope="col" class="pb-1.5 pl-4 text-right font-medium">{{ offLabel }}</th>
-                        <th scope="col" class="pb-1.5 pl-6 text-left font-medium">{{ t(`sandbox.measurementPanel.change`) }}</th>
+                        <th scope="col" class="hidden pb-1.5 pl-6 text-left font-medium @lg:table-cell">{{ t(`sandbox.measurementPanel.change`) }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -204,7 +207,7 @@ const anyEarly = computed<boolean>(() => lines.value.some((line) => line.early))
                         <th scope="row" class="py-1.5 text-left font-normal">{{ t(`sandbox.measurementPanel.sample.${table.unit}`) }}</th>
                         <td class="py-1.5 pl-4 text-right">{{ formatCount(table.on) }}</td>
                         <td class="py-1.5 pl-4 text-right">{{ formatCount(table.off) }}</td>
-                        <td class="py-1.5 pl-6" />
+                        <td class="hidden py-1.5 pl-6 @lg:table-cell" />
                     </tr>
                     <template v-for="entry in entries" :key="entry.kind === `line` ? entry.line.key : entry.key">
                         <!-- The earlier comparison's heading spans the table, so its rows stay in the columns they belong to. -->
@@ -212,29 +215,14 @@ const anyEarly = computed<boolean>(() => lines.value.some((line) => line.early))
                             <th scope="colgroup" colspan="4" class="pb-1 pt-3 text-left text-2xs font-medium text-subtle">{{ entry.text }}</th>
                         </tr>
                         <tr v-else class="border-t border-line-subtle">
-                            <th scope="row" class="py-1.5 pr-2 text-left font-normal text-muted">{{ entry.line.label }}</th>
+                            <th scope="row" class="py-1.5 pr-2 text-left font-normal text-muted">
+                                {{ entry.line.label }}
+                                <span class="block pt-0.5 @lg:hidden"><MeasurementChange :result="entry.line.result" :tag="entry.line.tag" :tip="entry.line.tip" /></span>
+                            </th>
                             <td class="py-1.5 pl-4 text-right" :class="entry.line.settled ? `text-content` : `text-muted`">{{ entry.line.on }}</td>
                             <td class="py-1.5 pl-4 text-right" :class="entry.line.settled ? `text-content` : `text-muted`">{{ entry.line.off }}</td>
-                            <td class="whitespace-nowrap py-1.5 pl-6 text-left">
-                                <!-- The statistics behind the words (the likely range, the samples the row stands on) are a hover
-                                 away for whoever asks, not printed for everyone; a dotted underline on an open row says so. -->
-                                <StatusBadge
-                                    v-if="entry.line.tag"
-                                    v-tooltip.top="entry.line.tip"
-                                    :tabindex="entry.line.tip === undefined ? undefined : 0"
-                                    :variant="entry.line.tag.variant"
-                                    :icon="entry.line.tag.icon"
-                                    :label="entry.line.result"
-                                    :class="entry.line.tip === undefined ? `` : `cursor-help`"
-                                />
-                                <span
-                                    v-else
-                                    v-tooltip.top="entry.line.tip"
-                                    :tabindex="entry.line.tip === undefined ? undefined : 0"
-                                    class="inline-block text-subtle"
-                                    :class="entry.line.tip === undefined ? `` : `cursor-help underline decoration-line-strong decoration-dotted underline-offset-3`"
-                                    >{{ entry.line.result }}</span
-                                >
+                            <td class="hidden whitespace-nowrap py-1.5 pl-6 text-left @lg:table-cell">
+                                <MeasurementChange :result="entry.line.result" :tag="entry.line.tag" :tip="entry.line.tip" />
                             </td>
                         </tr>
                     </template>

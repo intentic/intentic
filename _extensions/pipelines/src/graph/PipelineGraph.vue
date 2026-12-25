@@ -2,8 +2,9 @@
 import { Icon, Popover, StatusBadge, toneWash } from "@intentic/extension-ui";
 import type { PipelineStatus } from "@intentic/sandbox-contract/schemas/ci";
 import { ref } from "vue";
+import JobLine from "./JobLine.vue";
 import { type PipelineStage, stageLabel } from "./pipelineDag";
-import { runDuration, STATUS_TONE } from "../statusVisual";
+import { STATUS_TONE } from "../statusVisual";
 import { t } from "../i18n.js";
 
 /* The mini pipeline graph that sits in a run row: one circle per stage, connected left→right, each coloured by the worst status inside it. */
@@ -82,49 +83,7 @@ const stageTooltip = (stage: PipelineStage, index: number): string => {
                         />
                     </div>
                     <div class="flex flex-col divide-y divide-line-subtle">
-                        <div v-for="job in stage.jobs" :key="job.name" class="flex items-center gap-2 py-1.5">
-                            <Icon
-                                :name="STATUS_TONE[job.status].icon"
-                                class="shrink-0 text-xs"
-                                :spin="STATUS_TONE[job.status].spin"
-                                :class="STATUS_TONE[job.status].text"
-                            />
-                            <!-- The whole point of opening this popover is usually "so what did that job say?" -->
-                            <a
-                                v-if="job.webUrl"
-                                :href="job.webUrl"
-                                target="_blank"
-                                rel="noopener"
-                                class="min-w-0 flex-1 truncate text-xs hover:underline"
-                                :class="job.status === `failed` ? `font-medium text-danger` : `text-content hover:text-link`"
-                                v-tooltip.top="{ title: t(`tip.openLog`), rows: [{ label: t(`tip.job`), value: job.name }] }"
-                            >
-                                {{ job.name }}
-                            </a>
-                            <span
-                                v-else
-                                class="min-w-0 flex-1 truncate text-xs"
-                                :class="job.status === `failed` ? `font-medium text-danger` : `text-content`"
-                            >
-                                {{ job.name }}
-                            </span>
-                            <StatusBadge
-                                v-if="recurring.get(job.name)"
-                                variant="danger"
-                                icon="repeat"
-                                size="xs"
-                                :label="`×${recurring.get(job.name)}`"
-                                class="shrink-0"
-                                v-tooltip.top="{
-                                    title: t(`tip.failingStreak`),
-                                    tone: `danger`,
-                                    rows: [{ label: t(`tip.runs`), value: recurring.get(job.name) ?? `` }],
-                                }"
-                            />
-                            <span v-if="runDuration(job.durationSeconds)" class="shrink-0 text-2xs text-subtle">
-                                {{ runDuration(job.durationSeconds) }}
-                            </span>
-                        </div>
+                        <JobLine v-for="job in stage.jobs" :key="job.name" :job="job" :streak="recurring.get(job.name)" />
                     </div>
                 </div>
             </Popover>

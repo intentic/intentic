@@ -59,7 +59,7 @@ const choose = async (mode: SealMode): Promise<void> => {
         </template>
         <Row :title="t(`sandbox.sealHouse.rule`)" :description="t(`sandbox.sealHouse.hint.${house.mode}`)">
             <template #control>
-                <SegmentedControl v-if="changeable" :model-value="house.mode" :options="options" @update:model-value="choose" />
+                <SegmentedControl v-if="changeable" wrap :model-value="house.mode" :options="options" @update:model-value="choose" />
                 <span v-else class="text-sm text-content" data-seal-mode>{{ label(house.mode) }}</span>
             </template>
         </Row>

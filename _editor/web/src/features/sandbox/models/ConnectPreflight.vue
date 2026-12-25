@@ -73,13 +73,16 @@ const facts = computed<readonly Fact[]>(() => {
     <div class="flex flex-col gap-3">
         <p v-if="spec" class="text-sm text-content">{{ t(`connect.preflight.runs`, { runs: runsWords(spec.access) }) }}</p>
         <ul class="flex flex-col gap-2" :aria-label="t(`connect.preflight.label`)">
-            <li v-for="fact in facts" :key="fact.key" class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                <Icon :name="fact.icon" class="w-4 shrink-0 text-muted" />
-                <span class="min-w-0 text-content">
-                    {{ fact.text }}
-                    <span v-if="fact.quote" class="font-semibold">{{ fact.quote }}</span>
+            <li v-for="fact in facts" :key="fact.key" class="flex min-w-0 items-start gap-2.5 text-xs">
+                <span class="flex h-[1lh] shrink-0 items-center"><Icon :name="fact.icon" class="w-4 text-muted" /></span>
+                <!-- The tag wraps under the words, not under the icon. -->
+                <span class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span class="min-w-0 text-content">
+                        {{ fact.text }}
+                        <span v-if="fact.quote" class="font-semibold">{{ fact.quote }}</span>
+                    </span>
+                    <StatusBadge v-if="fact.tag" :variant="fact.tag.tone" :icon="fact.tag.icon" :label="fact.tag.text" />
                 </span>
-                <StatusBadge v-if="fact.tag" :variant="fact.tag.tone" :icon="fact.tag.icon" :label="fact.tag.text" />
             </li>
         </ul>
     </div>

@@ -6,7 +6,6 @@ import { type NativeProvider, providerSpec } from "@intentic/sandbox-contract/mo
 import { Button, Icon, Notice, type NoticeModel, Section } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useNow } from "@intentic/ui/async";
-import { lessMotion } from "@intentic/ui/motion";
 import { computed, inject, nextTick, onMounted, onUnmounted, provide, ref, useId, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
@@ -14,6 +13,7 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { sandboxWaking } from "../../../client/sandbox/wake/sandboxWaking";
 import { foundToOffer } from "../../../lib/foundOnComputer";
+import { bringPanelUp } from "../../../lib/geometry/panelUp";
 import { HOME_VIEW_HOST } from "../../../lib/routes/homeDetour";
 import { endpointProviders, keyedBeside, runnableReadFailure } from "../../../models/providers/providerCatalog";
 import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
@@ -137,20 +137,11 @@ watch(selected, (tile) => {
 });
 const panelId = useId();
 const panelEl = useTemplateRef<HTMLElement>(`panelEl`);
-// A press on a tile whose panel opens below the fold (a phone, where the grid alone fills the screen) brings the panel up to
-// meet it: otherwise the press changed only the tile's own highlight, and the card it opened sat a screen further down.
-const PANEL_FOLD_SHARE = 0.6;
 const select = (tile: TileKey): void => {
     selected.value = selected.value === tile ? undefined : tile;
-    if (selected.value === undefined) {
-        return;
+    if (selected.value !== undefined) {
+        void nextTick(() => bringPanelUp(panelEl.value));
     }
-    void nextTick(() => {
-        const panelBox = panelEl.value;
-        if (panelBox != null && panelBox.getBoundingClientRect().top > window.innerHeight * PANEL_FOLD_SHARE) {
-            panelBox.scrollIntoView({ block: `start`, behavior: lessMotion() ? `auto` : `smooth` });
-        }
-    });
 };
 
 // What each tile says, from the sources that live under it: a provider's own accounts and its vendor's API keys, or

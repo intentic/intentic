@@ -45,8 +45,15 @@ jest.doMock(`../../workbench/push/usePushNotifications`, () => ({
 jest.doMock(`../../shell/browser-tab/desktopSignal`, () => ({ sendTestNotice: jest.fn() }));
 // The phone app around the page, for the tests that put it there.
 let inPhoneApp = false;
+let setsNotifications = false;
+const tellNative = jest.fn(() => true);
 const realNativeApp = await import(`../../app/environments/nativeApp`);
-jest.doMock(`../../app/environments/nativeApp`, () => ({ ...realNativeApp, embedded: () => inPhoneApp }));
+jest.doMock(`../../app/environments/nativeApp`, () => ({
+    ...realNativeApp,
+    embedded: () => inPhoneApp,
+    nativeSetsNotifications: () => setsNotifications,
+    tellNative,
+}));
 
 const { default: SettingsNotifications } = await import(`./SettingsNotifications.vue`);
 
@@ -68,6 +75,7 @@ afterEach(() => {
     document.body.innerHTML = ``;
     state.value = `off`;
     busy.value = false;
+    setsNotifications = false;
     inPhoneApp = false;
     jest.clearAllMocks();
 });
@@ -139,4 +147,15 @@ test(`inside the phone app it names the app's own switch, and offers none that w
     // The alert's sound is the one that rings over a page on screen.
     expect(el.querySelectorAll(`input[role="switch"]`)).toHaveLength(1);
     expect(el.textContent).toContain(`When an alert comes up`);
+});
+
+test(`an app that opens the phone's own switch offers it as a press, in place of the words for where it is`, () => {
+    inPhoneApp = true;
+    setsNotifications = true;
+    const el = mount();
+
+    expect(el.textContent).not.toContain(`More ▸ This phone`);
+    const press = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Notifications`));
+    press?.click();
+    expect(tellNative).toHaveBeenCalledWith({ kind: `notifications` });
 });

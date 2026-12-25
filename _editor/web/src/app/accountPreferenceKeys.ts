@@ -29,3 +29,10 @@ export const ACCOUNT_PREFERENCE_KEYS: readonly string[] = [
 ];
 // Left out on purpose. `ui-audience`: the words are the sandbox's mode's (client/sandbox/audienceSync.ts).
 // `ui-profile`: which link brought this browser, a fact about the browser.
+
+/**
+ * What the Android app keeps for its pages, as for the screens it draws itself, so they are neither taken from the account
+ * there nor given to it: the look it hands over, and the phone's own language and text size (router/nativeHandoff.ts).
+ */
+export const PHONE_APP_LOOK_KEYS: readonly string[] = [`ui-color-scheme`, `ui-skin`];
+export const PHONE_KEYS: readonly string[] = [`ui-locale`, `ui-text-size`];

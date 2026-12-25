@@ -31,6 +31,7 @@ import ApprovalMeta from "./ApprovalMeta.vue";
 import ApprovalRail, { type ApprovalScope } from "./ApprovalRail.vue";
 import ApproveControl from "./ApproveControl.vue";
 import BlockedRows from "./rows/BlockedRows.vue";
+import RejectButton from "./rows/RejectButton.vue";
 import { approvalsAttention } from "./extension";
 import HookSetBody from "./HookSetBody.vue";
 import { hookSetSize } from "./hookSet.js";
@@ -421,7 +422,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                     <RowGroup role="status" aria-busy="true">
                         <template #label><span class="skeleton block h-2.5 w-24" aria-hidden="true" /></template>
                         <span class="sr-only">{{ t(`approvalsView.readingApprovalsQueue`) }}</span>
-                        <Row v-for="row in 2" :key="row" aria-hidden="true">
+                        <Row v-for="row in 2" :key="row" controls="last" aria-hidden="true">
                             <template #lead="{ mark }"><span class="skeleton block shrink-0 rounded-md" :style="{ width: `${mark}px`, height: `${mark}px` }" /></template>
                             <template #description><span class="flex min-h-lh items-center"><span class="skeleton block h-2.5 w-36" /></span></template>
                             <template #control>
@@ -464,25 +465,17 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
 
                     <!-- Then broken: the queue tried and stopped, and trying again may be enough. -->
                     <RowGroup v-if="failed.length > 0" :label="t(`approvalsView.failed`)">
-                        <Row v-for="item in failed" :key="item.id">
+                        <Row v-for="item in failed" :key="item.id" controls="last">
                             <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" /></template>
                             <template #description><ApprovalMeta :name="nameOf(item)" :target="targetOf(item)" :acts-as="item.actsAs" /></template>
                             <template #control>
                                 <!-- Retry sends the post as it now reads: a failed one is fixed in its own words, below, before retrying. -->
-                                <button
-                                    v-if="canShip"
-                                    type="button"
-                                    :class="ui.iconButton({ size: `lg`, tone: `danger` })"
-                                    :aria-label="t(`approvalsView.reject`, { item: headline(item) })"
-                                    v-tooltip.top="{ title: t(`approvalsView.reject2`), note: t(`approvalsView.deletesFile`) }"
-                                    @click="rejecting = item"
-                                >
-                                    <Icon name="trash" />
-                                </button>
+                                <RejectButton v-if="canShip" :item="headline(item)" @reject="rejecting = item" />
                                 <Button
                                     v-if="canShip"
                                     :label="t(`approvalsView.retry`)"
                                     size="small"
+                                    thumb
                                     tier="boring"
                                     :disabled="save.isPending.value"
                                     @click="approve(item)"
@@ -530,7 +523,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                 {{ t(`approvalsView.approveAll`, { count: approvableAll.length }) }}
                             </button>
                         </template>
-                        <Row v-for="item in needsReview" :key="item.id">
+                        <Row v-for="item in needsReview" :key="item.id" controls="last">
                             <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" /></template>
                             <template #description>
                                 <ApprovalMeta
@@ -542,18 +535,10 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                     "
                                 />
                             </template>
-                            <!-- Reject, approve, in escalating order; the post's own words are where it is changed, below. -->
+                            <!-- Reject, approve, in escalating order; the post's own words are where it is changed, below. On a phone both follow
+                                 the post, which is read first. -->
                             <template #control>
-                                <button
-                                    v-if="canShip"
-                                    type="button"
-                                    :class="ui.iconButton({ size: `lg`, tone: `danger` })"
-                                    :aria-label="t(`approvalsView.reject`, { item: headline(item) })"
-                                    v-tooltip.top="{ title: t(`approvalsView.reject2`), note: t(`approvalsView.deletesFile`) }"
-                                    @click="rejecting = item"
-                                >
-                                    <Icon name="trash" />
-                                </button>
+                                <RejectButton v-if="canShip" :item="headline(item)" @reject="rejecting = item" />
                                 <ApproveControl
                                     v-if="canShip"
                                     :item="item"
@@ -599,7 +584,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
 
                     <!-- Found by a turn, not proposed by one: until the owner says yes to this exact set, turns run with every hook off. -->
                     <RowGroup v-if="hooksVisible.length > 0" :label="t(`approvalsView.hooksWaiting`)">
-                        <Row v-for="request in hooksVisible" :key="request.digest" :title="t(`approvalsView.hookSetTitle`, { count: hookSetSize(request) }, hookSetSize(request))">
+                        <Row v-for="request in hooksVisible" :key="request.digest" controls="last" :title="t(`approvalsView.hookSetTitle`, { count: hookSetSize(request) }, hookSetSize(request))">
                             <template #lead>
                                 <span :class="ACTION_MARK" class="h-7 w-7 text-sm"><Icon name="shield" /></span>
                             </template>
@@ -614,6 +599,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                     v-if="canShip && request.dismissed !== true"
                                     :label="t(`approvalsView.keepOff`)"
                                     size="small"
+                                    thumb
                                     tier="quiet"
                                     :disabled="dismissHooks.isPending.value"
                                     @click="keepHooksOff(request)"
@@ -621,7 +607,9 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                 <Button
                                     v-if="canShip"
                                     :label="t(`approvalsView.letThemRun`)"
-                                    size="small" tier="accent"
+                                    size="small"
+                                    thumb
+                                    tier="accent"
                                     :disabled="approveHooks.isPending.value"
                                     @click="letHooksRun(request)"
                                 >
@@ -636,7 +624,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
 
                     <!-- One section for both hold shapes, since the reader's question is the same: run it, or not? -->
                     <RowGroup v-if="heldVisible.length > 0" :label="t(`approvalsView.automationsHeld`)">
-                        <Row v-for="wake in heldVisible" :key="wake.id" :title="wakeName(wake)">
+                        <Row v-for="wake in heldVisible" :key="wake.id" controls="last" :title="wakeName(wake)">
                             <template #lead>
                                 <span :class="ACTION_MARK" class="h-7 w-7 text-sm"><Icon name="clock" /></span>
                             </template>
@@ -651,6 +639,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                     v-if="canShip"
                                     :label="wake.autoRunAt !== undefined ? t(`approvalsView.cancel`) : t(`approvalsView.reject2`)"
                                     size="small"
+                                    thumb
                                     tier="quiet"
                                     :disabled="rejectWake.isPending.value"
                                     :aria-label="wake.autoRunAt !== undefined ? t(`approvalsView.cancelItem`, { item: wakeName(wake) }) : t(`approvalsView.reject`, { item: wakeName(wake) })"
@@ -659,7 +648,9 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                 <Button
                                     v-if="canShip"
                                     :label="wake.autoRunAt !== undefined ? t(`approvalsView.startNow`) : t(`approvalsView.approve`)"
-                                    size="small" tier="accent"
+                                    size="small"
+                                    thumb
+                                    tier="accent"
                                     :disabled="approveWake.isPending.value"
                                     :aria-label="wake.autoRunAt !== undefined ? t(`approvalsView.startItem`, { item: wakeName(wake) }) : t(`approvalsView.approveItem`, { item: wakeName(wake) })"
                                     @click="releaseWake(wake)"

@@ -70,4 +70,14 @@ describe(`the pre-paint language script`, () => {
     it(`ignores a stored language the app no longer ships`, () => {
         expect(paintedLang([`de-DE`, `de`], `sv`)).toBe(`de`);
     });
+
+    // The Android app's own screens are in the phone's language, so its pages are too, whatever was picked elsewhere.
+    it(`wears the phone's language inside the Android app, over a stored choice`, () => {
+        sessionStorage.setItem(`intentic.embed`, `native`);
+        try {
+            expect(paintedLang([`de-DE`, `de`], `pl`)).toBe(`de`);
+        } finally {
+            sessionStorage.removeItem(`intentic.embed`);
+        }
+    });
 });

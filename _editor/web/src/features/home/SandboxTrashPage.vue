@@ -1,14 +1,29 @@
 <script setup lang="ts">
 import { SANDBOX_RECOVERY_DAYS as RECOVERY_DAYS } from "@intentic/api-contract";
-import { Button, Notice, type NoticeModel, Page, PageHeader, Row, RowGroup, RowNote, SandboxLogo, SkeletonRows, toneInk } from "@intentic/ui";
+import {
+    Button,
+    Notice,
+    type NoticeModel,
+    Page,
+    PageHeader,
+    Row,
+    RowGroup,
+    RowNote,
+    SandboxLogo,
+    SkeletonRows,
+    toneInk,
+    useDevice,
+} from "@intentic/ui";
 import { formatDateTime, formatDayMonthTime } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, onBeforeUnmount } from "vue";
+import { useRouter } from "vue-router";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import ProgressMeter from "../../components/progress/ProgressMeter.vue";
 import { useBusySince, useProgress } from "../../components/progress/useProgress";
 import { daysLeft, trashLanes, trashState } from "../../models/home/trashWindow";
 import { useSandboxTrash } from "../../models/home/sandboxTrash";
+import { toInside, page } from "../../lib/routes/links";
 import TrashLaneExplainer from "./TrashLaneExplainer.vue";
 
 // THE ACCOUNT'S DELETED SANDBOXES, a page of the account's beside Settings (lib/routes/home.ts `DELETED_PATH`), reached
@@ -46,13 +61,31 @@ const notice = computed<NoticeModel | undefined>(() => {
 const restoreWait = useProgress(useBusySince(() => trash.restoring.value !== undefined));
 
 // Restoring makes it the active sandbox: the reader asked for that box back, and an own-machine one has a connection
-// to set up again, which is the next thing its screen asks for.
+// to set up again, which is the next thing its screen asks for. A phone draws no sandboxes beside this page, so the row
+// went and nothing said where to: there it opens the box's own board, unless the reader has left the page meanwhile.
+const { mobile } = useDevice();
+const router = useRouter();
+let here = true;
+onBeforeUnmount(() => {
+    here = false;
+});
 const restore = async (trashId: string): Promise<void> => {
     const restored = await trash.restore(trashId);
-    if (restored !== undefined) {
-        sandbox.select(restored.id);
+    if (restored === undefined) {
+        return;
+    }
+    sandbox.select(restored.id);
+    if (mobile.value && here) {
+        void router.push(toInside(restored.id, page.agents()));
     }
 };
+
+const deletedAt = (row: { readonly deletedAt: string }): string =>
+    t(`sandbox.recentlyDeleted.deletedAt`, { when: formatDayMonthTime(Date.parse(row.deletedAt)) });
+const left = (row: { readonly purgeAfter: string }): string =>
+    t(`sandbox.recentlyDeleted.daysLeftToRestore`, { count: daysLeft(row.purgeAfter) }, daysLeft(row.purgeAfter));
+// The last day in the warning's ink: the one row that will not be here tomorrow.
+const leftInk = (row: { readonly purgeAfter: string }, rest: string): string => (daysLeft(row.purgeAfter) === 1 ? toneInk(`warning`) : rest);
 </script>
 
 <template>
@@ -80,20 +113,18 @@ const restore = async (trashId: string): Promise<void> => {
                 <template #info>
                     <TrashLaneExplainer :label="t(`settings.explainers.about`, { name: laneLabel(group.lane) })" :lane="group.lane" />
                 </template>
-                <Row
-                    v-for="row in group.rows"
-                    :key="row.id"
-                    :title="row.name"
-                    :description="t(`sandbox.recentlyDeleted.deletedAt`, { when: formatDayMonthTime(Date.parse(row.deletedAt)) })"
-                >
+                <Row v-for="row in group.rows" :key="row.id" :title="row.name" :description="mobile ? undefined : deletedAt(row)">
                     <template #lead="{ mark }"><SandboxLogo :size="mark" :image="row.image" :name="row.name" /></template>
-                    <!-- The last day in the warning's ink: the one row that will not be here tomorrow. -->
-                    <template #meta>
+                    <!-- On a phone the days left join the date, so Restore stands beside the name rather than on a line under it. -->
+                    <template v-if="mobile" #description>
+                        {{ deletedAt(row) }} · <span class="whitespace-nowrap" :class="leftInk(row, ``)">{{ left(row) }}</span>
+                    </template>
+                    <template v-else #meta>
                         <span
                             class="text-2xs"
-                            :class="daysLeft(row.purgeAfter) === 1 ? toneInk(`warning`) : `text-subtle`"
+                            :class="leftInk(row, `text-subtle`)"
                             :title="t(`sandbox.recentlyDeleted.goneAt`, { when: formatDateTime(Date.parse(row.purgeAfter)) })"
-                            >{{ t(`sandbox.recentlyDeleted.daysLeftToRestore`, { count: daysLeft(row.purgeAfter) }, daysLeft(row.purgeAfter)) }}</span
+                            >{{ left(row) }}</span
                         >
                     </template>
                     <!-- Quiet: the same press down every row, so the list does not become a column of boxes. -->

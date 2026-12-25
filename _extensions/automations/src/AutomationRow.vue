@@ -2,21 +2,20 @@
 import type { AutomationRun, AutomationSummary, AutomationTemplate, Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import { localZone } from "@intentic/sandbox-contract/time";
 import {
-    type ActionItem,
     DisclosureRow,
     formatDateTime,
     Icon,
     type IconName,
-    OverflowActions,
     ToggleSwitch,
     toneWash,
     ui,
     useDevice,
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
-import { nextIn, scheduleTriggerLabel, since } from "./cronSchedule";
+import { nextIn, since } from "./cronSchedule";
 import { type AvailableSource, listenerSourceOf, useWatchKinds } from "./catalog";
 import AutomationDetail from "./detail/AutomationDetail.vue";
+import { scheduleBadge } from "./detail/scheduleWords";
 import AutomationEditor from "./AutomationEditor.vue";
 import RunStrip from "./RunStrip.vue";
 import { useAssistants, useConversations, useSandboxZone } from "./useAutomations";
@@ -82,7 +81,7 @@ const triggerLabel = computed<string>(() => {
     if (fires.kind === `schedule`) {
         // The reader's own zone is what decides whether the badge names one: "Daily 20:43" is only unambiguous to
         // somebody on the clock it means, and this row is the surface that told everyone else the wrong hour.
-        return scheduleTriggerLabel(fires, localZone(), sandboxZone.value);
+        return scheduleBadge(fires, localZone(), sandboxZone.value);
     }
     // The moment itself, in the reader's own clock, since that is the clock they picked it on.
     if (fires.kind === `once`) {
@@ -187,18 +186,10 @@ const answersTip = computed(() => answersCard(props.automation.senders));
 // or disabled tone.
 const VERB = ui.iconButton(`md:opacity-0 md:group-hover/row:opacity-100 md:focus-visible:opacity-100`);
 
-// A phone keeps the switch and folds the verbs behind one ⋯: four glyphs beside a switch took a second line under
-// every automation and read as a toolbar, and there is no hover there to hide them until wanted. The sheet names each
-// verb in words, which the glyphs only did in a tooltip a finger never raises.
+// A phone's row keeps the switch alone: any verb beside it took a second line under every automation. The verbs are the
+// open row's, in words (AutomationDetail). What the wide row says of the last run in a column of its own is said there only
+// when it failed.
 const { mobile } = useDevice();
-const verbs = computed((): ActionItem[] => [
-    ...(visitorChat.value === undefined ? [] : [{ id: `install`, label: t(`automationRow.embedCode`), icon: `globe` as const, run: () => emit(`install`) }]),
-    { id: `settings`, label: t(`automationDetail.allSettings`), icon: `sliders-h`, run: () => openSettings() },
-    ...(trigger.value.kind === `listener`
-        ? []
-        : [{ id: `run`, label: t(`automationRow.runNow2`), icon: `play` as const, disabled: props.busy === true, run: () => emit(`run`) }]),
-    { id: `remove`, label: t(`automationRow.delete2`), icon: `trash`, danger: true, run: () => emit(`remove`) },
-]);
 </script>
 
 <template>
@@ -264,7 +255,13 @@ const verbs = computed((): ActionItem[] => [
         <!-- This line names when an automation fires and what runs then, the page's grammar (axes/axesWords.ts), a new agent
              left unsaid since nearly every row would say it; then what it does, or where a watch stands. -->
         <template #description>
-            <span class="flex min-w-0 items-baseline gap-1.5">
+            <!-- A phone's row has no columns beside it: the failure its columns would show is said here, and the line wraps. -->
+            <span v-if="mobile" class="line-clamp-2">
+                {{ triggerLabel }}
+                <span v-if="lastRun?.outcome === `error`" class="text-danger">· {{ outcomeVerb(lastRun.outcome) }} {{ since(lastRun.at) }}</span>
+                <template v-if="targetPhrase">· {{ targetPhrase }}</template>
+            </span>
+            <span v-else class="flex min-w-0 items-baseline gap-1.5">
                 <span class="shrink-0">{{ triggerLabel }}</span>
                 <span v-if="targetPhrase" class="min-w-0 truncate">· {{ targetPhrase }}</span>
                 <!-- A hairline, not a middle dot: the trigger phrase is itself dot-separated, so one more dot would just extend that list. -->
@@ -277,7 +274,7 @@ const verbs = computed((): ActionItem[] => [
         </template>
 
         <!-- Facts, not verbs, scanned down the list: history first, then the two clocks. -->
-        <template #meta>
+        <template v-if="!mobile" #meta>
             <!-- `w-14` keeps the newest run marks aligned across rows. -->
             <span class="hidden w-14 shrink-0 @2xl:block"><RunStrip :runs="automation.runs" /></span>
             <span
@@ -313,9 +310,8 @@ const verbs = computed((): ActionItem[] => [
         </template>
 
         <template #control>
-            <OverflowActions v-if="mobile" :actions="verbs" :header="automation.id" />
             <!-- Reserved boxes keep conditional verbs from shifting the row. -->
-            <template v-else>
+            <template v-if="!mobile">
                 <!-- Keep the install snippet visible because it is the deliverable. -->
                 <span class="flex w-6 shrink-0 items-center justify-center">
                     <button
@@ -392,6 +388,7 @@ const verbs = computed((): ActionItem[] => [
                 @settings="openSettings"
                 @run="emit(`run`)"
                 @install="emit(`install`)"
+                @remove="emit(`remove`)"
             />
         </template>
     </DisclosureRow>

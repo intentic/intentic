@@ -216,7 +216,7 @@ const commandSummary = (program: string): string => {
                         </template>
 
                         <template #description>
-                            <span class="block truncate text-2xs text-muted" v-tooltip.top.overflow="entry.sentence">
+                            <span class="line-clamp-2 text-2xs text-muted md:line-clamp-1" v-tooltip.top.overflow="entry.sentence">
                                 {{ entry.sentence }}
                             </span>
                         </template>

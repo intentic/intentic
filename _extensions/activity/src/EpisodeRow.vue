@@ -44,7 +44,7 @@ const facts = computed(() =>
 
 <template>
     <!-- The disclosure pair owns focus; the headline remains the navigation link. -->
-    <DisclosureRow v-model:open="open" density="compact" hit="pair">
+    <DisclosureRow v-model:open="open" density="compact" hit="pair" controls="under">
         <template #lead="{ iconClass }">
             <Icon :name="KIND_ICONS[episode.kind]" :class="[iconClass, open ? `` : KIND_TINTS[episode.kind]]" />
         </template>

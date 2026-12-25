@@ -367,24 +367,28 @@ test(`a window with no platform behind it reads and sends nothing, whoever it sh
     expect([kept.reads, kept.writes]).toEqual([0, 0]);
 });
 
-test(`inside the Android app the look stays the app's: neither worn from the account nor given to it`, async () => {
+test(`inside the Android app the look, language and text size stay the app's: neither worn from the account nor given to it`, async () => {
     inApp = true;
     jest.useFakeTimers();
     localStorage.setItem(`ui-color-scheme`, `light`);
     localStorage.setItem(`ui-skin`, `silver`);
     localStorage.setItem(`ui-wallpaper`, `valley`);
-    const kept = keeping({ "ui-color-scheme": `dark`, "ui-text-size": `large` });
+    const kept = keeping({ "ui-color-scheme": `dark`, "ui-text-size": `large`, "ui-locale": `pl`, "ui-agents-live-metrics": `off` });
     await start(kept);
 
     expect(storedPreference(`ui-color-scheme`)).toBe(`light`);
-    expect(storedPreference(`ui-text-size`)).toBe(`large`);
+    expect(storedPreference(`ui-text-size`)).toBeNull();
+    expect(storedPreference(`ui-locale`)).toBeNull();
+    expect(storedPreference(`ui-agents-live-metrics`)).toBe(`off`);
     expect(kept.patches).toEqual([{ "ui-wallpaper": `valley` }]);
 
     scheme.value = `dark`;
     textSize.value = `default`;
+    locale.value = `de`;
+    hideTests.value = true;
     await advanceTimersByTimeAsync(500);
 
-    expect(kept.patches.at(-1)).toEqual({ "ui-text-size": `default` });
+    expect(kept.patches.at(-1)).toEqual({ "ui-workspace-hide-tests": `1` });
 });
 
 test(`a platform from before account preferences is asked nothing more`, async () => {

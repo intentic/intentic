@@ -16,13 +16,14 @@ import {
     Section,
 } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import RoleSelector from "./RoleSelector.vue";
 import RoleForm, { type RoleDraft } from "./RoleForm.vue";
 import RolesExplainer from "./RolesExplainer.vue";
 import RolesOutline from "./RolesOutline.vue";
 import BuiltInRolePanel from "./BuiltInRolePanel.vue";
+import { bringPanelUp } from "../../../lib/geometry/panelUp";
 import { builtInRoleView, builtInRoleViews } from "../../../models/sandbox/roles/builtInRoles";
 import { useBrowserAccounts } from "../../extensions/useBrowserAccounts";
 import { omittedNotesOf, roleSlug } from "../../../models/sandbox/roles/roleRules";
@@ -154,6 +155,13 @@ watch(selected, (role) => {
 });
 
 // Opening a built-in closes any card, whose queued edit still goes under its own key (the draft watcher below).
+// A tile pressed, not one an address opened: what it opened is brought up from under the fold.
+const detailsEl = useTemplateRef<HTMLElement>(`detailsEl`);
+const bringUp = (): void => {
+    if (openBuiltIn.value !== undefined || draft.value !== undefined) {
+        void nextTick(() => bringPanelUp(detailsEl.value));
+    }
+};
 const toggleBuiltIn = (id: BuiltInRoleId): void => {
     saveError.value = undefined;
     newName.value = undefined;
@@ -474,7 +482,7 @@ const confirmRemove = async (): Promise<void> => {
                     </Button>
                 </template>
 
-                <div role="group" :aria-label="t(`sandbox.sandboxRoles.roles`)" class="flex flex-wrap gap-1">
+                <div role="group" :aria-label="t(`sandbox.sandboxRoles.roles`)" class="flex flex-wrap gap-1 max-md:grid max-md:grid-cols-3">
                     <RoleSelector
                         v-for="builtIn in builtIns"
                         :key="builtIn.id"
@@ -484,10 +492,10 @@ const confirmRemove = async (): Promise<void> => {
                         :controls="detailsId"
                         :signed-in="true"
                         :saving="false"
-                        @select="toggleBuiltIn(builtIn.id)"
+                        @select="(toggleBuiltIn(builtIn.id), bringUp())"
                     />
                     <!-- Built-ins first, then the sandbox's own, with a hairline between the two kinds. -->
-                    <span v-if="roles.length > 0" class="mx-1 my-3 border-l border-line" aria-hidden="true" />
+                    <span v-if="roles.length > 0" class="mx-1 my-3 border-l border-line max-md:hidden" aria-hidden="true" />
                     <RoleSelector
                         v-for="role in roles"
                         :key="role.id"
@@ -496,7 +504,7 @@ const confirmRemove = async (): Promise<void> => {
                         :controls="detailsId"
                         :signed-in="ready(role)"
                         :saving="isOpen(role) && save.isPending.value"
-                        @select="toggleOpen(role)"
+                        @select="(toggleOpen(role), bringUp())"
                         @remove="removing = role"
                     />
                 </div>
@@ -507,7 +515,7 @@ const confirmRemove = async (): Promise<void> => {
                     {{ t(`sandbox.sandboxRoles.untilOneAutomationSchedule`) }}
                 </p>
 
-                <div :id="detailsId" class="mt-4">
+                <div :id="detailsId" ref="detailsEl" class="mt-4">
                     <BuiltInRolePanel v-if="openBuiltInView" :key="openBuiltInView.id" :role="openBuiltInView" />
                     <div v-else-if="selected && draft" :key="selected.id" class="flex flex-col gap-3">
                         <!-- The role's name, renamed in place beside its pencil: the app's one rename, as the sandbox's. -->
@@ -536,10 +544,11 @@ const confirmRemove = async (): Promise<void> => {
                         <div class="flex flex-wrap items-center gap-2">
                             <!-- `lead="face"` for the same reason the rows above carry it: the preview must be the face it commits to. -->
                             <RoleFace :role="{ id: newId || `role`, label: newName || undefined }" :size="mark" />
-                            <!-- Capped width, since a name is a few words, not a paragraph; Enter commits, like a single-field form. -->
+                            <!-- Capped width, since a name is a few words, not a paragraph, and floored at the few words it asks for, the
+                                 buttons going under it first; Enter commits, like a single-field form. -->
                             <input
                                 v-model="newName"
-                                :class="ui.input('min-w-0 max-w-xs flex-1 font-medium')"
+                                :class="ui.input('min-w-[min(100%,12rem)] max-w-xs flex-1 font-medium')"
                                 :placeholder="t(`sandbox.sandboxRoles.nameWorkStudioReddit`)"
                                 :aria-label="t(`sandbox.sandboxRoles.nameRole`)"
                                 autofocus

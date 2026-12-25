@@ -74,8 +74,9 @@ const DOT_TONE: Record<string, string> = {
             </span>
         </template>
         <template #title>
-            <!-- One headline height and text origin across providers, whether the name is editable or plain. -->
-            <span class="flex h-5 min-w-0 items-center gap-x-2.5" :class="[state === `action` ? `text-muted` : ``, exhausted ? `opacity-50` : ``]">
+            <!-- One headline height and text origin across providers, whether the name is editable or plain. Under a finger, which
+                 cannot ask for the rest of a cut line, the note goes under the name when it does not fit beside it. -->
+            <span class="flex h-5 min-w-0 items-center gap-x-2.5 pointer-coarse:h-auto pointer-coarse:min-h-5 pointer-coarse:flex-wrap" :class="[state === `action` ? `text-muted` : ``, exhausted ? `opacity-50` : ``]">
                 <!-- The name is the field: the row's own rename, in the same box the title sits in. -->
                 <InlineRename
                     v-if="rename"
@@ -89,17 +90,17 @@ const DOT_TONE: Record<string, string> = {
                     class="min-w-0"
                 />
                 <!-- Matches the rename field's padding and transparent border. -->
-                <span v-else class="min-w-0 truncate border border-transparent px-1" v-tooltip.overflow="title">{{ title }}</span>
+                <span v-else class="truncate-hover min-w-0 border border-transparent px-1" v-tooltip.overflow="title">{{ title }}</span>
                 <!-- The note takes what the name leaves and is the one cut short, so a long line of facts never hides whose row it is. -->
-                <span v-if="note" class="flex min-w-0 flex-1 items-center gap-1 text-2xs font-normal text-subtle">
-                    <Icon v-if="noteBusy" name="spinner" spin /><span class="truncate" v-tooltip.overflow="note">{{ note }}</span>
+                <span v-if="note" class="flex min-w-0 flex-1 items-center gap-1 text-2xs font-normal text-subtle pointer-coarse:flex-auto pointer-coarse:px-[calc(0.25rem+1px)]">
+                    <Icon v-if="noteBusy" name="spinner" spin /><span class="truncate-hover min-w-0" v-tooltip.overflow="note">{{ note }}</span>
                 </span>
             </span>
         </template>
         <!-- Starts where the name's text does (past the rename box's border and padding), so the two lines read as one block. -->
         <template v-if="description" #description>
             <span
-                class="block min-h-[1lh] truncate px-[calc(0.25rem+1px)]"
+                class="truncate-hover block min-h-[1lh] px-[calc(0.25rem+1px)]"
                 :class="tone === `warning` ? `text-warning` : exhausted ? `text-subtle` : ``"
                 v-tooltip.overflow="description"
                 >{{ description }}</span

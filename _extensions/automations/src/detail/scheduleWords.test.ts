@@ -3,7 +3,7 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { messages } from "../i18n";
 import { manifest } from "../manifest";
-import { scheduleSentence } from "./scheduleWords";
+import { scheduleBadge, scheduleSentence } from "./scheduleWords";
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
@@ -48,4 +48,11 @@ test(`a shape it has no words for is left to the caller, never guessed`, () => {
     expect(said(`*/5 9 * * *`)).toBeUndefined();
     expect(said(`0 9 * *`)).toBeUndefined();
     expect(said(`61 9 * * *`)).toBeUndefined();
+});
+
+test(`a row's badge stays short, and says a shape with no short name as a sentence before showing its cron`, () => {
+    expect(scheduleBadge({ cron: `30 17 * * 1-5` }, UTC, UTC)).toBe(`Weekdays 17:30`);
+    expect(scheduleBadge({ cron: `0 9,14 * * 1-5` }, UTC, UTC)).toBe(`Weekdays at 09:00 and 14:00`);
+    expect(scheduleBadge({ cron: `0 9,14 * * 1-5`, tz: `Europe/Warsaw` }, UTC, UTC)).toContain(`Weekdays at 09:00 and 14:00 `);
+    expect(scheduleBadge({ cron: `0 0 L * *` }, UTC, UTC)).toBe(`0 0 L * *`);
 });

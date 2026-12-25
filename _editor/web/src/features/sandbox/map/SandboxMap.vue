@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Await } from "@intentic/ui";
+import { Await, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -8,6 +8,7 @@ import type { ModelSource } from "../models/modelSources";
 import MapBar from "./MapBar.vue";
 import MapCaption from "./MapCaption.vue";
 import MapDrawingOutline from "./MapDrawingOutline.vue";
+import MapHint from "./MapHint.vue";
 import MapStage from "./MapStage.vue";
 import { type Focus, lightingOf } from "./reachLighting";
 import { useMapView } from "./mapView";
@@ -99,12 +100,13 @@ const roleName = (id: string): string => map.value.roles.find((card) => card.ref
 
 // Compact first; the bar switches it (mapView.ts).
 const { view } = useMapView();
+const { mobile } = useDevice();
 </script>
 
 <template>
     <div class="flex flex-col gap-3" :style="look">
         <!-- Drawn ahead of the reads: with nothing in focus it is the same hint and switch whatever the sandbox holds. -->
-        <MapBar><MapCaption :map :focus :lighting :pinned="pinned !== undefined" :role-name @clear="clear" /></MapBar>
+        <MapBar><MapCaption v-if="!mobile" :map :focus :lighting :pinned="pinned !== undefined" :role-name @clear="clear" /><MapHint v-else /></MapBar>
         <Await :of="drawnFrom" imprint="sandbox.map">
             <template #fallback><MapDrawingOutline /></template>
             <MapStage
@@ -120,5 +122,14 @@ const { view } = useMapView();
                 @clear="clear"
             />
         </Await>
+        <!-- A phone's line is half the hint wide, and a sentence cut there says nothing: what was tapped is said on a card at
+             the foot of the screen, under the thumb, where it never moves the map. -->
+        <div
+            v-if="mobile && focus !== undefined"
+            class="sticky bottom-3 z-10 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-line bg-card px-4 py-3 shadow-lg"
+            aria-live="polite"
+        >
+            <MapCaption foot :map :focus :lighting :pinned="pinned !== undefined" :role-name @clear="clear" />
+        </div>
     </div>
 </template>

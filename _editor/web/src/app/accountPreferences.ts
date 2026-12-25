@@ -2,7 +2,7 @@ import type { AccountPreferences, AccountPreferencesPatch, User } from "@intenti
 import { adoptPreference, onPreferenceWrite, storedPreference } from "@intentic/ui/preference";
 import { storedValue, storeValue } from "@intentic/ui/storage";
 import { PREFERENCES_OFFERED_KEY } from "./storage/browserStorage";
-import { ACCOUNT_PREFERENCE_KEYS } from "./accountPreferenceKeys";
+import { ACCOUNT_PREFERENCE_KEYS, PHONE_APP_LOOK_KEYS, PHONE_KEYS } from "./accountPreferenceKeys";
 import { ORPCError } from "@orpc/client";
 import { effectScope, type Ref, watch } from "vue";
 import { localFace, sandboxFace } from "./environments/local";
@@ -26,11 +26,10 @@ import { embedded } from "./environments/nativeApp";
 
 const SYNCED: ReadonlySet<string> = new Set(ACCOUNT_PREFERENCE_KEYS);
 
-// Inside the Android app the look is the app's own, handed to this page and never stored over (nativeApp.ts): there the
-// scheme and the skin are neither taken from the account nor given to it.
-const APP_LOOK: ReadonlySet<string> = new Set([`ui-color-scheme`, `ui-skin`]);
+// Inside the Android app the look, the language and the text's size are the app's own (accountPreferenceKeys.ts).
+const APP_KEPT: ReadonlySet<string> = new Set([...PHONE_APP_LOOK_KEYS, ...PHONE_KEYS]);
 
-const synced = (key: string): boolean => SYNCED.has(key) && !(APP_LOOK.has(key) && embedded());
+const synced = (key: string): boolean => SYNCED.has(key) && !(APP_KEPT.has(key) && embedded());
 
 // `system` is how both halves of the look say nobody chose one (skins/themeRow.ts), and a profile link left it in many a
 // browser before 2026-11. Offered, it would undo a look the person did choose, on whichever device meets the account next.

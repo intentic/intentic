@@ -236,7 +236,7 @@ const generateOne = async (): Promise<void> => {
                                 </template>
                                 <template #title>{{ item.cluster.label }}</template>
                                 <template #description>
-                                    <span class="block truncate text-warning">{{
+                                    <span class="truncate-hover block text-warning">{{
                                         t(`sandbox.sandboxSecrets.clusterNote`, { count: item.cluster.rows.length, note: item.cluster.note })
                                     }}</span>
                                 </template>

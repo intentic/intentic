@@ -5,6 +5,7 @@ import { Button, CopyButton, formatBytes, formatDateTime, type NoticeModel, Noti
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import { downloadAddress } from "../../../app/environments/nativeApp";
 import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -17,6 +18,7 @@ import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
 import ProgressMeter from "../../../components/progress/ProgressMeter.vue";
+import { saveBlob } from "../../../lib/files/saveBlob";
 import { here, page } from "../../../lib/routes/links";
 
 // Body of <ExportCard>: everything that leaves this sandbox, at three fidelities (published workspace, with folder sync
@@ -109,12 +111,7 @@ const downloadDefinition = async (): Promise<void> => {
         quiet: true,
         task: async () => {
             const answer = await sandboxRpc.definition.view();
-            const url = URL.createObjectURL(new Blob([answer.toml], { type: `application/toml` }));
-            const anchor = document.createElement(`a`);
-            anchor.href = url;
-            anchor.download = `sandbox.toml`;
-            anchor.click();
-            URL.revokeObjectURL(url);
+            saveBlob(new Blob([answer.toml], { type: `application/toml` }), `sandbox.toml`);
             return answer;
         },
     });
@@ -151,14 +148,14 @@ const startExport = async (secrets: boolean): Promise<void> => {
 };
 
 // Navigates to the URL so the browser's own download manager takes over; a multi-GB bundle never passes through this
-// tab's memory, and closing the tab doesn't cancel it.
+// tab's memory, and closing the tab doesn't cancel it. The Android app is told the name with it, and saves it itself.
 const download = async (entry: BundleExport): Promise<void> => {
     await startOp.run({
         what: t(`sandbox.moveOutPanel.downloadExport`),
         failed: t(`sandbox.moveOutPanel.couldntStartDownload`),
         quiet: true,
         task: async () => {
-            window.location.href = await bundleDownloadUrl(entry.name);
+            window.location.href = downloadAddress(await bundleDownloadUrl(entry.name), entry.name);
         },
     });
 };

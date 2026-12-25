@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { jobAccepts, type ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { type ActionItem, Button, InlineRename, OverflowActions, type Tip, type TipRow } from "@intentic/ui";
+import { type ActionItem, Button, InlineRename, OverflowActions, type Tip, type TipRow, useDevice } from "@intentic/ui";
 import { computed, inject, onMounted, useTemplateRef, watch } from "vue";
 import JobChip from "./JobChip.vue";
 import { JOB_STATE } from "./jobState";
@@ -21,6 +21,7 @@ import { useT } from "@intentic/ui/i18n";
 // so, and editing its list is what makes it a written one.
 
 const t = useT();
+const { coarse } = useDevice();
 
 const {
     setup,
@@ -272,7 +273,7 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
                     />
                 </li>
             </ul>
-            <span v-else class="text-2xs text-subtle">{{ t(`sandbox.agentModels.dropJobsHere`) }}</span>
+            <span v-else class="text-2xs text-subtle">{{ coarse ? t(`sandbox.agentModels.dropJobsTouch`) : t(`sandbox.agentModels.dropJobsHere`) }}</span>
         </div>
     </section>
 </template>

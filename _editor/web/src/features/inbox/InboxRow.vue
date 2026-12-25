@@ -80,9 +80,10 @@ const fix = (): void => {
         interactive
         header-button
         chevron
+        controls="under"
         @header-click="row.source.open(finding.id)"
     >
-        <template #control>
+        <template v-if="chip || (finding.fix !== undefined && row.source.fix !== undefined)" #control>
             <RouterLink
                 v-if="chip"
                 v-tooltip.bottom="chip.hint || undefined"

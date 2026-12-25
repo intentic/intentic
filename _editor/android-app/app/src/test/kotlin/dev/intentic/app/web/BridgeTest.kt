@@ -1,5 +1,6 @@
 package dev.intentic.app.web
 
+import dev.intentic.app.shell.Section
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -23,6 +24,8 @@ class BridgeTest {
             PageMessage.Share("https://port-a.example.dev/", "shop"),
             PageMessage.of("""{"kind":"share","url":"https://port-a.example.dev/","title":"shop"}"""),
         )
+        assertEquals(PageMessage.Notifications, PageMessage.of("""{"kind":"notifications"}"""))
+        assertEquals(PageMessage.SetLanguage("pl"), PageMessage.of("""{"kind":"setLanguage","language":"pl"}"""))
         assertEquals(PageMessage.Head("Models", false), PageMessage.of("""{"kind":"head","title":"Models","own":false}"""))
         assertEquals(PageMessage.Head("", true), PageMessage.of("""{"kind":"head","title":"","own":true}"""))
         assertEquals(PageMessage.SetLook("sanctum"), PageMessage.of("""{"kind":"setLook","look":"sanctum"}"""))
@@ -30,6 +33,26 @@ class BridgeTest {
             PageMessage.Routed("/workspace?dir=drop", "Workspace", true),
             PageMessage.of("""{"kind":"routed","path":"/workspace?dir=drop","title":"Workspace","canGoBack":true}"""),
         )
+    }
+
+    @Test
+    fun thePlacesViewsAddReadWithWhatTheySay() {
+        assertEquals(
+            PageMessage.Places(
+                "a",
+                listOf(
+                    Section("/ext/asks", "Asks", Section.Glyph("M4 4h16", "M5 5h1v1Z"), count = 3, tone = "danger", says = "3 to answer"),
+                    Section("/ext/automations", "Automations"),
+                ),
+            ),
+            PageMessage.of(
+                """{"kind":"sections","sandbox":"a","sections":[""" +
+                    """{"path":"/ext/asks","label":"Asks","glyph":{"outline":"M4 4h16","solid":"M5 5h1v1Z"},"count":3,"tone":"danger","says":"3 to answer","newer":1},""" +
+                    """{"path":"/ext/automations","label":"Automations"}]}""",
+            ),
+        )
+        assertEquals(PageMessage.Places("a", emptyList()), PageMessage.of("""{"kind":"sections","sandbox":"a","sections":[]}"""))
+        assertNull(PageMessage.of("""{"kind":"sections","sections":[]}"""))
     }
 
     @Test

@@ -1,5 +1,7 @@
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
+import { activeLocale, setLocale } from "@intentic/ui/i18n";
+import { useTextSize } from "@intentic/ui/text-size";
 import { useTheme } from "@intentic/ui/theme";
 import { homePath, insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import type { DaemonSession } from "@intentic/sandbox-contract/schemas/system";
@@ -368,6 +370,26 @@ it(`says with a route that its screen is still to be drawn, to an app that waits
     window.intenticNative = { postMessage: (message) => void posted.push(message) };
     await router.push(inside(page.account()));
     expect(JSON.parse(posted[0] ?? ``)).toEqual({ kind: `routed`, path: `/settings?sandbox=sbx_1`, title: `Settings`, canGoBack: false, later: true });
+});
+
+describe(`the phone's language and text size`, () => {
+    afterEach(() => {
+        localStorage.clear();
+        Object.defineProperty(globalThis.navigator, `languages`, { value: [`en`], configurable: true });
+        window.dispatchEvent(new Event(`languagechange`));
+    });
+
+    it(`are worn over what is stored, and followed while the page stays warm`, async () => {
+        await setLocale(`de`);
+        useTextSize().setTextSize(`large`);
+        stage();
+        await waitFor(() => expect(activeLocale.value).toBe(`en`));
+        expect(useTextSize().textSize.value).toBe(`compact`);
+
+        Object.defineProperty(globalThis.navigator, `languages`, { value: [`pl-PL`], configurable: true });
+        window.dispatchEvent(new Event(`languagechange`));
+        await waitFor(() => expect(activeLocale.value).toBe(`pl`));
+    });
 });
 
 describe(`the bar the app draws over the page`, () => {

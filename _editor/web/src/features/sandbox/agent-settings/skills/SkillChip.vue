@@ -38,7 +38,7 @@ const doubt = computed(() => {
         <!-- Stretched over the pill, so the whole pill presses and a keyboard reaches it as one button named for the skill. -->
         <button
             type="button"
-            class="flex min-w-0 items-center gap-1.5 font-mono outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-primary-500/60"
+            class="flex min-w-0 items-center gap-1.5 font-mono outline-none after:absolute after:inset-0 after:rounded-[inherit] pointer-coarse:after:-inset-y-1.5 focus-visible:after:ring-2 focus-visible:after:ring-primary-500/60"
             :class="skill.enabled ? `` : `text-subtle`"
             @click="emit(`open`)"
         >

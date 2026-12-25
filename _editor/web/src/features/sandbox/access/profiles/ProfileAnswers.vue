@@ -72,7 +72,7 @@ const drives = computed(() => profile.agents !== `off`);
 <template>
     <fieldset :disabled="disabled" class="flex min-w-0 flex-col gap-5 border-0 p-0" :class="{ 'pointer-events-none': disabled }">
         <Section :label="t(`sandbox.sandboxAccess.agentsSection`)"
-            ><SegmentedControl :model-value="profile.agents ?? `run`" :options="agents" @update:model-value="pickAgents"
+            ><SegmentedControl wrap :model-value="profile.agents ?? `run`" :options="agents" @update:model-value="pickAgents"
         /></Section>
         <label v-if="advanced && profile.agents === `home`" class="flex items-center gap-3 text-sm"
             ><ToggleSwitch :model-value="profile.lands === true" @update:model-value="set({ lands: $event })" />{{
@@ -141,6 +141,7 @@ const drives = computed(() => profile.agents !== `off`);
             </Section>
             <Section v-if="chat" :label="t(`sandbox.accessProfiles.assistants`)">
                 <SegmentedControl
+                    wrap
                     :model-value="profile.assistants === undefined ? `all` : `some`"
                     :options="modes"
                     @update:model-value="set({ assistants: $event === `all` ? undefined : [] })"

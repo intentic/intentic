@@ -1,6 +1,7 @@
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { localFace } from "../../app/environments/local";
+import { embedded } from "../../app/environments/nativeApp";
 import { here, page } from "../../lib/routes/links";
 
 // The settings hub's index, read by the hub (which draws the rows) and by the command palette (which turns each into a
@@ -28,6 +29,8 @@ interface SettingsGates {
     readonly desktop?: true;
     /** About what a sandbox does, so a desktop window on a folder of this computer, which has none, leaves it out. */
     readonly sandbox?: true;
+    /** About words spoken to a page, so the Android app, which hears them in a box of its own, leaves it out. */
+    readonly spoken?: true;
     /**
      * A developer's tool (API tokens), so a reader who does not write code is not shown it in the index.
      * Still reachable by its address and from the command palette: nothing is taken away, only out of the way.
@@ -90,7 +93,7 @@ const SETTINGS_SECTIONS = [
     { slug: `projects`, icon: `folder`, group: `account`, sandbox: true },
     { slug: `appearance`, icon: `palette`, group: `preferences` },
     // What a sandbox's daemon pushes to this device (usePushNotifications.ts), and, below it, when spoken words go
-    // (Dictation, models/voice/voiceSend.ts: the account's, and a phone's too) and whether this device listens for the
+    // (Dictation, models/voice/voiceSend.ts: the account's, and a phone's browser's too) and whether this device listens for the
     // agent's name (chat/wake): its own microphone, heard by the sandbox's model. Voice was a row of its own, of one
     // switch, until 2026-10-17.
     {
@@ -99,7 +102,7 @@ const SETTINGS_SECTIONS = [
         group: `preferences`,
         sandbox: true,
         within: [
-            { slug: `dictation`, icon: `microphone`, sandbox: true },
+            { slug: `dictation`, icon: `microphone`, sandbox: true, spoken: true },
             { slug: `voice`, icon: `microphone`, sandbox: true, desktop: true },
         ],
         withinLabel: `notificationsVoice`,
@@ -129,6 +132,7 @@ interface SectionEntry extends SettingsGates {
 const ENTRIES: readonly SectionEntry[] = SETTINGS_SECTIONS;
 
 const offered = (gates: SettingsGates, planOffered: boolean, phone: boolean, noSandbox: boolean, plain: boolean): boolean =>
+    !(embedded() && `spoken` in gates) &&
     (planOffered || !(`plan` in gates)) &&
     !(phone && (`keyboard` in gates || `desktop` in gates)) &&
     !(noSandbox && `sandbox` in gates) &&

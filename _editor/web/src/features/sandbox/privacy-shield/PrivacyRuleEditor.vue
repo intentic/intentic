@@ -128,6 +128,7 @@ const VALUE_GROUP = `(?<value>…)`;
 
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <SegmentedControl
+                wrap
                 :model-value="local.match"
                 :options="MATCHES"
                 size="xs"

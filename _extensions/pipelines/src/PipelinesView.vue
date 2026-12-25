@@ -18,6 +18,7 @@ import {
     RowNote,
     SplitView,
     toneFill,
+    useDevice,
     useNarrow,
     type AgentRunBooking,
     type AgentRunChoice,
@@ -227,6 +228,7 @@ const successRate = computed(() => {
 // narrower, it moves above the list. Measured off the body, not the window: the body is what a ref can reach.
 const TALLY_AT_REM = 44;
 const body = ref<HTMLElement | undefined>(undefined);
+const { mobile } = useDevice();
 const narrowBoard = useNarrow(body, TALLY_AT_REM);
 
 const actionKey = (run: PipelineRun): string => `${run.host}:${run.project}:${run.runId}`;
@@ -314,9 +316,10 @@ const fixRun = async (
                 @clear="api.workspace.setProject(undefined)"
             />
             <RepoPicker v-model="scopeRepo" :repos="repoOptions" :all="everyRepo" memory="pipelines.repo" />
-            <!-- No `hint`: the glyph already names the vendor, the label already names the project. -->
+            <!-- No `hint`: the glyph already names the vendor, the label already names the project. A phone has no label for
+                 them, and each group's head leads to its own repository. -->
             <PageAction
-                v-for="standing in sections"
+                v-for="standing in mobile ? [] : sections"
                 :key="standing.repo.repo"
                 :icon="standing.repo.host"
                 :label="t(`pipelinesView.openPipelines`, { project: standing.repo.project })"

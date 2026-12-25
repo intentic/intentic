@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, SandboxLogo, type Tip } from "@intentic/ui";
+import { Button, Icon, SandboxLogo, type Tip, useDevice } from "@intentic/ui";
 import type { IconName } from "@intentic/ui/icons";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -7,13 +7,14 @@ import { RouterLink } from "vue-router";
 import { hereIn, page } from "../../../lib/routes/links";
 import AccessMapStrip from "./AccessMapStrip.vue";
 import type { AccountGraph, GraphMachine, GraphSandbox, Standing } from "./accountGraph";
-import { machineName, readWords, sandboxLine, tieHead, tierWord } from "./accessMapWords";
+import { machineName, readWords, sandboxLine, tieHead, tieSaid, tierWord } from "./accessMapWords";
 import { placementSandbox, tiesOf } from "./ties";
 
 // THE ACCESS MAP AS A LIST: every sandbox the account reaches with what it is tied to, then every computer and server
 // with which sandboxes reach it. What a narrow window shows in place of the drawing, and what a reader who would rather
 // read than point picks; it says everything the lines say. Each tie is one row, its other end named and what it allows
-// drawn as the same row of glyphs the map draws, so rows line up and compare by shape.
+// drawn as the same row of glyphs the map draws, so rows line up and compare by shape. A phone says it in words instead:
+// eighteen glyphs, most of them unlit, wrapped over two lines there, and named themselves only to a pointer.
 
 const t = useT();
 
@@ -51,7 +52,8 @@ const rowsOf = (id: string) =>
         broken: tie.edge.answer === `revoked`,
         placement: placementOf(placementSandbox(graph, tie.edge)),
     }));
-const HEAD = `w-56 max-w-full shrink-0 truncate text-sm`;
+const { mobile } = useDevice();
+const HEAD = computed(() => (mobile.value ? `w-full text-sm wrap-anywhere` : `w-56 max-w-full shrink-0 truncate text-sm`));
 const placementTip = computed((): Tip => ({ title: t(`settings.accessMap.placement`), note: t(`settings.accessMap.placementNote`) }));
 
 const fleetWords = (sandbox: GraphSandbox): string | undefined => {
@@ -100,7 +102,8 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
                                 row.head
                             }}</RouterLink>
                             <span v-else :class="[HEAD, row.broken ? `text-muted line-through` : `text-content`]">{{ row.head }}</span>
-                            <AccessMapStrip :edge="row.tie.edge" :verb="row.tie.verb" />
+                            <span v-if="mobile" class="w-full text-xs text-muted wrap-anywhere empty:hidden">{{ tieSaid(row.tie.edge, row.tie.verb) }}</span>
+                            <AccessMapStrip v-else :edge="row.tie.edge" :verb="row.tie.verb" />
                         </li>
                     </ul>
                     <p v-if="fleetWords(sandbox) !== undefined" class="flex items-center gap-2 pl-8 text-sm text-content">
@@ -136,7 +139,8 @@ const fleetWords = (sandbox: GraphSandbox): string | undefined => {
                                 row.head
                             }}</RouterLink>
                             <span v-else :class="[HEAD, `text-content`]">{{ row.head }}</span>
-                            <AccessMapStrip :edge="row.tie.edge" :verb="row.tie.verb" />
+                            <span v-if="mobile" class="w-full text-xs text-muted wrap-anywhere empty:hidden">{{ tieSaid(row.tie.edge, row.tie.verb) }}</span>
+                            <AccessMapStrip v-else :edge="row.tie.edge" :verb="row.tie.verb" />
                         </li>
                     </ul>
                 </article>

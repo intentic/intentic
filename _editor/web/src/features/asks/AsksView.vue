@@ -6,11 +6,13 @@
 <script setup lang="ts">
 import { type AskFacet, flattenQuery } from "@intentic/extension-api";
 import {
+    type ActionItem,
     EmptyState,
     type IconName,
     ListFill,
     type NavGroup,
     NavRail,
+    OverflowActions,
     PageAction,
     Picker,
     type PickerOptions,
@@ -117,6 +119,12 @@ const standing = computed(() =>
         : [],
 );
 
+// Both, named in words behind one ⋯ on a phone, beside the filter: three glyphs there said nothing and took a line.
+const doors = computed((): ActionItem[] => [
+    ...boards.value.map(({ key, label, icon, to }) => ({ id: key, label, icon, run: () => void navigation().push(to) })),
+    ...standing.value.map(({ key, label, icon, to }) => ({ id: key, label, icon, run: () => void navigation().push(to) })),
+]);
+
 // The rail: every ask at once (pinned), then each filter with how many it holds, in the warning's ink while an agent
 // stands still on one and the danger's while one already broke.
 const railGroups = computed<NavGroup<FacetTally>[]>(() => [{ key: `facets`, items: tallies.value }]);
@@ -147,27 +155,30 @@ const allInk = computed(() => ink({ blocking: tallies.value.some((tally) => tall
 
 <template>
     <SplitView :title="t(`asks.title`)" scroll="page" :scroll-key="picked">
-        <template #actions>
+        <template v-if="!mobile || !many" #actions>
+            <OverflowActions v-if="mobile" :actions="doors" :header="t(`asks.title`)" />
             <PageAction
-                v-for="board in boards"
+                v-for="board in mobile ? [] : boards"
                 :key="board.key"
                 quiet
                 :icon="board.icon"
                 :label="t(`asks.openIn`, { view: board.label })"
                 @click="navigation().push(board.to)"
             />
-            <PageAction v-for="link in standing" :key="link.key" quiet :icon="link.icon" :label="link.label" @click="navigation().push(link.to)" />
+            <PageAction v-for="link in mobile ? [] : standing" :key="link.key" quiet :icon="link.icon" :label="link.label" @click="navigation().push(link.to)" />
         </template>
 
         <template v-if="many" #rail>
-            <Picker
-                v-if="mobile"
-                v-model="picked"
-                :options="options"
-                :aria-label="t(`asks.filters`)"
-                :header="t(`asks.filters`)"
-                class="w-full text-xs"
-            />
+            <div v-if="mobile" class="flex items-center gap-2">
+                <Picker
+                    v-model="picked"
+                    :options="options"
+                    :aria-label="t(`asks.filters`)"
+                    :header="t(`asks.filters`)"
+                    class="min-w-0 flex-1 text-xs"
+                />
+                <OverflowActions :actions="doors" :header="t(`asks.title`)" />
+            </div>
             <NavRail v-else :aria-label="t(`asks.filters`)" :groups="railGroups">
                 <template #pinned>
                     <Row

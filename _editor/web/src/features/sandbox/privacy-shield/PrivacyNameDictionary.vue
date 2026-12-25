@@ -237,7 +237,8 @@ const INERT = `pointer-events-none opacity-60`;
 
                 <ul v-else class="flex flex-col divide-y divide-line-subtle">
                     <li v-for="row in rows" :key="row.list.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 py-1.5">
-                        <span class="min-w-0 flex-1" :class="{ 'opacity-60': !row.on }">
+                        <!-- 14rem before the count and the switch go under the words, which beside them had room for one word a line on a phone. -->
+                        <span class="min-w-[min(100%,14rem)] flex-1" :class="{ 'opacity-60': !row.on }">
                             <span class="block text-xs text-content">{{ row.title }}</span>
                             <span class="block text-2xs text-muted">
                                 {{ row.note }}
@@ -248,7 +249,7 @@ const INERT = `pointer-events-none opacity-60`;
                                 <span v-else class="text-subtle">· {{ t(`sandbox.agentPrivacyShield.dictionaryHandWritten`) }}</span>
                             </span>
                         </span>
-                        <span class="flex shrink-0 items-center gap-3">
+                        <span class="ml-auto flex shrink-0 items-center gap-3">
                             <span class="text-2xs text-subtle" :class="{ 'opacity-60': !row.on }">
                                 <span class="tabular-nums text-content">{{ row.words }}</span> · {{ row.matching }}
                             </span>
@@ -286,7 +287,7 @@ const INERT = `pointer-events-none opacity-60`;
                             <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5">
                                 <button
                                     type="button"
-                                    class="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                                    class="flex min-w-[min(100%,14rem)] flex-1 items-center gap-1.5 text-left"
                                     :class="{ 'opacity-60': !row.list.on }"
                                     :aria-expanded="editing === row.list.id"
                                     @click="editing = editing === row.list.id ? undefined : row.list.id"
@@ -296,7 +297,7 @@ const INERT = `pointer-events-none opacity-60`;
                                         <span class="block text-2xs text-muted">{{ row.kind }}</span>
                                     </span>
                                 </button>
-                                <span class="flex shrink-0 items-center gap-3">
+                                <span class="ml-auto flex shrink-0 items-center gap-3">
                                     <span class="text-2xs text-subtle" :class="{ 'opacity-60': !row.list.on }">
                                         <span class="tabular-nums text-content">{{ row.words }}</span> · {{ row.matching }}
                                     </span>

@@ -111,6 +111,7 @@ const labels = computed(() => ({
 
         <div v-if="inflects(list)" class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <SegmentedControl
+                wrap
                 :model-value="list.matching"
                 :options="MATCHING"
                 size="xs"

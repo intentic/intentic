@@ -14,16 +14,26 @@ import MapHint from "./MapHint.vue";
 // WHAT THE MAP IS SAYING RIGHT NOW, IN ONE LINE. Lines and edges show a reach; this says it, so nobody has to count them
 // to know that Jo sees the whole workspace and acts only through Maya, or that nothing that gets in reaches the VPN. With
 // nothing in focus it says how to read the map (MapHint). Drawn in the map's bar (MapBar.vue), one line high whatever it
-// says; what does not fit is in its tooltip, and the group blocks carry the counts.
+// says; what does not fit is in its tooltip, and the group blocks carry the counts. On a phone it is a card at the screen's
+// foot instead (`foot`, SandboxMap.vue), which says all of it over as many lines as that takes.
 
 const t = useT();
 
-const { map, focus, lighting, pinned, roleName } = defineProps<{
+const {
+    map,
+    focus,
+    lighting,
+    pinned,
+    roleName,
+    foot = false,
+} = defineProps<{
     map: ReachMap;
     focus: Focus | undefined;
     lighting: Lighting | undefined;
     pinned: boolean;
     roleName: RoleName;
+    /** Who or what and the close on the first line, then the reach in full, then the way to change it. */
+    foot?: boolean;
 }>();
 defineEmits<{ clear: [] }>();
 
@@ -104,6 +114,10 @@ const holderLine = computed(() => {
     return bundle.value === undefined ? t(`sandbox.sandboxMap.reachedBy`, counts) : t(`sandbox.sandboxMap.reachedInBundle`, counts);
 });
 const nodePath = computed(() => (node.value === undefined ? undefined : editPath(node.value)));
+// The reach itself: cut on the bar's one line, whole on a line of its own in the card.
+const reachLook = computed(() => [`text-xs text-subtle`, foot ? `order-1 basis-full` : `min-w-0 truncate`]);
+const nameLook = computed(() => [`text-sm font-medium text-content`, foot ? `min-w-0 flex-1 wrap-anywhere` : `max-w-64 shrink-0 truncate`]);
+const changeLook = computed(() => [`shrink-0`, foot ? `order-2` : `ml-auto`]);
 const markOf = (entry: MapNode): string => entry.icon ?? `folder`;
 </script>
 
@@ -113,17 +127,17 @@ const markOf = (entry: MapNode): string => entry.icon ?? `folder`;
         <span v-else class="flex size-5 shrink-0 items-center justify-center rounded-md bg-overlay text-2xs text-muted"
             ><Icon :name="principal.kind === `token` ? `key` : `link`"
         /></span>
-        <span class="max-w-64 shrink-0 truncate text-sm font-medium text-content">{{ principal.label }}</span>
-        <span class="shrink-0 text-xs text-muted">{{ principalLine(principal, roleName) }}</span>
-        <span class="min-w-0 truncate text-xs text-subtle" :title="summary">{{ summary }}</span>
-        <RouterLink :to="principalPath(principal)" :class="ui.textButton()" class="ml-auto shrink-0">{{ t(`sandbox.sandboxMap.changeAccess`) }}</RouterLink>
+        <span :class="nameLook">{{ principal.label }}</span>
+        <span class="text-xs text-muted" :class="foot ? `order-1 basis-full` : `shrink-0`">{{ principalLine(principal, roleName) }}</span>
+        <span v-if="summary" :class="reachLook" :title="summary">{{ summary }}</span>
+        <RouterLink :to="principalPath(principal)" :class="[ui.textButton(), changeLook]">{{ t(`sandbox.sandboxMap.changeAccess`) }}</RouterLink>
     </template>
 
     <template v-else-if="bundle !== undefined">
         <span class="flex size-5 shrink-0 items-center justify-center rounded-md bg-overlay text-2xs text-muted"><Icon :name="bundle.icon" /></span>
         <span class="shrink-0 text-sm font-medium text-content">{{ bundle.label }}</span>
-        <span class="shrink-0 text-xs tabular-nums text-muted">{{ bundle.count }}</span>
-        <span class="min-w-0 truncate text-xs text-subtle" :title="holderLine">{{ holderLine }}</span>
+        <span class="text-xs tabular-nums text-muted" :class="foot ? `flex-1` : `shrink-0`">{{ bundle.count }}</span>
+        <span :class="reachLook" :title="holderLine">{{ holderLine }}</span>
     </template>
 
     <template v-else-if="node !== undefined">
@@ -132,10 +146,10 @@ const markOf = (entry: MapNode): string => entry.icon ?? `folder`;
             <ProviderLogo :provider="node.provider" />
         </span>
         <BrandMark v-else :size="20" :name="nodeLabel(node, areasExist)" :logo="node.logo" :icon="markOf(node)" />
-        <span class="max-w-64 shrink-0 truncate text-sm font-medium text-content">{{ nodeLabel(node, areasExist) }}</span>
-        <span v-if="node.state ?? nodeDetail(node)" class="max-w-48 shrink-0 truncate text-xs text-muted">{{ node.state ?? nodeDetail(node) }}</span>
-        <span class="min-w-0 truncate text-xs text-subtle" :title="holderLine">{{ holderLine }}</span>
-        <RouterLink v-if="nodePath !== undefined" :to="nodePath" :class="ui.textButton()" class="ml-auto shrink-0">{{ editWords(node) }}</RouterLink>
+        <span :class="nameLook">{{ nodeLabel(node, areasExist) }}</span>
+        <span v-if="node.state ?? nodeDetail(node)" class="text-xs text-muted" :class="foot ? `order-1 basis-full` : `max-w-48 shrink-0 truncate`">{{ node.state ?? nodeDetail(node) }}</span>
+        <span :class="reachLook" :title="holderLine">{{ holderLine }}</span>
+        <RouterLink v-if="nodePath !== undefined" :to="nodePath" :class="[ui.textButton(), changeLook]">{{ editWords(node) }}</RouterLink>
     </template>
 
     <MapHint v-else />

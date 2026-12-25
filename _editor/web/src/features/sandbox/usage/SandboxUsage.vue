@@ -54,9 +54,9 @@ useSectionWarmup(() => [UsageSpend, UsageLimits]);
 </script>
 
 <template>
-    <div class="@container flex flex-col gap-6">
+    <div class="@container flex flex-col gap-6 pointer-coarse:gap-4">
         <!-- Tabs, as parts are, a size below Records' own tabs (Activity, Audit log, Usage) right above. -->
-        <SegmentedControl v-model="view" :options="views" variant="underline" size="xs" />
+        <SegmentedControl v-model="view" :options="views" variant="underline" size="xs" class="pointer-coarse:-mt-3" />
         <UsageLimits v-if="view === `limits`" />
         <UsageSpend v-else />
     </div>

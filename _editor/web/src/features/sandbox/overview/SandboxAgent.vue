@@ -139,6 +139,7 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
             v-model="section"
             :options="SECTIONS"
             variant="underline"
+            class="pointer-coarse:-mt-4"
             :aria-label="t(`sandbox.sandboxAgent.agentSettingsCategory`)"
         />
 

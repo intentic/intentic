@@ -354,9 +354,10 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
                                             </template>
                                         </dl>
                                         <ul class="flex flex-col gap-0.5 border-t border-line-subtle pt-2">
-                                            <li v-for="record in entry.records" :key="record.id" class="flex min-w-0 items-center gap-3">
+                                            <!-- 10rem before the seal goes under who it was, who had no room left at all beside it on a phone. -->
+                                            <li v-for="record in entry.records" :key="record.id" class="flex min-w-0 flex-wrap items-center gap-x-3">
                                                 <span class="shrink-0 tabular-nums text-subtle">{{ formatTimestamp(record.at) }}</span>
-                                                <span class="min-w-0 flex-1 truncate text-content" v-tooltip.top.overflow="actorLine(record.actor)">{{ actorLine(record.actor) }}</span>
+                                                <span class="truncate-hover min-w-[min(100%,10rem)] flex-1 text-content" v-tooltip.top.overflow="actorLine(record.actor)">{{ actorLine(record.actor) }}</span>
                                                 <span class="flex shrink-0 items-center gap-1 font-mono text-subtle">
                                                     {{ t(`sandbox.sandboxAudit.hash`) }} {{ record.hash.slice(0, 8) }}…
                                                     <CopyButton :text="record.hash" />

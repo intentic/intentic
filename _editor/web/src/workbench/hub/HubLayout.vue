@@ -259,8 +259,11 @@ watch(
         <template #detail>
             <template v-if="!onIndex">
                 <!-- A row standing for several sections: its parts as tabs, underlined since they say what the pane is, then the one open. -->
-                <div v-if="partOptions.length > 1" class="flex flex-col gap-6">
+                <!-- Under a finger a tab is 44px tall, its room above the word (SegmentedControl.vue), so the strip gives back that much
+                     of what stands over it: two rows of tabs and a switch were a quarter of a phone before the page began. -->
+                <div v-if="partOptions.length > 1" class="flex flex-col gap-6 pointer-coarse:gap-4">
                     <SegmentedControl
+                        class="pointer-coarse:-mt-4"
                         :model-value="activeSlug"
                         :options="partOptions"
                         variant="underline"

@@ -3,7 +3,7 @@
 import { computed, nextTick, onBeforeUpdate, ref, useSlots, watch } from "vue";
 import Page from "./Page.vue";
 import PageHeader from "./PageHeader.vue";
-import { usePageBack } from "./pageBack.js";
+import { usePageBack, usePageBarUp } from "./pageBack.js";
 import { ui } from "../../lib/ui.js";
 import { useNarrow } from "../../composables/useNarrow.js";
 import { useScrollReset } from "../../composables/useScrollReset.js";
@@ -84,6 +84,8 @@ onBeforeUpdate(() => {
     hasCompact.value = slots[`compact`] !== undefined;
 });
 const ownRail = computed(() => hasRail.value || hasCompact.value);
+// Under the host's own bar, which names the page, the folded area's one control shares the line of the page's actions.
+const barred = usePageBarUp();
 const docked = computed(() => !narrow.value && (hasRail.value || area.value !== undefined));
 // In an area the column is the area's: the page's own index folds above its body, as a narrow pane folds it.
 const ownRailFolded = computed(() => ownRail.value && (narrow.value || area.value !== undefined));
@@ -231,10 +233,13 @@ watch(
             <!-- In an area, a pane too narrow for its column is headed as a hub's is: the area's name, then its places folded
                  to the open one on a single control (the area's `compact`), which names the page. -->
             <PageHeader v-if="!headsItself" :title="area?.title ?? title" :description="description">
-                <template v-if="$slots[`info`]" #info><slot name="info" /></template>
+                <template v-if="$slots[`info`] || (area !== undefined && barred)" #info>
+                    <component :is="area.compact" v-if="area !== undefined && barred" />
+                    <slot name="info" />
+                </template>
                 <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
             </PageHeader>
-            <div v-if="area !== undefined" class="mb-4 flex min-w-0 shrink-0"><component :is="area.compact" /></div>
+            <div v-if="area !== undefined && !barred" class="mb-4 flex min-w-0 shrink-0"><component :is="area.compact" /></div>
 
             <!-- Screen-wide banners (error, live run, draft), above the split so they're never inside the pane they describe.
                  Gone, margin and all, while none of them is showing (`empty:hidden`: Vue leaves only comments behind). -->

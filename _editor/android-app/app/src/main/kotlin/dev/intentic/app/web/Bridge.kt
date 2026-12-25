@@ -9,6 +9,8 @@ import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.newagent.NewAgent
+import dev.intentic.app.shell.Section
+import dev.intentic.app.shell.Sections
 import dev.intentic.app.shell.SignOut
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
@@ -54,6 +56,15 @@ sealed interface PageMessage {
     /** A link the page hands on, for the phone's share sheet, which a WebView cannot open: [title] is what it is of. */
     data class Share(val url: String, val title: String) : PageMessage
 
+    /** Whether this phone shows the app's notifications, pressed on the page (PhoneSettings.kt). */
+    data object Notifications : PageMessage
+
+    /** The language picked on the page, for the app's screens and its pages alike. */
+    data class SetLanguage(val language: String) : PageMessage
+
+    /** The places views add to [sandbox], the whole list each time, with what waits in each now. */
+    data class Places(val sandbox: String, val sections: List<Section>) : PageMessage
+
     /** The app's own script reading a `blob:` download back (Downloads.kt), not the page's contract. */
     data class Download(val name: String, val mime: String, val data: String) : PageMessage
 
@@ -77,7 +88,10 @@ sealed interface PageMessage {
                 "back" -> Back
                 "paste" -> Paste
                 "share" -> text("url")?.let { Share(it, text("title").orEmpty()) }
+                "notifications" -> Notifications
+                "setLanguage" -> text("language")?.let(::SetLanguage)
                 "head" -> Head(text("title").orEmpty(), message.flag("own"))
+                "sections" -> text("sandbox")?.let { Places(it, Sections.read(message["sections"].toString())) }
                 "download" -> text("data")?.let { Download(text("name").orEmpty().ifEmpty { "download" }, text("mime").orEmpty(), it) }
                 else -> null
             }
@@ -153,7 +167,10 @@ internal object Bridge {
             PageMessage.Back -> WebHost.screen?.back()
             PageMessage.Paste -> WebHost.paste()
             is PageMessage.Share -> WebHost.screen?.activity?.let { share(it, message) }
+            PageMessage.Notifications -> WebHost.screen?.activity?.let(PhoneSettings::notifications)
+            is PageMessage.SetLanguage -> WebHost.screen?.activity?.let { PhoneSettings.language(it, message.language) }
             is PageMessage.Head -> WebHost.headed(message.title, message.own)
+            is PageMessage.Places -> Sections.heard(message.sandbox, message.sections)
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
         }

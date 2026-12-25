@@ -114,10 +114,10 @@ watch(
             <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight text-muted" data-select-title>{{
                 name
             }}</span>
-            <StatusBadge v-if="free" variant="success" size="xs" :label="t(`connect.connect.free`)" class="shrink-0" />
+            <StatusBadge v-if="free" variant="success" size="xs" :label="t(`connect.connect.free`)" class="shrink-0 transition-opacity" :class="line ? `opacity-0` : ``" />
         </span>
         <!-- The line sits on the square's bottom edge, out of the flow: a sign-in starting must not grow the tile and shove the
-             whole grid and the panel under it down, then up again when it landed. Its words fade in where they will stand. -->
+             whole grid and the panel under it down, then up again when it landed. Its words fade in where they will stand, over the Free badge's place, which holds a tile's last line. -->
         <span
             class="absolute inset-x-2 bottom-1 h-4 truncate text-center text-[0.65rem] leading-4 transition-opacity"
             :class="[shown === undefined ? `` : LINE[shown.tone], line ? `opacity-100` : `opacity-0`]"

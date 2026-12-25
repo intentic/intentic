@@ -118,7 +118,7 @@ const viewPromptTip = computed((): Tip => ({
                         v-tooltip.bottom="viewPromptTip"
                         @click="viewBuiltin(promptMode)"
                     />
-                    <SegmentedControl :model-value="promptMode" :options="PROMPT_MODES" @update:model-value="setPromptMode" />
+                    <SegmentedControl wrap :model-value="promptMode" :options="PROMPT_MODES" @update:model-value="setPromptMode" />
                 </div>
             </template>
             <template v-if="promptMode === `custom` || builtinError !== undefined" #below>
@@ -191,6 +191,7 @@ const viewPromptTip = computed((): Tip => ({
     >
         <div class="flex flex-col gap-4">
             <SegmentedControl
+                wrap
                 v-if="viewingBase !== undefined"
                 :model-value="viewingBase"
                 :options="VIEW_BASES"

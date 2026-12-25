@@ -94,6 +94,13 @@ export const ROW_TIERS = {
     },
 } as const satisfies Record<RowDensity, Record<string, string | number>>;
 
+// WHAT A FINGER READS (2026-12-25). A row cuts what runs long and says the rest on hover, which a touch screen does not
+// have: "Land finished work automati…" was all a phone ever said of that switch. Under a coarse pointer a title takes up to
+// four lines, breaking inside a word where it must (a repository's address), and a description all it needs (Row.vue
+// `says`). The dense tier is a rail's, whose rows are names of pages, so it keeps to its line.
+export const ROW_TITLE_TOUCH = `pointer-coarse:line-clamp-4 pointer-coarse:whitespace-normal pointer-coarse:wrap-anywhere`;
+export const ROW_DESCRIPTION_TOUCH = `pointer-coarse:line-clamp-none pointer-coarse:wrap-anywhere`;
+
 // Lead icon colour by state, said before the sentence is read. `info` is the link colour, not named
 // `link`, since nothing here navigates.
 export const ROW_TONES: Record<RowTone, string> = {

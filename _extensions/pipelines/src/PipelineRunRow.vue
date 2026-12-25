@@ -25,6 +25,7 @@ import {
     timeAgo,
     toneTint,
     useAgentRunPick,
+    useDevice,
 } from "@intentic/extension-ui";
 import { type ComponentPublicInstance, computed, ref } from "vue";
 import type { CiFix } from "./fixes/ciFixes";
@@ -34,6 +35,7 @@ import NotCodeNote from "./fixes/NotCodeNote.vue";
 import { host } from "./host";
 import PipelineDagGraph from "./graph/PipelineDagGraph.vue";
 import PipelineGraph from "./graph/PipelineGraph.vue";
+import PipelineJobs from "./graph/PipelineJobs.vue";
 import { pipelineStages } from "./graph/pipelineDag";
 import { runDuration, STATUS_TONE, triggerLabel } from "./statusVisual";
 import { useRunJobs } from "./useRunJobs";
@@ -42,6 +44,8 @@ import { t } from "./i18n.js";
 // One pipeline run row: fetches its own jobs on mount so the stage circles are readable without a click, and expands
 // into the full job DAG. Stages are derived once here and handed to both renderers; the parent owns the action
 // callbacks.
+// A phone's row says what a glance there asks: did it pass, on which branch, when, and which job broke. The whole of it
+// opens (the way to the forge is inside, so a tap on the subject never leaves the app), and inside are the jobs as a list.
 
 const props = defineProps<{
     run: PipelineRun;
@@ -88,7 +92,9 @@ const jobsSkeleton = computed(() => `pipelines.jobs:${props.run.repo}:${props.ru
 
 // Seeded once from `autoOpen`, not bound: the row is keyed by its run (PipelinesView's `actionKey`), so later polls
 // re-render it without resetting this. A closed row stays closed; a run finishing mid-view keeps its graph open.
-const expanded = ref(props.autoOpen);
+// On a phone nothing arrives open: one run's jobs are a screen, and the row has already named the one that failed.
+const { mobile } = useDevice();
+const expanded = ref(props.autoOpen && !mobile.value);
 const fullscreen = ref(false);
 
 // Run's identity for the parent's in-flight action tracking; the row is keyed to one run.
@@ -101,6 +107,29 @@ const duration = computed(() => runDuration(props.run.durationSeconds));
 // Commit subject, or else the run's own id: repeating the branch/sha below would be redundant.
 const headline = computed(() => props.run.title ?? `#${props.run.runId}`);
 const trigger = computed(() => triggerLabel(props.run.trigger));
+// The jobs that broke, for a phone's row; under a failing-main banner the banner names them.
+const broken = computed(() =>
+    props.run.status !== `failed` || props.ledByBanner === true
+        ? []
+        : jobs.value.length === 0
+          ? (props.run.failedJobs ?? [])
+          : jobs.value.filter((job) => job.status === `failed`).map((job) => job.name),
+);
+// A phone's one line of facts. The lead glyph already says passed, failed and running; the quieter endings are said too.
+const facts = computed(() =>
+    [
+        props.run.branch,
+        duration.value,
+        timeAgo(props.run.createdAt),
+        [`success`, `failed`, `running`].includes(props.run.status) ? undefined : tone.value.label,
+        props.superseded === undefined ? undefined : t(`pipelineRunRow.passedAgain`),
+        trigger.value,
+    ]
+        .filter((fact) => fact !== undefined)
+        .join(` · `),
+);
+// Running a passed run again is no phone row's business: that press is inside.
+const rerunInside = computed(() => mobile.value && props.run.status === `success`);
 // Per-row model choice for this failure's fix, seeded via the host so button and daemon agree on cost. Cleared once
 // started, so the next fix reopens on the standing list. The attempt already on this failure rides into the picker
 // (read at open, off the fleet as it stands then), so its bar ends in Continue / Start over.
@@ -347,14 +376,23 @@ const openStartOver = (): void => {
     <!-- The vendor headline stays a link; the disclosure controls job details. -->
     <!-- @container: the chip's content is measured against this row, not the window, which the chat panel can halve. -->
     <!-- No status stripe down the left edge: the lead glyph and the status tag in the row's line already carry the status. -->
-    <DisclosureRow class="@container" hit="pair" body="drawer" wide-control v-model:open="expanded">
+    <DisclosureRow
+        class="@container"
+        :hit="mobile ? `header` : `pair`"
+        body="drawer"
+        wide-control
+        controls="under"
+        :title="mobile ? headline : undefined"
+        :description="mobile ? facts : undefined"
+        v-model:open="expanded"
+    >
         <template #lead="{ iconClass, mark }">
             <!-- `data-lane-node`: inside a failing-main block, the lane drawn from its header ends on this glyph. -->
-            <Icon data-lane-node :name="tone.icon" :spin="tone.spin" class="shrink-0" :class="[iconClass, tone.text]" />
-            <Avatar :size="mark" :name="run.authorName" :src="run.authorAvatarUrl" />
+            <Icon data-lane-node :name="tone.icon" :spin="tone.spin" class="shrink-0" :class="[iconClass, tone.text]" :aria-label="tone.label" />
+            <Avatar v-if="!mobile" :size="mark" :name="run.authorName" :src="run.authorAvatarUrl" />
         </template>
 
-        <template #title>
+        <template v-if="!mobile" #title>
             <div class="flex min-w-0 items-center gap-2">
                 <a
                     :href="run.url"
@@ -389,7 +427,7 @@ const openStartOver = (): void => {
             </div>
         </template>
 
-        <template #description>
+        <template v-if="!mobile" #description>
             <!-- One line: the author and the branch give way first, the short sha, the duration and the tags keep their width. -->
             <span class="flex min-w-0 items-center gap-x-2 text-subtle">
                 <span v-if="run.authorName" class="min-w-0 truncate font-medium text-muted">{{ run.authorName }}</span>
@@ -417,12 +455,14 @@ const openStartOver = (): void => {
             </span>
         </template>
 
-        <template #control>
+        <template v-if="!rerunInside" #control>
+            <StatusBadge v-if="mobile && notCode" variant="warning" :label="t(`pipelineRunRow.notCodeChip`)" size="xs" />
+            <span v-if="mobile && broken.length > 0" class="min-w-0 basis-full break-words font-mono text-2xs text-danger">{{ broken.join(`, `) }}</span>
             <!-- Stages and actions both wrap, or two buttons that refuse to shrink squeeze the circles the row exists to show. -->
-            <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+            <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2" :class="mobile ? `` : `ml-auto justify-end`">
                 <!-- `basis-0` with a ~3-circle floor: the graph is the one element here that can give ground, but not below legibility. -->
                 <!-- Padding is `hover:scale-110`'s headroom: without it, a scaled circle overflows the box's exact-fit size and flashes both scrollbars. -->
-                <div class="flex max-w-max min-w-24 flex-1 basis-0 items-center overflow-x-auto p-1">
+                <div v-if="!mobile" class="flex max-w-max min-w-24 flex-1 basis-0 items-center overflow-x-auto p-1">
                     <!-- Jobs that could not be read leave the circles out, as a run with none would; the expanded row says why. -->
                     <Await v-if="jobsLoaded.state !== `failed`" :of="jobsLoaded" :imprint="stagesSkeleton">
                         <PipelineGraph v-if="stages.length > 0" :stages="stages" :recurring="recurring" />
@@ -439,7 +479,7 @@ const openStartOver = (): void => {
 
                 <!-- Time + actions -->
                 <div class="flex shrink-0 items-center gap-2">
-                    <span class="text-2xs text-subtle" v-tooltip.top="formatTimestamp(run.createdAt)">
+                    <span v-if="!mobile" class="text-2xs text-subtle" v-tooltip.top="formatTimestamp(run.createdAt)">
                         {{ timeAgo(run.createdAt) }}
                     </span>
                     <div class="flex items-center gap-1">
@@ -525,7 +565,7 @@ const openStartOver = (): void => {
                             v-if="inFlight"
                             :label="t(`pipelineRunRow.cancel`)"
                             size="small"
-                            tier="quiet"
+                            :tier="mobile ? `boring` : `quiet`"
                             :loading="busy === actionKey"
                             :disabled="busy !== undefined"
                             @click="emit(`cancel`, run)"
@@ -535,7 +575,7 @@ const openStartOver = (): void => {
                             v-else
                             :label="t(`pipelineRunRow.reRun`)"
                             size="small"
-                            :tier="rerunLeads ? `accent` : `quiet`"
+                            :tier="rerunLeads ? `accent` : mobile ? `boring` : `quiet`"
                             :loading="busy === actionKey"
                             :disabled="busy !== undefined"
                             v-tooltip.top="rerunTip"
@@ -564,8 +604,9 @@ const openStartOver = (): void => {
                         </template>
                     </div>
                 </template>
+                <PipelineJobs v-if="mobile && stages.length > 0" :stages="stages" :recurring="recurring" />
                 <PipelineDagGraph
-                    v-if="stages.length > 0"
+                    v-else-if="stages.length > 0"
                     :stages="stages"
                     :recurring="recurring"
                     @expand="fullscreen = true"
@@ -588,6 +629,21 @@ const openStartOver = (): void => {
 
                 <p v-else class="py-2 text-xs text-muted">{{ t(`pipelineRunRow.noJobDetailsAvailable`) }}</p>
             </Await>
+
+            <div v-if="mobile" class="mt-3 flex flex-wrap gap-2">
+                <Button :href="run.url" as="a" target="_blank" rel="noopener" size="small" tier="boring" :label="t(`runSide.openOn`, { forge: run.host === `gitlab` ? `GitLab` : `GitHub` })">
+                    <template #icon><Icon name="external-link" /></template>
+                </Button>
+                <Button
+                    v-if="rerunInside"
+                    :label="t(`pipelineRunRow.reRun`)"
+                    size="small"
+                    tier="boring"
+                    :loading="busy === actionKey"
+                    :disabled="busy !== undefined"
+                    @click="emit(`rerun`, run)"
+                />
+            </div>
 
             <!-- Same graph, given the window: worth reading whole exactly when panning inside the row would be needed. -->
             <Modal v-model:open="fullscreen" size="full" :scroll="false" :header="t(`pipelineRunRow.jobGraph`, { headline })">

@@ -1,7 +1,7 @@
 <!-- One automation opened, as a document beside its settings: what needs you first, then what it is told and what it checks, what it has done, and its settings as a column of values that are each where they are changed. -->
 <script setup lang="ts">
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import { Button, formatDateTime, Icon, Section, toneFill, toneInk } from "@intentic/extension-ui";
+import { Button, formatDateTime, Icon, Section, toneFill, toneInk, useDevice } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { since } from "../cronSchedule";
 import { host } from "../host";
@@ -25,7 +25,9 @@ const props = defineProps<{
     busy?: boolean;
 }>();
 // `settings` opens the full editor, for what has no place of its own here: a listener's filters, the tools, the people.
-const emit = defineEmits<{ settings: []; run: []; install: [] }>();
+const emit = defineEmits<{ settings: []; run: []; install: []; remove: [] }>();
+// The row's own Delete is a wide row's; a phone's row has no room for it.
+const { mobile } = useDevice();
 
 // The newest run failed: said first and in full, since the reason is what anybody opens a failing row to read.
 const failure = computed(() => (props.automation.runs[0]?.outcome === `error` ? props.automation.runs[0] : undefined));
@@ -108,7 +110,7 @@ const tallyWord = (outcome: keyof typeof TALLY_INK, count: number): string =>
             </div>
         </div>
 
-        <!-- The two presses with no value of their own to sit on. -->
+        <!-- The presses with no value of their own to sit on. -->
         <div class="flex flex-wrap items-center gap-2 border-t border-line-subtle pt-3">
             <Button
                 v-if="automation.trigger.kind !== `listener`"
@@ -123,6 +125,7 @@ const tallyWord = (outcome: keyof typeof TALLY_INK, count: number): string =>
             <Button size="small" tier="quiet" :label="t(`automationDetail.allSettings`)" @click="emit(`settings`)">
                 <template #icon><Icon name="sliders-h" /></template>
             </Button>
+            <Button v-if="mobile" size="small" tier="quiet" tone="danger" class="ml-auto" :label="t(`automationRow.delete2`)" @click="emit(`remove`)" />
         </div>
     </div>
 </template>

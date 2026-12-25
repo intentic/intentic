@@ -57,7 +57,7 @@ const typeAnchor = ref<HTMLElement>();
 
 <template>
     <SecretFact :label="t(`capabilities.secretEntryRow.value`)">
-        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 py-0.5">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 py-0.5 pointer-coarse:gap-x-4">
             <template v-if="missing">
                 <span class="text-sm text-warning">{{ t(`capabilities.secretEntryRow.notSet`) }}</span>
                 <span v-if="row.editable" ref="replaceAnchor" class="inline-flex">
@@ -88,7 +88,7 @@ const typeAnchor = ref<HTMLElement>();
                     <span :class="MASK">{{ MASKED }}</span>
                 </button>
                 <span v-else :class="MASK" aria-hidden="true">{{ MASKED }}</span>
-                <span v-if="canReveal" class="flex items-center gap-0.5">
+                <span v-if="canReveal" class="flex items-center gap-0.5 pointer-coarse:gap-3">
                     <button
                         v-tooltip.top="revealed === undefined ? t(`capabilities.secretEntryRow.show`) : t(`capabilities.secretEntryRow.hide`)"
                         type="button"

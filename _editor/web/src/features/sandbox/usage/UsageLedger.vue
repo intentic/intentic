@@ -3,6 +3,7 @@ import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/provider
 import { Card, formatCompact, formatMoney, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { saveBlob } from "../../../lib/files/saveBlob";
 import { modelLabelFor, providerDisplayLabel, providerGroup } from "../../../models/providers/providerCatalog";
 import { type DayWindow, providerColor, usageCsv } from "./usageChart";
 
@@ -24,13 +25,7 @@ const rows = computed(() => current.toSorted((left, right) => right.day.localeCo
 const turns = computed(() => current.reduce((sum, row) => sum + row.turns, 0));
 
 const exportCsv = (): void => {
-    const blob = new Blob([usageCsv(rows.value)], { type: `text/csv;charset=utf-8` });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement(`a`);
-    anchor.href = url;
-    anchor.download = `usage-${window.from ?? `all`}-to-${window.to}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    saveBlob(new Blob([usageCsv(rows.value)], { type: `text/csv;charset=utf-8` }), `usage-${window.from ?? `all`}-to-${window.to}.csv`);
 };
 </script>
 

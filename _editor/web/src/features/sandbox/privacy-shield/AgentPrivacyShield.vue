@@ -191,7 +191,7 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                         >
                             <template #below>
                                 <!-- Checkboxes on a grid, not nine switch rows: the kinds are one choice made nine ways, read together. -->
-                                <div class="grid grid-cols-1 gap-x-6 gap-y-2 @md:grid-cols-2 @3xl:grid-cols-3">
+                                <div class="grid grid-cols-1 gap-x-6 gap-y-2 pointer-coarse:gap-y-4 @md:grid-cols-2 @3xl:grid-cols-3">
                                     <label
                                         v-for="kind in PERSONAL_DATA_CLASSES"
                                         :key="kind"

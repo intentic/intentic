@@ -35,7 +35,7 @@ const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, H
             <li
                 v-for="entry in entries"
                 :key="entry.key"
-                class="flex items-center gap-2 rounded-md px-2 py-1 text-xs"
+                class="flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:gap-3 pointer-coarse:py-2"
                 :class="[entry.ready ? `text-content` : `text-subtle`, bare ? `-mx-2 transition-colors hover:bg-overlay` : `border border-line bg-canvas`]"
             >
                 <span
@@ -53,14 +53,17 @@ const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, H
                     @click="emit(`edit`, entry.index, $event.currentTarget as HTMLElement)"
                 >
                     <ProviderLogo v-if="entry.choice" :provider="entry.choice.provider" class="shrink-0 text-xs text-muted" />
-                    <!-- Minimum width on the name: without it, a long `detail` (flex-1, zero basis) would squeeze the name away first. -->
-                    <span class="min-w-[6rem] flex-1 truncate" v-tooltip.top.overflow="entry.latest === undefined ? entry.label : `${entry.label} · ${entry.latest}`"
-                        >{{ entry.label }}<span v-if="entry.latest" class="ml-2 text-2xs text-subtle">{{ entry.latest }}</span></span
-                    >
-                    <!-- Shows only fields actually set, so provider defaults add nothing to read; truncates with its own tooltip. -->
-                    <span v-if="entry.detail" class="min-w-0 shrink truncate text-2xs text-subtle" v-tooltip.top.overflow="entry.detail">{{
-                        entry.detail
-                    }}</span>
+                    <!-- Minimum width on the name: without it, a long `detail` (flex-1, zero basis) would squeeze the name away first.
+                         Under a finger, which cannot ask for the rest of a cut name, the detail goes under it. -->
+                    <span class="flex min-w-0 flex-1 items-center gap-2 pointer-coarse:flex-col pointer-coarse:items-start pointer-coarse:gap-0">
+                        <span class="truncate-hover min-w-[6rem] flex-1" v-tooltip.top.overflow="entry.latest === undefined ? entry.label : `${entry.label} · ${entry.latest}`"
+                            >{{ entry.label }}<span v-if="entry.latest" class="ml-2 text-2xs text-subtle">{{ entry.latest }}</span></span
+                        >
+                        <!-- Shows only fields actually set, so provider defaults add nothing to read; truncates with its own tooltip. -->
+                        <span v-if="entry.detail" class="min-w-0 shrink truncate text-2xs text-subtle" v-tooltip.top.overflow="entry.detail">{{
+                            entry.detail
+                        }}</span>
+                    </span>
                 </button>
                 <!-- Stays listed rather than dropped: the resolver skips it at runtime, but hiding it would look like a lost setting.
                      A pin can be written for a provider with no credential (the picker's locked rows are pickable), so this
@@ -94,7 +97,7 @@ const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, H
                 </button>
                 <button
                     type="button"
-                    class="shrink-0 rounded p-1 text-subtle transition-colors hover:bg-overlay hover:text-danger"
+                    :class="ui.iconButton({ size: `xs`, tone: `danger` })"
                     @click="emit(`remove`, entry.index)"
                     v-tooltip.top="t(`ui.action.remove`)"
                     :aria-label="t(`sandbox.modelPinList.remove`, { label: entry.label })"

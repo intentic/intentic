@@ -186,9 +186,10 @@ const look = computed(() => segmented({ variant, stretch: variant === `pills` &&
 
 // Tabs that outgrow their line scroll, so the open one is scrolled to wherever it is chosen from: a link straight to
 // the last tab, or a press on one half out of view. By hand rather than `scrollIntoView`, which also scrolls every
-// scroller above the strip, the page included. The step past the tab shows a sliver of its neighbour, so the reader
-// can see there is more on that side.
-const PEEK = 24;
+// scroller above the strip, the page included. The step past the tab clears the strip's fade (utilities.css
+// `.ui-more-end`, 2.5rem), which otherwise lay over the open tab's own last letters, and leaves its neighbour under it, so
+// the reader can see there is more on that side.
+const PEEK = 48;
 const reveal = (): void => {
     const strip = track.value;
     const open = strip?.querySelectorAll<HTMLElement>(`[role="tab"]`)[tabStop.value];
@@ -251,13 +252,18 @@ const place = (): void => {
 // the rule follows the one it sits under, and the ones before it that push it along.
 let sizes: ResizeObserver | undefined;
 let toReveal = true;
+// Where the last reveal left the strip. Tabs measured before their font arrived grow after it, and the open one, brought
+// into view at the old widths, ended half under the fade: until the reader scrolls the strip, each new measure brings it
+// in again.
+let revealedAt: number | undefined;
 const measured = (): void => {
     place();
-    readEnds();
-    if (toReveal) {
+    if (toReveal || (track.value !== undefined && track.value.scrollLeft === revealedAt)) {
         toReveal = false;
         reveal();
+        revealedAt = track.value?.scrollLeft;
     }
+    readEnds();
 };
 const observe = (): void => {
     sizes?.disconnect();

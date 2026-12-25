@@ -38,7 +38,8 @@ export const segmented = tv({
         wrap: { true: {}, false: {} },
     },
     compoundVariants: [
-        { variant: `pills`, wrap: true, class: { track: `flex-wrap gap-y-1` } },
+        // Under a finger a pill is 44px of target, so its lines stand that far apart: closer, a press on one line picked the other's.
+        { variant: `pills`, wrap: true, class: { track: `flex-wrap gap-y-1 pointer-coarse:gap-y-4` } },
         // The picked pill stands on the plate every pick stands on (utilities.css, `.ui-segment-on`).
         { variant: `pills`, active: true, class: { option: `ui-segment-on` } },
         { variant: `pills`, active: false, class: { option: `text-muted hover:text-content` } },

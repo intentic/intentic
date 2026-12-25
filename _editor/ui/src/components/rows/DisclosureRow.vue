@@ -17,6 +17,7 @@ const {
     tone = `default`,
     disabled = false,
     wideControl = false,
+    controls,
     title,
 } = defineProps<{
     /** Open state; `v-model:open` for the row to own it, or bind + listen for a parent (e.g. an accordion) to. */
@@ -32,13 +33,14 @@ const {
     hit?: `header` | `pair`;
     /** `rail`: evidence about this row, hangs off its title. `drawer`: a place of its own, full width, own boundary. */
     body?: `rail` | `drawer`;
-    // Forwarded to <Row> verbatim (the four props a disclosure row actually uses); `class` lands on the wrapper.
+    // Forwarded to <Row> verbatim (the props a disclosure row actually uses); `class` lands on the wrapper.
     icon?: IconName;
     title?: string;
     /** Accessible name for the chevron when the title is a separate link. */
     toggleLabel?: string;
     description?: string;
     wideControl?: boolean;
+    controls?: `under` | `last`;
     /** Tints <Row>'s `icon`. */
     tone?: RowTone;
     /** A row with nothing behind it: the chevron goes, the row stays. */
@@ -160,6 +162,7 @@ const wrapperBleed = computed(() => (flushInline && (wrapperSelect.value !== `` 
             :title="title"
             :description="description"
             :wide-control="wideControl"
+            :controls="controls"
             :interactive="washesHeaderOnly && !disabled"
             :header-button="hit === `header` && !disabled"
             :header-expanded="disabled ? undefined : open"

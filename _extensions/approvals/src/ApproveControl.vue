@@ -21,6 +21,7 @@ const press = (): void => (cosign.value === `required` ? emit(`passkey`) : emit(
         :label="t(`approvalsView.approveWithPasskey`)"
         :aria-label="t(`approvalsView.approveWithPasskeyItem`, { item: label })"
         size="small"
+        thumb
         tier="boring"
         :disabled="disabled"
         @click="emit(`passkey`)"
@@ -30,6 +31,7 @@ const press = (): void => (cosign.value === `required` ? emit(`passkey`) : emit(
     <Button
         :label="cosign === `required` ? t(`approvalsView.approveWithPasskey`) : t(`approvalsView.approve`)"
         size="small"
+        thumb
         tier="accent"
         :disabled="disabled"
         @click="press"

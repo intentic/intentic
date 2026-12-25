@@ -179,7 +179,9 @@ const profileName = (id: string | undefined): string =>
                     />
                 </template>
                 <template #description>
-                    <span v-if="editable" class="flex min-w-0 flex-wrap items-center gap-x-1">
+                    <!-- Under a finger each is 44px of target, so they stand that far from the name over them and from each other: closer,
+                         a press on the name or the first of them opened the one below. -->
+                    <span v-if="editable" class="flex min-w-0 flex-wrap items-center gap-x-1 pointer-coarse:gap-x-3 pointer-coarse:gap-y-5 pointer-coarse:pt-3">
                         <Picker
                             :model-value="service.steward"
                             :options="stewards"
@@ -189,7 +191,7 @@ const profileName = (id: string | undefined): string =>
                             :disabled="busy"
                             @update:model-value="(steward: string | undefined) => steward !== undefined && change(service, { steward })"
                         />
-                        <span aria-hidden="true">·</span>
+                        <span aria-hidden="true" class="max-md:hidden">·</span>
                         <Picker
                             v-if="profilesAvailable"
                             :model-value="service.profile ?? ``"

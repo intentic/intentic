@@ -3,20 +3,15 @@ import type { IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { useTier } from "../../client/sandbox/useTier";
-import { extensionsLoaded } from "../../extension-host/loader";
-import { asksClaim } from "../../features/asks/askSources";
 import { useAsks } from "../../features/asks/useAsks";
-import { inboxClaims } from "../../features/inbox/inboxSources";
 import { runBadgeOf } from "../../features/run/runBadge";
 import { useRunLanes } from "../../features/run/useRunLanes";
 import { devicesWorking } from "../../models/sandbox/devices/work/deviceWork";
 import { pushBadge } from "../../features/workspace/push/pushBadge";
 import { here, page } from "../../lib/routes/links";
 import { usePushFlow } from "../../models/changes/usePushFlow";
-import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { useNeedsLook } from "../../models/changes/needsLook";
 import { useChanges } from "../../models/changes/useChanges";
-import { usePanels } from "../../models/extensions/usePanels";
 import { agentsBadge } from "../../models/fleet/board/agentsTile";
 import { RUNS_RAIL_POLL_MS } from "../../models/runs/useRunTargets";
 import { useSyncHealth } from "../../models/sandbox/devices/useDevices";
@@ -24,17 +19,15 @@ import { useMessagesBadges } from "../../models/messages/useMessages";
 import { outgoingMark, outgoingSummary } from "../../models/workspace/push/outgoingWork";
 import {
     type ActiveExtension,
-    activationBadge,
     ASKS_VIEW_ID,
-    detectActivations,
     MESSAGES_VIEW_ID,
-    extensionPath,
     railRank,
     RUN_VIEW_ID,
     sectionReachable,
 } from "../../workbench/views/registry";
 import { useVocabulary } from "../../workbench/views/vocabulary";
 import type { RailTile } from "./railMemory";
+import { extensionTile, useRailSections } from "./railSections";
 
 // THE RAIL'S TILES, for both rails that draw them: the desktop's (ShellDesktop.vue) and the phone's on its board
 // (MobileRail.vue). One derivation per tile and per badge, so a count the desktop tile wears is the count the phone's
@@ -55,22 +48,6 @@ export const tileParts = (tile: SectionTile): string[] =>
     [tile.badge?.tooltip, tile.badge?.running, tile.note?.text].flatMap((part) => (part === undefined || part === `` ? [] : [part]));
 // The accessible name: the only place a phone, which has no hover, spells out what the corner marks say.
 export const tileLabel = (tile: SectionTile): string => [tile.label, ...tileParts(tile)].join(` · `);
-
-// One tile per extension activation, each part added only when the activation states it.
-const extensionTile = (active: ActiveExtension): SectionTile => {
-    const { extension, activation } = active;
-    let tile: SectionTile = { id: extension.id, to: extensionPath(extension, activation), label: activation.title };
-    if (activation.icon !== undefined) {
-        // SAFETY: Activation.icon is an open string in the extension API, trusted to name an app icon; RailIcon
-        // validates it (sectionIcon) and falls back to initials before drawing.
-        tile = { ...tile, icon: activation.icon as IconName };
-    }
-    if (activation.monogram !== undefined) {
-        tile = { ...tile, monogram: activation.monogram };
-    }
-    const badge = activationBadge(active);
-    return badge === undefined ? tile : { ...tile, badge };
-};
 
 // The Workspace tile's badge, mirroring the panel's own priority: uncommitted count (size matters) before an outgoing
 // push (a glyph, since size doesn't); a push in flight comes first, being this tile's only sign of it outside the panel.
@@ -156,17 +133,15 @@ function useRunBadge(shown: Ref<boolean>): ComputedRef<ViewBadge | undefined> {
 // extra (the desktop's docked Chat tile), ranked with the rest. Which of these a rail draws is the rail's business: the
 // desktop's and the phone's both keep only what is pinned, permanent or badging (railSplit.ts), the rest behind More.
 export function useSectionTiles(leading: () => readonly SectionTile[] = () => []) {
-    const { panels, loaded: panelsRead } = usePanels();
-    const { capabilities, loaded: capabilitiesRead } = useCapabilities();
+    const { sections, settled } = useRailSections();
     // Run's count is ship-tier only: below maintainer the daemon refuses what it is for.
     const { canShip } = useTier();
     // The audience's words for the core tiles that have maker names (Files); Agents keeps its own.
     const words = useVocabulary();
     const workspaceBadge = useWorkspaceBadge();
     const messagesTile = useMessagesTile();
-    const activations = computed(() => detectActivations(panels.value, capabilities.value));
     // Run is ship-tier work (it starts programs on the owner's computers), so only that tier pays for its count.
-    const runShown = computed(() => canShip.value && activations.value.some(({ extension }) => extension.id === RUN_VIEW_ID));
+    const runShown = computed(() => canShip.value && sections.value.some(({ extension }) => extension.id === RUN_VIEW_ID));
     const runBadge = useRunBadge(runShown);
     // THE ASKS TILE'S BADGE (features/asks/): what waits on a person that no other tile counts, read off the stores the
     // shell already holds, whether the tile is on the rail or behind More, since the badge is what brings it on.
@@ -192,23 +167,12 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
                 agents,
                 workspaceBadge.value === undefined ? workspace : { ...workspace, badge: workspaceBadge.value },
                 ...(messagesTile.value === undefined ? [] : [messagesTile.value]),
-                ...activations.value
-                    // Only rail-surface extensions get a tile; per-repo panels open from the Workspace tree instead. A view
-                    // that is an Inbox source's detail opens from the Inbox's rows (features/inbox/), and an Asks source's
-                    // from the Asks page (features/asks/), not a tile of its own.
-                    .filter(({ extension, owner }) => extension.surface === `rail` && !inboxClaims(owner, extension.id) && !asksClaim(owner, extension.id))
-                    .map(railTile),
+                ...sections.value.map(railTile),
             ]
                 // A section this reader cannot open belongs on no rail and in no menu.
                 .filter((tile) => sectionReachable(tile.to))
                 .toSorted((left, right) => railRank(left.id) - railRank(right.id))
         );
     });
-    // True once extensions have run and panels and capabilities have answered; before that, and while either read has
-    // failed, a missing tile is only not known, so the rail keeps the tiles it remembers (useRailMemory). A read this
-    // reader's access refuses (`idle`, useSandboxQuery) has answered too: it brings no tile, and waiting on it held the
-    // remembered ones for good.
-    const answered = (read: { readonly state: string }): boolean => read.state === `ready` || read.state === `idle`;
-    const settled = computed(() => extensionsLoaded.value && answered(panelsRead.value) && answered(capabilitiesRead.value));
     return { tiles, settled };
 }

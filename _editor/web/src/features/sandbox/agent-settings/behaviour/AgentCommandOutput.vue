@@ -176,7 +176,7 @@ const gaps = computed(() => savings.value?.input.gaps.slice(0, 5) ?? []);
                                 <!-- Per-switch savings turn twelve identical toggles into a list you can prune by impact. -->
                                 <span>{{ t(`sandbox.agentCommandOutput.tokensSavedAllTime`) }}</span>
                             </p>
-                            <div class="grid grid-cols-1 gap-x-6 gap-y-1.5 @md/cleaners:grid-cols-2">
+                            <div class="grid grid-cols-1 gap-x-6 gap-y-1.5 @md/cleaners:grid-cols-2 pointer-coarse:gap-y-4">
                                 <label v-for="cleaner in cleanerOptions()" :key="cleaner.id" class="flex min-w-0 items-center justify-between gap-2">
                                     <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                                         <span class="min-w-0 break-words text-xs text-content">{{ cleaner.label }}</span>
@@ -201,7 +201,7 @@ const gaps = computed(() => savings.value?.input.gaps.slice(0, 5) ?? []);
                                     tabindex="0"
                                     class="inline-flex min-w-0 max-w-full cursor-help items-baseline gap-1"
                                 >
-                                    <code class="min-w-0 truncate font-mono text-muted">{{ gap.command }}</code>
+                                    <code class="truncate-hover min-w-0 font-mono text-muted">{{ gap.command }}</code>
                                     <span class="shrink-0 tabular-nums text-subtle">~{{ formatTokens(gap.tokens) }}</span>
                                 </span>
                             </p>

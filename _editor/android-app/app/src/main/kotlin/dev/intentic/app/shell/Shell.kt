@@ -210,6 +210,7 @@ class Shell(
             // The first one just made on Home, or another: it is what the place was for.
             if (place?.path?.startsWith(HOME) == true) closePlace(Tab.AGENTS)
             if (place == null && tab.web) showSpot(rootOf(tab))
+            tellMore()
         }
         tabs = tabsFor(next)
         dock.shown(tabs)
@@ -413,6 +414,7 @@ class Shell(
         if (!web && (WebHost.screen === screen || WebHost.screen == null)) WebHost.shown(false)
         val moreShown = place == null && tab == Tab.MORE
         if (moreShown) moreView().visibility = VISIBLE else more?.visibility = INVISIBLE
+        tellMore()
         if (place == null && tab.web) showSpot(spots[tab] ?: rootOf(tab))
         dock.picked(tab)
         // The glass blurs a native screen under it; a page stops above it, and is never replayed into the blur.
@@ -435,6 +437,13 @@ class Shell(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         stepAside()
+    }
+
+    // More lists the places views add to the open sandbox, which only the page can say, and it says them for the sandbox it
+    // stands on: one left on another is moved to this one, out of sight.
+    private fun tellMore() {
+        val open = snapshot.open ?: return
+        if (place == null && tab == Tab.MORE && Sections.spoken != null && Sections.spoken != open) WebHost.show(root(Tab.WORKSPACE))
     }
 
     private fun showSpot(spot: Spot) {

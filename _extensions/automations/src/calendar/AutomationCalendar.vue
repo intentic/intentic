@@ -18,7 +18,7 @@ import {
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { addDays, calendarWeek, type CalendarEntry, type EntryState, instantAt, type LaneBar, layoutDay, minuteOfDay, weekStartOf } from "./calendarModel";
 import CalendarPeek from "./CalendarPeek.vue";
-import { scheduleTriggerLabel } from "../cronSchedule";
+import { scheduleBadge } from "../detail/scheduleWords";
 import RunStrip from "../RunStrip.vue";
 import { useSandboxZone } from "../useAutomations";
 import { t } from "../i18n.js";
@@ -147,7 +147,7 @@ const slotStyle = (placed: { item: CalendarEntry; column: number; columns: numbe
 });
 
 const cadence = (bar: LaneBar): string =>
-    bar.automation.trigger.kind === `schedule` ? scheduleTriggerLabel(bar.automation.trigger, localZone(), sandboxZone.value) : ``;
+    bar.automation.trigger.kind === `schedule` ? scheduleBadge(bar.automation.trigger, localZone(), sandboxZone.value) : ``;
 
 /* ---- words ---- */
 

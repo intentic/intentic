@@ -144,8 +144,9 @@ const confirmDelete = async (): Promise<void> => {
                 </template>
                 <!-- Kept open while a deletion runs, for a reader who came back to it. -->
                 <template v-if="confirmingDelete || deleting || deleteError" #below>
-                    <div v-if="confirmingDelete || deleting" class="flex items-center justify-end gap-2">
-                        <span class="mr-auto text-2xs text-subtle">{{ t(`settings.settingsData.sureAccessRevokedBefore`) }}</span>
+                    <!-- The question takes a line of its own on a phone rather than a column beside its answers. -->
+                    <div v-if="confirmingDelete || deleting" class="flex flex-wrap items-center justify-end gap-2">
+                        <span class="min-w-56 flex-1 text-2xs text-subtle">{{ t(`settings.settingsData.sureAccessRevokedBefore`) }}</span>
                         <Button :label="t(`ui.action.cancel`)" tier="quiet" size="small" :disabled="deleting" @click="confirmingDelete = false" />
                         <Button
                             tier="accent"

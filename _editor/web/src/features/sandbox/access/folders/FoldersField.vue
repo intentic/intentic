@@ -71,6 +71,7 @@ const nobodyAnywhere = computed(() => chat && roles.value.every((role) => roleHo
 <template>
     <div class="flex flex-col gap-2.5">
         <SegmentedControl
+            wrap
             v-if="!chat"
             :model-value="scope"
             :options="SCOPES"

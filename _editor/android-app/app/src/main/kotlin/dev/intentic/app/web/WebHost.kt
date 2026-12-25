@@ -34,6 +34,7 @@ import dev.intentic.app.core.OutcomeWebSessionInner
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestWebSessionInner
 import dev.intentic.app.core.WebDaemonSession
+import dev.intentic.app.shell.Sections
 import dev.intentic.app.ui.Looks
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -310,10 +311,13 @@ object WebHost {
         view?.importantForAccessibility = if (next == null) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
-    // A route's place: its first segment and the sandbox it is of (`/capabilities?sandbox=a` is not `/capabilities?sandbox=b`).
-    private fun place(path: String): String {
-        val section = path.substringBefore('?').substringBefore('#').trim('/').substringBefore('/')
-        return "$section ${sandboxOf(path).orEmpty()}"
+    private fun place(path: String): String = "${sectionOf(path)} ${sandboxOf(path).orEmpty()}"
+
+    // A route's place is its section and the sandbox it is of (`/capabilities?sandbox=a` is not `/capabilities?sandbox=b`):
+    // its first segment, and for a view's page the view as well, as each is a place of its own (`/ext/asks`, `/ext/inbox`).
+    internal fun sectionOf(path: String): String {
+        val parts = path.substringBefore('?').substringBefore('#').trim('/').split('/')
+        return parts.take(if (parts.first() == "ext") 2 else 1).joinToString("/")
     }
 
     /**
@@ -353,6 +357,7 @@ object WebHost {
         adopted.clear()
         drawn = null
         asked = null
+        Sections.forget()
         recovered()
         uncover()
     }
@@ -390,9 +395,10 @@ object WebHost {
             // `newagent=sheet`: this app opens its New agent sheet on the words a page hands it (PageMessage.Ask).
             // `back=app`: this app answers the page's own way back where the page has none left, and wears its head's name
             // on the bar it draws over it; `bar=1` while it draws one. `paste=app`: it pastes for the page ([paste]).
-            // `share=app`: it opens the phone's share sheet on a link the page hands it (PageMessage.Share).
+            // `share=app`: it opens the phone's share sheet on a link the page hands it (PageMessage.Share). `settings=`: what
+            // of the phone's it changes when a page asks (PhoneSettings.kt).
             val barred = if (screen?.barred == true) "&bar=1" else ""
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app&share=app$barred")
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet&back=app&paste=app&share=app&settings=${PhoneSettings.offered()}$barred")
         }
     }
 

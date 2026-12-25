@@ -38,6 +38,15 @@ const router = useRouter();
 const query = ref(``);
 const filtering = computed(() => query.value.trim() !== ``);
 const filterable = computed(() => skills.value.length >= FILTERABLE_FROM);
+// The filter's own look and words, in the heading or under it (a phone).
+const search = computed(() => ({
+    variant: `field` as const,
+    clearable: true,
+    placeholder: t(`sandbox.agentSkills.nameTriggerOrigin`),
+    ariaLabel: t(`sandbox.agentSkills.filterSkills`),
+    autocapitalize: `off`,
+    spellcheck: `false` as const,
+}));
 const matches = computed<SkillSummary[]>(() => {
     const needle = query.value.trim().toLowerCase();
     return skills.value.filter((skill) => matchesSkill(skill, needle)).toSorted(bySection);
@@ -86,6 +95,7 @@ const openFileFromSheet = (path: string): void => {
                 <template #actions>
                     <!-- The filter shows from eight skills, which the built-in ones and a connection or two already make. -->
                     <SearchBar
+                        v-if="!mobile"
                         model-value=""
                         variant="field"
                         :placeholder="t(`sandbox.agentSkills.nameTriggerOrigin`)"
@@ -113,17 +123,7 @@ const openFileFromSheet = (path: string): void => {
             <Section data-setting="agent-skills" :label="t(`sandbox.agentSkills.skills`)">
                 <template #actions>
                     <!-- One field beside the one action, not a toolbar: a full bar would look like it belongs to more than this section. -->
-                    <SearchBar
-                        v-if="filterable"
-                        v-model="query"
-                        variant="field"
-                        clearable
-                        :placeholder="t(`sandbox.agentSkills.nameTriggerOrigin`)"
-                        :aria-label="t(`sandbox.agentSkills.filterSkills`)"
-                        autocapitalize="off"
-                        spellcheck="false"
-                        class="w-56 max-w-full"
-                    />
+                    <SearchBar v-if="filterable && !mobile" v-model="query" v-bind="search" class="w-56 max-w-full" />
                     <Button size="small" tier="boring" :label="t(`sandbox.words.writeSkill`)" :disabled="settings === undefined" @click="startAdd">
                         <template #icon><Icon name="plus" /></template>
                     </Button>
@@ -134,6 +134,9 @@ const openFileFromSheet = (path: string): void => {
                         <Icon name="exclamation-triangle" class="text-2xs" aria-hidden="true" />{{ refreshError }}
                     </p>
                     <Notice v-if="refusal !== undefined" :of="refusal" />
+
+                    <!-- A phone's heading has no room for it beside the action, so it is the list's own first line, as wide as the list. -->
+                    <SearchBar v-if="filterable && mobile" v-model="query" v-bind="search" />
 
                     <!-- One surface holding every shelf: a label beside its names, as a properties column reads. -->
                     <Card v-if="shelves.length > 0">

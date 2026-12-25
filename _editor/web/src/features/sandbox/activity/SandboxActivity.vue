@@ -108,14 +108,14 @@ useSectionWarmup(() => parts.value.map((entry) => RECORDS[entry]));
 </script>
 
 <template>
-    <div class="@container flex flex-col gap-6">
+    <div class="@container flex flex-col gap-6 pointer-coarse:gap-4">
         <!-- The page's switch, where no hub draws it beside the title. -->
         <div v-if="!detail.hosted && detail.offered.value" class="flex justify-end">
             <DetailSwitch v-model="level" page :label="t(`sandbox.sandboxNav.activity`)" />
         </div>
         <!-- Tabs, as parts are (SegmentedControl's rule), a size below Records' own tabs right above: the page's parts under
              the row's pages. -->
-        <SegmentedControl v-if="options.length > 1" v-model="part" :options="options" variant="underline" size="xs" :aria-label="t(`sandbox.activityPage.parts`)" />
+        <SegmentedControl v-if="options.length > 1" v-model="part" :options="options" variant="underline" size="xs" class="pointer-coarse:-mt-3" :aria-label="t(`sandbox.activityPage.parts`)" />
 
         <template v-if="part === `turns`">
             <slot v-if="turns" name="turns" />

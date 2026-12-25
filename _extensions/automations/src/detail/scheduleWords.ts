@@ -1,10 +1,10 @@
-import { type Zone, zoneLabel } from "@intentic/sandbox-contract/time";
-import { dayNames, ordinal } from "../cronSchedule";
+import { asZone, type Zone, zoneLabel } from "@intentic/sandbox-contract/time";
+import { dayNames, ordinal, scheduleTriggerLabel } from "../cronSchedule";
 import { t } from "../i18n";
 
 // A schedule as a sentence somebody reads once and knows: "Every 2 hours at :17", "Every hour from 09:07 to 22:07",
-// "Weekdays at 17:30", "Every Mon, Wed and Thu at 11:07". The row keeps its short badge (scheduleLabel); this is the
-// opened automation's, where there is room to say it whole. A shape it has no words for is undefined, and the caller
+// "Weekdays at 17:30", "Every Mon, Wed and Thu at 11:07". The row keeps its short badge (scheduleLabel) for every shape
+// that has one; this is the opened automation's, where there is room to say it whole. A shape it has no words for is undefined, and the caller
 // shows the cron itself rather than a guess at it.
 
 type Hours =
@@ -163,4 +163,11 @@ export const scheduleSentence = (cron: string, reader: Zone, rule: Zone): string
     }
     const zone = said.clockTime ? zoneLabel(rule, reader) : undefined;
     return zone === undefined ? said.sentence : `${said.sentence} ${zone}`;
+};
+
+/** A row's badge for a schedule: its short one, and for a shape with none ("0 9,14 * * 1-5") the sentence, before the cron itself. */
+export const scheduleBadge = (trigger: { readonly cron: string; readonly afterSessions?: number; readonly tz?: string }, reader: Zone, sandbox: Zone): string => {
+    const badge = scheduleTriggerLabel(trigger, reader, sandbox);
+    const sentence = badge.includes(trigger.cron) ? scheduleSentence(trigger.cron, reader, asZone(trigger.tz) ?? sandbox) : undefined;
+    return sentence === undefined ? badge : badge.replace(trigger.cron, () => sentence);
 };

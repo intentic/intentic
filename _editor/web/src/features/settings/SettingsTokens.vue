@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ApiToken } from "@intentic/api-contract";
-import { Await, Button, Code, CopyButton, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
+import { Await, Button, Code, ConfirmDialog, CopyButton, Notice, Row, RowGroup, RowNote, SkeletonRows, ui } from "@intentic/ui";
 import { formatDate, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import { apiClient } from "../../lib/useApi";
@@ -53,6 +53,17 @@ const submit = async (): Promise<void> => {
     label.value = ``;
 };
 
+// A revoked token never comes back and its holder stops working at once, and Revoke stands where a thumb scrolls: the
+// row's press asks, the dialog's revokes.
+const asked = ref<ApiToken | undefined>();
+const confirmRevoke = async (): Promise<void> => {
+    const token = asked.value;
+    asked.value = undefined;
+    if (token !== undefined) {
+        await revoke(token.id);
+    }
+};
+
 const now = ref(Date.now());
 
 // One sentence under the label rather than facts in the meta column, which does not shrink and would squeeze the row
@@ -103,7 +114,7 @@ const hintFacts = computed<readonly HintFact[]>(() => [
                     <div v-if="tokens.length > 0" class="divide-y divide-line-subtle">
                         <Row v-for="token in tokens" :key="token.id" icon="key" :title="token.label" :description="describe(token)">
                             <template #control>
-                                <Button :label="t(`ui.action.revoke`)" size="small" tier="quiet" tone="danger" @click="revoke(token.id)" />
+                                <Button :label="t(`ui.action.revoke`)" size="small" tier="quiet" tone="danger" @click="asked = token" />
                             </template>
                         </Row>
                     </div>
@@ -152,5 +163,13 @@ const hintFacts = computed<readonly HintFact[]>(() => [
                 </div>
             </RowNote>
         </RowGroup>
+        <ConfirmDialog
+            :open="asked !== undefined"
+            :header="t(`settings.settingsTokens.revokeAsk`, { label: asked?.label ?? `` })"
+            :description="t(`settings.settingsTokens.revokeMeans`)"
+            :confirm-label="t(`ui.action.revoke`)"
+            @confirm="confirmRevoke"
+            @cancel="asked = undefined"
+        />
     </div>
 </template>

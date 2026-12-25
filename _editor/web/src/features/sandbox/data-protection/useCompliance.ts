@@ -11,6 +11,7 @@ import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
+import { saveBlob } from "../../../lib/files/saveBlob";
 import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
 
@@ -51,20 +52,11 @@ export function usePreset() {
     };
 }
 
-// How long a download's object URL outlives the click that started it, in milliseconds.
-const DOWNLOAD_HOLD_MS = 10_000;
-
 const bytesOf = (base64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 
 // Fetched at the click, never cached: the document is the configuration at the moment it is asked for.
 export const downloadDocument = async (kind: ComplianceDocumentKind, language: ComplianceLanguage, format: ComplianceDocumentFormat): Promise<void> => {
     const drafted = await sandboxRpc.compliance.document({ kind, language, format });
     const blob = new Blob([drafted.encoding === `base64` ? bytesOf(drafted.content) : drafted.content], { type: drafted.mediaType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement(`a`);
-    link.href = url;
-    link.download = drafted.filename;
-    link.click();
-    // Held past the click: a browser that starts the download a beat later would otherwise find the bytes gone.
-    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_HOLD_MS);
+    saveBlob(blob, drafted.filename);
 };

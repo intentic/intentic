@@ -54,7 +54,7 @@ const picked = computed<readonly string[]>(() => (accounts === `all` ? [] : acco
 
 <template>
     <div class="flex flex-col gap-3">
-        <SegmentedControl :model-value="mode" :options="MODES" :class="{ 'pointer-events-none opacity-60': disabled }" @update:model-value="pickMode" />
+        <SegmentedControl wrap :model-value="mode" :options="MODES" :class="{ 'pointer-events-none opacity-60': disabled }" @update:model-value="pickMode" />
 
         <template v-if="mode === `some`">
             <div v-if="!accountsLoaded && sections.length === 0" role="status" aria-busy="true"><SkeletonRows :rows="3" /></div>

@@ -17,6 +17,7 @@ import {
     SplitView,
     timeAgo,
     ui,
+    useDevice,
     useNow,
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
@@ -38,6 +39,7 @@ import type { Item, ItemAction, RepoState } from "./wire";
 
 const { snapshot, error, isPending, refresh, fix, settle } = useInbox();
 const api = host();
+const { mobile } = useDevice();
 const now = useNow(true, 60_000);
 // An agent press's refusal; a write's is its run's (presses.ts).
 const pressNotice = ref<NoticeModel | undefined>(undefined);
@@ -171,8 +173,8 @@ const connectLink = computed(() => appLink(api.href(connectPage), () => api.navi
     <SplitView :title="t(`title`)" scroll="page" :scroll-key="scopeRepo">
         <template #actions>
             <RepoPicker v-if="many" v-model="scopeRepo" :repos="repoOptions" :all="everyRepo" memory="forge-inbox.repo" />
-            <span v-if="readWords" class="text-xs text-muted tabular-nums">{{ readWords }}</span>
-            <Button v-if="repos.length > 0" :label="t(`view.refresh`)" size="small" tier="quiet" :loading="refresh.isPending.value" @click="refresh.mutate()">
+            <span v-if="!mobile && readWords" class="text-xs text-muted tabular-nums">{{ readWords }}</span>
+            <Button v-if="!mobile && repos.length > 0" :label="t(`view.refresh`)" size="small" tier="quiet" :loading="refresh.isPending.value" @click="refresh.mutate()">
                 <template #icon><Icon name="refresh" class="text-2xs" /></template>
             </Button>
         </template>
@@ -211,6 +213,13 @@ const connectLink = computed(() => appLink(api.href(connectPage), () => api.navi
                         @write="ask"
                     />
                 </RowGroup>
+                <!-- A phone's head has room for the repository alone: when the forges were read, and reading them now, end the list. -->
+                <div v-if="mobile" class="flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted tabular-nums">
+                    <span v-if="readWords">{{ readWords }}</span>
+                    <Button :label="t(`view.refresh`)" size="small" tier="quiet" :loading="refresh.isPending.value" @click="refresh.mutate()">
+                        <template #icon><Icon name="refresh" class="text-2xs" /></template>
+                    </Button>
+                </div>
             </div>
 
             <PressDialog :pending="pending" @cancel="pending = undefined" @confirm="confirm" />

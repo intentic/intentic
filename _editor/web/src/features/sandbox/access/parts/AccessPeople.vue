@@ -15,10 +15,11 @@ import {
     RowNote,
     Section,
     StatusBadge,
+    useDevice,
 } from "@intentic/ui";
 import { useLoaded } from "@intentic/extension-api";
 import { noticeFrom } from "@intentic/ui/async";
-import { computed, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { selfMember, useMembers } from "../../../../client/sandbox/useMembers";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
@@ -32,6 +33,7 @@ import { ACCESS_WORDS, type AccessDraft, accessWord, draftOf, newPerson } from "
 import { OPEN_BOUNDS, type PanelBounds, panelBounds, type PeopleManager } from "../person/accessBounds";
 import PersonCard from "../PersonCard.vue";
 import PersonPanel from "../PersonPanel.vue";
+import { bringPanelUp } from "../../../../lib/geometry/panelUp";
 import { useRosterWrites } from "./useRosterWrites";
 import { useT } from "@intentic/ui/i18n";
 
@@ -41,6 +43,7 @@ import { useT } from "@intentic/ui/i18n";
 // mail returns the active grant's link. Anyone else sees their own card and who manages people; presence is for everyone.
 
 const t = useT();
+const { coarse } = useDevice();
 
 const { user } = useAuth();
 const access = useAccess();
@@ -106,9 +109,13 @@ const ownRecord = computed(() => members.value.find((member) => isMe(member.emai
 const selected = ref<string>();
 const selectedMember = computed(() => members.value.find((member) => member.email === selected.value));
 const panelId = useId();
+const panelEl = useTemplateRef<HTMLElement>(`panelEl`);
 const toggle = (member: InviteRecord): void => {
     clearNotice();
     selected.value = selected.value === member.email ? undefined : member.email;
+    if (selected.value !== undefined) {
+        void nextTick(() => bringPanelUp(panelEl.value));
+    }
 };
 const route = useRoute();
 const router = useRouter();
@@ -315,9 +322,13 @@ watch(
                                         @keydown.esc.prevent="cancelAdd"
                                         @blur="newEmail.trim() === `` && cancelAdd()"
                                     />
-                                    <span class="truncate text-xs" :class="addError === undefined ? `text-subtle` : `text-danger`">{{
-                                        addError ?? t(`sandbox.sandboxAccess.addPersonKeys`)
-                                    }}</span>
+                                    <!-- Keys are for a keyboard; a finger has the × beside the tick. -->
+                                    <span
+                                        v-if="addError !== undefined || !coarse"
+                                        class="truncate-hover text-xs"
+                                        :class="addError === undefined ? `text-subtle` : `text-danger`"
+                                        >{{ addError ?? t(`sandbox.sandboxAccess.addPersonKeys`) }}</span
+                                    >
                                 </span>
                                 <Button
                                     tier="accent"
@@ -330,13 +341,16 @@ watch(
                                 >
                                     <template #icon><Icon name="check" /></template>
                                 </Button>
+                                <Button v-if="coarse" tier="quiet" size="small" :aria-label="t(`ui.action.cancel`)" :disabled="busy" @click="cancelAdd">
+                                    <template #icon><Icon name="times" /></template>
+                                </Button>
                             </form>
                         </template>
                     </Await>
                 </div>
                 <RowNote v-if="!managesPeople">{{ t(`sandbox.sandboxAccess.peopleManagedBy`) }}</RowNote>
 
-                <div :id="panelId" class="mt-4">
+                <div :id="panelId" ref="panelEl" class="mt-4">
                     <PersonPanel
                         v-if="managesPeople && selectedMember !== undefined && !fencesUnknown"
                         :key="selectedMember.email"

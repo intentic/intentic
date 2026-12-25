@@ -39,17 +39,15 @@ export const usePageDetail = (
     provide(PAGE_DETAIL, detail);
     const offered = computed(options.shown ?? (() => true));
     const Controls: FunctionalComponent = () =>
-        offered.value
-            ? h(DetailSwitch, {
-                  modelValue: detail.level.value,
-                  "onUpdate:modelValue": (next: DetailLevel) => {
-                      detail.level.value = next;
-                  },
-                  label: label(),
-                  page: true,
-              })
-            : null;
-    const hosted = useHubHead(Controls);
+        h(DetailSwitch, {
+            modelValue: detail.level.value,
+            "onUpdate:modelValue": (next: DetailLevel) => {
+                detail.level.value = next;
+            },
+            label: label(),
+            page: true,
+        });
+    const hosted = useHubHead(Controls, () => offered.value);
     return { level: detail.level, advanced: computed(() => detail.level.value === `advanced`), hosted, land: detail.land, offered };
 };
 

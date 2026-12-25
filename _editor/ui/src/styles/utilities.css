@@ -92,11 +92,11 @@
         position: relative;
     }
 
-    /* A chip that ends in its own button (`trail`) is no target itself: drawn over its children, the overlay took every tap
-       meant for the ×, which is a `touch-target` of its own. */
+    /* A chip that holds buttons of its own (`trail`, a skill's name beside its switch) is no target itself: drawn over its
+       children, the overlay took every tap meant for them, and under a finger the chip did nothing at all. */
     @media (pointer: coarse) {
         .touch-target::after,
-        .ui-chip:not(.ui-chip-trail)::after {
+        .ui-chip:not(.ui-chip-trail):not(:has(button, a[href], input))::after {
             content: "";
             position: absolute;
             top: 50%;
@@ -108,6 +108,34 @@
             transform: translate(-50%, -50%);
             /* The overlay is the target, so it must be the thing the tap lands on — and it must never be. */
             pointer-events: auto;
+        }
+    }
+
+/* A ROW'S PRESSES UNDER ITS TITLE, on a phone (<Row controls="under">): a borderless one that leads the line starts where
+   the title does, not its own padding further in, and each is tall enough for a finger in a list of such rows. */
+    .ui-row-presses > .contents:first-child > .p-button-text:first-child,
+    .ui-row-presses > .contents:first-child > :first-child > .p-button-text:first-child {
+        margin-inline-start: calc(var(--spacing) * -3);
+    }
+    @media (pointer: coarse) {
+        .ui-row-presses .p-button {
+            min-height: 2.25rem;
+        }
+    }
+
+    /* ONE LINE, THE REST ON HOVER (`v-tooltip.overflow` beside it). A finger has no hover, so there the text takes the lines
+       it needs. For words read where they stand (a note, a reason, a name nothing else on the screen says); a name whose
+       own page or drawer says it in full keeps `truncate`. */
+    .truncate-hover {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    @media (pointer: coarse) {
+        .truncate-hover {
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
     }
 

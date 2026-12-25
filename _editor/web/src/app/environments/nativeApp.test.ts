@@ -139,6 +139,17 @@ describe(`whether this page is the app's`, () => {
         expect((await load()).nativeShares()).toBe(false);
     });
 
+    it(`keeps what of the phone's the app changes for the page, as each load the app starts says it`, async () => {
+        expect(readEmbed(`?embed=native&settings=notifications,language`)).toBe(true);
+        const both = await load();
+        expect([both.nativeSetsNotifications(), both.nativeSetsLanguage()]).toEqual([true, true]);
+        expect(readEmbed(`?embed=native&settings=notifications`)).toBe(true);
+        const one = await load();
+        expect([one.nativeSetsNotifications(), one.nativeSetsLanguage()]).toEqual([true, false]);
+        expect(readEmbed(`?embed=native`)).toBe(true);
+        expect((await load()).nativeSetsNotifications()).toBe(false);
+    });
+
     it(`names a download for the app to save, and leaves a browser's address alone`, async () => {
         const url = `https://box.example/workspace/media?path=a&download=1`;
         expect((await load()).downloadAddress(url, `über report.md`)).toBe(url);

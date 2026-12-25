@@ -80,7 +80,14 @@
                     url.searchParams.delete("profile");
                     window.history.replaceState(null, "", url.pathname + url.search + url.hash);
                 }
-                var uiTextSize = setting("ui-text-size");
+                // INSIDE THE ANDROID APP'S WEBVIEW (`?embed=native`, which the tab remembers) the language, the text's size and
+                // the look are the app's, as on the screens it draws itself; what is stored here for them is not read.
+                var inApp = false;
+                try {
+                    var embedAsked = url.searchParams.get("embed");
+                    inApp = (embedAsked === null ? window.sessionStorage.getItem("intentic.embed") : embedAsked) === "native";
+                } catch (e) {}
+                var uiTextSize = inApp ? null : setting("ui-text-size");
                 // Every rung of the ladder but Compact, which is the stylesheet's own (useTextSize.ts TEXT_SIZES).
                 var UI_TEXT_SIZES = ["90", "default", "large", "135", "150", "175", "200"];
                 if (UI_TEXT_SIZES.indexOf(uiTextSize) !== -1) document.documentElement.setAttribute("data-text-size", uiTextSize);
@@ -91,7 +98,7 @@
                 // _editor/ui/src/i18n/locales.ts runs this same rule a module later, and src/bootLocale.test.ts
                 // fails if the two ever part.
                 var UI_LOCALES = ["en", "de", "es", "fr", "pl"];
-                var uiLocale = setting("ui-locale");
+                var uiLocale = inApp ? null : setting("ui-locale");
                 if (UI_LOCALES.indexOf(uiLocale) === -1) {
                     uiLocale = "en";
                     var offered = navigator.languages || [navigator.language];
@@ -104,8 +111,8 @@
                     }
                 }
                 document.documentElement.setAttribute("lang", uiLocale);
-                // INSIDE THE ANDROID APP'S WEBVIEW the look is the app's, worn over the one stored here and never
-                // written over it: what its object says now, else what its address or this tab last said
+                // The app's look is worn over the one stored here and never written over it: what its object says now, else
+                // what its address or this tab last said
                 // (src/app/environments/nativeApp.ts reads the same, and src/bootProfile.test.ts runs this against it).
                 // Each look is the pair of choices the Theme row stores for it (src/skins/themeRow.ts).
                 var EMBED_LOOKS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "sanctum"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"] };
@@ -113,8 +120,7 @@
                 var embedLook = null;
                 try {
                     var tab = window.sessionStorage;
-                    var embedAsked = url.searchParams.get("embed");
-                    if (embedAsked === "native" || (embedAsked === null && tab && tab.getItem("intentic.embed") === "native")) {
+                    if (inApp) {
                         var nativeApp = window.intenticNative;
                         var lookOffers = [
                             nativeApp && typeof nativeApp.look === "function" ? String(nativeApp.look()) : null,

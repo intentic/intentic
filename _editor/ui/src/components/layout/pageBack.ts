@@ -37,6 +37,9 @@ const PAGE_BAR: InjectionKey<PageBar> = Symbol(`ui.page.bar`);
 
 export const providePageBar = (bar: PageBar): void => provide(PAGE_BAR, bar);
 
+/** Whether the host draws its bar over the page, for a page that lays itself out for the row the bar spares it. */
+export const usePageBarUp = (): ComputedRef<boolean> => inject(PAGE_BAR, undefined)?.up ?? computed(() => false);
+
 /** Offers `name` to the host's bar while this scope lives: whether the bar wears it, and whether there is a bar at all. */
 export function usePageBar(name: () => string): { readonly named: ComputedRef<boolean>; readonly up: ComputedRef<boolean> } {
     const bar = inject(PAGE_BAR, undefined);

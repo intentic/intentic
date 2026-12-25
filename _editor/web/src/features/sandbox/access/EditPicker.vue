@@ -51,7 +51,7 @@ const pickFolders = (next: string[]): Promise<void> => pick(next, held.value, (p
 
 <template>
     <div class="flex flex-col gap-2.5">
-        <SegmentedControl :model-value="scope" :options="SCOPES" :class="{ 'pointer-events-none opacity-60': disabled }" @update:model-value="pickScope" />
+        <SegmentedControl wrap :model-value="scope" :options="SCOPES" :class="{ 'pointer-events-none opacity-60': disabled }" @update:model-value="pickScope" />
         <template v-if="scope === `some`">
             <FolderPicker
                 v-if="see === undefined"

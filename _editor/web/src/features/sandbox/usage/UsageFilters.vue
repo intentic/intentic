@@ -36,14 +36,15 @@ const dayBoundaryDiffers = computed(() => !sameClock(UTC, localZone()));
 </script>
 
 <template>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <!-- On a phone the range and the refresh are the first line, what is counted the second, and the note on days the last. -->
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 max-md:gap-x-3">
         <SegmentedControl v-model="preset" :options="rangePresets()" wrap />
         <!-- These days are UTC days, at both ends: the daemon stamps every row in UTC so that last month's totals
              cannot change when somebody moves a setting. Said out loud only to a reader whose own midnight is a
              different moment, for whom "today" here is not the today they mean. -->
         <span
             v-if="dayBoundaryDiffers"
-            class="text-2xs text-subtle"
+            class="text-2xs text-subtle max-md:order-2"
             v-tooltip.top="{
                 title: t(`sandbox.sandboxUsage.midnightUtc`),
                 rows: [{ label: t(`sandbox.sandboxUsage.yourZone`), value: localZone() }],
@@ -51,11 +52,11 @@ const dayBoundaryDiffers = computed(() => !sameClock(UTC, localZone()));
         >
             {{ t(`sandbox.sandboxUsage.utcDays`) }}
         </span>
-        <span class="h-4 w-px bg-line" />
-        <SegmentedControl v-model="measure" :options="measures" size="xs" />
-        <SegmentedControl v-if="providerOptions.length > 2" v-model="provider" :options="providerOptions" size="xs" wrap />
-        <span v-else-if="reading" class="skeleton block h-6 w-52 rounded-lg" aria-hidden="true" />
-        <button v-if="agent !== undefined" type="button" class="ui-chip max-w-full" @click="emit(`clearAgent`)">
+        <span class="h-4 w-px bg-line max-md:hidden" />
+        <SegmentedControl v-model="measure" class="max-md:order-1" :options="measures" size="xs" />
+        <SegmentedControl v-if="providerOptions.length > 2" v-model="provider" class="max-md:order-1" :options="providerOptions" size="xs" wrap />
+        <span v-else-if="reading" class="skeleton block h-6 w-52 rounded-lg max-md:order-1" aria-hidden="true" />
+        <button v-if="agent !== undefined" type="button" class="ui-chip max-w-full max-md:order-1" @click="emit(`clearAgent`)">
             <Icon name="sliders-h" class="shrink-0" />
             <span class="min-w-0 break-words whitespace-normal text-left">{{ agent }}</span>
             <Icon name="times" class="shrink-0" />

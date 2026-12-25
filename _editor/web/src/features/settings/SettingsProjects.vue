@@ -184,6 +184,9 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
                             v-model="project"
                             type="text"
                             autocomplete="off"
+                            autocapitalize="none"
+                            spellcheck="false"
+                            inputmode="url"
                             :aria-label="t(`settings.settingsProjects.project`)"
                             :placeholder="t(`settings.settingsProjects.projectPlaceholder`)"
                             :class="ui.input({ size: `sm` }, `min-w-56 flex-1`)"
@@ -197,7 +200,7 @@ const notice = computed(() => (failure.value === undefined ? undefined : { tone:
                             size="small"
                             :label="t(`settings.settingsProjects.claim`)"
                             :loading="busy"
-                            :disabled="busy || owned.length === 0"
+                            :disabled="busy || owned.length === 0 || project.trim() === ``"
                             class="shrink-0"
                         />
                     </form>

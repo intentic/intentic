@@ -23,6 +23,7 @@ const set = (change: ToolCeiling): void => emit(`change`, withShelves(tools, cha
                 <Icon name="file" class="shrink-0 text-muted" />{{ t(`sandbox.accessProfiles.files`) }}
             </span>
             <SegmentedControl
+                wrap
                 :model-value="tools?.files ?? `write`"
                 :options="files"
                 :aria-label="t(`sandbox.accessProfiles.files`)"

@@ -20,6 +20,9 @@ export const BAR_QUERY = `bar`;
 export const PASTE_QUERY = `paste`;
 // `&share=app`: an app build that opens the phone's share sheet on a link a page hands it (the `share` message).
 export const SHARE_QUERY = `share`;
+// `&settings=notifications,language`: what an app build changes on the phone when a page asks: its notifications (the
+// `notifications` message), and the language it wears (`setLanguage`), where Android keeps one for each app.
+export const SETTINGS_QUERY = `settings`;
 const EMBED_NATIVE = `native`;
 const PHONE_PAIR = `pair`;
 const ASK_SHEET = `sheet`;
@@ -37,8 +40,9 @@ const BACK_KEY = `intentic.embed.back`;
 const BAR_KEY = `intentic.embed.bar`;
 const PASTE_KEY = `intentic.embed.paste`;
 const SHARE_KEY = `intentic.embed.share`;
+const SETTINGS_KEY = `intentic.embed.settings`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
-export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY, PASTE_KEY, SHARE_KEY];
+export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY, BACK_KEY, BAR_KEY, PASTE_KEY, SHARE_KEY, SETTINGS_KEY];
 
 /** The looks the app can hand over: Settings ▸ Appearance's four (skins/themeRow.ts). */
 export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`] as const;
@@ -48,6 +52,19 @@ export type NativeLook = (typeof NATIVE_LOOKS)[number];
  *  and tabs from before 2026-12-03 spell Dark, which it has been since. */
 export const nativeLookOf = (value: string | null | undefined): NativeLook | undefined =>
     value === `sanctum` ? `dark` : NATIVE_LOOKS.find((look) => look === value);
+
+/** A place a view adds to the open sandbox, as the app's More lists it (shell/rail/phone/nativeSections.ts). */
+export interface NativeSection {
+    /** Its page below the frame, `/ext/asks`: the app adds the sandbox, as to every page it opens. */
+    readonly path: string;
+    readonly label: string;
+    /** Its icon's drawing, paths on a 24-unit box: the app has no copy of the icon an extension names. */
+    readonly glyph?: { readonly outline: string; readonly solid?: string };
+    readonly count?: number;
+    readonly tone?: `warning` | `danger`;
+    /** What the count is of, or what runs there now, for a screen reader. */
+    readonly says?: string;
+}
 
 /** What this page tells the app. Through `postMessage` it is this object as JSON; through methods, `kind` is the method. */
 export type NativeMessage =
@@ -76,7 +93,15 @@ export type NativeMessage =
     | { readonly kind: `paste` }
     // A link to send on: a WebView has no `navigator.share`, so the app opens the phone's share sheet with it. `title` names
     // what it is of, empty for nothing. Only to an app that does (`nativeShares`).
-    | { readonly kind: `share`; readonly url: string; readonly title: string };
+    | { readonly kind: `share`; readonly url: string; readonly title: string }
+    // Whether this phone shows the app's notifications, pressed on the page: Android's to ask or to open its settings for.
+    // Only to an app that does (`nativeSetsNotifications`).
+    | { readonly kind: `notifications` }
+    // The language picked on the page, for the app's own screens and its pages alike. Only to an app that wears one
+    // (`nativeSetsLanguage`).
+    | { readonly kind: `setLanguage`; readonly language: string }
+    // The places views add to this sandbox, the rail's own list, said when it is known and again as it or a count moves.
+    | { readonly kind: `sections`; readonly sandbox: string; readonly sections: readonly NativeSection[] };
 
 /** The app's object, as either injection presents it. Every member is optional: this page ships ahead of app builds. */
 export interface IntenticNative {
@@ -92,6 +117,9 @@ export interface IntenticNative {
     head?(title: string, own: boolean): void;
     paste?(): void;
     share?(url: string, title: string): void;
+    notifications?(): void;
+    setLanguage?(language: string): void;
+    sections?(sandbox: string, sections: readonly NativeSection[]): void;
     postMessage?(message: string): void;
 }
 
@@ -116,8 +144,8 @@ const write = (key: string, value: string | undefined): void => {
  * tab keeps it, any other `?embed=` turns it off and forgets it, and an address without one is whatever the tab
  * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says, and so
  * is what the app's build can do for a page: pair this phone itself (`&phone=pair`), take words for a new agent
- * (`&newagent=sheet`), take its way back (`&back=app`), paste for it (`&paste=app`), share a link for it (`&share=app`)
- * and whether it draws a bar over it (`&bar=1`).
+ * (`&newagent=sheet`), take its way back (`&back=app`), paste for it (`&paste=app`), share a link for it (`&share=app`),
+ * change the phone's settings for it (`&settings=`) and whether it draws a bar over it (`&bar=1`).
  */
 export const readEmbed = (search: string): boolean => {
     const query = new URLSearchParams(search);
@@ -152,6 +180,7 @@ export const readEmbed = (search: string): boolean => {
     if (asked !== null) {
         write(PASTE_KEY, query.get(PASTE_QUERY) === PASTE_APP ? PASTE_APP : undefined);
         write(SHARE_KEY, query.get(SHARE_QUERY) === SHARE_APP ? SHARE_APP : undefined);
+        write(SETTINGS_KEY, query.get(SETTINGS_QUERY) ?? undefined);
         rememberBar(query.get(BAR_QUERY) === BAR_UP);
     }
     return on;
@@ -190,6 +219,14 @@ export const nativePastes = (): boolean => embedded() && read(PASTE_KEY) === PAS
 
 /** Whether the app this page is in opens the phone's share sheet on a link (the `share` message). */
 export const nativeShares = (): boolean => embedded() && read(SHARE_KEY) === SHARE_APP;
+
+const changes = (setting: string): boolean => embedded() && (read(SETTINGS_KEY)?.split(`,`).includes(setting) ?? false);
+
+/** Whether the app this page is in changes, when asked, whether the phone shows its notifications (the `notifications` message). */
+export const nativeSetsNotifications = (): boolean => changes(`notifications`);
+
+/** Whether the app this page is in wears a language picked on a page (the `setLanguage` message). */
+export const nativeSetsLanguage = (): boolean => changes(`language`);
 
 /** Whether the app drew a bar over this page when it last said (nativeBar.ts keeps what it says from then on). */
 export const nativeBarKept = (): boolean => embedded() && read(BAR_KEY) === BAR_UP;
@@ -259,6 +296,15 @@ const byMethod = (native: IntenticNative, message: NativeMessage): boolean => {
         case `share`:
             native.share?.(message.url, message.title);
             return native.share !== undefined;
+        case `notifications`:
+            native.notifications?.();
+            return native.notifications !== undefined;
+        case `setLanguage`:
+            native.setLanguage?.(message.language);
+            return native.setLanguage !== undefined;
+        case `sections`:
+            native.sections?.(message.sandbox, message.sections);
+            return native.sections !== undefined;
     }
 };
 

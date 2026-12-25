@@ -1,7 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import { analyticsAvailable } from "../../app/analyticsConsent";
 import { localFace } from "../../app/environments/local";
-import { embedded } from "../../app/environments/nativeApp";
+import { embedded, nativeSetsLanguage } from "../../app/environments/nativeApp";
 import type { HubPage, SettingEntry } from "../../workbench/hub/hubSearch";
 import type { SettingsSection } from "./settingsNav";
 
@@ -60,15 +60,28 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
 
     // Appearance: its look one row at a time, since each row is a setting of its own that people name outright ("theme",
     // "language"), then the developer's cards a maker's page leaves out.
-    { id: `language`, slug: `appearance`, title: () => t(`settings.appearance.look.language`), terms: () => [t(`settings.search.language`)] },
+    {
+        id: `language`,
+        slug: `appearance`,
+        title: () => t(`settings.appearance.look.language`),
+        terms: () => [t(`settings.search.language`)],
+        shown: () => !embedded() || nativeSetsLanguage(),
+    },
     { id: `theme`, slug: `appearance`, title: () => t(`settings.appearance.look.theme`), terms: () => [t(`settings.search.theme`)] },
-    { id: `wallpaper`, slug: `appearance`, title: () => t(`settings.appearance.look.wallpaper`), terms: () => [t(`settings.search.wallpaper`)] },
+    {
+        id: `wallpaper`,
+        slug: `appearance`,
+        title: () => t(`settings.appearance.look.wallpaper`),
+        terms: () => [t(`settings.search.wallpaper`)],
+        // The app draws its own board, with no picture behind it, and takes the phone's own text size.
+        shown: () => !embedded(),
+    },
     {
         id: `text-size`,
         slug: `appearance`,
         title: () => t(`settings.appearance.look.textSize`),
         terms: () => [t(`settings.search.textSize`)],
-        shown: (reader) => reader.phone,
+        shown: (reader) => reader.phone && !embedded(),
     },
     {
         id: `file-tree`,
@@ -94,7 +107,8 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         slug: `appearance`,
         title: () => t(`chat.words.showToolCalls`),
         terms: () => [t(`settings.search.toolCalls`)],
-        shown: (reader) => !reader.maker,
+        // The app draws its conversations itself, and keeps this choice in them.
+        shown: (reader) => !reader.maker && !embedded(),
     },
     {
         id: `status-bar`,
@@ -139,13 +153,15 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         ],
     },
 
-    // When spoken words go, drawn at the foot of Notifications (settingsNav.ts `within`), on a phone too.
+    // When spoken words go, drawn at the foot of Notifications (settingsNav.ts `within`), in a phone's browser too.
     {
         id: `voice-send`,
         slug: `notifications`,
         partLabel: () => t(`settings.section.dictation`),
         title: () => t(`settings.settingsDictation.send`),
         terms: () => [t(`settings.search.voiceSend`)],
+        // The app hears words in a box of its own, and they wait for Send there.
+        shown: () => !embedded(),
     },
 
     // Voice, drawn at the foot of Notifications (settingsNav.ts `within`): one card, and only where a desktop-sized

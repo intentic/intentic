@@ -315,7 +315,7 @@ const dismissWork = (notice: NoticeModel): void => {
              strip, as a page's own actions end its header, which leaves the filter below free to span the list. -->
         <!-- Read-only: the one line saying so takes the strip's place, since a single tab switches to nothing. -->
         <AccessNote v-if="!browsable && manageRefusal !== undefined" :reason="manageRefusal" :place="t(`sandbox.sandboxNav.extensions`)" />
-        <div v-else :class="ui.tabStrip(`flex items-end gap-3`)">
+        <div v-else :class="ui.tabStrip(`flex items-end gap-3 pointer-coarse:-mt-4`)">
             <!-- The click as well as the change: under a search, the tab already open is a press back to its list. -->
             <SegmentedControl
                 class="min-w-0 flex-1"

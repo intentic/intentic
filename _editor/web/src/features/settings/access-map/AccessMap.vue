@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, SegmentedControl, useNarrow } from "@intentic/ui";
+import { Button, Icon, SegmentedControl, useDevice, useNarrow } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { settingKey, storedValue, storeValue } from "@intentic/ui/storage";
@@ -69,6 +69,8 @@ const onKey = (event: KeyboardEvent): void => {
 // Three columns need this much room; narrower, the same thing is said in words.
 const root = ref<HTMLElement>();
 const narrow = useNarrow(root, 40);
+// No phone has the room, so there it is simply the page, with nothing to say about a window.
+const { mobile } = useDevice();
 onMounted(() => window.addEventListener(`keydown`, onKey));
 onBeforeUnmount(() => {
     window.removeEventListener(`keydown`, onKey);
@@ -145,7 +147,7 @@ const look = {
 <template>
     <div ref="root" class="flex flex-col gap-5" :style="look" data-setting="access-map">
         <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="flex min-w-0 flex-col gap-1">
+            <div class="flex min-w-0 flex-1 basis-48 flex-col gap-1">
                 <!-- What the map is and how to read it is the (i) beside the tally, as on every other page: the map starts at once. -->
                 <p class="flex items-center gap-2 text-xs text-subtle">
                     <span class="min-w-0 wrap-anywhere">
@@ -186,7 +188,7 @@ const look = {
                 <AccessMapStage :graph :lighting :focus :pinned :now :picture="user?.image" @point="point" @press="press" @clear="clear" @read="readOne" />
             </template>
             <template v-else>
-                <p v-if="narrow" class="text-xs text-subtle">{{ t(`settings.accessMap.narrow`) }}</p>
+                <p v-if="narrow && !mobile" class="text-xs text-subtle">{{ t(`settings.accessMap.narrow`) }}</p>
                 <AccessMapList :graph :now @read="readOne" />
             </template>
         </template>

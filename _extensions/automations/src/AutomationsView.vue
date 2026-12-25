@@ -14,6 +14,7 @@ import {
     SkeletonRows,
     SplitView,
     ui,
+    useDevice,
 } from "@intentic/extension-ui";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import BlockRow from "./blocked/BlockRow.vue";
@@ -78,16 +79,18 @@ const confirmRemoveId = ref<string | undefined>(undefined);
 const search = ref(``);
 const view = ref<View>(`all`);
 
-// Which lens, remembered per browser: somebody who plans by the week opens on the week.
+// Which lens, remembered per browser: somebody who plans by the week opens on the week. A phone starts on the list, since a
+// week's seven columns are not read at its width.
 type Lens = `list` | `calendar`;
 const LENS_KEY = `intentic.automations.lens`;
 const readLens = (): Lens => {
+    const first: Lens = useDevice().mobile.value ? `list` : `calendar`;
     try {
         const saved = localStorage.getItem(LENS_KEY);
-        return saved === `list` || saved === `calendar` ? saved : `calendar`;
+        return saved === `list` || saved === `calendar` ? saved : first;
     } catch {
-        // allow(silent-catch): storage refused (a locked-down browser) is the calendar, every time.
-        return `calendar`;
+        // allow(silent-catch): storage refused (a locked-down browser) is the first lens, every time.
+        return first;
     }
 };
 const lens = ref<Lens>(readLens());

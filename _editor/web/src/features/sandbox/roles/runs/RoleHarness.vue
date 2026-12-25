@@ -29,7 +29,7 @@ const chips = computed(() => (profile.value === undefined ? undefined : profileC
         <template #info><RoleHarnessExplainer /></template>
         <Row icon="toolbox" :title="t(`sandbox.harnessProfile.runsAs`)" :description="t(`sandbox.roleRunsOn.harness.${choice}`)" indent>
             <template #control>
-                <SegmentedControl v-model="choice" :options="options" :aria-label="t(`sandbox.harnessProfile.runsAs`)" />
+                <SegmentedControl wrap v-model="choice" :options="options" :aria-label="t(`sandbox.harnessProfile.runsAs`)" />
             </template>
             <template v-if="chips !== undefined" #below><GrantChips :chips="chips" /></template>
         </Row>

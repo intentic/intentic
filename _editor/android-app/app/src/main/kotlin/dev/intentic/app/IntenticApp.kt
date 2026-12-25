@@ -25,6 +25,7 @@ import dev.intentic.app.device.IntenticPhone
 import dev.intentic.app.push.Shade
 import dev.intentic.app.shell.SignOut
 import dev.intentic.device.IntenticDevice
+import dev.intentic.app.shell.Sections
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.web.WebHost
@@ -41,6 +42,7 @@ class IntenticApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Looks.load(this)
+        Sections.load(this)
         registerActivityLifecycleCallbacks(Visibility())
         forgetTheWebOnSignOut()
         // This phone as a sandbox's tool: hands the library the app and builds nothing until the phone is paired and used.

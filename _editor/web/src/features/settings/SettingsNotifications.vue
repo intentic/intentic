@@ -6,7 +6,7 @@ import { type Chime, playChime } from "../../workbench/browser-tab/chimes";
 import { sendTestNotice } from "../../shell/browser-tab/desktopSignal";
 import { chimeAlerts, chimeAsks, chimeFinished, noticeAsks, noticeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { desktopVersion } from "../../app/environments/desktop";
-import { embedded } from "../../app/environments/nativeApp";
+import { embedded, nativeSetsNotifications, tellNative } from "../../app/environments/nativeApp";
 import { askDesktopNoticeSetting, desktopNotices, desktopNoticeSetting } from "../../app/environments/desktopNotices";
 import { readerHere } from "../../workbench/browser-tab/readerHere";
 import { pushUnsupportedReason } from "./pushAdvice";
@@ -24,9 +24,12 @@ const t = useT();
 // with which sounds, with the test a newly switched-on push offers; Advanced adds the mark on the tab or the app's icon
 // and the desktop app's own test notice.
 //
-// INSIDE THE PHONE APP the app notifies the phone, switched on its own More tab, and this page has no tab: it says where
-// that switch is, and keeps the one sound that rings over a page on screen. Nothing is left for Advanced to add.
+// INSIDE THE PHONE APP the app notifies the phone, and Android keeps the switch: a press here opens it, as the one on the
+// app's More tab does (an app build from before that says where it is). Beside it stands the one sound that rings over a
+// page on screen. This page has no tab, so nothing is left for Advanced to add.
 const inPhoneApp = embedded();
+const opensPhone = nativeSetsNotifications();
+const openPhone = (): void => void tellNative({ kind: `notifications` });
 const detail = usePageDetail(`notifications`, () => t(`settings.section.notifications`), [`status-badge`], { shown: () => !inPhoneApp });
 const { advanced, level } = detail;
 
@@ -174,7 +177,10 @@ const status = computed(() => {
         </div>
 
         <div class="flex flex-col gap-2" data-setting="push-notifications">
-            <p v-if="inPhoneApp" class="px-1 text-sm text-muted">{{ t(`settings.settingsNotifications.inPhoneApp`) }}</p>
+            <RowGroup v-if="opensPhone" :label="t(`shell.mobileMenu.phone`)">
+                <Row as="button" icon="mobile" :title="t(`settings.section.notifications`)" chevron @click="openPhone" />
+            </RowGroup>
+            <p v-else-if="inPhoneApp" class="px-1 text-sm text-muted">{{ t(`settings.settingsNotifications.inPhoneApp`) }}</p>
             <RowGroup v-else :label="t(`settings.settingsNotifications.pushNotifications`)">
                 <Row icon="bolt" :title="t(`settings.settingsNotifications.notifyDevice`)" :description="status">
                     <template #control><ToggleSwitch :model-value="shown" :disabled="!canToggle" @update:model-value="toggle" /></template>

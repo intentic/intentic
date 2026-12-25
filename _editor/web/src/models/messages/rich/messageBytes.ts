@@ -57,16 +57,3 @@ export const useMessageBytes = (): MessageBytes => {
     const api = useMessagesApi();
     return inject(MESSAGE_BYTES, () => keepBytes(api.file), true);
 };
-
-// How long a saved file's address is held after the press: the browser reads it a moment later.
-const HOLD_MS = 10_000;
-
-/** Saves bytes already here under their own name. */
-export const saveBlob = (blob: Blob, name: string): void => {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement(`a`);
-    anchor.href = url;
-    anchor.download = name;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), HOLD_MS);
-};

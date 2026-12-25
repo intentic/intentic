@@ -63,7 +63,7 @@ const tipOf = (note: ListedNote): Tip => {
                 >
                     <!-- Under the title where the line is narrow: which note leaves is the half that must stay readable. -->
                     <span class="flex min-w-0 flex-1 flex-col @md:flex-row @md:items-center @md:gap-3">
-                        <span class="truncate @md:min-w-0 @md:flex-1" :class="note.conversations === 0 ? `text-muted` : `text-content`">{{ note.title }}</span>
+                        <span class="truncate-hover @md:min-w-0 @md:flex-1" :class="note.conversations === 0 ? `text-muted` : `text-content`">{{ note.title }}</span>
                         <span v-if="leavesSoon(note)" class="flex shrink-0 items-center gap-1 text-xs text-warning tabular-nums">
                             <Icon name="clock" aria-hidden="true" />
                             {{ t(`sandbox.agentNotes.removedInWorkDays`, { count: note.leaves }, note.leaves ?? 0) }}

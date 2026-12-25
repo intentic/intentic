@@ -138,12 +138,12 @@ useSectionWarmup(() => parts.value.map((entry) => PARTS[entry]));
 
 <template>
     <!-- `@container`: every part thins against this pane, which the docked chat can leave a third of the window's width. -->
-    <div class="@container flex flex-col gap-6">
+    <div class="@container flex flex-col gap-6 pointer-coarse:gap-4">
         <!-- The page's switch, where no hub draws it beside the title. -->
         <div v-if="!detail.hosted && detail.offered.value" class="flex justify-end">
             <DetailSwitch v-model="level" page :label="t(`sandbox.words.access`)" />
         </div>
-        <SegmentedControl v-model="part" :options="options" variant="underline" :aria-label="t(`sandbox.sandboxAccess.parts`)" />
+        <SegmentedControl v-model="part" :options="options" variant="underline" class="pointer-coarse:-mt-4" :aria-label="t(`sandbox.sandboxAccess.parts`)" />
 
         <AccessPeople v-if="part === `people`" :open="open" />
         <AccessBots v-else-if="part === `bots`" />

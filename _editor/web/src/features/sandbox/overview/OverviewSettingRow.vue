@@ -35,7 +35,7 @@ defineProps<{
             <label v-if="labelFor" :for="labelFor" class="cursor-pointer">{{ label }}</label>
             <template v-else>{{ label }}</template>
         </dt>
-        <dd class="flex min-w-0 flex-col items-start gap-1 text-xs text-content" :class="brief ? `flex-auto` : `flex-1`"><slot /></dd>
+        <dd class="flex min-w-0 flex-col items-start gap-1 text-xs text-content pointer-coarse:gap-2.5" :class="brief ? `flex-auto` : `flex-1`"><slot /></dd>
         <dd v-if="$slots[`action`]" class="flex h-6 shrink-0 items-center"><slot name="action" /></dd>
     </div>
 </template>

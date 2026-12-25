@@ -122,7 +122,7 @@ const openInWorkspace = async (): Promise<void> => {
                         :aria-label="t(`organisations.console.namePlaceholder`)"
                         :class="ui.input({ size: `sm` }, `min-w-48 flex-1`)"
                     />
-                    <Button tier="accent" type="submit" :label="t(`organisations.console.create`)" size="small" :loading="busy" :disabled="busy" />
+                    <Button tier="accent" type="submit" :label="t(`organisations.console.create`)" size="small" :loading="busy" :disabled="busy || name.trim().length < 2" />
                 </form>
             </RowNote>
         </RowGroup>

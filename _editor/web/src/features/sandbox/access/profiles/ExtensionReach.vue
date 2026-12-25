@@ -54,6 +54,7 @@ const sections = computed<PickSection[]>(() => [
 <template>
     <div class="flex flex-col gap-3">
         <SegmentedControl
+            wrap
             :model-value="mode"
             :options="modes"
             :aria-label="t(`sandbox.accessProfiles.extensions`)"

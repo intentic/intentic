@@ -55,7 +55,7 @@ const save = async (): Promise<void> => {
             <span class="sr-only">{{ t(`sandbox.sandboxOverview.change`) }}</span>
         </button>
         <span v-else :class="FIXED_VALUE" data-overview-posture>{{ summary }}</span>
-        <RouterLink v-if="differing > 0" :to="toGuardrails" class="text-2xs text-link hover:underline" data-overview-posture-exceptions>
+        <RouterLink v-if="differing > 0" :to="toGuardrails" class="touch-target text-2xs text-link hover:underline" data-overview-posture-exceptions>
             {{ t(`sandbox.guardrails.exceptions.count`, { count: differing }, differing) }}
         </RouterLink>
         <ResponsiveOverlay

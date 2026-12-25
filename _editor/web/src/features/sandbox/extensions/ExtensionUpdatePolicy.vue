@@ -104,6 +104,7 @@ const revert = async (): Promise<void> => {
             </template>
             <template #control>
                 <SegmentedControl
+                    wrap
                     :model-value="policy.updates"
                     :options="POLICY_OPTIONS"
                     @update:model-value="(value: string) => setPolicy(value as ExtensionUpdatePolicy[`updates`])"

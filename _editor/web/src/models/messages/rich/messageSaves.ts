@@ -1,7 +1,8 @@
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useOperations } from "../../../workbench/operations/operations";
-import { saveBlob, useMessageBytes } from "./messageBytes";
+import { saveBlob } from "../../../lib/files/saveBlob";
+import { useMessageBytes } from "./messageBytes";
 
 // A MESSAGE'S FILE SAVED TO THIS DEVICE, wherever it is pressed: its card, the page it opened as, the viewer over it, a
 // recording's corner. One run in the ledger for each file, so a second press while the first is out starts nothing, and

@@ -3,6 +3,7 @@ package dev.intentic.app.shell
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
@@ -36,11 +37,13 @@ import dev.intentic.device.IntenticDevice
 /**
  * More, the bar's last tab (redesign area 3): the web phone's Menu page (`MobileMenu.vue`) drawn natively, in its
  * labelled groups of rows (the mock's `.group`, `.mrow`). Needs you first, the rows behind the tile's badge in the web's
- * own sentences (`sandboxAttention.ts`), and what is only worth knowing; then the open sandbox's places the bar has no tile for, each opening its web
- * screen, Devices saying how many computers are live; then This phone, whose Notifications row says whether this phone
- * is told and whose Agent on this phone row where the phone stands as a sandbox's tool (device/IntenticPhone.kt); then
- * the Account, every row of the board's avatar's sheet ([AccountPlaces], redesign area 3b), so there is no avatar here to
- * open a sheet that repeats the page under it. Sandboxes are the board's sandbox sheet.
+ * own sentences (`sandboxAttention.ts`), and what is only worth knowing; then the open sandbox's places the bar has no
+ * tile for, each opening its web screen: first those its views add ([Sections]: Asks, the Inbox, Automations), each
+ * saying how much waits there, then its own, Devices saying how many computers are live; then This phone, whose
+ * Notifications row says whether this phone is told and whose Agent on this phone row where the phone stands as a
+ * sandbox's tool (device/IntenticPhone.kt); then the Account, every row of the board's avatar's sheet ([AccountPlaces],
+ * redesign area 3b), so there is no avatar here to open a sheet that repeats the page under it. Sandboxes are the
+ * board's sandbox sheet.
  */
 @SuppressLint("ViewConstructor")
 class MoreView(
@@ -73,6 +76,10 @@ class MoreView(
     private var live: UInt? = null
     private var devicesRow: View? = null
     private var devicesValue: TextView? = null
+    // The places views add, as the rows stand: each one's row and its count, by path.
+    private var doors: List<Section> = emptyList()
+    private val doorRows = HashMap<String, Pair<View, TextView>>()
+    private var stopSections: (() -> Unit)? = null
 
     /**
      * What the Notifications row's press does (redesign area 7): asks for Android's leave to notify while Android lets the
@@ -188,11 +195,15 @@ class MoreView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         stopObserving = IntenticDevice.observe(phoneChanged)
+        stopSections = Sections.observe(::saySections)
+        saySections()
     }
 
     override fun onDetachedFromWindow() {
         stopObserving?.invoke()
         stopObserving = null
+        stopSections?.invoke()
+        stopSections = null
         super.onDetachedFromWindow()
     }
 
@@ -262,6 +273,15 @@ class MoreView(
         sandboxLabel.contentDescription = "${open.name}, ${SandboxSheet.placement(activity, open)}"
         devicesRow = null
         devicesValue = null
+        doorRows.clear()
+        doors = Sections.of(open.id).map(Section::door)
+        for (door in doors) {
+            val count = value("").apply { fontFeatureSettings = "tnum" }
+            val glyph = door.glyph?.let { SectionGlyph(it, ui.color(R.color.accent)) } ?: ui.icon(R.drawable.glyph_box, R.color.accent)
+            val row = menuRow(glyph, door.label, count) { place(door.path, door.label) }
+            doorRows[door.path] = row to count
+            sandboxGroup.addView(row)
+        }
         for (screen in PLACES) {
             if (!SandboxSheet.atLeast(open.role, screen.floor)) continue
             val title = activity.getString(screen.label)
@@ -277,6 +297,22 @@ class MoreView(
         }
         divide(sandboxGroup)
         sayLive()
+        saySections()
+    }
+
+    // How much waits in each place a view adds; the rows are laid anew only when the places themselves are others.
+    private fun saySections() {
+        val open = sandbox ?: return
+        val sections = Sections.of(open.id)
+        if (sections.map(Section::door) != doors) return fillPlaces(open)
+        for (section in sections) {
+            val (row, value) = doorRows[section.path] ?: continue
+            val words = if (section.count > 0) badgeFigure(section.count) else ""
+            if (value.text.toString() != words) value.text = words
+            value.setTextColor(ui.color(if (section.tone == "danger") R.color.danger else if (section.tone == "warning") R.color.warning else R.color.muted))
+            val said = section.says ?: words
+            row.contentDescription = if (said.isEmpty()) null else "${section.label}, $said"
+        }
     }
 
     // "3 live" on Devices (redesign area 3b): the computers that answer, as the core last read them; nothing until then.
@@ -342,11 +378,14 @@ class MoreView(
         }
     }
 
+    private fun menuRow(icon: Int, title: String, value: TextView?, wrap: Boolean = false, goes: AccountPlaces.Goes = AccountPlaces.Goes.IN, onClick: () -> Unit): View =
+        menuRow(ui.icon(icon, R.color.accent), title, value, wrap, goes, onClick)
+
     // One row of a group (the mock's `.mrow`): its glyph in the accent, its words, a value, and a chevron (the web's
     // external-link mark on one that leaves the app, as the avatar's sheet draws it, and none on one that goes nowhere);
     // 50 tall.
     private fun menuRow(
-        icon: Int,
+        icon: Drawable,
         title: String,
         value: TextView?,
         wrap: Boolean = false,
@@ -354,7 +393,7 @@ class MoreView(
         onClick: () -> Unit,
     ): View {
         val glyph = ImageView(activity).apply {
-            setImageDrawable(ui.icon(icon, R.color.accent))
+            setImageDrawable(icon)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams = LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(12) }
         }

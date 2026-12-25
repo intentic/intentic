@@ -421,7 +421,7 @@ const roster = computed(() => {
                                                             :style="{ marginLeft: `${0.25 + (depth - 1) * 0.75}rem` }"
                                                             aria-hidden="true"
                                                         />
-                                                        <span class="min-w-0 truncate">{{ label }}</span>
+                                                        <span class="truncate-hover min-w-0">{{ label }}</span>
                                                         <span v-if="parent !== undefined" class="sr-only">
                                                             {{
                                                                 capped

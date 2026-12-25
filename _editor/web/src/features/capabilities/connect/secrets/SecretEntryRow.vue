@@ -23,7 +23,8 @@ import { useT } from "@intentic/ui/i18n";
 import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 
 // One secret, one line, until asked otherwise: a mark, a name, what tells it apart, and (only when owed) a due badge.
-// Reveal/copy/set/remove fade in on hover, focus or touch rather than crowding a scanned list. Open, it is two short
+// Reveal/copy/set/remove fade in on hover or focus rather than crowding a scanned list; a touch screen has neither, so there
+// the row is its name and its badge until it is pressed open, where each of them has room for a finger. Open, it is two short
 // columns of facts, each a label and its answer: what it is (its value, its last use, where it lives) and when it asks
 // first (who releases it, where it may go, what it may be typed into, how a connection hands it over). Every answer is
 // where it is changed, in a panel hanging off it with its own Save; nothing on the open row is a form at rest.
@@ -160,15 +161,15 @@ const ACTION = ui.iconButton({ tone: `subtle` }, `disabled:opacity-40`);
         </template>
 
         <template v-if="row.note && !expanded" #description>
-            <span class="block truncate" :class="row.attention ? `text-warning` : `text-subtle`">{{ row.note }}</span>
+            <span class="truncate-hover block" :class="row.attention ? `text-warning` : `text-subtle`">{{ row.note }}</span>
         </template>
 
         <template #control>
             <span class="flex shrink-0 items-center gap-1.5">
                 <StatusBadge v-if="state" :variant="state.tone" :label="state.label" size="xs" />
                 <span
-                    class="flex items-center gap-0.5 text-subtle transition-opacity pointer-coarse:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
-                    :class="expanded || confirming ? `opacity-100` : `opacity-0`"
+                    class="items-center gap-0.5 text-subtle transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                    :class="expanded || confirming ? `flex opacity-100 pointer-coarse:gap-3` : `flex opacity-0 pointer-coarse:hidden`"
                 >
                     <!-- Shortcuts for a closed row: open, each of these is a labelled button beside the value it acts on. -->
                     <template v-if="!expanded">

@@ -213,9 +213,11 @@ defineExpose({ text, commit, placeOf, focus: (point?: { readonly x: number; read
             :class="section ? [`border-t border-line-subtle`, ROW_TIERS[tier].pad] : `mt-2`"
         >
             <span class="min-w-0 text-2xs text-subtle"><slot name="note" /></span>
-            <span class="flex shrink-0 items-center gap-2">
+            <!-- To the end even where the note leaves it a line of its own, which is every phone. -->
+            <span class="ml-auto flex shrink-0 items-center gap-2">
                 <span v-if="count !== undefined" class="text-2xs tabular-nums" :class="over > 0 ? `text-danger` : `text-muted`">{{ count }}</span>
                 <span
+                    v-if="status !== ``"
                     class="text-2xs"
                     :class="refused !== undefined ? `text-danger` : status === t(`ui.markdownDocument.saved`) ? `text-success` : `text-subtle`"
                     >{{ status }}</span

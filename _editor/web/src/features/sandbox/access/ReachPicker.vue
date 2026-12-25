@@ -113,7 +113,7 @@ const byValue = computed(() => new Map(accounts.value.map((account) => [`${CONNE
 
 <template>
     <div class="flex flex-col gap-3">
-        <SegmentedControl :model-value="mode" :options="MODES" :class="{ 'pointer-events-none opacity-60': disabled }" @update:model-value="pickMode" />
+        <SegmentedControl wrap :model-value="mode" :options="MODES" :class="{ 'pointer-events-none opacity-60': disabled }" @update:model-value="pickMode" />
 
         <template v-if="mode === `some`">
             <div v-if="reading" role="status" aria-busy="true"><SkeletonRows :rows="3" /></div>

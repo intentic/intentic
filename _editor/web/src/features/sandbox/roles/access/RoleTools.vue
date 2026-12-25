@@ -36,6 +36,7 @@ watch(
 <template>
     <div class="flex flex-col gap-4">
         <SegmentedControl
+            wrap
             v-if="!advanced"
             :model-value="posture ?? MIX"
             :options="postures"

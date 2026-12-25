@@ -22,7 +22,7 @@ import { useSkin } from "../../skins/useSkin";
 import { WALLPAPERS, useWallpaper } from "../../skins/useWallpaper";
 import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "../../skins/themeRow";
 import { useAudience } from "../../app/useAudience";
-import { embedded, tellNative } from "../../app/environments/nativeApp";
+import { embedded, nativeSetsLanguage, tellNative } from "../../app/environments/nativeApp";
 import { NAMED_TEXT_SIZES } from "@intentic/ui/text-size";
 import FactsHint, { type HintFact } from "../../components/FactsHint.vue";
 import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
@@ -52,6 +52,11 @@ const t = useT();
 // maker's page keeps the look, the words and how a review reads, which is the same review in either; the file tree's code
 // preview, tool calls and the status bar's gauges are a developer's, and leave the page with the words that hide them.
 const { maker } = useAudience();
+
+// WHAT THE ANDROID APP DRAWS ITSELF has nothing to set here: its board has no picture behind it, its conversations keep
+// their own word on tool calls, and its text is as large as the phone's own setting says, on this page too.
+const inApp = embedded();
+const offersLanguage = !inApp || nativeSetsLanguage();
 
 // ONE SIMPLE | ADVANCED SWITCH FOR THE PAGE (parts/sandbox/pageDetail.ts). Simple is the look, what nearly everyone sets
 // once; Advanced adds how a review reads and, for a developer, the file tree, tool calls and the status bar's gauges.
@@ -114,7 +119,7 @@ const setThemeChoice = (value: ThemeRow): void => {
     const look = themeRowLook(value);
     // INSIDE THE ANDROID APP the look is the app's: a press here is handed to it, which wears it on its own screens and
     // keeps it, and worn on this page for as long as the app has it, never stored over this browser's own choice.
-    if (embedded()) {
+    if (inApp) {
         tellNative({ kind: `setLook`, look: value });
         handSkin(look.skin);
         handScheme(look.scheme);
@@ -149,9 +154,12 @@ const languageOptions = LOCALE_CODES.map((code) => ({ value: code, label: LOCALE
 const pickLanguage = (locale: Locale | undefined): void => {
     if (locale !== undefined) {
         void setLocale(locale);
+        // INSIDE THE ANDROID APP it is the whole app's: its own screens and its pages (router/nativeHandoff.ts) wear one.
+        if (inApp) {
+            tellNative({ kind: `setLanguage`, language: locale });
+        }
     }
 };
-
 </script>
 
 <template>
@@ -164,6 +172,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
         <RowGroup :label="t(`settings.appearance.look.group`)">
             <!-- First in the group: it decides what every other row on this page is written in. -->
             <Row
+                v-if="offersLanguage"
                 data-setting="language"
                 icon="globe"
                 :title="t(`settings.appearance.look.language`)"
@@ -189,6 +198,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
                 /></template>
             </Row>
             <Row
+                v-if="!inApp"
                 data-setting="wallpaper"
                 icon="image"
                 :title="t(`settings.appearance.look.wallpaper`)"
@@ -199,7 +209,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
                 </template>
             </Row>
             <!-- A phone's only way to bigger text: a desktop has the zoom keys (textZoom.ts) or the browser's own zoom. -->
-            <Row v-if="mobile" data-setting="text-size" icon="expand" :title="t(`settings.appearance.look.textSize`)" :description="textSizeHint">
+            <Row v-if="mobile && !inApp" data-setting="text-size" icon="expand" :title="t(`settings.appearance.look.textSize`)" :description="textSizeHint">
                 <template #control
                     ><SegmentedControl :model-value="textSize" :options="textSizeOptions" @update:model-value="setTextSize"
                 /></template>
@@ -246,7 +256,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
         </RowGroup>
 
         <!-- How much of an agent's working-out shows in transcripts; also flipped from a run in the transcript itself. -->
-        <RowGroup v-if="advanced && !maker" data-setting="tool-calls" :label="t(`shared.chat`)">
+        <RowGroup v-if="advanced && !maker && !inApp" data-setting="tool-calls" :label="t(`shared.chat`)">
             <Row as="label" icon="eye" :title="t(`chat.words.showToolCalls`)" :description="t(`settings.appearance.chat.showToolCallsHint`)">
                 <template #control><ToggleSwitch v-model="showToolCalls" /></template>
             </Row>

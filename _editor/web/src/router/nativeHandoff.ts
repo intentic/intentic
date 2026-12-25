@@ -1,3 +1,4 @@
+import { receivePreferenceChange } from "@intentic/ui/preference";
 import { useTheme } from "@intentic/ui/theme";
 import { type DaemonSession, DaemonSessionSchema } from "@intentic/sandbox-contract/schemas/system";
 import type { LocationQuery, RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
@@ -16,9 +17,11 @@ import {
     PASTE_QUERY,
     PHONE_QUERY,
     rememberLook,
+    SETTINGS_QUERY,
     SHARE_QUERY,
     tellNative,
 } from "../app/environments/nativeApp";
+import { PHONE_KEYS } from "../app/accountPreferenceKeys";
 import { installNativeBar, setNativeBar } from "../app/environments/nativeBar";
 import { type ThemeRow, themeRowLook } from "../skins/themeRow";
 import { returnPath } from "../lib/routes/signIn";
@@ -127,6 +130,7 @@ export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `qu
         [BAR_QUERY]: _bar,
         [PASTE_QUERY]: _paste,
         [SHARE_QUERY]: _share,
+        [SETTINGS_QUERY]: _settings,
         ...query
     } = to.query;
     return { path: to.path, query, hash: to.hash, replace: true };
@@ -179,6 +183,15 @@ const wear = (look: NativeLook): void => {
     useTheme().hand(pair.scheme);
 };
 
+// The phone's language and text size, as the app's own screens wear them: read as if nothing were stored here for either
+// (index.html reads them the same before the first frame), so a choice made on another device never reaches one half of
+// the app alone.
+const wearPhone = (): void => {
+    for (const key of PHONE_KEYS) {
+        receivePreferenceChange({ key, raw: null });
+    }
+};
+
 /** Installs the hand-off, the back the app asks for, and the look it wears; nothing at all outside the app. */
 export const installNativeApp = (router: Router, host: NativeAppHost): void => {
     if (!embedded()) {
@@ -205,6 +218,9 @@ export const installNativeApp = (router: Router, host: NativeAppHost): void => {
     if (look !== undefined) {
         wear(look);
     }
+    wearPhone();
+    // Another language picked for the app, or for the phone, while this page stays warm.
+    globalThis.window.addEventListener(`languagechange`, wearPhone);
 
     router.beforeEach(async (to) => {
         const clean = withoutEmbedQuery(to);

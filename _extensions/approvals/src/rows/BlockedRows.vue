@@ -9,6 +9,7 @@ import ApprovalMark from "./ApprovalMark.vue";
 import ApprovalMeta from "../ApprovalMeta.vue";
 import { host } from "../host";
 import PostBody from "../PostBody.vue";
+import RejectButton from "./RejectButton.vue";
 import { headlineOf as headline } from "../writes/bulkRun";
 import { t } from "../i18n.js";
 
@@ -28,24 +29,16 @@ const browsersLink = appLink(host().href(host().links.browsers()), () => host().
 
 <template>
     <RowGroup v-if="groups.length > 0" :label="t(`approvalsView.needsYou`)">
-        <Row v-for="[item, ...rest] in groups" :key="item.id">
+        <Row v-for="[item, ...rest] in groups" :key="item.id" controls="last">
             <template #lead="{ mark }"><ApprovalMark :item="item" :name="nameOf(item)" :logo="logoOf(item)" :size="mark" /></template>
             <template #description><ApprovalMeta :name="nameOf(item)" :target="item.kind === `post` ? item.target : undefined" :acts-as="item.actsAs" /></template>
             <template #control>
-                <button
-                    v-if="canShip && rest.length === 0"
-                    type="button"
-                    :class="ui.iconButton({ size: `lg`, tone: `danger` })"
-                    :aria-label="t(`approvalsView.reject`, { item: headline(item) })"
-                    v-tooltip.top="{ title: t(`approvalsView.reject2`), note: t(`approvalsView.deletesFile`) }"
-                    @click="emit(`reject`, item)"
-                >
-                    <Icon name="trash" />
-                </button>
+                <RejectButton v-if="canShip && rest.length === 0" :item="headline(item)" @reject="emit(`reject`, item)" />
                 <Button
                     v-if="canShip"
                     :label="t(`approvalsView.continue`)"
                     size="small"
+                    thumb
                     tier="accent"
                     :disabled="busy"
                     :aria-label="t(`approvalsView.continueItem`, { item: headline(item) })"

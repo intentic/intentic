@@ -36,7 +36,7 @@ const detailsId = useId();
                     <template #icon><Icon name="plus" /></template>
                 </Button>
             </template>
-            <div class="flex flex-wrap gap-1">
+            <div class="flex flex-wrap gap-1 max-md:grid max-md:grid-cols-3">
                 <RoleSelector
                     v-for="builtIn in builtIns"
                     :key="builtIn.id"
@@ -47,11 +47,11 @@ const detailsId = useId();
                     :signed-in="true"
                     :saving="false"
                 />
-                <span class="mx-1 my-3 border-l border-line" aria-hidden="true" />
+                <span class="mx-1 my-3 border-l border-line max-md:hidden" aria-hidden="true" />
                 <span
                     v-for="width in [`w-20`, `w-16`]"
                     :key="width"
-                    class="flex h-24 w-28 flex-col items-center justify-center gap-2 px-1 py-1.5"
+                    class="flex h-24 w-28 max-w-full flex-col items-center justify-center gap-2 px-1 py-1.5"
                     aria-hidden="true"
                 >
                     <span class="skeleton block size-12 rounded-lg" />

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The languages the app is written in (scripts/strings.mjs), which Android 13 and up offers for this app alone, in its own
+     settings and from the web's Settings, Appearance (web/PhoneSettings.kt). -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="de" />
+    <locale android:name="es" />
+    <locale android:name="fr" />
+    <locale android:name="pl" />
+</locale-config>

@@ -104,6 +104,13 @@ const linkGoogle = async (): Promise<void> => {
                         >
                             <Icon :name="avatarBusy ? `spinner` : `camera`" :spin="avatarBusy" class="text-base" />
                         </span>
+                        <!-- A finger never points, so there the picture says it can be changed by a mark of its own. -->
+                        <span
+                            v-if="!avatarBusy"
+                            class="absolute -bottom-0.5 -right-0.5 hidden size-5 items-center justify-center rounded-full border border-line bg-overlay text-2xs text-muted pointer-coarse:flex"
+                        >
+                            <Icon name="camera" />
+                        </span>
                     </button>
                     <input ref="avatarInput" type="file" accept="image/*" class="hidden" @change="pickAvatar" />
 
@@ -116,9 +123,9 @@ const linkGoogle = async (): Promise<void> => {
                                     :write="writeName"
                                     :label="t(`settings.settingsProfile.displayName`)"
                                     :action="t(`settings.settingsProfile.renameDisplayName`)"
-                                    fallback="Account"
+                                    :fallback="t(`shared.account`)"
                                     :maxlength="60"
-                                    failure="Couldn't save your display name."
+                                    :failure="t(`settings.settingsProfile.updateFailed`)"
                                 />
                             </h2>
 

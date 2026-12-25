@@ -335,6 +335,7 @@ const signInId = useId();
         <fieldset :disabled="locked" class="flex min-w-0 flex-col gap-5">
             <Section :label="t(`sandbox.sandboxAccess.accessSection`)">
                 <SegmentedControl
+                    wrap
                     :model-value="draft.manage ? `full` : `custom`"
                     :options="LEVELS"
                     :class="{ 'opacity-60': locked }"
@@ -377,7 +378,7 @@ const signInId = useId();
             <template v-else-if="draft.profile === undefined">
                 <Section :label="t(`sandbox.sandboxAccess.agentsSection`)">
                     <div class="flex flex-col gap-2">
-                        <SegmentedControl :model-value="draft.agents" :options="AGENTS" :class="{ 'opacity-60': locked }" @update:model-value="pickAgents" />
+                        <SegmentedControl wrap :model-value="draft.agents" :options="AGENTS" :class="{ 'opacity-60': locked }" @update:model-value="pickAgents" />
                         <div v-if="advanced && draft.agents === `home`" class="flex items-center gap-3 py-1.5">
                             <label :for="landsId" class="flex min-w-0 flex-1 cursor-pointer flex-col">
                                 <span class="text-sm text-content">{{ t(`sandbox.sandboxAccess.homeLands`) }}</span>

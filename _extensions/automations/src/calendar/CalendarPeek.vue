@@ -4,7 +4,8 @@ import { localZone } from "@intentic/sandbox-contract/time";
 import { Button, formatDateTime, Icon, type IconName, ToggleSwitch } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { EntryState } from "./calendarModel";
-import { nextIn, scheduleTriggerLabel } from "../cronSchedule";
+import { nextIn } from "../cronSchedule";
+import { scheduleBadge } from "../detail/scheduleWords";
 import { host } from "../host";
 import RunStrip from "../RunStrip.vue";
 import { useSandboxZone } from "../useAutomations";
@@ -31,7 +32,7 @@ const trigger = computed(() => props.automation.trigger);
 const rule = computed<string>(() => {
     const fires = trigger.value;
     if (fires.kind === `schedule`) {
-        return scheduleTriggerLabel(fires, localZone(), sandboxZone.value);
+        return scheduleBadge(fires, localZone(), sandboxZone.value);
     }
     return fires.kind === `once` ? t(`calendar.peek.oneTime`) : ``;
 });

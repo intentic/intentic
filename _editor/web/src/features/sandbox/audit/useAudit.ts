@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter, ref, toValue, watch } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { saveBlob } from "../../../lib/files/saveBlob";
 import { rpcKey } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 
@@ -82,11 +83,6 @@ export function useAuditStatus() {
 // for whoever receives it.
 export const downloadAudit = async (from: number, to: number): Promise<number> => {
     const exported = await sandboxRpc.audit.export({ from, to });
-    const url = URL.createObjectURL(new Blob([exported.jsonl], { type: `application/x-ndjson;charset=utf-8` }));
-    const anchor = document.createElement(`a`);
-    anchor.href = url;
-    anchor.download = exported.filename;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    saveBlob(new Blob([exported.jsonl], { type: `application/x-ndjson;charset=utf-8` }), exported.filename);
     return exported.count;
 };

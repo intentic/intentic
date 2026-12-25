@@ -8,6 +8,7 @@ import { RouterView, useRoute, useRouter } from "vue-router";
 import MobileRail from "./MobileRail.vue";
 import PhoneSandboxBar from "./rail/phone/PhoneSandboxBar.vue";
 import { useFootReveal } from "./rail/phone/footReveal";
+import { useNativeSections } from "./rail/phone/nativeSections";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { switchableSandboxes } from "../models/sandbox/live/roster";
 import { ownsWayBack } from "../lib/routes/phoneScreens";
@@ -29,7 +30,8 @@ import { nativeBarUp, nativePageBar } from "../app/environments/nativeBar";
 // browser's UI chrome. No tab bar, chat column, or docked terminal: chat and terminal are full-screen routes.
 // Inside the Android app's WebView (app/environments/nativeApp.ts) the board, a conversation and the menu are the app's
 // own screens, and its toolbar and system back are the way between them: this shell draws no rail and no edge swipe there,
-// only the page, whose head leaves its name and its way back to the app's bar where one stands over it (nativeBar.ts).
+// only the page, whose head leaves its name and its way back to the app's bar where one stands over it (nativeBar.ts),
+// and tells the app the places views add, which its More lists (rail/phone/nativeSections.ts).
 
 const t = useT();
 useHomeCommand();
@@ -82,6 +84,7 @@ const back = computed<PageBack | undefined>(() => {
 providePageBack(back);
 if (inApp) {
     providePageBar(nativePageBar);
+    useNativeSections();
 }
 
 // The same way back, from the page's left edge (edgeBack.ts): the shell's back where it draws one, and on an agent's

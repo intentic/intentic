@@ -12,6 +12,7 @@
          signed out rather than failing. -->
     <application
         android:name=".IntenticApp"
+        android:localeConfig="@xml/locales"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="${appLabel}"

@@ -10,6 +10,7 @@ import {
     fixStanceLook,
     Icon,
     useAgentRunPick,
+    useDevice,
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { computed } from "vue";
@@ -149,6 +150,7 @@ const presses = computed<ActionItem[]>(() => {
 });
 
 const description = computed(() => descriptionOf(item, now, labels));
+const { mobile } = useDevice();
 </script>
 
 <template>
@@ -159,9 +161,11 @@ const description = computed(() => descriptionOf(item, now, labels));
         :description="description"
         :toggle-label="item.kind === `issue` ? `${t(`kind.issue`)} ${handleOf(item)}` : item.kind === `pull` ? `${t(`kind.pull`)} ${handleOf(item)}` : handleOf(item)"
         :open="open"
+        controls="under"
         @update:open="(next: boolean) => emit(`update:open`, next)"
     >
-        <template #control>
+        <!-- A phone spends a line on it only for a press or an agent at work: where the checks stand is in the row's facts. -->
+        <template v-if="!mobile || press !== undefined || agentChip" #control>
             <a v-if="checks && item.lane === `pipelines`" v-bind="pipelinesLink" v-tooltip.bottom="checks.tip" class="shrink-0" :aria-label="checks.tip">
                 <Icon :name="checks.icon" :class="checks.ink" />
             </a>

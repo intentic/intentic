@@ -10,6 +10,7 @@ import { Button, Code, type NoticeModel, ui } from "@intentic/ui";
 import { messageOr, noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted } from "vue";
+import { saveBlob } from "../../lib/files/saveBlob";
 import { useOperation } from "../../workbench/operations/operations";
 import { certificateRequestInput, keyRequestScope, unansweredSubject } from "../../models/capabilities/keyRequest";
 import { generateCertificateRequest } from "../../models/capabilities/generateCertificateRequest";
@@ -77,11 +78,7 @@ const download = (): void => {
     if (request.value === undefined) {
         return;
     }
-    const link = document.createElement(`a`);
-    link.href = URL.createObjectURL(new Blob([request.value], { type: `application/pkcs10` }));
-    link.download = `${connection === `new` ? entry.id : connection}.csr`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    saveBlob(new Blob([request.value], { type: `application/pkcs10` }), `${connection === `new` ? entry.id : connection}.csr`);
 };
 
 // "Paste my own" answers the same key: what it held is not a key made here. A key this form already made is its answer again.

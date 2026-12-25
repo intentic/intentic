@@ -35,7 +35,11 @@ const query = defineModel<string>({ required: true });
             :aria-label="ariaLabel"
             class="min-w-[min(100%,14rem)] flex-1"
         />
-        <div v-if="$slots[`controls`]" class="flex h-8 items-center gap-1 rounded-md bg-content/[0.055] px-1 max-md:h-10">
+        <!-- Controls wider than a phone scroll in their own plate, or the last choices sat past the screen's edge. -->
+        <div
+            v-if="$slots[`controls`]"
+            class="scrollbar-none flex h-8 max-w-full items-center gap-1 rounded-md bg-content/[0.055] px-1 max-md:h-10 max-md:overflow-x-auto max-md:overflow-y-hidden"
+        >
             <slot name="controls" />
         </div>
         <slot name="actions" />

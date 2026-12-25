@@ -1,4 +1,4 @@
-import { type Component, inject, type InjectionKey, onBeforeUnmount, provide, type ShallowRef, shallowRef } from "vue";
+import { type Component, inject, type InjectionKey, onBeforeUnmount, provide, type ShallowRef, shallowRef, watch } from "vue";
 
 // THE PAGE'S OWN CONTROLS BESIDE ITS TITLE (2026-12-19). A hub section draws no title of its own: the hub's layout does
 // (HubLayout.vue, SplitView's head row on a desktop, the page title on a phone), so a control that belongs to the whole
@@ -19,19 +19,31 @@ export const provideHubHead = (): ShallowRef<Component | undefined> => {
 
 /**
  * The section's half: puts `controls` at the head of the page while the calling component is mounted. Answers whether a
- * hub draws them; false means nobody does, and the caller draws them itself.
+ * hub draws them; false means nobody does, and the caller draws them itself. While `offered` says there is nothing to
+ * draw, none are registered: under the Android app's bar, which wears the page's name, the row would stand empty.
  */
-export const useHubHead = (controls: Component): boolean => {
+export const useHubHead = (controls: Component, offered: () => boolean = () => true): boolean => {
     const head = inject(HEAD, undefined);
     if (head === undefined) {
         return false;
     }
-    head.value = controls;
-    onBeforeUnmount(() => {
-        // Only its own: the next section may have registered before this one let go.
+    // Only its own: the next section may have registered before this one let go.
+    const letGo = (): void => {
         if (head.value === controls) {
             head.value = undefined;
         }
-    });
+    };
+    watch(
+        offered,
+        (on) => {
+            if (on) {
+                head.value = controls;
+            } else {
+                letGo();
+            }
+        },
+        { immediate: true },
+    );
+    onBeforeUnmount(letGo);
     return true;
 };
