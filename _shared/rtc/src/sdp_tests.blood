@@ -70,8 +70,8 @@ test "Chromium's offer reads, and is answered with what of it we do" {
     assert offer.medias[1].max_message == 262_144
     let codecs = rtc.sdp.usable(offer.medias[0])
     assert codecs.len() == 2 && codecs[0].pt == 102 && codecs[0].rtx == .Some(103) && codecs[1].profile() == 0x42
-    assert codecs[1] == rtc.sdp.H264 {
-        pt: 108, rtx: .Some(109), profile_level: 0x42_e0_1f, packetization_mode: 1, nack: true, pli: true, fir: true, transport_cc: true
+    assert codecs[1] == rtc.sdp.Codec {
+        pt: 108, rtx: .Some(109), coding: .H264 { profile_level: 0x42_e0_1f, packetization_mode: 1 }, nack: true, pli: true, fir: true, transport_cc: true
     }
     let answer = rtc.sdp.answer(offer, own(), .Passive)
     for line in [
@@ -87,11 +87,25 @@ test "Chromium's offer reads, and is answered with what of it we do" {
     assert back.medias[0].ssrc == .Some(11) && back.medias[0].rtx_ssrc == .Some(12) && back.medias[0].direction == .SendOnly
 }
 
+test "of AV1 only the profile with full colour is taken and answered in its words" {
+    let lines = "a=rtpmap:41 AV1/90000\r\na=rtcp-fb:41 nack\r\na=fmtp:41 level-idx=5;profile=1;tier=0\r\n"
+    let offer = rtc.sdp.parse(chromium().replace(
+        "a=rtpmap:41 H264/90000\r\na=fmtp:41 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=f4001f\r\n", lines
+    ))?
+    let codecs = rtc.sdp.usable(offer.medias[0])
+    assert codecs.len() == 3 && codecs[2] == rtc.sdp.Codec { pt: 41, rtx: .Some(42), coding: .Av1 { profile: 1, level: 5, tier: 0 }, nack: true }
+    let answer = rtc.sdp.answer(offer, own(), .Passive)
+    assert answer.contains("m=video 9 UDP/TLS/RTP/SAVPF 102 103 108 109 41 42\r\n") && answer.contains(lines)
+    // Without parameters it is the main profile, which has no full colour.
+    let plain = rtc.sdp.parse(chromium().replace("a=rtpmap:41 H264/90000", "a=rtpmap:41 AV1/90000"))?
+    assert plain.medias[0].codecs.len() == 3 && rtc.sdp.usable(plain.medias[0]).len() == 2
+}
+
 test "WebKit's high profile is taken, and what it says once holds for all" {
     let offer = rtc.sdp.parse(webkit())?
     assert offer.credentials.ufrag == "testufrag" && offer.setup == .ActPass
     let codecs = rtc.sdp.usable(offer.medias[0])
-    assert codecs.len() == 4 && codecs[0].profile_level == 0x64_0c_34 && codecs[0].packetization_mode == 1 && codecs[0].rtx is .None
+    assert codecs.len() == 4 && codecs[0].coding == (.H264 { profile_level: 0x64_0c_34, packetization_mode: 1 }) && codecs[0].rtx is .None
     let answer = rtc.sdp.answer(offer, own(), .Active)
     assert answer.contains("a=setup:active\r\n") && answer.contains("a=ssrc:11 ") && !answer.contains("a=ssrc:12 ")
 }

@@ -69,7 +69,7 @@ export const BROWSER_MEDIA_SOCKET_DIR = "/run/intentic/cast";
 // frame's id, its capture time in ms since `hello`, the stripe's top row, index and count, then reserved bytes.
 export const MEDIA_HEADER_LEN = 16;
 
-// Byte 0 of that header: what the payload is, one H.264 access unit, one Opus packet, or `lossless`, an exact copy of a
+// Byte 0 of that header: what the payload is, one access unit of the codec `hello` names (H.264 or AV1), one Opus packet, or `lossless`, an exact copy of a
 // rectangle of the picture (the rectangle, then its pixels as B, G, R and one unused byte each, row after row), drawn
 // once every video frame up to the header's id has been. `packed` is the same for a viewer across a network: one tile
 // after another, each its rectangle, the length of its PNG (u32) and the PNG, answered with `copied`.
@@ -92,6 +92,11 @@ export const MEDIA_LOSSLESS_QUERY = "lossless";
 // The query parameter (`packed=1`) a viewer adds beside it to say it also draws `clips` frames and `packed` tiles: how a
 // viewer across a network gets an exact picture. Where its pictures ride a video track, it lays the tiles over them.
 export const MEDIA_PACKED_QUERY = "packed";
+
+// The query parameter (`av1=1`) a viewer adds to say it decodes AV1 in full colour (`av01.1`, 4:4:4) as fast as pictures
+// come. castd sends H.264 unless every viewer of the window said so, and may go from one codec to the other while they
+// watch: a fresh `hello` names the codec, and the next picture is a keyframe.
+export const MEDIA_AV1_QUERY = "av1";
 
 // The DataChannels a viewer opens on a peer connection straight to castd (browser-wire's RTC_CHANNELS), each with the
 // reliability it must be opened with: `media` (castd's JSON and video, in order, every one), `audio` (Opus packets, none

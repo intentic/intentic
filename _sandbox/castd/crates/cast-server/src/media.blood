@@ -32,12 +32,13 @@ const STREAM_BYTES: u64 = 16384
 const WAITING_MAX: u64 = 128 << 20
 
 /// How a viewer reaches the program, as its upgrade said: on this computer's loopback (netd's header), and whether it draws
-/// `clip`ped frames and `lossless` copies, and `clips` frames and `packed` copies too (its query).
+/// `clip`ped frames and `lossless` copies, and `clips` frames and `packed` copies too, and decodes AV1 (its query).
 @derive(Copy, Eq, Show)
 pub struct Reach {
     pub local: bool = false
     pub lossless: bool = false
     pub packed: bool = false
+    pub av1: bool = false
 }
 
 /// What an upgrade's query asks for; `local` is not the query's to say.
@@ -46,6 +47,7 @@ pub fn Reach.asked(local: bool, query: cast.server.Query) -> Reach {
         local,
         lossless: query.is_on(browser_wire.MEDIA_LOSSLESS_QUERY),
         packed: query.is_on(browser_wire.MEDIA_PACKED_QUERY),
+        av1: query.is_on(browser_wire.MEDIA_AV1_QUERY),
     }
 }
 
@@ -91,6 +93,8 @@ priv linear struct Viewer {
     read_only: bool
     /// Its input is not let through for now ([[Viewers.hold]]).
     is_held: bool
+    /// It said it decodes AV1.
+    av1: bool
     /// What the hub sends it.
     queue: std.sync.Channel<cast.message.Out>
     waiting: std.VecDeque<Waiting>
@@ -212,7 +216,7 @@ pub fn Viewers.seat<T: Copy + std.Storable, M: std.Portable>(
     l.resize(stream, STREAM_BYTES)
     let queue: std.sync.Channel<cast.message.Out> = std.sync.Channel.unbounded<cast.message.Out>()
     let id: u64 = scene.hub.join(cast.viewer.Joining {
-        read_only, internal: false, local: reach.local, lossless: reach.lossless, packed: reach.packed,
+        read_only, internal: false, local: reach.local, lossless: reach.lossless, packed: reach.packed, av1: reach.av1,
     }, queue)
     let way: str = if reach.local && reach.lossless {
         " on this computer, exact pictures"
@@ -226,7 +230,7 @@ pub fn Viewers.seat<T: Copy + std.Storable, M: std.Portable>(
     std.Log.info("viewer $id connected${if read_only { " (read-only)" } else { "" }}$way")
     let now: u64 = l.now()
     v.all.push_linear(Viewer {
-        stream, id, read_only, is_held: false, queue: move queue, waiting: std.VecDeque.new(), waiting_bytes: 0, pointer: .None,
+        stream, id, read_only, is_held: false, av1: reach.av1, queue: move queue, waiting: std.VecDeque.new(), waiting_bytes: 0, pointer: .None,
         epoch: now, side: .None, tick_at: now,
     })
     scene.hub.watch(id, token_exp)
@@ -525,7 +529,7 @@ priv fn Viewers.offer<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, m
         v.refuse(mut l, i, cast.rtc.NO_PORT)
         return
     }
-    let answered: std.Result<cast.rtc.Accepted, cast.rtc.Refused> = try v.port[0].host.accept(sdp, pictures(scene.hub), l.now())
+    let answered: std.Result<cast.rtc.Accepted, cast.rtc.Refused> = try v.port[0].host.accept(sdp, pictures(scene.hub, v.all[i].av1), l.now())
     match move answered {
         .Ok(accepted) => {
             std.Log.info("viewer ${v.all[i].id}: answering its peer connection")
@@ -536,13 +540,13 @@ priv fn Viewers.offer<T: Copy + std.Storable, M: std.Portable>(mut v: Viewers, m
     }
 }
 
-/// What the pictures are, for an offer that asks for them on a video track: a track carries one H.264 stream, so a picture cut
-/// into stripes stays on `media`; the stream's profile picks the payload type; the track's congestion control starts at the
+/// What the pictures are, for an offer that asks for them on a video track: a track carries one stream, so a picture cut into
+/// stripes stays on `media`; an H.264 stream's profile picks the payload type; a viewer that takes AV1 may be sent either; the track's congestion control starts at the
 /// bitrate aimed for now and probes up to its ceiling.
-priv fn pictures(hub: cast.hub.Hub) -> cast.rtc.Pictures {
+priv fn pictures(hub: cast.hub.Hub, av1: bool) -> cast.rtc.Pictures {
     let p: cast.hub.Picture = hub.picture()
     cast.rtc.Pictures {
-        trackable: p.stripes <= 1, profile: profile_of(p.codec), start_kbps: p.target_kbps, max_kbps: p.ceiling_kbps,
+        trackable: p.stripes <= 1, profile: profile_of(p.codec), av1, start_kbps: p.target_kbps, max_kbps: p.ceiling_kbps,
     }
 }
 

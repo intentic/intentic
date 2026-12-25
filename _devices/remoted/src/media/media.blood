@@ -168,6 +168,8 @@ pub fn video(cores: u64, move encoders: Vec<cast.encoder.Kind>) -> cast.video.Vi
         coalesce: 0,
         stripes: 1,
         adaptive_threads: true,
+        // No AV1 encoder: remoted's pictures are a real screen's, for the GPU's own encoder where there is one.
+        av1: false,
         encoders,
     }
 }

@@ -1,5 +1,6 @@
 import type { BrowserMediaClientMessage, MediaCursor } from "@intentic/sandbox-contract/browser-wire";
 import { ref, type Ref, shallowRef } from "vue";
+import { av1 } from "./av1Viewer";
 import { type ClipboardOut, stageClipboard } from "./clipboardOut";
 import { blankCursorImage, cursorCss, DOT_CURSOR, saysHidden, supportsImageSetCursor } from "./cursorCss";
 import type { FrameWindow } from "./displayRate";
@@ -148,6 +149,8 @@ const pictureRefs = () => {
 interface WorkerOutlets {
     readonly socket: { readonly fromWorker: (message: FromWorker) => void };
     readonly peerSend: (message: BrowserMediaClientMessage) => void;
+    // The stream cannot be decoded: true where another one was asked for instead.
+    readonly retried: () => boolean;
     readonly failed: ((message: string) => void) | undefined;
     readonly picture: () => void;
     // The pictures ride the track: the worker's numbers are of a channel carrying none.
@@ -171,8 +174,10 @@ const workerReader =
         } else if (message.type === `stats` && !to.tracked()) {
             refs.stats.value = { ...message.stats, audioMs: sound.report.value?.fillMs, audioTargetMs: sound.report.value?.targetMs };
         } else if (message.type === `failed`) {
-            refs.failed.value = message.message;
-            to.failed?.(message.message);
+            if (!to.retried()) {
+                refs.failed.value = message.message;
+                to.failed?.(message.message);
+            }
         } else {
             to.socket.fromWorker(message);
         }
@@ -346,6 +351,15 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
     const reader = workerReader(state, sound, {
         socket,
         peerSend: peer.peerSend,
+        // AV1 this browser said it takes and cannot decode after all: castd is dialled again as one that takes H.264.
+        retried: () => {
+            const again = hello.value?.codec.startsWith(`av01.`) === true;
+            if (again) {
+                av1.refuse();
+                socket.live.connect();
+            }
+            return again;
+        },
         failed: options.onFailed,
         tracked: () => video.track.live.value,
         picture: () => {

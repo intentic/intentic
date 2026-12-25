@@ -344,6 +344,7 @@ priv fn upload(coder: Coder, frame: cast.frame.Frame, y: u32) needs { Libva } fa
             if p.width < coder.width || p.height.to_u64() < bottom { fail .Refused { why: SMALLER } }
             Libva.upload_bgrx(coder.encoder, p.data, y.to_u64() * p.stride(), p.stride())?
         }
+        .I444(_) => fail .Refused { why: "vaapi: this encoder takes no 4:4:4 frames" },
         .Native(_) => fail .Refused { why: "vaapi: this encoder takes no native frames" },
     }
 }

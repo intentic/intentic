@@ -1,0 +1,100 @@
+namespace cast.choice
+
+const SEC: u64 = 1_000_000_000
+
+/// AV1 on the screen since `now`, in a program that has it.
+priv fn on_screen(now: u64) -> Choice {
+    let c: Choice = Choice.new()
+    c.offer(true)
+    c.opened(true, now)
+    c
+}
+
+/// `n` busy pictures 20 ms apart from `now` on, each `ms` to encode: how many until it was too slow.
+priv fn busy(mut c: Choice, n: u64, ms: u64, now: u64) -> Option<u64> {
+    for i in 0..n {
+        let at: u64 = now + i * 20 * MS
+        c.busy(at)
+        if c.took(ms * MS, 60, 30_000, at) { return .Some(i + 1) }
+    }
+    .None
+}
+
+test "AV1 goes to viewers that all take it, from a program that has it" {
+    let c: Choice = Choice.new()
+    assert !c.wants(true, false, SEC)
+    c.offer(true)
+    assert c.wants(true, false, SEC) && !c.wants(false, false, SEC)
+    c.opened(true, SEC)
+    assert c.wants(true, true, SEC) && !c.wants(false, true, SEC)
+}
+
+test "an encoder that keeps up stays, whatever a fast display asks" {
+    let c: Choice = on_screen(SEC)
+    assert busy(mut c, 500, 19, SEC) is .None
+    // Eight milliseconds are too long for 144 pictures a second, and enough for 60.
+    for i in 0..500u64 { assert !c.took(8 * MS, 144, 30_000, 20 * SEC + i * 7 * MS) }
+    // At 30 a second a picture may take longer.
+    for i in 0..500u64 { assert !c.took(35 * MS, 30, 30_000, 40 * SEC + i * 33 * MS) }
+}
+
+test "over a thin link av1 may take longer than h264 would lose there" {
+    let c: Choice = on_screen(SEC)
+    for i in 0..500u64 { assert !c.took(35 * MS, 60, 3000, SEC + i * 40 * MS) }
+    // On one that opens up it has to be as fast as anywhere, and past two frames it is too slow for any.
+    assert busy(mut c, 100, 35, 30 * SEC) == .Some(1)
+    let slow: Choice = on_screen(SEC)
+    let given: bool = false
+    for i in 0..200u64 { given = given || slow.took(48 * MS, 60, 3000, SEC + i * 50 * MS) }
+    assert given
+}
+
+test "one slow picture is no slow encoder" {
+    let c: Choice = on_screen(SEC)
+    assert busy(mut c, 100, 5, SEC) is .None
+    for i in 0..4u64 { assert !c.took(400 * MS, 60, 30_000, 4 * SEC + i * 400 * MS) }
+    // A processor that never gets back to it is.
+    assert (busy(mut c, 100, 400, 6 * SEC) ?? 100) < 8
+    let fresh: Choice = on_screen(SEC)
+    assert busy(mut fresh, 39, 200, SEC) is .None
+}
+
+test "an encoder too slow for a busy screen gives way, and returns to a calm one" {
+    let c: Choice = on_screen(SEC)
+    assert busy(mut c, 500, 25, SEC) == .Some(40)
+    let now: u64 = SEC + 40 * 20 * MS
+    assert !c.wants(true, true, now)
+    c.opened(false, now)
+    // Not before its rest is over, nor on a screen still busy.
+    assert !c.wants(true, true, now + REST - SEC)
+    c.busy(now + REST)
+    assert !c.wants(true, true, now + REST + 2 * SEC) && c.wants(true, true, now + REST + 3 * SEC)
+    assert c.returns(true, now + REST + SEC) == .Some(2 * SEC)
+    assert c.returns(false, now) is .None
+}
+
+test "one that is too slow again soon rests twice as long" {
+    let c: Choice = on_screen(SEC)
+    let now: u64 = SEC
+    let rests: Vec<u64> = []
+    for _ in 0..9u64 {
+        assert busy(mut c, 500, 25, now) is .Some(_)
+        now += SEC
+        c.opened(false, now)
+        rests.push(c.rest / SEC)
+        now += c.rest + CALM
+        assert c.wants(true, true, now)
+        c.opened(true, now)
+    }
+    assert rests == [10u64, 20, 40, 80, 160, 320, 600, 600, 600]
+    // After a good while with no trouble it starts small.
+    assert busy(mut c, 500, 25, now + 2 * AGAIN) is .Some(_) && c.rest == REST
+}
+
+test "a size AV1 does not open at keeps H.264" {
+    let c: Choice = Choice.new()
+    c.offer(true)
+    c.failed(SEC)
+    assert !c.av1 && !c.wants(true, false, 2 * SEC)
+    assert c.wants(true, false, SEC + REST_MAX)
+}

@@ -1,5 +1,5 @@
 /// One viewer's peer connection: its channels mapped to the media socket's traffic (browser-wire's `RTC_CHANNELS`), and,
-/// where the viewer's offer carried a receive-only H.264 video section, the pictures as RTP on that track.
+/// where the viewer's offer carried a receive-only video section, the pictures as RTP on that track, in H.264 or AV1.
 namespace cast.rtc
 
 /// What the viewer's socket hands its peer once the peer carries the stream.
@@ -8,7 +8,7 @@ pub enum ToPeer {
     Text { text: str }
     /// A video message (header and payload), on `media`, cut into chunks when it is longer than a message may be.
     Video { message: std.bytes.Bytes }
-    /// A picture for the video track: one H.264 access unit (Annex B), when its content was captured, and whether it is
+    /// A picture for the video track: one access unit (H.264's in Annex B, or AV1's OBUs), when its content was captured, and whether it is
     /// a keyframe. Only once the peer opened with a track; dropped otherwise.
     Frame { unit: std.bytes.Bytes, captured: u64, key: bool }
     /// An Opus packet on `audio`, dropped rather than queued when the channel is full.
@@ -38,10 +38,12 @@ pub enum PeerEvent {
 /// What the pictures are, for a viewer's offer that asks for them on a video track.
 @derive(Copy)
 pub struct Pictures {
-    /// The pictures are one H.264 stream (a single stripe), so a track can carry them.
+    /// The pictures are one stream (a single stripe), so a track can carry them.
     pub trackable: bool = false
-    /// The stream's `profile_idc` (from its codec string), to pick the payload type that names that profile.
+    /// The stream's `profile_idc` (from its codec string) while it is H.264, to pick the payload type that names that profile.
     pub profile: Option<u8> = .None
+    /// This viewer may be sent AV1, now or later.
+    pub av1: bool = false
     /// Where the track's congestion control starts, and the most castd would ever send, kbit/s.
     pub start_kbps: u32 = 0
     pub max_kbps: u32 = 0
@@ -178,29 +180,42 @@ priv fn Peer.opened(mut p: Peer, channel: u16, label: str, now: u64) {
     p.events.push_back(PeerEvent.Open { has_track: p.track != .None })
 }
 
-/// The track the pictures go on, as the peer opens: the offer's receive-only video section, when castd's pictures are one
-/// H.264 stream and the viewer named an H.264 payload type in packetization mode 1 (the profile the stream is, where it
-/// named one). None leaves the pictures on `media`.
-priv fn Peer.open_track(mut p: Peer, now: u64) {
-    if !p.pictures.trackable { return }
-    let codecs = p.connection.codecs()
-    if codecs.is_empty() { return }
-    let codec = codecs[0]
-    for other in codecs {
-        if p.pictures.profile == .Some(other.profile()) {
-            codec = other
-            break
+/// The payload types a viewer's pictures go out under, of what it said it takes: H.264's in packetization mode 1, with the
+/// profile the stream is where it named one, and AV1's when it may be sent that. None when one of them is missing, since a
+/// stream may go from either to the other at any picture.
+priv fn chosen(codecs: Vec<rtc.sdp.Codec>, pictures: Pictures) -> Option<Vec<rtc.sdp.Codec>> {
+    let h264: Option<rtc.sdp.Codec> = .None
+    let av1: Option<rtc.sdp.Codec> = .None
+    for codec in codecs {
+        if codec.is_av1() {
+            if av1 is .None { av1 = .Some(codec) }
+        } else if h264 is .None || pictures.profile == .Some(codec.profile()) && !is_profile(h264, pictures.profile) {
+            h264 = .Some(codec)
         }
     }
+    if !pictures.av1 { return .Some([h264?]) }
+    .Some([h264?, av1?])
+}
+
+priv fn is_profile(codec: Option<rtc.sdp.Codec>, profile: Option<u8>) -> bool {
+    if codec is .Some(codec) { profile == .Some(codec.profile()) } else { false }
+}
+
+/// The track the pictures go on, as the peer opens: the offer's receive-only video section, when castd's pictures are one
+/// stream and the viewer named a payload type for each codec it may be sent. None leaves the pictures on `media`.
+priv fn Peer.open_track(mut p: Peer, now: u64) {
+    if !p.pictures.trackable { return }
+    let .Some(codecs) = chosen(p.connection.codecs(), p.pictures) else { return }
     let start = std.num.max(p.pictures.start_kbps, TRACK_START_KBPS)
-    p.connection.start_video(codec, rtc.media.Rates {
+    let types: Vec<str> = ["${codec.pt}" for codec in codecs]
+    p.connection.start_video(codecs, rtc.media.Rates {
         start: start.to_f64() * 1000.0
         least: TRACK_LEAST_KBPS.to_f64() * 1000.0
         most: std.num.max(p.pictures.max_kbps, 1000).to_f64() * 1000.0
     })
     p.track = .Whole
     p.sampled = now
-    p.say(.Info, "rtc: the pictures ride the video track (${p.connection.video_mid() ?? ""}, payload type ${codec.pt})")
+    p.say(.Info, "rtc: the pictures ride the video track (${p.connection.video_mid() ?? ""}, payload type ${std.text.join(types, " or ")})")
     if p.copies.forced == .Some(true) { p.set_copies(true, now) }
 }
 

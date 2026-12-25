@@ -1,0 +1,26 @@
+/// Which payload types a viewer's pictures go out under.
+namespace cast.rtc
+
+priv fn h264(pt: u8, profile: u32) -> rtc.sdp.Codec {
+    rtc.sdp.Codec { pt, coding: .H264 { profile_level: (profile << 16) | 0xe01f, packetization_mode: 1 } }
+}
+
+priv fn types(codecs: Vec<rtc.sdp.Codec>, pictures: Pictures) -> Vec<u8> {
+    let .Some(picked) = chosen(codecs, pictures) else { return [] }
+    [codec.pt for codec in picked]
+}
+
+test "h264 goes out under the profile the stream is, or the first" {
+    let codecs: Vec<rtc.sdp.Codec> = [h264(102, 0x42), h264(108, 0x64), h264(110, 0x64)]
+    assert types(codecs, Pictures {}) == [102] && types(codecs, Pictures { profile: .Some(0x64) }) == [108]
+    assert types(codecs, Pictures { profile: .Some(0x4d) }) == [102] && types([], Pictures {}).is_empty()
+}
+
+test "a viewer that may be sent av1 needs a type for it beside h264's" {
+    let av1: rtc.sdp.Codec = rtc.sdp.Codec { pt: 45, coding: .Av1 { profile: 1, level: 5, tier: 0 } }
+    assert types([h264(102, 0x42), av1], Pictures { av1: true }) == [102, 45]
+    // One that says nothing of AV1 is sent none, whatever its browser offers.
+    assert types([h264(102, 0x42), av1], Pictures {}) == [102]
+    // Without either the pictures stay on `media`, which carries both.
+    assert types([h264(102, 0x42)], Pictures { av1: true }).is_empty() && types([av1], Pictures { av1: true }).is_empty()
+}

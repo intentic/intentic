@@ -1,0 +1,159 @@
+/// Which codec the pipeline's picture is in, over the fakes of pipeline_tests.blood: full-colour frames ('f') are the AV1
+/// encoder's, 4:2:0 ones ('i') H.264's.
+namespace cast.pipeline
+
+priv fn with_av1() -> cast.video.VideoConfig { cast.video.VideoConfig { av1: true, encoders: [.X264], ..config() } }
+
+priv fn takes_av1() -> cast.viewer.Joining { cast.viewer.Joining { av1: true, ..cast.viewer.Joining.plain() } }
+
+/// The next hello, whatever pictures come before it.
+priv fn Viewer.told(v: Viewer, hub: cast.hub.Hub) -> Seen needs { std.sys.Clock } {
+    loop {
+        let s: Seen = v.next(hub)
+        if s is .Video { .. } { continue }
+        return s
+    }
+}
+
+priv fn small(av1: bool) -> Seen { .Hello { width: 64, height: 48, av1 } }
+
+/// Paints the screen another grey every 20 ms for `ms` and reads `v` meanwhile, until a hello comes: that hello, if any.
+priv fn paint_until_told(hub: cast.hub.Hub, v: Viewer, ms: u64) -> Option<Seen> needs { std.sys.Clock, Easel } {
+    let end: u64 = std.sys.Clock.now() + ms * MS
+    let shade: u8 = 0
+    while std.sys.Clock.now() < end {
+        shade = shade.wrapping_add(16)
+        Easel.paint(0, 48, shade)
+        let next: u64 = std.sys.Clock.now() + 20 * MS
+        while std.sys.Clock.now() < next {
+            let s: Option<Seen> = v.within(hub, 5 * MS)
+            if s is .Some(.Hello { .. }) { return s }
+        }
+    }
+    .None
+}
+
+/// Runs the pipeline over the test's fakes while `script` acts.
+priv fn on_stage(script: |cast.hub.Hub| -> ())
+    needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks }
+    fails { std.sys.IoError } {
+    let p: std.sys.Poller = std.sys.Poll.open()?
+    let hub: cast.hub.Hub = hub_of(mut p)?
+    defer hub.release()
+    scope {
+        let viewers = fork {
+            script(hub)
+            hub.stop()
+        }
+        assert run(with_av1(), hub, mut p)
+        viewers.join_ok()
+    }
+    std.sys.Poll.close(mut p)?
+}
+
+priv fn joined_by_another(hub: cast.hub.Hub) needs { std.sys.Clock, Easel } {
+    let v: Viewer = Viewer.new(hub, takes_av1())
+    let first: Seen = v.told(hub)
+    while first != small(true) { first = v.told(hub) }
+    assert v.next(hub).shows('f', true, 0x20)
+    assert hub.picture().encoder == "aom"
+    // One that takes H.264 alone never hears of the AV1 it joined, and the first starts over in H.264.
+    let plain: Viewer = Viewer.new(hub, .plain())
+    assert plain.told(hub) == small(false)
+    assert plain.next(hub).shows('i', true, 0x20)
+    assert v.told(hub) == small(false)
+    assert v.next(hub).shows('i', true, 0x20)
+    assert hub.picture().encoder == "x264"
+    // Without it, AV1 comes back to a screen that has been calm for a while.
+    hub.leave(plain.id)
+    plain.release()
+    assert v.told(hub) == small(true)
+    assert v.next(hub).shows('f', true, 0x20)
+    v.release()
+}
+
+test "a viewer that takes AV1 gets it in full colour, and H.264 as soon as another does not" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        on_stage({ hub => joined_by_another(hub) })?
+    }
+}
+
+priv fn recorded(hub: cast.hub.Hub) needs { std.sys.Clock, Easel } {
+    let v: Viewer = Viewer.new(hub, takes_av1())
+    while v.next(hub) is .Hello { .. } {}
+    let file: Viewer = Viewer.new(hub, .recorder())
+    assert file.told(hub) == small(false)
+    assert file.next(hub).shows('i', true, 0x20)
+    file.release()
+    v.release()
+}
+
+test "a recording is H.264" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        on_stage({ hub => recorded(hub) })?
+    }
+}
+
+priv fn numbered_on(hub: cast.hub.Hub) needs { std.sys.Clock } {
+    let v: Viewer = Viewer.new(hub, takes_av1())
+    let first: Seen = v.told(hub)
+    while first != small(true) { first = v.told(hub) }
+    let .Video { id: old, .. } = v.next(hub) else { assert false }
+    let plain: Viewer = Viewer.new(hub, .plain())
+    assert v.told(hub) == small(false)
+    // What it acknowledges late, of the stream before, is no frame of this one.
+    let .Video { id, .. } = v.next(hub) else { assert false }
+    assert id > old
+    plain.release()
+    v.release()
+}
+
+test "frame numbers run on over a change of codec" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0) } {
+        on_stage({ hub => numbered_on(hub) })?
+    }
+}
+
+priv fn too_slow(hub: cast.hub.Hub) needs { std.sys.Clock, Easel } {
+    let v: Viewer = Viewer.new(hub, takes_av1())
+    while v.next(hub) is .Hello { .. } {}
+    assert paint_until_told(hub, v, 6000) == .Some(small(false))
+    // It stays there while the screen is busy.
+    assert paint_until_told(hub, v, 500) is .None
+    v.release()
+}
+
+test "an AV1 encoder too slow for a busy screen gives way to H.264" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 30_000_000) } {
+        on_stage({ hub => too_slow(hub) })?
+    }
+}
+
+priv fn unopened(hub: cast.hub.Hub) needs { std.sys.Clock } {
+    let v: Viewer = Viewer.new(hub, takes_av1())
+    let first: Seen = v.told(hub)
+    while first != small(false) { first = v.told(hub) }
+    assert v.next(hub).shows('i', true, 0x20)
+    v.release()
+}
+
+test "H.264 takes a picture AV1 does not open at" {
+    provide { std.sys.Clock.Live, std.sys.Poll.Live, std.tasks.PoolTasks, cast.convert.Convert.Portable, Memory, Painted(SMALL, false), Stand([.I420], 0, 0), NoAv1 } {
+        on_stage({ hub => unopened(hub) })?
+    }
+}
+
+/// An AV1 encoder that opens at no size.
+priv layer NoAv1: cast.encoder.Encoders needs { cast.encoder.Encoders } {
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened fails { cast.encoder.EncoderError } {
+        if kind == .Aom { fail .Refused { why: "too large" } }
+        cast.encoder.Encoders.open(kind, config)?
+    }
+    fn rate(id: u64, rate: cast.encoder.Rate) { cast.encoder.Encoders.rate(id, rate) }
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        cast.encoder.Encoders.encode(id, frame, picture, still, mut out)?
+    }
+    fn sharper(id: u64) -> bool { cast.encoder.Encoders.sharper(id) }
+    fn close(id: u64) { cast.encoder.Encoders.close(id) }
+}

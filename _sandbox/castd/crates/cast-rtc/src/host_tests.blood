@@ -242,6 +242,31 @@ test "the pictures ride the track only where both ends say so" {
     }
 }
 
+test "a track goes over to av1 and back for a viewer that takes both" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
+        let w = World.new(lite())
+        defer World.free(move w)
+        let colour = w.connect(true, cast.rtc.Pictures { av1: true, ..pictures() })?.peer
+        let plain = w.connect(true, pictures())?.peer
+        w.run(SECOND)
+        assert w.lines.any({ line => line == "rtc: the pictures ride the video track (1, payload type 102 or 45)" })
+        // A sequence header and a frame, as castd's AV1 encoder writes them.
+        let av1 = std.bytes.Bytes.new()
+        av1.push_bytes([0x0a, 3, 0x20, 1, 2, 0x32, 0x90, 0x4e])
+        for i in 0..10_000 { av1.push_byte((i % 250).to_u8()) }
+        assert w.host.send(colour, .Frame { unit: av1.clone(), captured: w.now, key: true }, w.now)
+        assert w.host.send(colour, .Frame { unit: idr(9), captured: w.now + 16 * MS, key: true }, w.now)
+        // One whose track was opened for H.264 alone is sent none, and castd is asked for a keyframe it can have.
+        w.events.clear()
+        assert w.host.send(plain, .Frame { unit: av1.clone(), captured: w.now, key: true }, w.now)
+        w.run(SECOND)
+        assert w.events.any({ e => e == (plain, cast.rtc.PeerEvent.Keyframe) }) && w.viewers[1].poll() is .None
+        let shown: Vec<std.bytes.Bytes> = []
+        while w.viewers[0].poll() is .Some(arrived) { if move arrived is .Picture { unit, .. } { shown.push(unit) } }
+        assert shown.len() == 2 && std.slice.eq(shown[0], av1) && std.slice.eq(shown[1], idr(9))
+    }
+}
+
 test "a full agent learns its outside address, checks the viewer itself, and takes trickled candidates" {
     provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native, cast.rtc.Native } {
         // No host candidate named: the address the STUN server is reached from becomes the one the reflexive is based on.

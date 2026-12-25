@@ -75,7 +75,7 @@ pub layer Screen(display: Display, options: Options, move resizer: Option<Resize
             area: k.area,
             screen: k.screen,
             cropped: crop is .Some(_),
-            formats: [.I420, .Bgra],
+            formats: [.I420, .I444, .Bgra],
             ready: .Some(k.c.descriptor()),
         }
         put_back(held, move k)

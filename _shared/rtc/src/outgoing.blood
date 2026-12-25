@@ -21,12 +21,44 @@ priv const BLANK_MAX: u64 = 240
 /// The packets kept are looked up by their size, in steps of this.
 priv const SIZE_STEP: u64 = 25
 
+/// The payload types of one codec's packets: as they first go out, and sent again.
+@derive(Copy, Eq, Show)
+pub struct Type { pub pt: u8, pub again: Option<u8> = .None }
+
+/// The payload types of a track, by how a picture is coded.
+@derive(Copy, Eq, Show)
+pub struct Types {
+    pub h264: Option<Type> = .None
+    pub av1: Option<Type> = .None
+}
+
+/// The first codec of each kind.
+pub fn Types.of(codecs: Vec<rtc.sdp.Codec>) -> Types {
+    let types = Types {}
+    for codec in codecs {
+        let one: Option<Type> = .Some(Type { pt: codec.pt, again: codec.rtx })
+        if codec.is_av1() && types.av1 is .None { types.av1 = one }
+        if !codec.is_av1() && types.h264 is .None { types.h264 = one }
+    }
+    types
+}
+
+/// Whether packets of a payload type are AV1's, and whether they are sent again. None for one that is no codec's here.
+pub fn Types.find(types: Types, pt: u8) -> Option<(bool, bool)> {
+    for (one, is_av1) in [(types.h264, false), (types.av1, true)] {
+        let .Some(one) = one else { continue }
+        if one.pt == pt { return .Some((is_av1, false)) }
+        if one.again == .Some(pt) { return .Some((is_av1, true)) }
+    }
+    .None
+}
+
 @derive(Copy)
 pub struct Track {
     pub ssrc: u32
-    pub pt: u8
     /// For packets that are sent again. Without it none are.
-    pub again: Option<(u32, u8)>
+    pub again: Option<u32>
+    pub types: Types
     pub numbers: rtc.rtp.Numbers
 }
 
@@ -35,6 +67,7 @@ priv enum Again { No, Copy, Answer }
 
 priv struct Slot {
     payload: Vec<u8> = []
+    kind: Type = Type { pt: 0 }
     timestamp: u32 = 0
     marker: bool = false
     queued: u64 = 0
@@ -56,6 +89,8 @@ pub struct Packet {
 
 pub struct Outgoing {
     priv track: Track
+    /// The last picture's.
+    priv kind: Type
     priv mid: str
     priv slots: Vec<Slot>
     /// The oldest packet kept, the next one to send, and the one after the last.
@@ -89,7 +124,7 @@ pub fn Outgoing.new(track: Track, mid: str, seed: u32) -> Outgoing {
     // Below 2^15, so that the peer cannot take a lost start for a wrap (RFC 3711, 3.3.1).
     let start = (seed & 0x7fff).to_u64()
     Outgoing {
-        track, mid: mid.clone(), slots: Vec.from_fn(SLOTS_FIRST, { _ => Slot {} }), first: start, next: start, end: start
+        track, kind: track.types.h264 ?? track.types.av1 ?? Type { pt: 0 }, mid: mid.clone(), slots: Vec.from_fn(SLOTS_FIRST, { _ => Slot {} }), first: start, next: start, end: start
         waiting_bytes: 0, waiting_since: 0, resends: std.VecDeque.new(), resend_bytes: 0, resend_since: 0
         resend_next: ((seed >> 16) & 0x7fff).to_u64(), padding: 0, by_size: Vec.filled(PAYLOAD_MAX / SIZE_STEP + 1, .None)
         copies: false, is_known: false, is_again_known: false, round_trip: .None, packets: 0, octets: 0, last: .None
@@ -100,12 +135,14 @@ pub fn Outgoing.new(track: Track, mid: str, seed: u32) -> Outgoing {
 /// Whether every packet is followed by a copy of it. Set while the link loses some and asking would take too long.
 pub fn Outgoing.set_copies(mut o: Outgoing, copies: bool) { o.copies = copies }
 
-/// Queues a picture (Annex B), with its time in 1/90000 s and when its content was captured. False when too much waits
-/// already.
+/// Queues a picture, with its time in 1/90000 s and when its content was captured. False when too much waits already, or the
+/// peer does not take pictures coded so.
 pub fn Outgoing.write(mut o: Outgoing, unit: [u8], timestamp: u32, captured: u64, now: u64) -> bool {
-    let payloads = rtc.h264.split(unit, PAYLOAD_MAX)
+    let is_av1 = rtc.av1.is_unit(unit)
+    let payloads = if is_av1 { rtc.av1.split(unit, PAYLOAD_MAX) } else { rtc.h264.split(unit, PAYLOAD_MAX) }
     let count = payloads.len()
     if count == 0 { return true }
+    let .Some(kind) = if is_av1 { o.track.types.av1 } else { o.track.types.h264 } else { return false }
     while o.end + count - o.first > o.slots.len() {
         if o.slots.len() == SLOTS_MAX { return false }
         o.grow()
@@ -114,9 +151,10 @@ pub fn Outgoing.write(mut o: Outgoing, unit: [u8], timestamp: u32, captured: u64
         let payload = std.mem.replace(mut payloads[i], [])
         o.waiting_bytes += payload.len()
         o.waiting_since += now
-        o.slots[o.end % o.slots.len()] = Slot { payload, timestamp, marker: i + 1 == count, queued: now }
+        o.slots[o.end % o.slots.len()] = Slot { payload, kind, timestamp, marker: i + 1 == count, queued: now }
         o.end += 1
     }
+    o.kind = kind
     o.last = .Some((timestamp, captured))
     true
 }
@@ -174,7 +212,7 @@ priv fn Outgoing.new_packet(mut o: Outgoing, transport_sequence: Option<u16>, no
     let sequence = o.next
     let slot = sequence % o.slots.len()
     let header = rtc.rtp.Header {
-        pt: o.track.pt, marker: o.slots[slot].marker, sequence: sequence.to_u16(), timestamp: o.slots[slot].timestamp
+        pt: o.slots[slot].kind.pt, marker: o.slots[slot].marker, sequence: sequence.to_u16(), timestamp: o.slots[slot].timestamp
         ssrc: o.track.ssrc, transport_sequence, mid: if o.is_known { .None } else { .Some(o.mid.clone()) }, no_delay: true
     }
     let packet = build(header, o.track.numbers, [], o.slots[slot].payload, sequence, false)
@@ -205,11 +243,11 @@ priv fn Outgoing.forget(mut o: Outgoing, now: u64) {
 
 priv fn Outgoing.again(mut o: Outgoing, sequence: u64, transport_sequence: Option<u16>, is_padding: bool) -> Packet {
     let slot = sequence % o.slots.len()
-    let (ssrc, pt) = o.track.again ?? (0, 0)
+    let ssrc = o.track.again ?? 0
     let index = o.resend_next
     o.resend_next += 1
     let header = rtc.rtp.Header {
-        pt, marker: o.slots[slot].marker, sequence: index.to_u16(), timestamp: o.slots[slot].timestamp, ssrc
+        pt: o.slots[slot].kind.again ?? 0, marker: o.slots[slot].marker, sequence: index.to_u16(), timestamp: o.slots[slot].timestamp, ssrc
         transport_sequence, mid: if o.is_again_known { .None } else { .Some(o.mid.clone()) }, no_delay: true
     }
     build(header, o.track.numbers, [(sequence >> 8).to_u8(), sequence.to_u8()], o.slots[slot].payload, index, is_padding)
@@ -221,7 +259,8 @@ priv fn Outgoing.blank(mut o: Outgoing, transport_sequence: Option<u16>) -> Pack
     let len = std.num.clamp(o.padding, 16, BLANK_MAX)
     let len = (len + 15) / 16 * 16
     o.padding -= std.num.min(len, o.padding)
-    let (ssrc, pt) = o.track.again ?? (0, o.track.pt)
+    let ssrc = o.track.again ?? 0
+    let pt = if o.track.again is .Some(_) { o.kind.again ?? 0 } else { o.kind.pt }
     let index = o.resend_next
     o.resend_next += 1
     let header = rtc.rtp.Header {
@@ -285,7 +324,7 @@ pub fn Outgoing.report(mut o: Outgoing, block: rtc.rtcp.Block, unix: u64) {
         o.is_known = true
         if rtc.rtcp.round_trip(block, unix) is .Some(ns) { o.round_trip = .Some(ns) }
     }
-    if o.track.again is .Some(again) && block.ssrc == again.0 { o.is_again_known = true }
+    if o.track.again == .Some(block.ssrc) { o.is_again_known = true }
 }
 
 /// When the next report of ours is due. None before the first picture: its time is what the report ties to the clock.

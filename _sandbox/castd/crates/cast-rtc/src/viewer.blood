@@ -12,7 +12,7 @@ pub enum Arrived {
     Text { text: str }
     /// A video message on `media`, whole again, or an audio message on `audio`, with when its last part arrived.
     Media { message: Vec<u8>, at: u64 }
-    /// A picture on the video track (Annex B), and its RTP time in 90 kHz ticks.
+    /// A picture on the video track (H.264's in Annex B, or AV1's OBUs), and its RTP time in 90 kHz ticks.
     Picture { unit: std.bytes.Bytes, ticks: u64 }
     /// A message on the unordered `pointer` channel.
     Pointer { text: str }
@@ -57,10 +57,14 @@ pub fn Viewer.offer(mut v: Viewer, has_track: bool) -> str needs { awslc.dtls.Na
         let retries: Option<u32> = if c.max_retransmits is .Some(n) { .Some(n.to_u32()) } else { .None }
         kinds.push(rtc.channel.Kind { label: c.label.clone(), is_ordered: c.ordered, retries })
     }
-    let video: Vec<rtc.sdp.H264> = []
+    let video: Vec<rtc.sdp.Codec> = []
     if has_track {
-        video.push(rtc.sdp.H264 {
-            pt: 102, rtx: .Some(103), profile_level: 0x42_e0_1f, packetization_mode: 1, nack: true, pli: true, transport_cc: true
+        video.push(rtc.sdp.Codec {
+            pt: 102, rtx: .Some(103), coding: .H264 { profile_level: 0x42_e0_1f, packetization_mode: 1 }, nack: true, pli: true
+            transport_cc: true
+        })
+        video.push(rtc.sdp.Codec {
+            pt: 45, rtx: .Some(46), coding: .Av1 { profile: 1, level: 5, tier: 0 }, nack: true, pli: true, transport_cc: true
         })
     }
     v.connection.offer(kinds, video)

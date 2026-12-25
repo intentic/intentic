@@ -86,6 +86,7 @@ export BLOOD_NGTCP2="$root/ngtcp2-$NGTCP2_VERSION"
 export BLOOD_X264="$root/x264-${X264_COMMIT:0:12}"
 export BLOOD_OPENH264="$root/openh264-$OPENH264_VERSION"
 export BLOOD_OPUS="$root/opus-$OPUS_VERSION"
+export BLOOD_AOM="$root/aom-$AOM_VERSION"
 export BLOOD_YUV="$root/libyuv-$YUV_VERSION"
 export BLOOD_TEST_TIMEOUT_MS="\${BLOOD_TEST_TIMEOUT_MS:-120000}"
 ENV

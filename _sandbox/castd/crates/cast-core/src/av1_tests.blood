@@ -1,0 +1,29 @@
+namespace cast.av1
+
+/// A sequence header as libaom writes one for 1920x1080 in full colour.
+fn header() -> Vec<u8> { b"\x0a\x0d\x20\x00\x00\x42\xab\xbf\xc3\x70\x06\x90\x10\xd0\x69".to_vec() }
+
+test "units are found by their lengths" {
+    // A temporal delimiter, a header of two bytes with an extension, and a tile group longer than what is there.
+    let data: Vec<u8> = b"\x12\x00\x0e\x08\x02\xaa\xbb\x32\x09\x01".to_vec()
+    let first: Unit = unit_at(data, 0) ?? Unit { kind: 0, at: 0, from: 0, to: 0 }
+    assert first == Unit { kind: TEMPORAL_DELIMITER, at: 0, from: 2, to: 2 }
+    assert unit_at(data, 2) == .Some(Unit { kind: SEQUENCE_HEADER, at: 2, from: 5, to: 7 })
+    assert unit_at(data, 7) is .None && unit_at(data, 10) is .None && unit_at([], 0) is .None
+    // Lengths of several bytes, one that never ends, and a unit without one.
+    let long: Vec<u8> = b"\x32\x80\x01".to_vec()
+    long.push_bytes(Vec.filled(128u64, 5u8))
+    assert unit_at(long, 0) == .Some(Unit { kind: 6, at: 0, from: 3, to: 131 })
+    assert unit_at(b"\x32\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01", 0) is .None
+    assert unit_at(b"\x30\x01\x02", 0) is .None
+}
+
+test "the codec string says the profile, the level and the tier" {
+    assert codec_string(header()) == .Some("av01.1.08M.08")
+    assert codec_string(b"\x12\x00\x0a\x04\x00\x00\x00\x08") == .Some("av01.0.01M.08")
+    assert codec_string(b"\x0a\x04\x20\x00\x00\x6c") == .Some("av01.1.13H.08")
+    assert codec_string(b"\x12\x00") is .None && codec_string([]) is .None
+    // Clock timing, and a header cut short.
+    assert codec_string(b"\x0a\x04\x04\x00\x00\x40") is .None
+    assert codec_string(b"\x0a\x03\x20\x00\x00") is .None
+}

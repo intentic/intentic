@@ -27,8 +27,7 @@ priv fn stream_of(ssrc: Option<u32>) -> Stream { Stream { ssrc, window: rtc.srtp
 /// What the peer's packets look like.
 @derive(Copy)
 pub struct Expected {
-    pub pt: u8
-    pub rtx: Option<u8>
+    pub types: rtc.video.Types
     pub ssrc: Option<u32>
     pub rtx_ssrc: Option<u32>
     pub numbers: rtc.rtp.Numbers
@@ -75,9 +74,9 @@ pub fn Media.new(ssrc: u32, cname: str, unix: u64) -> Media {
     let numbers = rtc.rtp.Numbers { transport_cc: .None, playout_delay: .None, mid: .None }
     Media {
         seal: .None, open: .None, replay: rtc.srtp.Replay.new(), sealed: 0, ssrc, cname: cname.clone(), ours: []
-        track: rtc.video.Track { ssrc, pt: 0, again: .None, numbers }, sent: rtc.twcc.Register.new()
+        track: rtc.video.Track { ssrc, again: .None, types: rtc.video.Types {}, numbers }, sent: rtc.twcc.Register.new()
         estimate: rtc.bwe.Bwe.new(300_000.0), pacer: rtc.pacer.Pacer.new(0.0), paced_at: .None, theirs: []
-        expected: Expected { pt: 0, rtx: .None, ssrc: .None, rtx_ssrc: .None, numbers }
+        expected: Expected { types: rtc.video.Types {}, ssrc: .None, rtx_ssrc: .None, numbers }
         streams: [stream_of(.None), stream_of(.None), stream_of(.Some(0))]
         arrivals: rtc.twcc.Heard.new(), arrivals_at: 0, reported_at: 0, unix, events: std.VecDeque.new()
     }
@@ -150,8 +149,7 @@ pub fn Media.receive(mut m: Media, datagram: [u8], now: u64) needs { awslc.Nativ
 priv fn Media.take_rtp(mut m: Media, datagram: [u8], now: u64) needs { awslc.Native, awslc.srtp.Native } {
     if m.theirs.is_empty() { return }
     let .Some((header, at)) = rtc.rtp.parse_header(datagram, m.expected.numbers) else { return }
-    let is_again = m.expected.rtx is .Some(rtx) && rtx == header.pt
-    if !is_again && header.pt != m.expected.pt { return }
+    let .Some((is_av1, is_again)) = m.expected.types.find(header.pt) else { return }
     let which: u64 = if is_again { 1 } else if header.ssrc == 0 { 2 } else { 0 }
     let stream = m.streams[which]
     if stream.ssrc is .Some(ssrc) && ssrc != header.ssrc { return }
@@ -177,7 +175,7 @@ priv fn Media.take_rtp(mut m: Media, datagram: [u8], now: u64) needs { awslc.Nat
     if end == at || which == 2 { return }
     let payload = packet.view_range(at, end)
     for theirs in mut m.theirs {
-        if is_again { theirs.add_again(header, payload, now) } else { theirs.add(header, payload, now) }
+        if is_again { theirs.add_again(header, is_av1, payload, now) } else { theirs.add(header, is_av1, payload, now) }
         while theirs.poll() is .Some(picture) { m.events.push_back(Event.Picture { picture }) }
     }
 }

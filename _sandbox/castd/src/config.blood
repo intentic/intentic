@@ -37,22 +37,25 @@ pub const USAGE: str = r#"castd: one window's picture, sound and input on a Unix
   --rtc-candidates LIST  where a viewer reaches that port, comma-separated IP or IP:PORT (a bare IP or port 0 takes
                          the bound port; default: the bound address unless it is unspecified, which reaches no one)
   --audio-source NAME    the PulseAudio source to send as sound; sound is off without it
-  --audio-bitrate N      Opus bits per second (default: 128000)
+  --audio-bitrate N      Opus bits per second at most; less while the link carries less than ten times that
+                         (default: 256000)
   --max-record-seconds N longest recording (default: 300)
   --record-dir DIR       where a recording started with `file=` is written, streamed as it is made; none without it
   --not-before MS        refuse media tokens minted before this (ms since the epoch): a drop the daemon asked of the
                          castd before this one, carried over a restart
+  --av1 B                encode in AV1, in full colour, while every viewer takes it and this computer keeps up; H.264
+                         otherwise, and always where --encoder found a GPU's (default: true)
   --encoder NAME         x264 (the default), nvenc, or auto: the first GPU encoder present that passes castd's
                          self-test, else x264
 "#
 
 /// Every flag there is.
-priv const KNOWN: [str; 35] = [
+priv const KNOWN: [str; 36] = [
     "session", "key-file", "display", "socket", "socket-mode", "crop", "max-size", "scale", "fps", "crf",
     "paintover-crf", "paintover-burst", "paintover-delay-ms", "max-kbps", "min-kbps", "local-crf", "local-max-kbps",
     "local-fps", "lossless", "lossless-delay-ms", "preset", "encoder-threads", "adaptive-threads", "convert-threads",
     "stripes", "coalesce-us", "scroll-px-per-notch", "rtc-udp", "rtc-candidates", "audio-source", "audio-bitrate",
-    "max-record-seconds", "record-dir", "not-before", "encoder",
+    "max-record-seconds", "record-dir", "not-before", "av1", "encoder",
 ]
 
 @derive(Eq, Show)
@@ -99,6 +102,7 @@ pub struct Config {
     pub record_dir: Option<str>
     /// Tokens minted before this (ms since the epoch) open nothing.
     pub not_before: u64
+    pub av1: bool
     pub encoder: cast.encoder.Request
 }
 
@@ -279,7 +283,7 @@ pub fn Config.parse(args: Vec<str>, here: Here) -> Config fails { Unclear } {
         let .Some(mode) = octal(v) else { fail unclear("--socket-mode $v: not octal") }
         socket_mode = mode
     }
-    let bitrate: str = said(all, "audio-bitrate") ?? "128000"
+    let bitrate: str = said(all, "audio-bitrate") ?? "256000"
     let .Some(audio_bitrate) = (try std.num.parse_i32(bitrate)).ok() else { fail no_number("audio-bitrate", bitrate) }
     // x264 unless asked: the GPU is the owner's, shared with whatever else they run, and a window must not take it by accident
     // (software-rendering.ts says the same for the browser's own rendering).
@@ -324,6 +328,7 @@ pub fn Config.parse(args: Vec<str>, here: Here) -> Config fails { Unclear } {
         max_record_seconds: real(all, "max-record-seconds", 300.0)?,
         record_dir: filled(said(all, "record-dir")),
         not_before: whole(all, "not-before", 0, std.u64.MAX)?,
+        av1: is_on(all, "av1"),
         encoder,
     }
 }

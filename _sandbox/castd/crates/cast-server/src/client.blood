@@ -82,6 +82,7 @@ pub fn request(path: str, session: str, token: str, reach: cast.media.Reach) -> 
     let target: str = "$path/$session?token=$token"
     if reach.lossless { target.push("&${browser_wire.MEDIA_LOSSLESS_QUERY}=1") }
     if reach.packed { target.push("&${browser_wire.MEDIA_PACKED_QUERY}=1") }
+    if reach.av1 { target.push("&${browser_wire.MEDIA_AV1_QUERY}=1") }
     let request: reactor.http1.Request = reactor.http1.Request.new("GET", target)
     let _ = try request.headers.add("host", b"castd")
     if reach.local { let _ = try request.headers.add(browser_wire.MEDIA_LISTENER_HEADER, browser_wire.MEDIA_LOOPBACK) }

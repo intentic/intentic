@@ -59,6 +59,8 @@ pub shareable service Opus {
     /// One frame of `frame` samples per channel (120, 240, 480, 960, 1920 or 2880: 2.5 to 60 ms) from `pcm`, interleaved,
     /// into `out`; the packet's length, or None when `pcm` is short, the size is not one Opus codes, or the encoder failed.
     fn encode(coder: u64, pcm: [i16], frame: u64, mut out: [u8]) -> Option<u64>;
+    /// Encodes at `bitrate` bits per second from here on.
+    fn set_bitrate(coder: u64, bitrate: i32);
     fn close(coder: u64);
 }
 
@@ -71,7 +73,17 @@ const LOOK_EVERY: u32 = 50
 /// The largest packet asked of the encoder.
 const PACKET_MAX: u64 = 4000
 
-/// The sound task: Opus at `bitrate` bits per second, a packet each 10 ms to every viewer that turned sound on, until the
+/// The least sound is sent at on any link, bits per second: music still sounds like itself.
+const BITRATE_LEAST: i32 = 96_000
+
+/// What of `most` sound takes beside pictures the encoder aims at `target_kbps` for: a tenth, since a link that carries less
+/// needs the rest for what is on the screen. 0 is an aim nobody has set yet.
+priv fn share(most: i32, target_kbps: u32) -> i32 {
+    if target_kbps == 0 { return most }
+    std.num.min(most.to_i64(), std.num.max(BITRATE_LEAST.to_i64(), target_kbps.to_i64() * 100)).to_i32()
+}
+
+/// The sound task: Opus at `bitrate` bits per second at most, a packet each 10 ms to every viewer that turned sound on, until the
 /// pipeline stops. It captures only while one has, sleeping on the hub's bell otherwise, and sends no silence.
 pub fn run(hub: cast.hub.Hub, bitrate: i32) needs { Sound, Opus, std.sys.Clock, std.Log } {
     let opened: std.Result<u64, SoundError> = try Opus.open(CHANNELS, .RestrictedLowDelay, bitrate)
@@ -93,23 +105,29 @@ pub fn run(hub: cast.hub.Hub, bitrate: i32) needs { Sound, Opus, std.sys.Clock, 
             continue
         }
         std.Log.info("audio capture started")
-        capture(hub, coder)
+        capture(hub, coder, bitrate)
         Sound.close()
         std.Log.info("audio capture stopped")
     }
 }
 
 /// Sends what the open source plays until nobody listens, it fails, or the pipeline stops.
-priv fn capture(hub: cast.hub.Hub, coder: u64) needs { Sound, Opus, std.sys.Clock, std.Log } {
+priv fn capture(hub: cast.hub.Hub, coder: u64, most: i32) needs { Sound, Opus, std.sys.Clock, std.Log } {
     let pcm: Vec<i16> = Vec.filled(FRAME * CHANNELS.to_u64(), 0i16)
     let out: Vec<u8> = Vec.filled(PACKET_MAX, 0u8)
     let read: u32 = 0
+    let bitrate: i32 = 0
     while !hub.is_stopped() {
         if (try Sound.read(mut pcm)).err() is .Some(e) {
             std.Log.warn(e.why())
             return
         }
         let captured: u64 = std.sys.Clock.now()
+        if read % LOOK_EVERY == 0 {
+            let now: i32 = share(most, hub.target_kbps())
+            if now != bitrate { Opus.set_bitrate(coder, now) }
+            bitrate = now
+        }
         read += 1
         if read % LOOK_EVERY == 0 && !hub.heard() { return }
         if pcm.all({ s => s == 0 }) { continue }

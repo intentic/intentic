@@ -1,5 +1,6 @@
 {
   "browserMedia": {
+    "av1Query": "av1",
     "client": {
       "$defs": {
         "ClipboardContent": {
@@ -616,7 +617,7 @@
       "description": "What a media socket sends as JSON text; the pictures and sound travel as binary messages with the\n[`MEDIA_HEADER_LEN`]-byte header.",
       "oneOf": [
         {
-          "description": "What the pictures after this one are: their size in display pixels, `scale` of them per CSS pixel, the H.264\ncodec string read off the stream, and the sound's format when there is sound. Sent first, and again whenever\nthe picture changes shape; a keyframe follows it. `readOnly`: input from this viewer is ignored.",
+          "description": "What the pictures after this one are: their size in display pixels, `scale` of them per CSS pixel, the codec\nstring read off the stream (H.264, or AV1 where every viewer takes it, [`MEDIA_AV1_QUERY`]), and the sound's format\nwhen there is sound. Sent first, and again whenever the picture changes shape or codec; a keyframe follows it. `readOnly`: input from this viewer is ignored.",
           "properties": {
             "audio": {
               "anyOf": [

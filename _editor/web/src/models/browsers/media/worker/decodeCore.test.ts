@@ -57,7 +57,8 @@ class FakeSocket implements SocketLike {
             ...header,
         } as const;
         this.listeners.get(`message`)?.({
-            data: writeMediaMessage({ ...whole, kind: `video`, clip: clip !== undefined }, clip === undefined ? unit : rectPayload(clip, unit)).buffer,
+            data: writeMediaMessage({ ...whole, kind: `video`, clip: clip !== undefined }, clip === undefined ? unit : rectPayload(clip, unit))
+                .buffer,
             code: 0,
             reason: ``,
         });
@@ -223,7 +224,7 @@ const harness = () => {
         advance: (ms: number) => (now += ms),
         // The worker's own clock: every timer due at `ms`'s period runs once.
         tick: (ms: number) => timers.filter((timer) => timer.ms === ms).forEach((timer) => timer.run()),
-        hello: (width = 2560, height = 1600) => socket.say({ type: `hello`, width, height, scale: 2, codec: `avc1.42c033`, readOnly: false }),
+        hello: (width = 2560, height = 1600, codec = `avc1.42c033`) => socket.say({ type: `hello`, width, height, scale: 2, codec, readOnly: false }),
     };
 };
 
@@ -455,8 +456,32 @@ it("configures each stripe's decoder with the parameter sets its keyframe carrie
     ];
     socket.picture({ key: true, id: 1 }, undefined, new Uint8Array([0, 0, 0, 1, ...sps!, 0, 0, 0, 1, ...pps!, 0, 0, 1, ...idr!]));
     socket.picture({ key: false, id: 2 }, undefined, new Uint8Array([0, 0, 0, 1, ...slice!]));
-    expect(decoders[0]!.configs).toEqual([{ codec: `avc1.42c033`, optimizeForLatency: true, description: new Uint8Array([1, 0x42, 0xc0, 0x33, 0xff, 0xe1, 0, 4, ...sps!, 1, 0, 2, ...pps!]) }]);
+    expect(decoders[0]!.configs).toEqual([
+        {
+            codec: `avc1.42c033`,
+            optimizeForLatency: true,
+            description: new Uint8Array([1, 0x42, 0xc0, 0x33, 0xff, 0xe1, 0, 4, ...sps!, 1, 0, 2, ...pps!]),
+        },
+    ]);
     expect(fed).toEqual([new Uint8Array([0, 0, 0, 4, ...sps!, 0, 0, 0, 2, ...pps!, 0, 0, 0, 2, ...idr!]), new Uint8Array([0, 0, 0, 2, ...slice!])]);
+});
+
+it("feeds AV1 as it comes, with no description, and H.264 again after castd's next hello", () => {
+    const { socket, decoders, fed, hello } = harness();
+    hello(2560, 1600, `av01.1.08M.08`);
+    // A sequence header and a frame, each part with its size; and a frame that starts like Annex B would.
+    const [key, delta] = [new Uint8Array([0x0a, 2, 9, 9, 0x32, 1, 7]), new Uint8Array([0x32, 4, 0, 0, 0, 1])];
+    socket.picture({ key: true, id: 1 }, undefined, key);
+    socket.picture({ key: false, id: 2 }, undefined, delta);
+    expect(decoders[0]!.configs).toEqual([{ codec: `av01.1.08M.08`, optimizeForLatency: true }]);
+    expect(fed).toEqual([key, delta]);
+    hello();
+    socket.picture(
+        { key: true, id: 3 },
+        undefined,
+        new Uint8Array([0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x33, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 1, 0x65, 0x88]),
+    );
+    expect(decoders.at(-1)!.configs[0]).toMatchObject({ codec: `avc1.42c033`, description: expect.any(Uint8Array) });
 });
 
 // A decoder that takes the codec and reads none of it (WebKitGTK fed Annex B) left the view asking castd for keyframes
@@ -725,7 +750,10 @@ it("draws an exact copy behind a held tab's picture, as it would a frame", async
 
 it("draws a clipped frame that came on the peer, joined whole, only inside its clip", () => {
     const { core, canvas, decoders } = harness();
-    core.receive({ type: `peerData`, data: JSON.stringify({ type: `hello`, width: 2560, height: 1600, scale: 2, codec: `avc1.42c033`, readOnly: false }) });
+    core.receive({
+        type: `peerData`,
+        data: JSON.stringify({ type: `hello`, width: 2560, height: 1600, scale: 2, codec: `avc1.42c033`, readOnly: false }),
+    });
     core.receive({ type: `peerData`, data: peerPicture(1, true, WHOLE) });
     decoders[0]!.emit();
     core.receive({ type: `peerData`, data: peerPicture(2, false, { x: 30, y: 40, width: 5, height: 6 }) });

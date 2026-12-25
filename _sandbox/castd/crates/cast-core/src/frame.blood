@@ -1,5 +1,5 @@
 /// The picture between the screen and the encoder. The capture task fills a frame, only the rows that changed, and the
-/// encode task reads it; two frames take turns and are moved, never copied. A frame is 4:2:0 or BGRX in memory, or the
+/// encode task reads it; two frames take turns and are moved, never copied. A frame is 4:2:0, 4:4:4 or BGRX in memory, or the
 /// platform's own surface (`Native`: a D3D11 texture the screen was copied into on the GPU), which only the platform's
 /// screen and an encoder on the same device look into. Which one is the first of the encoder's `formats` the screen can
 /// fill, so a path that never leaves the GPU is a screen and an encoder that agree on `Native`, and the rest of the
@@ -11,6 +11,8 @@ namespace cast.frame
 pub enum Format {
     /// 4:2:0 in memory, BT.601 limited range: what x264 and openh264 take.
     I420
+    /// 4:4:4 in memory, BT.601 full range: what an AV1 encoder takes, with a colour of its own for every pixel.
+    I444
     /// BGRX in memory, `width * 4` bytes a row.
     Bgra
     /// The platform's own surface.
@@ -61,6 +63,33 @@ pub fn I420.chroma_row(p: I420, r: u64, v: bool) -> [u8] {
     p.data[at..at + p.chroma_width()]
 }
 
+/// A picture as three full planes, brightness and two of colour, in one buffer of rows `width * 3` bytes long: row `r` holds
+/// row `r` of Y, then of U, then of V. So any rows are a slice of their own, as in [[I420]].
+pub struct I444 {
+    pub width: u32
+    pub height: u32
+    pub data: Vec<u8>
+}
+
+/// A black picture.
+pub fn I444.new(width: u32, height: u32) -> I444 {
+    let w: u64 = width.to_u64()
+    let p: I444 = I444 { width, height, data: Vec.filled(w * 3 * height.to_u64(), 128u8) }
+    for r in 0..height.to_u64() {
+        for i in r * w * 3..r * w * 3 + w { p.data[i] = 0 }
+    }
+    p
+}
+
+/// Bytes from one row of a plane to the next.
+pub fn I444.stride(p: I444) -> u64 { p.width.to_u64() * 3 }
+
+/// Row `r` of the plane `of`: 0 is Y, 1 is U and 2 is V.
+pub fn I444.row(p: I444, r: u64, of: u64) -> [u8] {
+    let at: u64 = r * p.stride() + of * p.width.to_u64()
+    p.data[at..at + p.width.to_u64()]
+}
+
 /// A picture as packed BGRX (the fourth byte unused), `width * 4` bytes a row: for an encoder that converts itself, or
 /// takes RGB.
 pub struct Bgra {
@@ -102,6 +131,7 @@ pub struct Native {
 /// One of the two pictures the screen fills and the encoder reads.
 pub enum Frame {
     I420(I420)
+    I444(I444)
     Bgra(Bgra)
     Native(Native)
 }
@@ -110,6 +140,7 @@ pub enum Frame {
 pub fn Frame.in_memory(format: Format, width: u32, height: u32) -> Option<Frame> {
     match format {
         .I420 => .Some(.I420(I420.new(width, height))),
+        .I444 => .Some(.I444(I444.new(width, height))),
         .Bgra => .Some(.Bgra(Bgra.new(width, height))),
         .Native => .None,
     }
@@ -118,6 +149,7 @@ pub fn Frame.in_memory(format: Format, width: u32, height: u32) -> Option<Frame>
 pub fn Frame.format(f: Frame) -> Format {
     match f {
         .I420(_) => .I420,
+        .I444(_) => .I444,
         .Bgra(_) => .Bgra,
         .Native(_) => .Native,
     }
@@ -126,6 +158,7 @@ pub fn Frame.format(f: Frame) -> Format {
 pub fn Frame.width(f: Frame) -> u32 {
     match f {
         .I420(p) => p.width,
+        .I444(p) => p.width,
         .Bgra(p) => p.width,
         .Native(p) => p.width,
     }

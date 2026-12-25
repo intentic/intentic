@@ -39,7 +39,9 @@ pub struct VideoConfig {
     pub coalesce: u64
     pub stripes: u32
     pub adaptive_threads: bool
-    /// The encoders to open for a picture, the first that can: the one `--encoder` selected (`cast.encoder.select`), then
+    /// Whether the program has an AV1 encoder (`Kind.Aom`) and may use it: choice.blood says when it does.
+    pub av1: bool
+    /// The encoders to open for a picture in H.264, the first that can: the one `--encoder` selected (`cast.encoder.select`), then
     /// whatever takes over a picture it cannot open at.
     pub encoders: Vec<cast.encoder.Kind>
 }
@@ -70,13 +72,16 @@ struct Picture {
 
 /// Runs the pipeline for one screen on the caller's task until `hub` is stopped. `poller` is the one `Hub.new` was given. A
 /// viewer's size request ends the capture loop: the encoder drains, the screen is resized and all of it opens at the new
-/// size, and viewers get the new geometry and a keyframe. Viewers stay connected when it ends, and hear nothing more.
+/// size, and viewers get the new geometry and a keyframe. A change of codec does the same at the size there is. Viewers stay connected when it ends, and hear nothing more.
 pub fn run(cfg: VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller)
     needs { cast.capture.Screen, cast.encoder.Encoders, std.sys.Clock, std.sys.Poll, std.tasks.Tasks, std.Log } fails { VideoError } {
     let news: std.sys.Waker = hub.news()
     defer news.release()
     let limits: Option<cast.geometry.ResizeLimits> = if cfg.crop is .Some(_) { .None } else { cast.capture.Screen.limits() }
-    hub.state.with({ mut s => s.limits = limits })
+    hub.state.with({ mut s =>
+        s.limits = limits
+        s.choice.offer(cfg.av1)
+    })
     let first: bool = true
     while !hub.is_stopped() {
         let opened: std.Result<Picture, VideoError> = try open(cfg, hub, news)
@@ -124,8 +129,7 @@ priv fn open(cfg: VideoConfig, hub: cast.hub.Hub, news: std.sys.Waker) -> Pictur
     if crop is .None { crop = cfg.crop }
     let o: cast.capture.Opened = open_screen(crop, news)?
     let (w, h): (u32, u32) = (o.area.w, o.area.h)
-    std.Log.info("capturing ${w}x${h} @ ${cfg.fps} fps, preset ${cfg.preset} threads ${cfg.threads}")
-    let made: std.Result<Coders, VideoError> = try open_encoders(cfg, w, h, o.formats)
+    let made: std.Result<Coders, VideoError> = try choose_coders(cfg, hub, w, h, o.formats)
     let c: Coders = match move made {
         .Ok(c) => c,
         .Err(e) => {
@@ -133,12 +137,16 @@ priv fn open(cfg: VideoConfig, hub: cast.hub.Hub, news: std.sys.Waker) -> Pictur
             fail e
         },
     }
-    hub.activity.reset(cast.geometry.Size { w, h }, std.sys.Clock.now())
+    let how: str = if c.av1 { "" } else { ", preset ${cfg.preset} threads ${cfg.threads}" }
+    std.Log.info("capturing ${w}x${h} @ ${cfg.fps} fps with ${c.name}$how")
+    let now: u64 = std.sys.Clock.now()
+    hub.activity.reset(cast.geometry.Size { w, h }, now)
     hub.state.with({ mut s =>
         s.crop = if o.cropped { .Some(o.area) } else { .None }
         s.size = cast.geometry.Size { w, h }
         s.screen = o.screen
         s.encoder = c.name.clone()
+        s.choice.opened(c.av1, now)
         if c.codec is .Some(codec) { s.codec = codec.clone() }
         s.stripes = c.stripes.len()
     })
@@ -163,6 +171,23 @@ priv fn open_screen(crop: Option<cast.geometry.Rect>, news: std.sys.Waker) -> ca
     }
 }
 
+/// The encoders of the codec the viewers call for: AV1's, or H.264's when that or its encoder says so.
+priv fn choose_coders(cfg: VideoConfig, hub: cast.hub.Hub, w: u32, h: u32, fills: Vec<cast.frame.Format>) -> Coders
+    needs { cast.encoder.Encoders, std.sys.Clock, std.Log } fails { VideoError } {
+    let now: u64 = std.sys.Clock.now()
+    if hub.state.with({ mut s => s.opens_av1(now) }) {
+        let made: std.Result<Coders, VideoError> = try open_encoders(cfg, [.Aom], w, h, fills)
+        match move made {
+            .Ok(c) => return move c,
+            .Err(e) => {
+                std.Log.warn("no AV1 at ${w}x${h} (${e.why()}); H.264 takes this picture")
+                hub.state.with({ mut s => s.choice.failed(now) })
+            },
+        }
+    }
+    open_encoders(cfg, cfg.encoders, w, h, fills)?
+}
+
 /// The picture's encoders.
 priv struct Coders {
     stripes: Vec<cast.stripe.Stripe>
@@ -170,25 +195,28 @@ priv struct Coders {
     /// The first one's name and codec string.
     name: str
     codec: Option<str>
+    av1: bool
 }
 
-priv fn open_encoders(cfg: VideoConfig, w: u32, h: u32, fills: Vec<cast.frame.Format>) -> Coders
+priv fn open_encoders(cfg: VideoConfig, among: Vec<cast.encoder.Kind>, w: u32, h: u32, fills: Vec<cast.frame.Format>) -> Coders
     needs { cast.encoder.Encoders, std.Log } fails { VideoError } {
-    // A hardware encoder is one engine: stripes would only spend its sessions (a GeForce allows a few at once).
-    let hardware: bool = cfg.encoders.len() > 0 && cfg.encoders[0].hardware()
-    let layout: Vec<cast.stripe.Rows> = cast.stripe.layout(h, if hardware { 1 } else { cfg.stripes })
+    // A hardware encoder is one engine: stripes would only spend its sessions (a GeForce allows a few at once). AV1 cuts the
+    // picture into tiles of its own, and a scroll may take what it shows from anywhere in one.
+    let whole: bool = among.len() > 0 && (among[0].hardware() || among[0].av1())
+    let layout: Vec<cast.stripe.Rows> = cast.stripe.layout(h, if whole { 1 } else { cfg.stripes })
     let each: u32 = std.num.max(cfg.threads / layout.len().to_u32(), 1u32)
     // Every stripe reads the one frame, so the first one's encoder and format are everybody's.
-    let kinds: Vec<cast.encoder.Kind> = cfg.encoders.clone()
+    let kinds: Vec<cast.encoder.Kind> = among.clone()
     let reads: Vec<cast.frame.Format> = fills.clone()
-    let all: Coders = Coders { stripes: [], format: .I420, name: "", codec: .None }
+    let all: Coders = Coders { stripes: [], format: .I420, name: "", codec: .None, av1: false }
     for rows in layout {
         let config: cast.encoder.Config = cast.encoder.Config {
             width: w,
             height: rows.h,
             fps: cfg.fps,
             preset: cfg.preset.clone(),
-            threads: if cfg.adaptive_threads { 1 } else { each },
+            // AV1's threads work on one picture without cutting it, and sleep between two: it always has them.
+            threads: if cfg.adaptive_threads && !among[0].av1() { 1 } else { each },
             crf: cfg.crf,
             max_kbps: cfg.max_kbps,
         }
@@ -205,7 +233,8 @@ priv fn open_encoders(cfg: VideoConfig, w: u32, h: u32, fills: Vec<cast.frame.Fo
             reads = [c.format]
             all.format = c.format
             all.name = c.kind.name()
-            all.codec = cast.encoder.codec_string(c.opened.headers)
+            all.codec = c.kind.codec_string(c.opened.headers)
+            all.av1 = c.kind.av1()
         }
         // Sliced threads are x264's; a hardware encoder never fans out.
         let most: u32 = if cfg.adaptive_threads && c.opened.threaded { each } else { 1 }

@@ -11,6 +11,7 @@ The engine is [cast-core](crates/cast-core) and the sockets are [cast-server](cr
 - Control endpoints (`/screenshot`, `/stats`, `/viewers/drop` and the rest) take no token. Only the socket file's permissions guard them.
 - A media socket needs `?token=`, an HMAC signed with the `--key-file`. The daemon and remoted mint it, and [token.blood](crates/cast-core/src/token.blood) defines it.
 - Start Xvfb with `-shmem` at the largest size a viewer may ask for, since RandR can only shrink it. Xvfb never removes that memory segment, so whoever starts it must mark it for removal.
+- Pictures go out as AV1 in full colour ([cast-aom](crates/cast-aom)) while every viewer decodes it and it keeps up, and as H.264 otherwise. `--av1 false` turns AV1 off.
 - A castd binary is GPL-2.0, because it links [x264](crates/cast-x264). Nothing else may depend on that package.
 
 ## Key files

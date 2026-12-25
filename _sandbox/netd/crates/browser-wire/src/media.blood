@@ -17,7 +17,8 @@ pub const BROWSER_MEDIA_SOCKET_DIR: str = "/run/intentic/cast"
 /// `[0]` kind ([`MEDIA_KINDS`]), `[1]` flags ([`MEDIA_FLAGS`]), `[2..6]` the frame's id (u32, rising; video only, what
 /// `ack` names), `[6..10]` when its content was captured, in milliseconds since the stream's `hello` (u32), `[10..12]`
 /// the stripe's top row in picture pixels (u16), `[12]` the stripe's index and `[13]` how many stripes the picture is cut
-/// into (1 when it is whole), `[14..16]` reserved, zero. Video's payload is one H.264 access unit in Annex B, after the
+/// into (1 when it is whole), `[14..16]` reserved, zero. Video's payload is one access unit of the codec `hello` names,
+/// H.264 in Annex B or AV1's units (OBUs, each with its size, no temporal delimiter), after the
 /// [`MEDIA_CLIP_LEN`]-byte rectangle its `clip` flag announces (or the several its `clips` flag does); audio's is one
 /// Opus packet; `lossless`'s is [`MEDIA_CLIP_LEN`] bytes of rectangle and then its pixels; `packed`'s is one tile after
 /// another.
@@ -75,6 +76,11 @@ pub const MEDIA_LOSSLESS_QUERY: str = "lossless"
 /// wherever its pictures come as messages (the socket, or a peer's `media` channel; not its video track, whose pictures
 /// the browser shows itself). castd sends none of it to a viewer that did not ask.
 pub const MEDIA_PACKED_QUERY: str = "packed"
+
+/// The query parameter a viewer adds (`av1=1`, 2026-12-25) to say it decodes AV1 in full colour (`av01.1`, 4:4:4) as fast as
+/// pictures come. castd sends H.264 to every viewer of a window unless each of them said so, and may go from one codec to
+/// the other while they watch: a fresh `hello` names the codec, and the next picture is a keyframe.
+pub const MEDIA_AV1_QUERY: str = "av1"
 
 /// The request header netd sets on a media socket's upgrade it relays from the sandbox's loopback port, valued
 /// [`MEDIA_LOOPBACK`]: the browser that dialled runs on the computer the sandbox runs on. netd strips it from every
@@ -297,9 +303,9 @@ pub enum BrowserMediaClientMessage {
 @derive(jsonx.Json, jsonx.Schema, Eq, Show)
 @jsonx.Json(tag: "type", rename_all: "camelCase")
 pub enum BrowserMediaServerMessage {
-    /// What the pictures after this one are: their size in display pixels, `scale` of them per CSS pixel, the H.264
-    /// codec string read off the stream, and the sound's format when there is sound. Sent first, and again whenever
-    /// the picture changes shape; a keyframe follows it. `readOnly`: input from this viewer is ignored.
+    /// What the pictures after this one are: their size in display pixels, `scale` of them per CSS pixel, the codec
+    /// string read off the stream (H.264, or AV1 where every viewer takes it, [`MEDIA_AV1_QUERY`]), and the sound's format
+    /// when there is sound. Sent first, and again whenever the picture changes shape or codec; a keyframe follows it. `readOnly`: input from this viewer is ignored.
     @jsonx.Json(rename_all: "camelCase")
     Hello {
         width: u32

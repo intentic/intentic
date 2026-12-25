@@ -7,9 +7,10 @@ It runs on [_shared/rtc](../../../../_shared/rtc), which has the protocols.
 - `cast.rtc.Host` is the port. The server gives it datagrams, messages for a peer and the time, and takes datagrams, events
   and lines for the log. It opens no socket, so the server's own event loop drives it.
 - A datagram finds its peer by what it proves: a check by the name in it, and everything else by the address a peer has been checked
-  from. So nobody takes over a peer's address by sending from it, and there is no table of addresses to fill.
+  from. So nobody takes over a peer's address by sending from it.
 - With full ICE (remoted) the port asks every STUN server at once which address it has outside, up to three times each. It takes an
   offer before they answered too, with fewer candidates to give.
+- castd may change codec at any picture, so a viewer that takes AV1 must offer H.264 and AV1 on its track, or its pictures stay on `media`.
 - What does not fit SCTP's buffer waits in order. A viewer that lets 64 MiB pile up is let go.
 - A peer is let go when its channels do not open within 20 s, when nothing it can prove arrives for 15 s, or when ICE has
   been disconnected for 5 s. The reason is in the event and in the log.

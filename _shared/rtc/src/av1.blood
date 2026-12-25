@@ -1,0 +1,174 @@
+/// AV1 in RTP (the Alliance for Open Media's "RTP Payload Format For AV1", version 1.0). A picture here is one access unit:
+/// OBUs one after another, each with its size, and no temporal delimiter.
+namespace rtc.av1
+
+priv const SEQUENCE_HEADER: u8 = 1
+priv const DELIMITER: u8 = 2
+priv const TILE_LIST: u8 = 8
+priv const PADDING: u8 = 15
+
+/// The aggregation header (4.4): whether the payload goes on with an OBU the one before began, whether its last OBU goes on
+/// in the next, and whether a sequence begins with it. The count of OBUs stays 0, which gives each of them its length.
+priv const GOES_ON: u8 = 0x80
+priv const IS_CUT: u8 = 0x40
+priv const COUNT: u8 = 0x30
+priv const BEGINS: u8 = 0x08
+
+/// An OBU's header: whether a byte about its layer follows, and whether its size does.
+priv const HAS_LAYER: u8 = 4
+priv const HAS_SIZE: u8 = 2
+priv const NO_SIZE: u8 = 0xfd
+
+/// An OBU of a picture: its first byte, what follows its header, and what is cut of both together.
+@derive(Copy)
+priv struct Obu { header: u8, layer: Option<u8>, from: u64, end: u64 }
+
+priv fn Obu.head(o: Obu) -> u64 { if o.layer is .Some(_) { 2 } else { 1 } }
+
+priv fn Obu.len(o: Obu) -> u64 { o.head() + o.end - o.from }
+
+/// Appends its bytes `at` to `to`, as they travel: without its size, which the packets say.
+priv fn Obu.push(o: Obu, unit: [u8], at: u64, to: u64, mut out: Vec<u8>) {
+    let head = o.head()
+    if at == 0 { out.push(o.header & NO_SIZE) }
+    if o.layer is .Some(layer) && at <= 1 && to > 1 { out.push(layer) }
+    let from = std.num.max(at, head)
+    if to > from { out.push_bytes(unit[o.from + from - head..o.from + to - head]) }
+}
+
+/// Whether a picture is AV1 and not H.264: its first byte names an OBU's kind, of which none is 0, while Annex B begins with
+/// a zero.
+pub fn is_unit(unit: [u8]) -> bool { !unit.is_empty() && unit[0] != 0 }
+
+/// A number of the picture's own kind (LEB128, 4.10.5 of AV1), and where what follows it begins.
+priv fn number(bytes: [u8], at: u64) -> Option<(u64, u64)> {
+    let value: u64 = 0
+    for i in 0u64..8 {
+        if at + i >= bytes.len() { return .None }
+        let byte = bytes[at + i]
+        value = value | ((byte & 0x7f).to_u64() << (7 * i).to_u32())
+        if byte & 0x80 == 0 { return .Some((value, at + i + 1)) }
+    }
+    .None
+}
+
+priv fn put_number(mut out: Vec<u8>, value: u64) {
+    let left = value
+    while left > 0x7f {
+        out.push((left & 0x7f).to_u8() | 0x80)
+        left = left >> 7
+    }
+    out.push(left.to_u8())
+}
+
+/// What of a picture travels (5): what only marks its beginning or fills it up does not.
+priv fn obus_of(unit: [u8]) -> Vec<Obu> {
+    let out: Vec<Obu> = []
+    let at: u64 = 0
+    while at < unit.len() {
+        let header = unit[at]
+        at += 1
+        let layer: Option<u8> = .None
+        if header & HAS_LAYER != 0 {
+            if at == unit.len() { break }
+            layer = .Some(unit[at])
+            at += 1
+        }
+        let end = unit.len()
+        if header & HAS_SIZE != 0 {
+            let .Some((size, from)) = number(unit, at) else { break }
+            if size > unit.len() - from { break }
+            at = from
+            end = from + size
+        }
+        let kind = (header >> 3) & 0x0f
+        if kind != DELIMITER && kind != TILE_LIST && kind != PADDING { out.push(Obu { header, layer, from: at, end }) }
+        at = end
+    }
+    out
+}
+
+/// Cuts a picture into payloads of at most `max` bytes. No payload but the first begins with an OBU's beginning where it can
+/// be helped: a browser takes one that does for another picture's first.
+pub fn split(unit: [u8], max: u64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    // The header, a length of up to two bytes, a byte, and as much again of the next OBU.
+    if max < 8 || max >= 16_384 { return out }
+    let obus = obus_of(unit)
+    let packet: Vec<u8> = [0]
+    for i in 0..obus.len() {
+        let obu = obus[i]
+        let is_last = i + 1 == obus.len()
+        if (obu.header >> 3) & 0x0f == SEQUENCE_HEADER && out.is_empty() { packet[0] = packet[0] | BEGINS }
+        let at: u64 = 0
+        let len = obu.len()
+        while at < len {
+            let room = max - packet.len() - 2
+            let left = len - at
+            // Room for the next one's first byte, or one byte less of this.
+            let take = if left + (if is_last { 0 } else { 3 }) <= room {
+                left
+            } else {
+                std.num.min(std.num.max(if is_last { left } else { left - 1 }, 1), room)
+            }
+            put_number(mut packet, take)
+            obu.push(unit, at, at + take, mut packet)
+            at += take
+            if at < len || !is_last && max - packet.len() < 3 {
+                if at < len { packet[0] = packet[0] | IS_CUT }
+                out.push(std.mem.replace(mut packet, [if at < len { GOES_ON } else { 0 }]))
+            }
+        }
+    }
+    if packet.len() > 1 { out.push(move packet) }
+    out
+}
+
+/// Puts a picture together again from its payloads in order. None where they do not make one.
+pub fn join(payloads: Vec<Vec<u8>>) -> Option<std.bytes.Bytes> {
+    let obus: Vec<Vec<u8>> = []
+    let is_cut = false
+    for payload in payloads {
+        if payload.is_empty() || (payload[0] & GOES_ON != 0) != is_cut { return .None }
+        let count = ((payload[0] & COUNT) >> 4).to_u64()
+        let at: u64 = 1
+        let nth: u64 = 0
+        while at < payload.len() {
+            nth += 1
+            let size = payload.len() - at
+            if nth != count {
+                let (said, from) = number(payload, at)?
+                at = from
+                size = said
+            }
+            if size > payload.len() - at || nth > count && count > 0 { return .None }
+            if nth == 1 && is_cut {
+                obus[obus.len() - 1].push_bytes(payload[at..at + size])
+            } else {
+                obus.push(payload[at..at + size].to_vec())
+            }
+            at += size
+        }
+        if nth < count || nth == 0 { return .None }
+        is_cut = payload[0] & IS_CUT != 0
+    }
+    if is_cut { return .None }
+    let out = std.bytes.Bytes.new()
+    for obu in obus {
+        if obu.is_empty() { continue }
+        let head: u64 = if obu[0] & HAS_LAYER != 0 { 2 } else { 1 }
+        if obu.len() < head { return .None }
+        // One that says its size itself is whole as it is.
+        if obu[0] & HAS_SIZE != 0 {
+            out.push_bytes(obu)
+            continue
+        }
+        out.push_byte(obu[0] | HAS_SIZE)
+        out.push_bytes(obu[1..head])
+        let size: Vec<u8> = []
+        put_number(mut size, obu.len() - head)
+        out.push_bytes(size)
+        out.push_bytes(obu[head..])
+    }
+    .Some(out)
+}

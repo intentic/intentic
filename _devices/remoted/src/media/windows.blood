@@ -15,7 +15,7 @@ const HERE: str = "remoted::media::windows"
 const NO_DISPLAY: str = "Windows has no active display. A virtual display lets remoted show the desktop with the lid closed."
 
 /// The computer's sound on a screen's socket, in bits per second.
-priv const SOUND_BITRATE: i32 = 128_000
+priv const SOUND_BITRATE: i32 = 256_000
 
 /// What Windows' screens take.
 pub bundle System = {

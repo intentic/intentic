@@ -752,6 +752,7 @@
                 "_sandbox/castd/crates/cast-server",
                 "_sandbox/castd/crates/cast-rtc",
                 "_sandbox/castd/crates/cast-x264",
+                "_sandbox/castd/crates/cast-aom",
                 "_sandbox/castd/crates/cast-openh264",
                 "_sandbox/castd/crates/cast-nvenc",
                 "_sandbox/castd/crates/cast-vaapi",

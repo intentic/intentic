@@ -1,0 +1,226 @@
+/// libaom itself: castd's contract, what its pictures look like once decoded, the map of unchanged blocks, and what it
+/// refuses.
+namespace cast.aom
+
+priv fn config(width: u32, height: u32) -> cast.encoder.Config {
+    cast.encoder.Config { width, height, fps: 60, preset: "ultrafast", threads: 2, crf: 24.0, max_kbps: 30_000 }
+}
+
+/// A page of small coloured letters on white, `down` rows into it: what 4:2:0 smears.
+priv fn page(width: u32, height: u32, down: u32) -> cast.frame.I444 {
+    let p: cast.frame.I444 = cast.frame.I444.new(width, height)
+    let w: u64 = width.to_u64()
+    for y in 0..height.to_u64() {
+        for x in 0..w {
+            let line: u64 = (y + down.to_u64()) / 12
+            let row: u64 = (y + down.to_u64()) % 12
+            let letter: u64 = x / 7
+            let ink: bool = row < 8 && x % 7 < 5 && ((line * 31 + letter * 17 + row * 5 + x % 7 * 3) * 2_654_435_761 >> 13) % 3 == 0
+            let hue: u64 = (line + letter / 6) % 3
+            let at: u64 = y * w * 3 + x
+            p.data[at] = if ink { 90 } else { 250 }
+            p.data[at + w] = if ink && hue == 0 { 220 } else if ink { 80 } else { 128 }
+            p.data[at + 2 * w] = if ink && hue == 1 { 230 } else if ink { 70 } else { 128 }
+        }
+    }
+    p
+}
+
+/// The mean square error between two pictures, over all three planes.
+priv fn error(a: [u8], b: [u8]) -> f64 {
+    let sum: u64 = 0
+    for i in 0..a.len() {
+        let d: u64 = (std.num.max(a[i], b[i]) - std.num.min(a[i], b[i])).to_u64()
+        sum += d * d
+    }
+    sum.to_f64() / a.len().to_f64()
+}
+
+/// An encoder and a decoder that sees what a viewer does.
+priv linear struct Bench { id: u64, decoder: std.ffi.MutPtr<u8>, n: i64 }
+
+priv fn Bench.new(c: cast.encoder.Config) -> Bench needs { cast.encoder.Encoders, Native } fails { cast.encoder.EncoderError } {
+    let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Aom, c)?
+    let .Some(decoder) = Native.decoder_open() else { fail .Refused { why: "no decoder" } }
+    Bench { id: made.id, decoder, n: 0 }
+}
+
+priv fn Bench.close(move b: Bench) needs { cast.encoder.Encoders, Native } {
+    let Bench { id, decoder, .. } = move b
+    cast.encoder.Encoders.close(id)
+    Native.decoder_close(decoder)
+}
+
+/// Encodes `p` as the next picture and decodes it: its bytes, whether it is a keyframe, and what a viewer sees.
+priv fn Bench.show(mut b: Bench, p: cast.frame.I444, idr: bool, still: [u8]) -> (u64, bool, Vec<u8>)
+    needs { cast.encoder.Encoders, Native } fails { cast.encoder.EncoderError } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let at: cast.encoder.Picture = cast.encoder.Picture { y: 0, height: p.height, ts_ms: b.n * 16, idr }
+    b.n += 1
+    let e: cast.encoder.Encoded = cast.encoder.Encoders.encode(b.id, .I444(p.clone()), at, still, mut out)?
+    let seen: Vec<u8> = Vec.filled(p.data.len(), 0u8)
+    assert Native.decode(b.decoder, out.view_of(), p.width, p.height, mut seen) == 0
+    (out.len(), e.keyframe, seen)
+}
+
+test "a page comes out in its own colours, and a scroll of it costs little" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let b: Bench = Bench.new(config(640, 360))?
+            defer b.close()
+            let (key, is_key, seen) = b.show(page(640, 360, 0), true, [])?
+            assert is_key && error(page(640, 360, 0).data, seen) < 20.0
+            for n in 1..8u32 {
+                let next: cast.frame.I444 = page(640, 360, n * 9)
+                let (size, again, now) = b.show(next, false, [])?
+                // The motion alone, and the rows that come in.
+                assert !again && size * 4 < key
+                assert error(next.data, now) < 25.0
+            }
+        }
+    }
+}
+
+test "the stream says what it is before its first picture" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Aom, config(1920, 1080))?
+            defer cast.encoder.Encoders.close(made.id)
+            assert !made.threaded && made.formats == [.I444] && cast.encoder.Kind.Aom.owns(made.id)
+            let codec: str = cast.encoder.Kind.Aom.codec_string(made.headers) ?? "none"
+            assert codec.starts_with("av01.1.") && codec.ends_with(".08")
+        }
+    }
+}
+
+test "a keyframe comes when asked and never otherwise, and begins with its header" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Aom, config(320, 240))?
+            defer cast.encoder.Encoders.close(made.id)
+            for n in 0..12u32 {
+                let out: std.bytes.Bytes = std.bytes.Bytes.new()
+                let at: cast.encoder.Picture =
+                    cast.encoder.Picture { y: 0, height: 240, ts_ms: n.to_i64() * 16, idr: n % 5 == 0 }
+                if n == 7 { cast.encoder.Encoders.rate(made.id, .Steady { crf: 30.0, max_kbps: 2000 }) }
+                // A new page every third picture: no reason for a keyframe either.
+                let e: cast.encoder.Encoded =
+                    cast.encoder.Encoders.encode(made.id, .I444(page(320, 240, n / 3 * 1000)), at, [], mut out)?
+                assert e.keyframe == (n % 5 == 0) && e.qp is .None
+                let first: Option<cast.av1.Unit> = cast.av1.unit_at(out.view_of(), 0)
+                assert first is .Some(u) && (u.kind == cast.av1.SEQUENCE_HEADER) == e.keyframe
+            }
+        }
+    }
+}
+
+test "blocks said to be unchanged are left alone" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let b: Bench = Bench.new(config(320, 240))?
+            defer b.close()
+            let (_, _, before) = b.show(page(320, 240, 0), true, [])?
+            // Another page, of which the map says that only the block at 16, 32 is new.
+            let still: Vec<u8> = Vec.filled(20u64 * 15, 1u8)
+            still[2 * 20 + 1] = 0
+            let next: cast.frame.I444 = page(320, 240, 500)
+            let (size, _, after) = b.show(next, false, still)?
+            assert size < 600
+            let (inside, outside): (u64, u64) = (0, 0)
+            for y in 0..240u64 {
+                for x in 0..320u64 {
+                    let at: u64 = y * 960 + x
+                    if x >= 16 && x < 32 && y >= 32 && y < 48 {
+                        inside += std.num.max(after[at], next.data[at]).to_u64() - std.num.min(after[at], next.data[at]).to_u64()
+                    } else if after[at] != before[at] && (x >= 72 || y >= 72) {
+                        // libaom may code a block together with its neighbours, up to 64 pixels square, and the loop
+                        // filter softens the edge of what it coded.
+                        outside += 1
+                    }
+                }
+            }
+            assert outside == 0 && inside / 256 < 12
+        }
+    }
+}
+
+test "a page that stands still is sharpened" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let b: Bench = Bench.new(config(640, 360))?
+            defer b.close()
+            let p: cast.frame.I444 = page(640, 360, 0)
+            let _ = b.show(p, true, [])?
+            for n in 1..4u32 { let _ = b.show(page(640, 360, n * 9), false, [])? }
+            let last: cast.frame.I444 = page(640, 360, 27)
+            let (_, _, moved) = b.show(last, false, [])?
+            cast.encoder.Encoders.rate(b.id, .Still { crf: 16.0, max_kbps: 60_000, budget_kbit: 3750 })
+            let (first, _, once) = b.show(last, false, Vec.filled(40u64 * 23, 0u8))?
+            let (rest, _, twice) = b.show(last, false, Vec.filled(40u64 * 23, 0u8))?
+            assert error(last.data, once) * 2.0 < error(last.data, moved)
+            assert rest * 4 < first && error(last.data, twice) <= error(last.data, once) * 1.1
+            assert !cast.encoder.Encoders.sharper(b.id)
+        }
+    }
+}
+
+test "every size opens and encodes" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            for (w, h) in [(2u32, 2u32), (16, 16), (18, 34), (64, 64), (130, 98), (1366, 768), (2560, 1600)] {
+                let b: Bench = Bench.new(config(w, h))?
+                defer b.close()
+                let blocks: u64 = cast.capture.blocks_in(w) * cast.capture.blocks_in(h)
+                let still: Vec<u8> = Vec.filled(blocks, 1u8)
+                still[0] = 0
+                let (_, key, _) = b.show(page(w, h, 0), true, [])?
+                let (_, again, _) = b.show(page(w, h, 0), false, still)?
+                assert key && !again
+            }
+        }
+    }
+}
+
+test "a clock that stalls or goes back moves on" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Aom, config(64, 64))?
+            defer cast.encoder.Encoders.close(made.id)
+            for ts_ms in [5000i64, 5000, 10, -7, 864_000_000] {
+                let out: std.bytes.Bytes = std.bytes.Bytes.new()
+                let at: cast.encoder.Picture = cast.encoder.Picture { y: 0, height: 64, ts_ms, idr: false }
+                let _ = cast.encoder.Encoders.encode(made.id, .I444(page(64, 64, 0)), at, [], mut out)?
+                assert out.len() > 0
+            }
+        }
+    }
+}
+
+priv fn refusal(e: Option<cast.encoder.EncoderError>) -> str { (e ?? .Refused { why: "it was taken" }).why() }
+
+test "what does not fit is refused, and the encoder goes on" {
+    provide { Native, cast.encoder.Encoders.Nothing } {
+        provide { Encoder } {
+            for (w, h) in [(0u32, 64u32), (64, 0), (70_000, 64)] {
+                assert refusal((try cast.encoder.Encoders.open(.Aom, config(w, h))).err()).starts_with("aom_codec_enc_init")
+            }
+            let made: cast.encoder.Opened = cast.encoder.Encoders.open(.Aom, config(64, 64))?
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            let at: cast.encoder.Picture = cast.encoder.Picture { y: 0, height: 64, ts_ms: 1, idr: true }
+            let small: cast.frame.I444 = page(64, 32, 0)
+            assert refusal((try cast.encoder.Encoders.encode(made.id, .I444(small), at, [], mut out)).err()).contains("size")
+            let odd: Vec<u8> = Vec.filled(3u64, 0u8)
+            assert refusal((try cast.encoder.Encoders.encode(made.id, .I444(page(64, 64, 0)), at, odd, mut out)).err())
+                .contains("size")
+            let other: cast.frame.Frame = .I420(cast.frame.I420.new(64, 64))
+            assert refusal((try cast.encoder.Encoders.encode(made.id, other, at, [], mut out)).err()).contains("I444")
+            assert out.len() == 0
+            assert cast.encoder.Encoders.encode(made.id, .I444(page(64, 64, 0)), at, [], mut out)?.keyframe
+            cast.encoder.Encoders.close(made.id)
+            assert refusal((try cast.encoder.Encoders.encode(made.id, .I444(page(64, 64, 0)), at, [], mut out)).err())
+                == "no such encoder"
+            // Other kinds go to the next layer.
+            assert refusal((try cast.encoder.Encoders.open(.X264, config(64, 64))).err()).contains("x264")
+        }
+    }
+}

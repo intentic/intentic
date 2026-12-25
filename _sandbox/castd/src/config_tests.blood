@@ -27,6 +27,13 @@ test "the flags parse with their defaults" {
     assert local.fps == 60 && local.local_fps == 144 && local.local_crf == 14.0 && !local.lossless
 }
 
+test "pictures go in av1 and sound at 256 kbit a second unless asked otherwise" {
+    let c: Config = parsed("--session s --key-file /k")?
+    assert c.av1 && c.audio_bitrate == 256_000
+    let less: Config = parsed("--session s --key-file /k --av1 false --audio-bitrate 96000")?
+    assert !less.av1 && less.audio_bitrate == 96_000
+}
+
 test "bad flags are refused with words" {
     assert refused("--key-file /k") == "--session is required"
     assert refused("--session s") == "--key-file is required"

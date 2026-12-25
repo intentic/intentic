@@ -20,16 +20,18 @@ pub struct Joining {
     pub lossless: bool
     /// Asked for `clips` frames and `packed` copies as well: how it gets an exact picture across a network.
     pub packed: bool
+    /// It decodes AV1 in full colour, and fast enough: the picture may go out so (choice.blood).
+    pub av1: bool
 }
 
 /// A viewer that asked for nothing, across a network.
 pub fn Joining.plain() -> Joining {
-    Joining { read_only: false, internal: false, local: false, lossless: false, packed: false }
+    Joining { read_only: false, internal: false, local: false, lossless: false, packed: false, av1: false }
 }
 
-/// A recording.
+/// A recording, whose file holds H.264.
 pub fn Joining.recorder() -> Joining {
-    Joining { read_only: true, internal: true, local: false, lossless: false, packed: false }
+    Joining { read_only: true, internal: true, local: false, lossless: false, packed: false, av1: false }
 }
 
 /// A size the viewer's box asks for: CSS pixels and device pixel ratio.
@@ -112,6 +114,8 @@ pub linear struct Client {
     pub stream: Stream
     /// Somebody can see its picture; it says when nobody can.
     pub watching: bool
+    /// It was told what the picture is, in a codec it takes: nothing of the picture goes to it before.
+    pub greeted: bool
     /// It turned the sound on.
     pub listening: bool
     /// Its stream rides a peer connection now, where no raw copy goes.
@@ -160,6 +164,7 @@ fn Client.new(id: u64, who: Joining, queue: std.sync.Channel<cast.message.Out>, 
         queue: queue.sink(),
         stream: .Wants { late: false },
         watching: false,
+        greeted: false,
         listening: false,
         on_peer: false,
         track: .None,
@@ -255,8 +260,9 @@ fn Client.lost_picture(mut c: Client) {
     }
 }
 
-/// Whether pictures go to it now: not while it hides its window, nor while it is stuck behind what it was already sent.
-pub fn Client.takes_video(c: Client) -> bool { c.watching && c.stream != .Stuck }
+/// Whether pictures go to it now: not while it hides its window or waits for the picture in a codec it takes, nor while it
+/// is stuck behind what it was already sent.
+pub fn Client.takes_video(c: Client) -> bool { c.watching && c.greeted && c.stream != .Stuck }
 
 /// Whether it waits for a keyframe. `late` ones only when `gap`, the least time between two keyframes, has passed.
 pub fn Client.wants_key(c: Client, gap: bool) -> bool {

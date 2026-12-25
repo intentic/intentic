@@ -1,0 +1,18 @@
+/// libaom as an encoder of castd's pipeline: AV1 in full colour (4:4:4), tuned for a screen, live. BSD-2-Clause.
+///
+/// build.sh makes the native library, which `_tools/blood/cc.sh` adds to each build.
+Package {
+    name: "cast_aom"
+    src: "src"
+    deps: [Dep { name: "cast_core", source: .Path { path: "../cast-core" }, caps: [] }]
+    ffi: Ffi {
+        symbols: ["cast_aom_*"]
+        common: Link {
+            c_sources: ["shim/shim.c"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
+            libs: ["cast_aom"]
+        }
+        linux: Link { libs: ["m", "pthread"] }
+    }
+}

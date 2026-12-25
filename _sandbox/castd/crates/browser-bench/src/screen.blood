@@ -103,7 +103,7 @@ pub layer Shown(sheet: Sheet): cast.capture.Screen needs { cast.convert.Convert,
             area: cast.geometry.Rect { x: 0, y: 0, w: sheet.size.w, h: sheet.size.h },
             screen: sheet.size,
             cropped: false,
-            formats: [.I420, .Bgra],
+            formats: [.I420, .I444, .Bgra],
             ready: .None,
         }
     }

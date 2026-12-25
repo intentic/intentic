@@ -1,0 +1,26 @@
+/// The shim as Blood calls it. Every operation is private: what leaves this package is the layer over it.
+namespace cast.aom
+
+@repr(C) @derive(Copy)
+priv struct RawConfig { width: u32, height: u32, fps: u32, threads: u32, max_kbps: u32 }
+
+@repr(C) @derive(Copy)
+priv struct RawPlanes { y: u64, u: u64, v: u64, stride: u64 }
+
+@repr(C) @derive(Copy)
+priv struct RawEncoded { len: u64, keyframe: u32, reserved: u32 }
+
+priv const BAD_ARGUMENT: i32 = -1
+
+/// The shim. A program's root provides it: `provide { cast.aom.Native } { .. }`.
+pub shareable extern service Native {
+    priv fn open(config: RawConfig, mut status: i32) -> Option<std.ffi.MutPtr<u8>> = "cast_aom_open";
+    priv fn close(coder: std.ffi.MutPtr<u8>) = "cast_aom_close";
+    priv fn headers(coder: std.ffi.MutPtr<u8>) -> u64 = "cast_aom_headers";
+    priv fn encode(coder: std.ffi.MutPtr<u8>, data: [u8], planes: RawPlanes, still: [u8], pts: i64, quantizer: u32, key: u32, mut encoded: RawEncoded) -> i32 = "cast_aom_encode";
+    priv fn take(coder: std.ffi.MutPtr<u8>, mut out: [u8]) -> u64 = "cast_aom_take";
+    /// The decoder the tests look at pictures with.
+    priv fn decoder_open() -> Option<std.ffi.MutPtr<u8>> = "cast_aom_decoder_open";
+    priv fn decoder_close(decoder: std.ffi.MutPtr<u8>) = "cast_aom_decoder_close";
+    priv fn decode(decoder: std.ffi.MutPtr<u8>, data: [u8], width: u32, height: u32, mut out: [u8]) -> i32 = "cast_aom_decode";
+}

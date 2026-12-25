@@ -24,14 +24,22 @@ priv layer Played: Sound, Seen {
     fn closed() -> u32 { closes.load(.Acquire) }
 }
 
+/// The bitrate the encoder was last set to.
+priv shareable service Set {
+    fn bitrate() -> i32;
+}
+
 /// An encoder whose packet is the first sample it was given.
-priv layer First: Opus {
+priv layer First: Opus, Set {
+    let set: std.sync.Atomic<i32> = std.sync.Atomic.new(0i32)
     fn open(_channels: u8, _application: Application, _bitrate: i32) -> u64 fails { SoundError } { 1 }
     fn encode(_coder: u64, pcm: [i16], _frame: u64, mut out: [u8]) -> Option<u64> {
         out[0] = pcm[0].to_u8()
         .Some(1)
     }
+    fn set_bitrate(_coder: u64, bitrate: i32) { set.store(bitrate, .Release) }
     fn close(_coder: u64) {}
+    fn bitrate() -> i32 { set.load(.Acquire) }
 }
 
 /// Waits up to 5 s for `ready`.
@@ -57,7 +65,9 @@ test "sound is captured while somebody listens, and silence is not sent" {
         let id: u64 = h.join(.plain(), q)
         h.watch(id, 0)
         scope {
-            let task = fork { run(h, 64_000) }
+            // A link pictures get 1.5 Mbit/s of: sound takes a tenth of that.
+            h.state.with({ mut s => s.target_kbps = 1500 })
+            let task = fork { run(h, 256_000) }
             h.listen(id, true)
             // The first open fails and is tried again in 2 s.
             assert until({ => Seen.opened() == 2 })
@@ -70,6 +80,7 @@ test "sound is captured while somebody listens, and silence is not sent" {
                 assert bytes.len() == 17 && bytes.view_of()[16] == 7
                 m.drop()
             }
+            assert Set.bitrate() == 150_000
             h.listen(id, false)
             assert until({ => Seen.closed() == 1 })
             h.listen(id, true)
@@ -79,4 +90,9 @@ test "sound is captured while somebody listens, and silence is not sent" {
         }
         assert Seen.closed() == 2
     }
+}
+
+test "sound takes a tenth of what pictures do and never less than music needs" {
+    assert share(256_000, 0) == 256_000 && share(256_000, 30_000) == 256_000
+    assert share(256_000, 2_000) == 200_000 && share(256_000, 500) == 96_000 && share(64_000, 500) == 64_000
 }

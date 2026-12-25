@@ -81,6 +81,8 @@ priv struct Look {
     lossy: Option<cast.geometry.Rect>
     /// When a skipped viewer's track may have drained.
     again: Option<u64>
+    /// When the picture may go back to AV1.
+    recodes: Option<u64>
 }
 
 /// What holds the next capture back.
@@ -97,7 +99,8 @@ priv enum Flow {
 @derive(Copy)
 priv struct Stalled { id: u64, backlog: cast.rate.Backlog, stuck: bool }
 
-/// Runs until the hub is stopped, somebody asks for another size or region, or the screen says it changed.
+/// Runs until the hub is stopped, somebody asks for another size or region, the picture should be in the other codec, or the
+/// screen says it changed.
 pub fn run(cfg: cast.video.VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.Poller, size: cast.geometry.Size,
     format: cast.frame.Format, work: std.sync.Channel<cast.encode.Work>, back: std.sync.Channel<cast.encode.Done>,
     told: cast.encode.Told)
@@ -139,7 +142,9 @@ pub fn run(cfg: cast.video.VideoConfig, hub: cast.hub.Hub, mut poller: std.sys.P
         s.target_kbps = w.rate.target.to_u32()
     })
     let events: Vec<std.sys.PollEvent> = []
-    while !hub.is_stopped() && !hub.state.with({ mut s => s.resize_ask is .Some(_) || s.crop_ask is .Some(_) }) {
+    while !hub.is_stopped() {
+        let at: u64 = std.sys.Clock.now()
+        if hub.state.with({ mut s => s.resize_ask is .Some(_) || s.crop_ask is .Some(_) || s.recode(at) }) { return }
         if !w.turn(cfg, hub, mut poller, mut events, work, back, told)? { return }
     }
 }
@@ -157,7 +162,7 @@ priv fn Watch.turn(mut w: Watch, cfg: cast.video.VideoConfig, hub: cast.hub.Hub,
     loop {
         let done: std.Result<cast.encode.Done, std.sync.TryRecvError> = back.try_recv()
         let .Ok(d) = move done else { break }
-        w.returned(move d)
+        w.returned(hub, move d)
     }
     w.enter("clients")
     let bytes: u64 = hub.counts.with({ mut c => c.bytes })
@@ -244,7 +249,7 @@ priv fn Watch.turn(mut w: Watch, cfg: cast.video.VideoConfig, hub: cast.hub.Hub,
         let done: std.Result<cast.encode.Done, std.sync.RecvTimeoutError> =
             back.recv_timeout(std.num.min(ns, cast.pace.RETURN_WAIT))
         match move done {
-            .Ok(d) => w.returned(move d),
+            .Ok(d) => w.returned(hub, move d),
             .Err(_) => {},
         }
         return true
@@ -277,11 +282,24 @@ priv fn wait(mut poller: std.sys.Poller, mut events: Vec<std.sys.PollEvent>, tim
     if ready.err() is .Some(e) { fail .Broken { why: "waiting for the screen: ${e.kind}" } }
 }
 
-/// A frame came back from the encode task.
-priv fn Watch.returned(mut w: Watch, move d: cast.encode.Done) {
-    let cast.encode.Done { frame, index, at, took } = move d
+/// A frame came back from the encode task. What a busy one took says whether AV1 stays: to encode, or to decode for the
+/// viewer that is slowest at it, half of whose time may be spent waiting.
+priv fn Watch.returned(mut w: Watch, hub: cast.hub.Hub, move d: cast.encode.Done) needs { std.Log } {
+    let cast.encode.Done { frame, index, at, took, busy } = move d
     w.encoder.done(at, took)
     w.frames[index] = .Some(move frame)
+    let .Some(ns) = took else { return }
+    if !busy { return }
+    let decode: u64 = 0
+    let slow: bool = hub.state.with({ mut s =>
+        for i in 0..s.clients.len() {
+            if s.clients[i].takes_video() { decode = std.num.max(decode, s.clients[i].decode_us.to_u64() * 1000 / 2) }
+        }
+        s.choice.took(std.num.max(ns, decode), w.fps, s.target_kbps, at)
+    })
+    if slow {
+        std.Log.info("AV1 does not keep up with this screen: H.264 for a while (${ns / MS} ms to encode a picture, ${decode / MS} ms of the slowest viewer's to decode it)")
+    }
 }
 
 /// Answers whoever asked for a screenshot with the whole current screen, whether or not anyone is watching. What changed
@@ -314,6 +332,7 @@ priv fn Watch.look(mut w: Watch, mut s: cast.hub.State, cfg: cast.video.VideoCon
         since_key,
         lossy: .None,
         again: .None,
+        recodes: s.recodes_in(now),
     }
     let interval_ms: f64 = 1000.0 / std.num.max(w.fps, 1u32).to_f64()
     let gap: bool = since_key >= RECOVERY_KEYFRAME_GAP
@@ -399,6 +418,7 @@ priv fn Watch.idle_for(w: Watch, cfg: cast.video.VideoConfig, look: Look, plan: 
     now: u64) -> Option<u64> {
     let due: Option<u64> = cast.copies.sooner(plan.again, look.again)
     if w.paintover_left > 0 { due = cast.copies.sooner(due, .Some(cfg.paintover_delay.saturating_sub(settled))) }
+    due = cast.copies.sooner(due, look.recodes)
     // The next exact copy, and the moment a copy sent has held long enough to bring the pace back.
     if look.lossy is .Some(_) || w.copy_pace.unproven {
         due = cast.copies.sooner(due, .Some(w.copy_pace.wait.saturating_sub(quiet)))
@@ -516,6 +536,7 @@ priv fn Watch.take(mut w: Watch, cfg: cast.video.VideoConfig, hub: cast.hub.Hub,
         .None => blocks,
     }
     let fresh: bool = moved && !want_key && w.fresh.motion(share, blocks, start)
+    let busy: bool = moved && share * 8 >= blocks
     let refine: Option<cast.refine.Sharpen> = .None
     if moved {
         w.copy_pace.moved(now.saturating_sub(w.last_copy))
@@ -566,7 +587,10 @@ priv fn Watch.take(mut w: Watch, cfg: cast.video.VideoConfig, hub: cast.hub.Hub,
     } else if !want_key {
         coded = move dirty
     }
-    let key_kbit: Option<u32> = hub.state.with({ mut s => s.captured(want_key, now) })
+    let key_kbit: Option<u32> = hub.state.with({ mut s =>
+        if busy { s.choice.busy(now) }
+        s.captured(want_key, now)
+    })
     hub.count({ mut c =>
         c.captured += 1
         c.damage_wait_us += start.saturating_sub(captured) / 1000
@@ -591,6 +615,8 @@ priv fn Watch.take(mut w: Watch, cfg: cast.video.VideoConfig, hub: cast.hub.Hub,
         band,
         coded,
         changed,
+        // A keyframe and a page's first picture take longer than what follows them.
+        busy: busy && !want_key && !fresh,
         captured,
     } })
 }

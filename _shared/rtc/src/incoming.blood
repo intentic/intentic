@@ -11,7 +11,7 @@ priv const GIVE_UP_AFTER: u64 = 1000 * MS
 priv const PICTURE_MAX: u64 = 16 * 1024 * 1024
 
 pub struct Picture {
-    /// In Annex B.
+    /// H.264's in Annex B, or AV1's OBUs, each with its size.
     pub unit: std.bytes.Bytes
     /// In 1/90000 s, going on where 32 bits end.
     pub ticks: u64
@@ -21,6 +21,7 @@ pub struct Picture {
 
 priv struct Held {
     is_filled: bool = false
+    is_av1: bool = false
     payload: Vec<u8> = []
     timestamp: u32 = 0
     marker: bool = false
@@ -61,7 +62,7 @@ pub fn Incoming.new() -> Incoming {
 }
 
 /// Takes a packet of the track itself in.
-pub fn Incoming.add(mut v: Incoming, header: rtc.rtp.Header, payload: [u8], now: u64) {
+pub fn Incoming.add(mut v: Incoming, header: rtc.rtp.Header, is_av1: bool, payload: [u8], now: u64) {
     if v.ssrc != .Some(header.ssrc) {
         if v.ssrc is .Some(_) { return }
         v.ssrc = .Some(header.ssrc)
@@ -74,16 +75,17 @@ pub fn Incoming.add(mut v: Incoming, header: rtc.rtp.Header, payload: [u8], now:
         if off < 1e6 { v.jitter += (off - v.jitter) / 16.0 }
     }
     v.transit = .Some(transit)
-    v.put(header.sequence, header.timestamp, header.marker, payload, now)
+    v.put(header.sequence, Held { is_filled: true, is_av1, payload: payload.to_vec(), timestamp: header.timestamp, marker: header.marker }, now)
 }
 
 /// Takes one in that was sent again, on an SSRC of its own: its first two bytes say which it was (RFC 4588, 4).
-pub fn Incoming.add_again(mut v: Incoming, header: rtc.rtp.Header, payload: [u8], now: u64) {
+pub fn Incoming.add_again(mut v: Incoming, header: rtc.rtp.Header, is_av1: bool, payload: [u8], now: u64) {
     if payload.len() <= 2 || !v.is_begun { return }
-    v.put(std.bytes.load_u16_be(payload, 0), header.timestamp, header.marker, payload[2..], now)
+    let held = Held { is_filled: true, is_av1, payload: payload[2..].to_vec(), timestamp: header.timestamp, marker: header.marker }
+    v.put(std.bytes.load_u16_be(payload, 0), held, now)
 }
 
-priv fn Incoming.put(mut v: Incoming, low: u16, timestamp: u32, marker: bool, payload: [u8], now: u64) {
+priv fn Incoming.put(mut v: Incoming, low: u16, move held: Held, now: u64) {
     let sequence = if v.is_begun { rtc.rtp.extend(v.end - 1, low) } else { low.to_u64() + 65_536 }
     if !v.is_begun {
         v.is_begun = true
@@ -99,7 +101,7 @@ priv fn Incoming.put(mut v: Incoming, low: u16, timestamp: u32, marker: bool, pa
     }
     let slot = sequence % HELD
     if v.slots[slot].is_filled { return }
-    v.slots[slot] = Held { is_filled: true, payload: payload.to_vec(), timestamp, marker }
+    v.slots[slot] = move held
 }
 
 /// Lets go of all before `sequence`.
@@ -130,15 +132,15 @@ pub fn Incoming.poll(mut v: Incoming) -> Option<Picture> {
             end += 1
             if v.slots[(end - 1) % HELD].marker { break }
         }
-        let unit = std.bytes.Bytes.with_capacity(std.num.min(size + 64, PICTURE_MAX))
-        let is_split = false
-        let is_whole = true
+        let is_av1 = v.slots[v.next % HELD].is_av1
+        let payloads: Vec<Vec<u8>> = []
         while v.next < end {
             let payload = std.mem.replace(mut v.slots[v.next % HELD].payload, [])
-            if payload.len() > 0 && !rtc.h264.join(mut unit, payload, mut is_split) { is_whole = false }
+            if payload.len() > 0 { payloads.push(move payload) }
             v.slots[v.next % HELD] = Held {}
             v.next += 1
         }
+        let (unit, is_whole) = joined(payloads, is_av1, size)
         if !is_whole {
             v.follows = false
             v.wants_key = true
@@ -151,6 +153,21 @@ pub fn Incoming.poll(mut v: Incoming) -> Option<Picture> {
         return .Some(Picture { unit, ticks, follows })
     }
     .None
+}
+
+/// A picture of its payloads, `size` bytes in all, and whether it is all there.
+priv fn joined(payloads: Vec<Vec<u8>>, is_av1: bool, size: u64) -> (std.bytes.Bytes, bool) {
+    if is_av1 {
+        // Of an AV1 picture that is not whole nothing is of use.
+        if payloads.is_empty() { return (std.bytes.Bytes.new(), true) }
+        let .Some(unit) = rtc.av1.join(payloads) else { return (std.bytes.Bytes.new(), false) }
+        return (unit, true)
+    }
+    let unit = std.bytes.Bytes.with_capacity(std.num.min(size + 64, PICTURE_MAX))
+    let is_split = false
+    let is_whole = true
+    for payload in payloads { if !rtc.h264.join(mut unit, payload, mut is_split) { is_whole = false } }
+    (unit, is_whole)
 }
 
 priv fn extend_ticks(near: Option<u64>, low: u32) -> u64 {

@@ -1,0 +1,175 @@
+/// How fine each picture is encoded. libaom's own rate control moves a few steps a picture, so a page that opened after a
+/// scroll took a quarter second to come sharp, and a still one never got sharper than motion. Here every picture gets the
+/// quantizer its budget allows, from what the last one cost.
+///
+/// That rests on one measurement: the bits a picture takes, times its quantizer's step, stay the same over the whole range,
+/// within a tenth from quantizer 6 to 48 on a recorded game (2026-12-25, 1080p: 125.7 Mbit/s at 6, 53.3 at 18, 10.3 at 48).
+/// So a picture's cost is one number, and a budget divided into it is the step.
+namespace cast.aom
+
+/// AV1's step at 8 bits for each of libaom's quantizers 0 to 63 (`ac_qlookup_QTX` at `quantizer_to_qindex`), in eighths.
+priv const STEPS: [u16; 64] = [
+    4, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51, 55, 59, 63, 67, 71, 75, 79, 83, 87, 91, 95, 99, 104, 112, 120, 128, 136, 144,
+    152, 164, 176, 188, 200, 215, 231, 247, 265, 285, 305, 329, 353, 380, 408, 440, 474, 510, 550, 593, 639, 689, 743, 801,
+    864, 933, 1007, 1087, 1173, 1267, 1369, 1479, 1628, 1828,
+]
+
+/// What a 16x16 block costs, in bits times the step, before anything is known of it: a page of dense text takes some 15,000
+/// in a keyframe, a recorded game 10,000 as it moves.
+priv const UNKNOWN: f64 = 16_000.0
+
+/// The same for one that is sharpened where it stands: 4,000 for the page of text.
+priv const SHARPENED: f64 = 6_000.0
+
+/// How long what motion cost speaks for the next picture, in ms.
+priv const FRESH_FOR: f64 = 250.0
+
+/// How many frames' worth of the cap may be unspent, and a picture's part of what is: a burst gets a frame and a quarter, as
+/// from x264's buffer, and motion that takes all there is settles at a frame each.
+priv const BUCKET: f64 = 2.5
+priv const PART: f64 = 0.5
+
+/// The most a picture is let grow past its budget when it turns out nothing like the last: a page that opens in the middle of
+/// a scroll.
+priv const SURPRISE: f64 = 8.0
+
+/// The most runs' budgets a sharpening may save up on a link too slow for one to do any good.
+priv const SAVED_RUNS: f64 = 4.0
+
+/// Bits a block under which a picture sharpened nothing: one of blocks left alone takes a few hundredths each.
+priv const SOMETHING: f64 = 1.0
+
+/// The finest quantizer whose step is at least `step`, in eighths; 63 past them all.
+priv fn at_step(step: f64) -> u32 {
+    for q in 0..63u32 { if STEPS[q.to_u64()].to_f64() >= step { return q } }
+    63
+}
+
+/// The quantizer as fine as H.264 at `crf`, whose step is 0.625 at 0 and doubles every 6: 18 for castd's 24 in motion, 6 for
+/// its 16 once still.
+pub fn quantizer_of(crf: f32) -> u32 {
+    // Half a quantizer's step short, so that the nearest one is found.
+    at_step(8.0 * 0.625 * std.f64.pow(2.0, crf.to_f64() / 6.0) - 2.0)
+}
+
+/// A picture that moved: how many blocks of it, and what each cost.
+@derive(Copy)
+struct Moved { blocks: u64, cost: f64 }
+
+/// What pictures cost, and what the next may take.
+@derive(Copy)
+struct Control {
+    fps: f64
+    asked: cast.encoder.Rate
+    /// What the cap has unspent, in bits, as of `at` (ms).
+    unspent: f64
+    at: i64
+    /// What a block cost in the last picture that moved, or lately when that is more; None after a keyframe.
+    moved: Option<Moved>
+    smooth: f64
+    /// The same of sharpening.
+    sharpened: f64
+    /// What is left of a run of still pictures, its whole budget, and what earlier ones saved up for it.
+    left: f64
+    run: f64
+    saved: f64
+    /// The quantizer the picture stands at.
+    stands: u32
+    /// Whether another run would sharpen it further.
+    sharper: bool
+}
+
+/// The pictures of `Rate.Steady` at the start.
+fn Control.new(config: cast.encoder.Config) -> Control {
+    Control {
+        fps: std.num.max(config.fps, 1u32).to_f64(),
+        asked: .Steady { crf: config.crf, max_kbps: config.max_kbps },
+        unspent: 0.0,
+        at: std.i64.MIN,
+        moved: .None,
+        smooth: 0.0,
+        sharpened: SHARPENED,
+        left: 0.0,
+        run: 0.0,
+        saved: 0.0,
+        stands: 63,
+        sharper: false,
+    }
+}
+
+fn Control.ask(mut c: Control, rate: cast.encoder.Rate) {
+    c.asked = rate
+    if rate is .Still { budget_kbit, .. } {
+        c.run = std.num.max(budget_kbit, 1u32).to_f64() * 1000.0
+        c.left = c.run + c.saved.min(c.run * (SAVED_RUNS - 1.0))
+        c.saved = 0.0
+    }
+}
+
+/// A frame's worth of a cap, in bits; a cap of 0 is none.
+priv fn Control.share(c: Control, max_kbps: u32) -> f64 {
+    if max_kbps == 0 { std.f64.INFINITY } else { max_kbps.to_f64() * 1000.0 / c.fps }
+}
+
+/// The quantizer for a picture of `blocks` blocks to encode at `now`, a keyframe when `key`.
+fn Control.quantizer(mut c: Control, blocks: u64, key: bool, now: i64) -> u32 {
+    let n: f64 = std.num.max(blocks, 1).to_f64()
+    match c.asked {
+        .Steady { crf, max_kbps } => {
+            let share: f64 = c.share(max_kbps)
+            if share == std.f64.INFINITY { return quantizer_of(crf) }
+            let most: f64 = share * BUCKET
+            let since: f64 = if c.at == std.i64.MIN { 1.0e9 } else { (now - c.at).to_f64() }
+            c.unspent = (c.unspent + max_kbps.to_f64() * since).min(most)
+            let budget: f64 = (c.unspent * PART).max(share / 8.0)
+            // What a caret cost says nothing of the page around it.
+            let step: f64 = match c.moved {
+                .Some(m) if !key && since <= FRESH_FOR && m.blocks * 4 >= blocks =>
+                    (m.cost * n / budget).max(UNKNOWN * n / (budget * SURPRISE)),
+                _ => UNKNOWN * n / budget,
+            }
+            std.num.max(quantizer_of(crf), at_step(step))
+        },
+        // x264 lets one picture take half of such a buffer.
+        .Full { crf, buf_kbit, .. } =>
+            std.num.max(quantizer_of(crf), at_step(UNKNOWN * n / (std.num.max(buf_kbit, 1u32).to_f64() * 500.0))),
+        .Key { crf, most_kbit, .. } =>
+            std.num.max(quantizer_of(crf), at_step(UNKNOWN * n / (std.num.max(most_kbit, 1u32).to_f64() * 1000.0))),
+        .Still { crf, .. } => {
+            if key { return std.num.max(quantizer_of(crf), at_step(UNKNOWN * n / c.left.max(1.0))) }
+            let q: u32 = std.num.max(quantizer_of(crf), at_step(c.sharpened * n / c.left.max(1.0)))
+            // No finer than it stands: it goes at that, which leaves it alone for next to nothing.
+            std.num.min(q, c.stands)
+        },
+    }
+}
+
+/// Notes a picture that took `bits` at quantizer `q`.
+fn Control.note(mut c: Control, bits: f64, q: u32, blocks: u64, key: bool, now: i64) {
+    let n: f64 = std.num.max(blocks, 1).to_f64()
+    let cost: f64 = bits * STEPS[q.to_u64()].to_f64() / n
+    c.at = now
+    if c.asked is .Still { crf, .. } && !key {
+        let floor: u32 = quantizer_of(crf)
+        c.left -= bits
+        if q < c.stands && bits >= SOMETHING * n {
+            // Half as much again for what comes out dearer than this did.
+            c.sharpened = (cost * 1.5).max(c.sharpened * 0.5)
+            c.stands = q
+            c.sharper = q > floor + 1
+        } else {
+            // Nothing was sharpened. Saving up helps while there is more to save, and less than all of it was at hand.
+            let more: bool = c.stands > floor + 1 && c.left < c.run * (SAVED_RUNS - 0.5)
+            c.saved = if more { c.left.max(0.0) } else { 0.0 }
+            c.sharper = more
+        }
+        return
+    }
+    c.stands = q
+    c.sharper = false
+    c.saved = 0.0
+    c.smooth = if key { 0.0 } else if c.smooth == 0.0 { cost } else { (c.smooth + cost) / 2.0 }
+    c.moved = if key { .None } else { .Some(Moved { blocks, cost: cost.max(c.smooth) }) }
+    // A keyframe, or a page's first picture, is on its way for a while: what follows begins with nothing saved.
+    c.unspent = if c.asked is .Steady { .. } { c.unspent - bits } else { 0.0 }
+}

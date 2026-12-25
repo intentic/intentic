@@ -1,6 +1,7 @@
-/// BGRX to 4:2:0 (BT.601, limited range), several bands of rows at once. The arithmetic is libyuv's own C rows: Y = (66 R +
-/// 129 G + 25 B + 0x1080) >> 8, and U and V from each 2x2 block averaged with rounding, vertically first. `Convert.Portable`
-/// does it here; a program that links libyuv provides `cast_yuv`'s layer instead, whose SIMD rows agree with these to a
+/// BGRX to 4:2:0 (BT.601, limited range) or 4:4:4 (BT.601, full range), several bands of rows at once. The arithmetic is
+/// libyuv's own C rows: for 4:2:0 Y = (66 R + 129 G + 25 B + 0x1080) >> 8, and U and V from each 2x2 block averaged with
+/// rounding, vertically first; for 4:4:4 Y = (77 R + 150 G + 29 B + 128) >> 8, and a U and a V for each pixel.
+/// `Convert.Portable` does it here; a program that links libyuv provides `cast_yuv`'s layer instead, whose SIMD rows agree with these to a
 /// step or two.
 namespace cast.convert
 
@@ -8,6 +9,8 @@ pub shareable service Convert {
     /// Converts the first `rows` rows of `src`, BGRX of `width` pixels with `src_stride` bytes from row to row, into `dst`,
     /// rows of a `cast.frame.I420` of that width. The first row is an even one of its picture.
     fn rows(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64);
+    /// The same into rows of a `cast.frame.I444`, from any row on.
+    fn full_rows(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64);
 }
 
 /// The fewest rows worth a task of their own.
@@ -38,6 +41,28 @@ pub fn cast.frame.I420.convert(mut dst: cast.frame.I420, src: [u8], src_stride: 
     })
 }
 
+/// The same for a picture in full colour, whose rows need no pairs.
+pub fn cast.frame.I444.convert(mut dst: cast.frame.I444, src: [u8], src_stride: u64, y0: u64, y1: u64, threads: u64)
+    needs { Convert, std.tasks.Tasks } {
+    let width: u64 = dst.width.to_u64()
+    let to: u64 = std.num.min(y1, dst.height.to_u64())
+    if width == 0 || to <= y0 || src.len() < src_stride * (to - 1) + width * 4 { return }
+    let stride: u64 = dst.stride()
+    let lines: u64 = to - y0
+    let bands: u64 = std.num.clamp(threads, 1, std.num.max(lines / BAND_ROWS, 1))
+    let part: [u8] = dst.data.slice_mut(y0 * stride, to * stride)
+    let first: [u8] = src[y0 * src_stride..]
+    if bands == 1 {
+        Convert.full_rows(first, src_stride, mut part, width, lines)
+        return
+    }
+    let each: u64 = (lines + bands - 1) / bands
+    std.tasks.par_for_chunks_mut(mut part, each * stride, { i, mut band =>
+        let at: u64 = i * each
+        Convert.full_rows(first[at * src_stride..], src_stride, mut band, width, std.num.min(each, lines - at))
+    })
+}
+
 /// The same arithmetic in Blood, in loops the compiler turns into SIMD.
 pub layer Convert.Portable: Convert {
     fn rows(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64) {
@@ -60,6 +85,27 @@ pub layer Convert.Portable: Convert {
             blue(mean, mut dst[r0 * stride + width..(r0 + 1) * stride])
             red(mean, mut dst[(r0 + 1) * stride + width..(r0 + 2) * stride])
         }
+    }
+
+    fn full_rows(src: [u8], src_stride: u64, mut dst: [u8], width: u64, rows: u64) {
+        for r in 0..rows {
+            let from: [u8] = src[r * src_stride..r * src_stride + width * 4]
+            let at: u64 = r * width * 3
+            // Each row of the matrix times B, G and R, and its rounding.
+            weighed(from, 29, 150, 77, 128, mut dst[at..at + width])
+            weighed(from, 127, -84, -43, 0x8080, mut dst[at + width..at + width * 2])
+            weighed(from, -20, -107, 127, 0x8080, mut dst[at + width * 2..at + width * 3])
+        }
+    }
+}
+
+/// One plane of a row in full colour.
+@overflow(wrap)
+priv fn weighed(src: [u8], b: i32, g: i32, r: i32, round: i32, mut out: [u8]) {
+    let n: u64 = std.num.min(out.len(), src.len() / 4)
+    for i in 0..n {
+        let sum: i32 = b * src[i * 4].to_i32() + g * src[i * 4 + 1].to_i32() + r * src[i * 4 + 2].to_i32() + round
+        out[i] = (sum >> 8).to_u8()
     }
 }
 

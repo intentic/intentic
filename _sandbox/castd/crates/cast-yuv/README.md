@@ -1,6 +1,6 @@
 # cast-yuv
 
-libyuv as castd's converter from the screen's BGRX to the 4:2:0 its encoders take.
+libyuv as castd's converter from the screen's BGRX to what its encoders take: 4:2:0 for H.264, 4:4:4 for AV1.
 
 - `cast.yuv.Converter` is a layer of [cast-core](../cast-core)'s `cast.convert.Convert`. It needs `cast.yuv.Native`. A program without it uses `Convert.Portable`,
   which differs by at most 1 in brightness and 2 in colour.
@@ -11,7 +11,7 @@ libyuv as castd's converter from the screen's BGRX to the 4:2:0 its encoders tak
 ## Key files
 
 - [src/convert.blood](src/convert.blood) — the layer.
-- [shim/shim.c](shim/shim.c) — the one call, and the checks before it.
+- [shim/shim.c](shim/shim.c) — the two calls, and the checks before them.
 - [build.sh](build.sh) — the static library per target, from the source archive `_tools/blood/pins.env` pins.
 
 ## Commands

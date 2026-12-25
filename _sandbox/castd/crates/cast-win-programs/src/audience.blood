@@ -102,6 +102,7 @@ fn video_config(args: [str]) -> cast.video.VideoConfig {
         coalesce: 0,
         stripes: 1,
         adaptive_threads: true,
+        av1: false,
         encoders: [.Openh264],
     }
 }

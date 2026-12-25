@@ -1,0 +1,98 @@
+/// AV1's units in packets and back.
+namespace rtc.av1_tests
+
+/// An OBU as a picture has it: its kind, its size and `len` bytes.
+priv fn obu(kind: u8, len: u64) -> Vec<u8> {
+    let out: Vec<u8> = [(kind << 3) | 2]
+    if len > 127 {
+        out.push((len & 0x7f).to_u8() | 0x80)
+        out.push((len >> 7).to_u8())
+    } else {
+        out.push(len.to_u8())
+    }
+    for i in 0..len { out.push((i % 251).to_u8()) }
+    out
+}
+
+priv fn unit(obus: [Vec<u8>]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for one in obus { out.push_bytes(one) }
+    out
+}
+
+priv fn joined(payloads: Vec<Vec<u8>>) -> Vec<u8> {
+    let .Some(unit) = rtc.av1.join(payloads) else { return [] }
+    std.bytes.Bytes.into_vec(move unit)
+}
+
+test "a key picture's first packet begins the sequence and holds its header and more" {
+    let picture = unit([obu(1, 10), obu(6, 40)])
+    // Each OBU by its length, its size left out of its own header.
+    let whole = rtc.av1.split(picture, 1120)
+    assert whole.len() == 1 && whole[0][0] == 0x08 && whole[0][1] == 11 && whole[0][2] == 0x08 && whole[0][13] == 41 && whole[0][14] == 0x30
+    assert whole[0].len() == 1 + 1 + 11 + 1 + 41
+    // A packet that ends an OBU's part says so, and the next one that it goes on.
+    let cut = rtc.av1.split(picture, 30)
+    assert cut.len() == 2 && cut[0].len() == 29 && cut[0][0] == 0x48 && cut[1][0] == 0x80
+    let back: Vec<u8> = joined(cut)
+    assert back == picture
+}
+
+test "a picture that stands on others begins no sequence" {
+    let packets = rtc.av1.split(obu(6, 3000), 1120)
+    assert packets.len() == 3 && packets[0][0] == 0x40 && packets[2][0] == 0x80
+    for packet in packets { assert packet.len() <= 1120 }
+}
+
+test "what marks a picture's beginning or fills it does not travel" {
+    let picture = unit([obu(2, 0), obu(6, 40), obu(15, 9)])
+    let back: Vec<u8> = joined(rtc.av1.split(picture, 1120))
+    assert back == obu(6, 40)
+    assert rtc.av1.split([], 1120).is_empty() && rtc.av1.split(obu(2, 0), 1120).is_empty() && rtc.av1.split(obu(6, 9), 7).is_empty()
+}
+
+test "the two kinds of picture are told apart by their first byte" {
+    assert rtc.av1.is_unit(obu(1, 10)) && rtc.av1.is_unit(obu(6, 1)) && rtc.av1.is_unit(obu(2, 0))
+    assert !rtc.av1.is_unit([0, 0, 0, 1, 0x65]) && !rtc.av1.is_unit([0, 0, 1, 0x67]) && !rtc.av1.is_unit([])
+}
+
+test "payloads that count their obus are read as well" {
+    // Two, the last without a length, as libwebrtc sends them.
+    let back = joined([[0x28, 2, 0x08, 7, 0x30, 1, 2, 3]])
+    assert back == [0x0a, 1, 7, 0x32, 3, 1, 2, 3]
+    // One with a byte about its layer, and one that has its size already.
+    let layered = joined([[0x20, 3, 0x34, 0x08, 9, 0x32, 1, 5]])
+    assert layered == [0x36, 0x08, 1, 9, 0x32, 1, 5]
+}
+
+test "payloads that make no picture are refused" {
+    assert rtc.av1.join([[]]) is .None && rtc.av1.join([[0]]) is .None
+    // A middle without its beginning, a beginning without its end, fewer than were said, and more than there is.
+    assert rtc.av1.join([[0x80, 1, 5]]) is .None && rtc.av1.join([[0x40, 1, 0x30]]) is .None
+    assert rtc.av1.join([[0x20, 1, 0x30]]) is .None && rtc.av1.join([[0, 9, 0x30]]) is .None
+    assert rtc.av1.join([[0x40, 1, 0x30], [0, 1, 5]]) is .None
+}
+
+test "any picture comes back whole from packets of any size" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    for _ in 0..40 {
+        let parts: Vec<Vec<u8>> = []
+        if random.bool() { parts.push(obu(1, 1 + random.pick(20))) }
+        for _ in 0..1 + random.pick(4) { parts.push(obu(if random.bool() { 6 } else { 4 }, random.pick(700))) }
+        let picture = unit(parts)
+        let max = 8 + random.pick(300)
+        let packets = rtc.av1.split(picture, max)
+        for i in 0..packets.len() {
+            assert packets[i].len() <= max && packets[i].len() > 1
+            // Only the first starts with an OBU's first byte, unless that OBU is one byte long.
+            assert (packets[i][0] & 0x80 != 0) == (i > 0) || parts.any({ part => part.len() <= 3 })
+        }
+        let back: Vec<u8> = joined(packets)
+        assert back == picture
+        // Bytes that are no such thing stop nothing.
+        let broken = packets.clone()
+        let which = random.pick(broken.len())
+        broken[which][random.pick(broken[which].len())] = random.pick(256).to_u8()
+        let _ = rtc.av1.join(broken)
+    }
+}

@@ -3,6 +3,7 @@
 libopus as castd's sound encoder: Opus at 48 kHz, mono or stereo.
 
 - `cast.opus.Encoder` is a layer of [cast-core](../cast-core)'s `cast.audio.Opus`. It needs `cast.opus.Native`.
+- castd asks for 256 kbit/s, and [cast-core](../cast-core/src/audio.blood) lowers it to 96 at the least on a link that has little for the picture.
 - Linux (x64 and arm64) and Windows (x64).
 
 ## Key files

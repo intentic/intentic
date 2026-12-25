@@ -1,6 +1,7 @@
-/// The seam between the pipeline and an H.264 encoder: x264 in software, castd's default, or the GPU's own encoder.
-/// Every one keeps castd's contract: one Annex B access unit per picture with SPS and PPS before each IDR, an IDR
-/// whenever asked, rate changes from the bitrate controller between any two pictures without a keyframe, and no
+/// The seam between the pipeline and a video encoder: AV1 in full colour where every viewer takes it (`Kind.Aom`,
+/// choice.blood), else H.264 from x264 in software, castd's default, or the GPU's own encoder. Every one keeps castd's
+/// contract: one access unit per picture (Annex B with SPS and PPS before each IDR; AV1's units, each with its length and
+/// the sequence header before each keyframe), a keyframe whenever asked, rate changes from the bitrate controller between any two pictures without a keyframe, and no
 /// reordering or lookahead (a picture's output comes back from the call that encoded it).
 ///
 /// **What an encoder's package gives** is a layer of [[Encoders]] that opens its own [[Kind]] and passes every other one,
@@ -9,12 +10,12 @@
 /// by [[Kind.id]] and says whose it is ([[owner]]). Stripes are encoded at the same time, by tasks that each hold one id:
 /// a layer takes the id's state out of its table under a lock, encodes outside it and puts the state back.
 ///
-/// `--encoder` picks one: `x264` (the default), `nvenc`, `vaapi`, or `auto`, which takes the first hardware encoder that
+/// `--encoder` picks the one for H.264: `x264` (the default), `nvenc`, `vaapi`, or `auto`, which takes the first hardware encoder that
 /// is present and passes [[self_test]] (NVENC, then VA-API), else x264. A hardware encoder that cannot open at a new size
 /// (a session limit, a size it does not take) leaves that picture to the next one of `VideoConfig.encoders` rather than to
 /// nothing.
 ///
-/// An encoder says which frames it reads: 4:2:0 in memory (x264, castd's NVENC), BGRX in memory, or the platform's own
+/// An encoder says which frames it reads: 4:2:0 in memory (x264, castd's NVENC), 4:4:4 (AV1's), BGRX in memory, or the platform's own
 /// surface, which a screen on the same device fills without the picture leaving the GPU (frame.blood).
 namespace cast.encoder
 
@@ -30,6 +31,8 @@ pub enum Kind {
     VaapiVpp
     /// Media Foundation's hardware encoder.
     MediaFoundation
+    /// libaom's AV1, in software.
+    Aom
 }
 
 pub fn Kind.name(k: Kind) -> str {
@@ -39,12 +42,16 @@ pub fn Kind.name(k: Kind) -> str {
         .Nvenc => "nvenc",
         .Vaapi | .VaapiVpp => "vaapi",
         .MediaFoundation => "mf",
+        .Aom => "aom",
     }
 }
 
 /// Whether it is the GPU's: one engine, so the picture is never cut into stripes for it (they would only spend its
 /// sessions), and a size it cannot open at goes to the next encoder.
-pub fn Kind.hardware(k: Kind) -> bool { k != .X264 && k != .Openh264 }
+pub fn Kind.hardware(k: Kind) -> bool { k != .X264 && k != .Openh264 && k != .Aom }
+
+/// Whether it makes AV1, where the others make H.264.
+pub fn Kind.av1(k: Kind) -> bool { k == .Aom }
 
 priv fn Kind.ordinal(k: Kind) -> u64 {
     match k {
@@ -54,6 +61,7 @@ priv fn Kind.ordinal(k: Kind) -> u64 {
         .Vaapi => 4,
         .VaapiVpp => 5,
         .MediaFoundation => 6,
+        .Aom => 7,
     }
 }
 
@@ -85,7 +93,7 @@ pub struct Opened {
     pub formats: Vec<cast.frame.Format>
     /// Whether sliced threads make it faster (x264); a hardware encoder is one engine whatever the threads.
     pub threaded: bool
-    /// The stream's SPS and PPS, Annex B.
+    /// The stream's SPS and PPS, Annex B; AV1's sequence header.
     pub headers: Vec<u8>
 }
 
@@ -144,7 +152,7 @@ pub shareable service Encoders {
     fn open(kind: Kind, config: Config) -> Opened fails { EncoderError };
     /// Sets the rate from the next picture on, until the next call.
     fn rate(id: u64, rate: Rate);
-    /// Encodes `picture` of `frame`, appending its Annex B access unit to `out`. `still` has one byte per macroblock of the
+    /// Encodes `picture` of `frame`, appending its access unit to `out`. `still` has one byte per macroblock of the
     /// stripe, 1 where nothing changed, which lets an encoder skip those without analysing them (one that cannot use it
     /// ignores it); empty when nothing is known.
     fn encode(id: u64, frame: cast.frame.Frame, picture: Picture, still: [u8], mut out: std.bytes.Bytes) -> Encoded
@@ -174,6 +182,11 @@ pub layer Encoders.Nothing: Encoders {
 pub fn vbv_buffer_kbit(max_kbps: u32, fps: u32) -> u32 {
     let frame: u64 = 4 * std.num.max(fps, 1u32).to_u64()
     ((max_kbps.to_u64() * 5 + frame - 1) / frame).to_u32()
+}
+
+/// The WebCodecs codec string of the stream whose `headers` an encoder of `kind` hands out.
+pub fn Kind.codec_string(k: Kind, headers: [u8]) -> Option<str> {
+    if k.av1() { cast.av1.codec_string(headers) } else { codec_string(headers) }
 }
 
 /// The WebCodecs codec string of an H.264 stream (`avc1.PPCCLL`: profile, constraint flags and level, in hex), read off the

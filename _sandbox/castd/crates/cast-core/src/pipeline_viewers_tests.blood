@@ -161,7 +161,7 @@ priv fn rect(x: u32, y: u32, w: u32, h: u32) -> cast.geometry.Rect { cast.geomet
 const PAGE: Look = Look.Text { x: 0, y: 0 }
 
 priv fn packed() -> cast.viewer.Joining {
-    cast.viewer.Joining { read_only: false, internal: false, local: false, lossless: true, packed: true }
+    cast.viewer.Joining { read_only: false, internal: false, local: false, lossless: true, packed: true, av1: false }
 }
 
 priv fn exact_by_tiles(hub: cast.hub.Hub, v: Viewer) needs { std.sys.Clock, Easel } {

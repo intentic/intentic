@@ -22,6 +22,8 @@ pub struct Job {
     pub coded: Option<Vec<u8>>
     /// The blocks whose content changed, for viewers whose picture is exact elsewhere. None: nothing's did.
     pub changed: Option<Vec<u8>>
+    /// A large part of the screen changed.
+    pub busy: bool
     /// When the screen changed.
     pub captured: u64
 }
@@ -42,6 +44,7 @@ pub struct Done {
     /// When the encoder came free, and how long it had held this frame (None: no stripe of it was encoded).
     pub at: u64
     pub took: Option<u64>
+    pub busy: bool
 }
 
 /// What the two tasks tell each other beside the frames.
@@ -82,7 +85,7 @@ pub fn run(hub: cast.hub.Hub, work: std.sync.Channel<Work>,
     back: std.sync.Channel<Done>, told: Told, quality: Quality)
     needs { cast.encoder.Encoders, std.sys.Clock, std.tasks.Tasks, std.Log } {
     let epoch: u64 = std.sys.Clock.now()
-    let id: u32 = 0
+    let id: u32 = hub.state.with({ mut s => s.last_frame })
     let stripes: Vec<cast.stripe.Stripe> = []
     loop {
         let next: Option<Work> = (try work.recv()).ok()
@@ -102,7 +105,7 @@ priv fn picture(hub: cast.hub.Hub, mut stripes: Vec<cast.stripe.Stripe>, move jo
     told: Told, quality: Quality, epoch: u64, id: u32) -> u32
     needs { cast.encoder.Encoders, std.sys.Clock, std.tasks.Tasks, std.Log } {
     let start: u64 = std.sys.Clock.now()
-    let Job { frame, index, idr, paintover, last, still_passes, fresh, key_kbit, band, coded, changed, captured } = move job
+    let Job { frame, index, idr, paintover, last, still_passes, fresh, key_kbit, band, coded, changed, busy, captured } = move job
     let did: cast.exact.FrameBlocks = cast.exact.FrameBlocks { changed, coded }
     let count: u64 = stripes.len()
     let wanted: u64 = 0
@@ -114,7 +117,7 @@ priv fn picture(hub: cast.hub.Hub, mut stripes: Vec<cast.stripe.Stripe>, move jo
         if moved { stripes[i].touched = true }
     }
     if wanted == 0 {
-        let _ = back.send(Done { frame, index, at: std.sys.Clock.now(), took: .None })
+        let _ = back.send(Done { frame, index, at: std.sys.Clock.now(), took: .None, busy })
         return id
     }
     let (target, local): (u32, bool) = hub.state.with({ mut s => (s.target_kbps, s.local_steering) })
@@ -143,7 +146,7 @@ priv fn picture(hub: cast.hub.Hub, mut stripes: Vec<cast.stripe.Stripe>, move jo
     }
     let at: u64 = std.sys.Clock.now()
     if stripes.any({ s => s.wanted && s.sharper }) { told.sharper.store(true, .Relaxed) }
-    let _ = back.send(Done { frame, index, at, took: .Some(at.saturating_sub(start)) })
+    let _ = back.send(Done { frame, index, at, took: .Some(at.saturating_sub(start)), busy })
     if stripes.any({ s => s.wanted && s.failed }) {
         missed(hub, idr)
         return id
@@ -231,6 +234,7 @@ priv fn send(hub: cast.hub.Hub, mut stripes: Vec<cast.stripe.Stripe>, id: u32, a
 fn cast.hub.State.distribute(mut s: cast.hub.State, frame: Vec<std.sync.Shared<cast.message.Media>>, id: u32, idr: bool,
     key: bool, bytes: u64, did: cast.exact.FrameBlocks, captured: u64, now: u64) -> Outcome {
     let out: Outcome = Outcome { sent: false, skipped: 0, look: false, left: [] }
+    s.last_frame = id
     if idr { s.key_coming = false }
     let interval_ms: f64 = 1000.0 / std.num.max(s.fps, 1u32).to_f64()
     let target_kbps: f64 = s.target_kbps.to_f64()

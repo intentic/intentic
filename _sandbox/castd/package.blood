@@ -8,6 +8,7 @@ Package {
     deps: [
         Dep { name: "awslc", source: .Path { path: "../../_shared/awslc" }, allow_ffi: true }
         Dep { name: "browser_wire", source: .Path { path: "../netd/crates/browser-wire" } }
+        Dep { name: "cast_aom", source: .Path { path: "crates/cast-aom" }, allow_ffi: true }
         Dep { name: "cast_core", source: .Path { path: "crates/cast-core" }, allow_ffi: true }
         Dep { name: "cast_nvenc", source: .Path { path: "crates/cast-nvenc" }, allow_ffi: true }
         Dep { name: "cast_opus", source: .Path { path: "crates/cast-opus" }, allow_ffi: true }

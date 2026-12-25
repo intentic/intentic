@@ -97,11 +97,13 @@ pub struct State {
     pub pinned: Option<cast.viewer.WantSize>
     /// Display pixels per CSS pixel, as the driving viewer last asked.
     pub scale: f64
-    /// The H.264 codec string of the current stream (`avc1.64001f`), the encoder it comes from, and how many stripes the
-    /// picture is cut into.
+    /// The codec string of the current stream (`av01.1.08M.08`, `avc1.64001f`), the encoder it comes from, and how many
+    /// stripes the picture is cut into.
     pub codec: str
     pub encoder: str
     pub stripes: u64
+    /// Whether that codec is AV1, and whether it should be.
+    pub choice: cast.choice.Choice
     /// The sound's format, when there is sound.
     audio: Option<browser_wire.MediaAudio>
     /// Whether a viewer may offer a peer connection.
@@ -127,6 +129,9 @@ pub struct State {
     /// asks for one meanwhile.
     pub last_keyframe: Option<u64>
     pub key_coming: bool
+    /// The last frame's number. They run on when the stream restarts, so what a viewer still acknowledges of the old one's
+    /// takes no frame of the new one off the road.
+    last_frame: u32
     /// Tokens minted before this (`iat`, ms since 1970) open nothing: every viewer was dropped then, so whatever was handed
     /// out before it is dead. The second is for read-write tokens alone.
     not_before: u64
@@ -174,6 +179,7 @@ pub fn Hub.new(mut poller: std.sys.Poller, move servers: Vec<std.sys.Waker>, mov
             codec: "avc1.640028",
             encoder: "x264",
             stripes: 0,
+            choice: cast.choice.Choice.new(),
             audio,
             rtc,
             target_kbps: 0,
@@ -187,6 +193,7 @@ pub fn Hub.new(mut poller: std.sys.Poller, move servers: Vec<std.sys.Waker>, mov
             snapshots: Vec.new_linear<std.sync.Sink<std.sync.Shared<cast.record.Snapshot>>>(),
             last_keyframe: .None,
             key_coming: false,
+            last_frame: 0,
             not_before: 0,
             not_before_rw: 0,
             token_grace_ms: browser_wire.MEDIA_TOKEN_GRACE_SECONDS * 1000,
@@ -333,12 +340,48 @@ fn State.hello(s: State, c: cast.viewer.Client) -> str {
 /// A flag the wire leaves out when it is false.
 priv fn yes(on: bool) -> Option<bool> { if on { .Some(true) } else { .None } }
 
+/// Tells a viewer what the picture is. One that does not take its codec hears it once the capture loop has opened the
+/// encoders of the other, which its joining asks for ([[State.recode]]).
 priv fn State.greet(mut s: State, i: u64) {
+    s.clients[i].greeted = s.clients[i].who.av1 || !s.choice.av1
+    if !s.clients[i].greeted { return }
     let json: str = s.hello(s.clients[i])
     s.clients[i].send(.Hello { json })
 }
 
-/// After the stream restarts (a new size or scale): every viewer needs the new geometry and a keyframe, and acks for the old
+/// Whether every viewer that watches takes AV1, and whether one of them has a picture by now. None while nobody watches.
+priv fn State.audience(s: State) -> Option<(bool, bool)> {
+    let some: bool = false
+    let taken: bool = true
+    let shown: bool = false
+    for i in 0..s.clients.len() {
+        if !s.clients[i].watching { continue }
+        some = true
+        taken = taken && s.clients[i].who.av1
+        shown = shown || (s.clients[i].greeted && s.clients[i].stream != .Wants { late: false })
+    }
+    if some { .Some((taken, shown)) } else { .None }
+}
+
+/// Whether the picture should be in the other codec by now, so that the capture loop opens it again.
+fn State.recode(s: State, now: u64) -> bool {
+    let .Some((taken, shown)) = s.audience() else { return false }
+    s.choice.wants(taken, shown, now) != s.choice.av1
+}
+
+/// How long until a picture that stays as it is may go back to AV1.
+fn State.recodes_in(s: State, now: u64) -> Option<u64> {
+    let .Some((taken, _)) = s.audience() else { return .None }
+    s.choice.returns(taken, now)
+}
+
+/// Whether the encoders that open now are to be AV1's: as whoever watches takes it, and AV1 for nobody yet.
+fn State.opens_av1(s: State, now: u64) -> bool {
+    let (taken, shown): (bool, bool) = s.audience() ?? (true, false)
+    s.choice.wants(taken, shown, now)
+}
+
+/// After the stream restarts (a new size, scale or codec): every viewer needs the new geometry and a keyframe, and acks for the old
 /// stream's frames no longer apply.
 fn State.restart_clients(mut s: State) {
     s.key_coming = false

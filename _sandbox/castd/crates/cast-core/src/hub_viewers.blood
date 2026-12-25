@@ -174,6 +174,9 @@ pub fn Hub.listen(h: Hub, id: u64, on: bool) {
 /// Whether anybody has the sound on.
 pub fn Hub.heard(h: Hub) -> bool { h.state.with({ mut s => s.clients.any({ c => c.listening }) }) }
 
+/// The bitrate the encoder aims at now, kbit/s; 0 before the first picture.
+pub fn Hub.target_kbps(h: Hub) -> u32 { h.state.with({ mut s => s.target_kbps }) }
+
 /// Sends a packet of sound to every viewer that takes one.
 pub fn Hub.sound(h: Hub, move packet: cast.message.Media) {
     let shared: std.sync.Shared<cast.message.Media> = std.sync.Shared.new(move packet)

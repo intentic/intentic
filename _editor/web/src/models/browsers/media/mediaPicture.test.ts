@@ -106,7 +106,9 @@ it("dials castd's path with its token on the sandbox's own base, asking for an e
     const { fake, picture, offer } = setup();
     offer();
     await waitFor(() => expect(fake.dials()).toHaveLength(1));
-    expect(fake.dials()[0]?.url).toBe(`wss://sandbox.example/system/browser-media/cast-1?token=${encodeURIComponent(token(false))}&lossless=1&packed=1`);
+    expect(fake.dials()[0]?.url).toBe(
+        `wss://sandbox.example/system/browser-media/cast-1?token=${encodeURIComponent(token(false))}&lossless=1&packed=1`,
+    );
     fake.open();
     expect(picture.live.value).toBe(false);
     fake.castd(hello);
@@ -267,7 +269,10 @@ it("keeps where castd says the pointer is and its look, for the view to draw the
     fake.castd(hello);
     fake.castd({ type: `pointer`, x: 12, y: -1 });
     fake.castd({ type: `cursor`, cursor: { css: `text`, png: `iVBO`, hotX: 1, hotY: 2 } });
-    expect([picture.pointer.value, picture.cursorLook.value]).toEqual([{ x: 12, y: -1 }, { css: `text`, png: `iVBO`, hotX: 1, hotY: 2 }]);
+    expect([picture.pointer.value, picture.cursorLook.value]).toEqual([
+        { x: 12, y: -1 },
+        { css: `text`, png: `iVBO`, hotX: 1, hotY: 2 },
+    ]);
     // A hello on the socket (no track): the pictures stay the canvas's.
     expect(picture.tracked.value).toBe(false);
     picture.stop();
@@ -411,6 +416,23 @@ it("tells its owner when this browser cannot decode castd's stream", async () =>
     fake.say({ type: `failed`, message: `Unsupported configuration` });
     expect(failures).toEqual([`Unsupported configuration`]);
     expect(picture.failed.value).toBe(`Unsupported configuration`);
+});
+
+it("dials again for H.264 when this browser cannot decode the AV1 it said it takes, and tells its owner only if that fails too", async () => {
+    const { fake, picture, offer } = setup();
+    offer();
+    await waitFor(() => expect(fake.dials()).toHaveLength(1));
+    fake.open();
+    fake.castd({ ...hello, codec: `av01.1.08M.08` });
+    fake.say({ type: `failed`, message: `Unsupported configuration` });
+    await waitFor(() => expect(fake.dials()).toHaveLength(2));
+    expect(fake.dials()[1]?.url).not.toContain(`av1=1`);
+    expect(picture.failed.value).toBeUndefined();
+    fake.open();
+    fake.castd(hello);
+    fake.say({ type: `failed`, message: `Unsupported configuration` });
+    expect(picture.failed.value).toBe(`Unsupported configuration`);
+    expect(fake.dials()).toHaveLength(2);
 });
 
 it("says resume only when the view comes back into sight, not again while it stays there", async () => {

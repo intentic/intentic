@@ -198,5 +198,6 @@ pub layer Unsupported: Sounds {
 pub layer NoCoder: cast.audio.Opus {
     fn open(_channels: u8, _application: cast.audio.Application, _bitrate: i32) -> u64 fails { cast.audio.SoundError } { fail .Sound { why: not_here() } }
     fn encode(_coder: u64, _pcm: [i16], _frame: u64, mut _out: [u8]) -> Option<u64> { .None }
+    fn set_bitrate(_coder: u64, _bitrate: i32) {}
     fn close(_coder: u64) {}
 }

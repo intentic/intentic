@@ -87,7 +87,7 @@ layer Painted(size: cast.geometry.Size, native: bool): cast.capture.Screen, Ease
                 area: cast.geometry.Rect { x: 0, y: 0, w: s.size.w, h: s.size.h },
                 screen: s.size,
                 cropped: false,
-                formats: if native { [.Native, .I420] } else { [.I420, .Bgra] },
+                formats: if native { [.Native, .I420] } else { [.I420, .I444, .Bgra] },
                 ready: .None,
             }
         })
@@ -220,9 +220,13 @@ layer Stand(formats: Vec<cast.frame.Format>, sharp_runs: u32, takes: u64): cast.
     fn open(kind: cast.encoder.Kind, _config: cast.encoder.Config) -> cast.encoder.Opened fails { cast.encoder.EncoderError } {
         cast.encoder.Opened {
             id: kind.id(0),
-            formats: if kind == .Nvenc { formats.clone() } else { [.I420] },
+            formats: if kind == .Nvenc { formats.clone() } else if kind == .Aom { [.I444] } else { [.I420] },
             threaded: false,
-            headers: b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee".to_vec(),
+            headers: if kind == .Aom {
+                b"\x0a\x04\x20\x00\x00\x42".to_vec()
+            } else {
+                b"\x00\x00\x00\x01\x67\x64\x00\x1f\x00\x00\x00\x01\x68\xee".to_vec()
+            },
         }
     }
     fn rate(_id: u64, rate: cast.encoder.Rate) {
@@ -234,6 +238,7 @@ layer Stand(formats: Vec<cast.frame.Format>, sharp_runs: u32, takes: u64): cast.
         if failing.swap(false, .AcqRel) { fail .Refused { why: "asked to fail" } }
         let (kind, mean): (u8, u8) = match frame {
             .I420(p) => ('i', mean_of(luma(p))),
+            .I444(p) => ('f', mean_of(p.row(0, 0).to_vec())),
             .Bgra(p) => ('b', mean_of(p.data)),
             .Native(n) => ('n', Textures.mean(n.handle)),
         }
@@ -276,6 +281,7 @@ fn config() -> cast.video.VideoConfig {
         coalesce: 0,
         stripes: 1,
         adaptive_threads: true,
+        av1: false,
         encoders: [.Nvenc, .Vaapi],
     }
 }
@@ -303,7 +309,7 @@ fn Viewer.release(move v: Viewer) {
 @derive(Copy, Eq, Show)
 enum Seen {
     Video { id: u32, key: bool, refine: bool, kind: u8, mean: u8 }
-    Hello { width: u32, height: u32 }
+    Hello { width: u32, height: u32, av1: bool }
     Other
 }
 
@@ -323,7 +329,11 @@ fn seen(m: cast.message.Out) -> Seen {
         .Hello { json } => {
             let told: std.Result<browser_wire.BrowserMediaServerMessage, jsonx.Bad> =
                 try jsonx.decode<browser_wire.BrowserMediaServerMessage>(std.bytes.of_str(json))
-            if told.ok() is .Some(.Hello { width, height, .. }) { .Hello { width, height } } else { .Other }
+            if told.ok() is .Some(.Hello { width, height, codec, .. }) {
+                .Hello { width, height, av1: codec == "av01.1.08M.08" }
+            } else {
+                .Other
+            }
         },
         _ => .Other,
     }
@@ -361,8 +371,10 @@ fn Viewer.all(v: Viewer, hub: cast.hub.Hub, wait: u64) -> str needs { std.sys.Cl
     }
 }
 
-/// What the encoder sees of a grey screen: the bytes themselves on a texture, else BT.601 brightness.
-fn grey(kind: u8, v: u8) -> u8 { if kind == 'n' { v } else { ((v.to_u32() * 220 + 0x1080) >> 8).to_u8() } }
+/// What the encoder sees of a grey screen: the bytes themselves on a texture or in full range, else BT.601 brightness.
+fn grey(kind: u8, v: u8) -> u8 {
+    if kind == 'n' || kind == 'f' { v } else { ((v.to_u32() * 220 + 0x1080) >> 8).to_u8() }
+}
 
 /// Whether it is a picture of grey `v` on a frame of `kind`.
 fn Seen.shows(s: Seen, kind: u8, key: bool, v: u8) -> bool {
@@ -403,7 +415,7 @@ fn streams(hub: cast.hub.Hub, v: Viewer, kind: u8) needs { std.sys.Clock, Easel 
     hub.resize(v.id, cast.viewer.WantSize { width: 100, height: 60, scale: 1.0 })
     let next: Seen = v.next(hub)
     while next is .Video { .. } { next = v.next(hub) }
-    assert next == .Hello { width: 100, height: 60 }
+    assert next == .Hello { width: 100, height: 60, av1: false }
     assert v.next(hub).shows(kind, true, 0x40)
     assert hub.picture().size == cast.geometry.Size { w: 100, h: 60 }
 }

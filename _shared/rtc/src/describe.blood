@@ -24,12 +24,15 @@ pub struct Own {
     pub cname: str
 }
 
-/// The profiles of H.264 the encoders here make, by profile_idc and its constraint flags (RFC 6184, 8.1): baseline,
-/// constrained baseline, main, high and constrained high.
-priv fn is_encoded(codec: H264) -> bool {
-    match codec.profile() {
-        0x42 | 0x4d | 0x64 => codec.packetization_mode < 2,
-        _ => false,
+/// What the encoders here make. Of H.264, by profile_idc and its constraint flags (RFC 6184, 8.1): baseline, constrained
+/// baseline, main, high and constrained high. Of AV1: the high profile, whose colours are as sharp as its light.
+priv fn is_encoded(codec: Codec) -> bool {
+    match codec.coding {
+        .H264 { packetization_mode, .. } => {
+            let profile = codec.profile()
+            packetization_mode < 2 && (profile == 0x42 || profile == 0x4d || profile == 0x64)
+        },
+        .Av1 { profile, .. } => profile == 1,
     }
 }
 
@@ -51,7 +54,7 @@ pub fn taken(offer: Description) -> (Option<u64>, Option<u64>) {
 }
 
 /// The payload types of an offer's video that we may send.
-pub fn usable(media: Media) -> Vec<H264> { [codec for codec in media.h264 if is_encoded(codec)] }
+pub fn usable(media: Media) -> Vec<Codec> { [codec for codec in media.codecs if is_encoded(codec)] }
 
 pub fn answer(offer: Description, ours: Own, side: Setup) -> str {
     let (channels, video) = taken(offer)
@@ -98,7 +101,7 @@ pub fn answer(offer: Description, ours: Own, side: Setup) -> str {
 }
 
 /// The offer of a viewer: channels, and a video to be sent to it when `video` names what it can show.
-pub fn offer(ours: Own, video: [H264]) -> str {
+pub fn offer(ours: Own, video: [Codec]) -> str {
     let out = ""
     head(mut out, ours, if video.is_empty() { ["0"] } else { ["0", "1"] })
     line(mut out, "m=application 9 UDP/DTLS/SCTP webrtc-datachannel")
@@ -158,7 +161,7 @@ priv fn transport(mut out: str, ours: Own, side: Setup, with_candidates: bool) {
     line(mut out, "a=setup:$word")
 }
 
-priv fn payload_types(codecs: Vec<H264>) -> str {
+priv fn payload_types(codecs: Vec<Codec>) -> str {
     let out = ""
     for codec in codecs {
         if !out.is_empty() { out.push(" ") }
@@ -168,16 +171,22 @@ priv fn payload_types(codecs: Vec<H264>) -> str {
     out
 }
 
-priv fn codecs(mut out: str, codecs: Vec<H264>) {
+priv fn codecs(mut out: str, codecs: Vec<Codec>) {
     for codec in codecs {
         let pt = codec.pt
-        line(mut out, "a=rtpmap:$pt H264/90000")
+        line(mut out, "a=rtpmap:$pt ${if codec.is_av1() { "AV1" } else { "H264" }}/90000")
         if codec.transport_cc { line(mut out, "a=rtcp-fb:$pt transport-cc") }
         if codec.fir { line(mut out, "a=rtcp-fb:$pt ccm fir") }
         if codec.nack { line(mut out, "a=rtcp-fb:$pt nack") }
         if codec.pli { line(mut out, "a=rtcp-fb:$pt nack pli") }
-        let level = std.text.fmt_hex_u64(codec.profile_level.to_u64(), 6)
-        line(mut out, "a=fmtp:$pt level-asymmetry-allowed=1;packetization-mode=${codec.packetization_mode};profile-level-id=$level")
+        let parameters = match codec.coding {
+            .H264 { profile_level, packetization_mode } => {
+                let level = std.text.fmt_hex_u64(profile_level.to_u64(), 6)
+                "level-asymmetry-allowed=1;packetization-mode=$packetization_mode;profile-level-id=$level"
+            },
+            .Av1 { profile, level, tier } => "level-idx=$level;profile=$profile;tier=$tier",
+        }
+        line(mut out, "a=fmtp:$pt $parameters")
         if codec.rtx is .Some(rtx) {
             line(mut out, "a=rtpmap:$rtx rtx/90000")
             line(mut out, "a=fmtp:$rtx apt=$pt")

@@ -1,4 +1,4 @@
-/// libyuv as castd's converter from the screen's BGRX to 4:2:0, several times faster than `cast.convert.Convert.Portable`.
+/// libyuv as castd's converter from the screen's BGRX to 4:2:0 and 4:4:4, several times faster than `cast.convert.Convert.Portable`.
 /// BSD-3-Clause.
 ///
 /// build.sh makes the native library, which `_tools/blood/cc.sh` adds to each build.

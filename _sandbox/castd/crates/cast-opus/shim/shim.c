@@ -25,9 +25,12 @@ cast_opus *cast_opus_open(uint32_t channels, uint32_t application, int32_t bitra
   }
   // A bitrate libopus does not take leaves its own default.
   opus_encoder_ctl(coder->encoder, OPUS_SET_BITRATE(bitrate));
+  opus_encoder_ctl(coder->encoder, OPUS_SET_COMPLEXITY(10));
   *status = OPUS_OK;
   return coder;
 }
+
+void cast_opus_set_bitrate(cast_opus *coder, int32_t bitrate) { opus_encoder_ctl(coder->encoder, OPUS_SET_BITRATE(bitrate)); }
 
 void cast_opus_close(cast_opus *coder) {
   if (coder == NULL) return;

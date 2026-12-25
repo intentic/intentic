@@ -191,7 +191,7 @@ fn watched(mut out: CaptureSeen, seconds: u64, file: str)
     let how: std.Result<(), cast.capture.ScreenError> = try timed(o.formats[0], size, mut times)
     times.sort()
     out.frame = .Some(FrameSeen {
-        format: match o.formats[0] { .Native => "native", .I420 => "i420", .Bgra => "bgra" },
+        format: match o.formats[0] { .Native => "native", .I420 => "i420", .I444 => "i444", .Bgra => "bgra" },
         full_grab_fill_ms: if times.is_empty() {
             .None
         } else {

@@ -151,7 +151,7 @@ pub fn Stripe.encode(mut s: Stripe, frame: cast.frame.Frame, ask: Ask, coded: Op
     if took > SLOW { std.Log.warn("stripe y${s.rows.y}: one picture took ${took / 1_000_000} ms to encode") }
     match made {
         .Ok(e) => {
-            if e.keyframe { cast.sps.unreordered(mut s.unit, 0) }
+            if e.keyframe && !s.kind.av1() { cast.sps.unreordered(mut s.unit, 0) }
             s.keyframe = e.keyframe
             let size: Option<cast.quality.MotionSize> = if is_motion {
                 .Some(cast.quality.MotionSize { bits: s.unit.len() * 8, changed, mbs, crf: ask.crf })

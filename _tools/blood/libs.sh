@@ -29,9 +29,9 @@ while [ ${#todo[@]} -gt 0 ]; do
   package="$(realpath --relative-to=. "${todo[0]}")" todo=("${todo[@]:1}")
   [[ "$seen" != *" $package "* ]] || continue
   seen+="$package "
-  # Which of its own libraries each target has: x264 and libyuv where castd runs, QUIC where netd and the ingress do.
+  # Which of its own libraries each target has: x264, libaom and libyuv where castd runs, QUIC where netd and the ingress do.
   case "$package/$target" in
-    _shared/awslc/* | _shared/quic/linux-* | _sandbox/castd/crates/cast-@(x264|yuv)/linux-@(x64|arm64) | \
+    _shared/awslc/* | _shared/quic/linux-* | _sandbox/castd/crates/cast-@(x264|aom|yuv)/linux-@(x64|arm64) | \
       _sandbox/castd/crates/cast-@(openh264|opus)/@(linux-x64|linux-arm64|windows-x64)) "$package/build.sh" "$target" ;;
     _editor/mobile-core/@(linux-x64|linux-arm64|android-arm64)) "$package/native.sh" "$target" ;;
   esac

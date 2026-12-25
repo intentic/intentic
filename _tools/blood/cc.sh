@@ -33,7 +33,7 @@ esac
 [ "$link" = 1 ] || [ -z "${BLOOD_AWSLC:-}" ] || set -- -isystem "$BLOOD_AWSLC/src/include" "$@"
 [ "$link" = 1 ] || [ -z "${BLOOD_NGTCP2:-}" ] || set -- -isystem "$BLOOD_NGTCP2/src/lib/includes" -isystem "$BLOOD_NGTCP2/src/crypto/includes" "$@"
 # castd's codecs, where _sandbox/castd/crates/cast-*/build.sh made them for this target.
-for codec in "${BLOOD_X264:-}" "${BLOOD_OPENH264:-}" "${BLOOD_OPUS:-}" "${BLOOD_YUV:-}"; do
+for codec in "${BLOOD_X264:-}" "${BLOOD_OPENH264:-}" "${BLOOD_OPUS:-}" "${BLOOD_AOM:-}" "${BLOOD_YUV:-}"; do
   [ -n "$codec" ] || continue
   if [ "$link" = 0 ]; then set -- -isystem "$codec/include" "$@"
   elif [ -d "$codec/lib/$libs" ]; then

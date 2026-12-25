@@ -227,6 +227,7 @@ priv fn Coder.encode(mut c: Coder, frame: cast.frame.Frame, picture: cast.encode
     mut out: std.bytes.Bytes) -> cast.encoder.Encoded needs { Native } fails { cast.encoder.EncoderError } {
     match frame {
         .I420(p) => c.encode_planes(p, picture, still, mut out)?,
+        .I444(_) => fail .Refused { why: "this encoder takes I420, not I444" },
         .Bgra(_) => fail .Refused { why: "this encoder takes I420, not BGRA" },
         .Native(_) => fail .Refused { why: "this encoder takes I420, not a native frame" },
     }

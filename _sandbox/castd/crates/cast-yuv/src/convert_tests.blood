@@ -78,6 +78,40 @@ test "they agree on noise of every small size" {
     }
 }
 
+/// The picture of `w` x `h` in `src` in full colour, by the converter provided.
+priv fn in_full(src: [u8], stride: u64, w: u64, h: u64) -> Vec<u8> needs { cast.convert.Convert } {
+    let p: cast.frame.I444 = cast.frame.I444.new(w.to_u32(), h.to_u32())
+    cast.convert.Convert.full_rows(src, stride, mut p.data, w, h)
+    p.data
+}
+
+test "they agree in full colour" {
+    provide { Native } {
+        for w in 1..70u64 {
+            let stride: u64 = w * 4 + (w % 3) * 4
+            for src in [noise(stride * 5, w.to_u32()), picture(w, 5, stride)] {
+                let fast: Vec<u8> = provide { Converter } { in_full(src, stride, w, 5) }
+                let plain: Vec<u8> = provide { cast.convert.Convert.Portable } { in_full(src, stride, w, 5) }
+                for i in 0..fast.len() { assert std.num.max(fast[i], plain[i]) - std.num.min(fast[i], plain[i]) <= 1 }
+            }
+        }
+        provide { Converter } {
+            // A buffer too short is left alone.
+            let src: Vec<u8> = noise(64 * 4 * 8, 5)
+            let blank: Vec<u8> = Vec.filled(64u64 * 3 * 8, 7u8)
+            let out: Vec<u8> = blank.clone()
+            cast.convert.Convert.full_rows(src[..src.len() - 1], 256, mut out, 64, 8)
+            cast.convert.Convert.full_rows(src, 255, mut out, 64, 8)
+            cast.convert.Convert.full_rows(src, 256, mut out[..out.len() - 1], 64, 8)
+            cast.convert.Convert.full_rows(src, 256, mut out, 4_611_686_018_427_387_904, 1)
+            cast.convert.Convert.full_rows(src, 18_446_744_073_709_551_615, mut out, 64, 2)
+            assert out == blank
+            cast.convert.Convert.full_rows(src, 256, mut out, 64, 8)
+            assert out != blank
+        }
+    }
+}
+
 test "a buffer too short is left alone" {
     provide { Native } {
         provide { Converter } {

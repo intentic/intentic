@@ -1,0 +1,57 @@
+/// What the pipeline reads of an AV1 stream: its units (OBUs, each with its own length, as every encoder here writes them)
+/// and the codec string its sequence header makes.
+namespace cast.av1
+
+/// The kinds of unit this module names.
+pub const SEQUENCE_HEADER: u8 = 1
+pub const TEMPORAL_DELIMITER: u8 = 2
+
+/// One unit: its first byte, where what it holds begins and where that ends.
+@derive(Copy, Eq, Show)
+pub struct Unit {
+    pub kind: u8
+    pub at: u64
+    pub from: u64
+    pub to: u64
+}
+
+/// The unit at `at`. None past the end, and for one without a length or longer than `data`.
+pub fn unit_at(data: [u8], at: u64) -> Option<Unit> {
+    let head: u8 = byte(data, at)?
+    // A length of its own; an extension byte says which layer it is of.
+    if (head & 0x80) != 0 || (head & 0x02) == 0 { return .None }
+    let next: u64 = if (head & 0x04) != 0 { at + 2 } else { at + 1 }
+    let len: u64 = 0
+    for i in 0..8u64 {
+        let b: u8 = byte(data, next)?
+        next += 1
+        len |= (b & 0x7f).to_u64() << (7 * i)
+        if (b & 0x80) == 0 {
+            if len > data.len() - next { return .None }
+            return .Some(Unit { kind: (head >> 3) & 0xf, at, from: next, to: next + len })
+        }
+    }
+    .None
+}
+
+priv fn byte(data: [u8], at: u64) -> Option<u8> { if at < data.len() { .Some(data[at]) } else { .None } }
+
+/// The codec string a browser knows the stream by (`av01.1.08M.08`: profile, level and tier, bits), read off the first
+/// sequence header in `data`. None without one, or for one that begins with clock timing, which nothing here writes.
+pub fn codec_string(data: [u8]) -> Option<str> {
+    let at: u64 = 0
+    while unit_at(data, at) is .Some(u) {
+        at = u.to
+        if u.kind != SEQUENCE_HEADER || u.to - u.from < 4 { continue }
+        // seq_profile 3, still_picture 1, reduced header 1, timing info 1, display delay 1, operating points 5, their idc 12,
+        // the level 5 and, for one above 3.3, the tier 1.
+        let bits: u32 = 0
+        for i in 0..4u64 { bits = (bits << 8) | data[u.from + i].to_u32() }
+        if ((bits >> 26) & 1) != 0 { return .None }
+        let level: u32 = (bits >> 3) & 31
+        let tier: str = if level > 7 && ((bits >> 2) & 1) == 1 { "H" } else { "M" }
+        let two: str = if level < 10 { "0$level" } else { "$level" }
+        return .Some("av01.${bits >> 29}.$two$tier.08")
+    }
+    .None
+}

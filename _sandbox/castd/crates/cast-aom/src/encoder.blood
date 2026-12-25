@@ -1,0 +1,154 @@
+/// AV1 in full colour, from libaom: 4:4:4, so text keeps its colours, and screen-content tools, so a scroll costs next to
+/// nothing. Live settings, and no lookahead: a picture's access unit comes back from the call that encoded it. What is asked
+/// of libaom is in shim/shim.c, and how fine each picture is in rate.blood.
+///
+/// A program provides `cast.aom.Encoder`.
+namespace cast.aom
+
+/// libaom's encoders, for `cast.encoder.Kind.Aom`.
+pub layer Encoder: cast.encoder.Encoders needs { cast.encoder.Encoders, Native } {
+    let coders: std.sync.Mutex<Vec<Option<Coder>>> = std.sync.Mutex.new<Vec<Option<Coder>>>([])
+    defer close_all(move coders)
+
+    fn open(kind: cast.encoder.Kind, config: cast.encoder.Config) -> cast.encoder.Opened
+        fails { cast.encoder.EncoderError } {
+        if kind != .Aom { return cast.encoder.Encoders.open(kind, config)? }
+        let headers: Vec<u8> = []
+        let held: Option<Coder> = .Some(open(config, mut headers)?)
+        let slot: u64 = coders.with({ mut all =>
+            let free: u64 = all.find_index({ one => one is .None }) ?? all.len()
+            if free == all.len() { all.push(.None) }
+            all[free] = held.take()
+            free
+        })
+        cast.encoder.Opened { id: kind.id(slot), formats: [.I444], threaded: false, headers }
+    }
+
+    fn rate(id: u64, rate: cast.encoder.Rate) {
+        if !cast.encoder.Kind.Aom.owns(id) { return cast.encoder.Encoders.rate(id, rate) }
+        coders.with({ mut all =>
+            let slot: u64 = cast.encoder.slot_of(id)
+            if slot < all.len() && all[slot] is .Some(c) {
+                let next: Coder = c
+                next.control.ask(rate)
+                all[slot] = .Some(next)
+            }
+        })
+    }
+
+    fn encode(id: u64, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8], mut out: std.bytes.Bytes)
+        -> cast.encoder.Encoded fails { cast.encoder.EncoderError } {
+        if !cast.encoder.Kind.Aom.owns(id) { return cast.encoder.Encoders.encode(id, frame, picture, still, mut out)? }
+        let held: Option<Coder> = take(coders, cast.encoder.slot_of(id))
+        let .Some(c) = held.take() else { fail .Refused { why: "no such encoder" } }
+        let done: Result<cast.encoder.Encoded, cast.encoder.EncoderError> = try c.encode(frame, picture, still, mut out)
+        put(coders, cast.encoder.slot_of(id), move c)
+        match move done {
+            .Ok(encoded) => encoded,
+            .Err(e) => fail e,
+        }
+    }
+
+    fn sharper(id: u64) -> bool {
+        if !cast.encoder.Kind.Aom.owns(id) { return cast.encoder.Encoders.sharper(id) }
+        coders.with({ mut all =>
+            let slot: u64 = cast.encoder.slot_of(id)
+            if slot < all.len() && all[slot] is .Some(c) { c.control.sharper } else { false }
+        })
+    }
+
+    fn close(id: u64) {
+        if !cast.encoder.Kind.Aom.owns(id) { return cast.encoder.Encoders.close(id) }
+        if take(coders, cast.encoder.slot_of(id)) is .Some(c) { Native.close(c.native) }
+    }
+}
+
+/// Takes an encoder out of the table, so that others are used meanwhile. None for one that is out already, or closed.
+priv fn take(coders: view std.sync.Mutex<Vec<Option<Coder>>>, slot: u64) -> Option<Coder> {
+    let held: Option<Coder> = .None
+    coders.with({ mut all => if slot < all.len() { held = all[slot].take() } })
+    held
+}
+
+priv fn put(coders: view std.sync.Mutex<Vec<Option<Coder>>>, slot: u64, move c: Coder) {
+    let held: Option<Coder> = .Some(move c)
+    coders.with({ mut all => all[slot] = held.take() })
+}
+
+priv fn close_all(move coders: std.sync.Mutex<Vec<Option<Coder>>>) needs { Native } {
+    for held in std.sync.Mutex.into_inner(move coders) {
+        if held is .Some(c) { Native.close(c.native) }
+    }
+}
+
+@derive(Copy)
+priv struct Coder {
+    native: std.ffi.MutPtr<u8>
+    /// The picture's 16x16 blocks.
+    blocks: u64
+    control: Control
+    /// The last picture's presentation time.
+    pts: i64
+}
+
+priv fn open(config: cast.encoder.Config, mut headers: Vec<u8>) -> Coder needs { Native }
+    fails { cast.encoder.EncoderError } {
+    let status: i32 = 0
+    let made: Option<std.ffi.MutPtr<u8>> = Native.open(RawConfig {
+        width: config.width,
+        height: config.height,
+        fps: std.num.max(config.fps, 1),
+        threads: std.num.max(config.threads, 1),
+        max_kbps: std.num.min(config.max_kbps, 1_000_000),
+    }, mut status)
+    let .Some(native) = made else { fail .Refused { why: "aom_codec_enc_init failed ($status)" } }
+    headers = Vec.filled(Native.headers(native), 0u8)
+    let _ = Native.take(native, mut headers)
+    Coder {
+        native,
+        blocks: cast.capture.blocks_in(config.width) * cast.capture.blocks_in(config.height),
+        control: Control.new(config),
+        pts: -1,
+    }
+}
+
+priv fn Coder.encode(mut c: Coder, frame: cast.frame.Frame, picture: cast.encoder.Picture, still: [u8],
+    mut out: std.bytes.Bytes) -> cast.encoder.Encoded needs { Native } fails { cast.encoder.EncoderError } {
+    let p: cast.frame.I444 = match frame {
+        .I444(p) => p,
+        _ => fail .Refused { why: "this encoder takes I444 alone" },
+    }
+    // Strictly increasing even when the wall clock stalls.
+    c.pts = std.num.clamp(picture.ts_ms, c.pts + 1, MOST_MS)
+    let blocks: u64 = if still.is_empty() || picture.idr { c.blocks } else { zeros(still) }
+    let quantizer: u32 = c.control.quantizer(blocks, picture.idr, c.pts)
+    let encoded: RawEncoded = RawEncoded { len: 0, keyframe: 0, reserved: 0 }
+    let from: u64 = picture.y.to_u64() * p.stride()
+    let width: u64 = p.width.to_u64()
+    let planes: RawPlanes = RawPlanes { y: from, u: from + width, v: from + 2 * width, stride: p.stride() }
+    let status: i32 =
+        Native.encode(c.native, p.data, planes, still, c.pts, quantizer, if picture.idr { 1 } else { 0 }, mut encoded)
+    if status == BAD_ARGUMENT { fail .Refused { why: "libaom: the picture or its map is not the encoder's size" } }
+    if status != 0 { fail .Refused { why: "aom_codec_encode failed" } }
+    let made: Vec<u8> = Vec.filled(encoded.len, 0u8)
+    let _ = Native.take(c.native, mut made)
+    // Every picture begins with a unit that only says so, which no container and no browser wants.
+    let unit: [u8] = match cast.av1.unit_at(made, 0) {
+        .Some(u) if u.kind == cast.av1.TEMPORAL_DELIMITER => made[u.to..],
+        _ => made[0..],
+    }
+    out.push_bytes(unit)
+    let key: bool = encoded.keyframe != 0
+    c.control.note((unit.len() * 8).to_f64(), quantizer, if key { c.blocks } else { blocks }, key, c.pts)
+    // Its quantizer is ours to choose: `cast.quality.MotionQuality`, a model of x264's rate control, stays out of it.
+    cast.encoder.Encoded { keyframe: key, qp: .None, crf_avg: 0.0 }
+}
+
+/// The latest time the shim takes, some 2,900 years.
+priv const MOST_MS: i64 = 92_233_720_368_547
+
+priv fn zeros(map: [u8]) -> u64 {
+    let n: u64 = 0
+    for one in map { if one == 0 { n += 1 } }
+    n
+}

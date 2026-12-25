@@ -18,8 +18,8 @@ import { inputMessages, mediaJoiner } from "./mediaRtcWire";
 //
 // Across the internet a lost packet on the ordered, reliable `media` channel holds every picture behind it until it is
 // sent again, and SCTP's congestion control knows nothing of video. So a viewer that can show a WebRTC video track asks
-// for the pictures on one (`track`): a receive-only H.264 video section beside the channels, which castd answers by
-// sending the pictures there as RTP (its hello on the peer says `track`), where the browser's own jitter buffer and
+// for the pictures on one (`track`): a receive-only video section (H.264, and AV1 in full colour where the browser
+// receives it) beside the channels, which castd answers by sending the pictures there as RTP (its hello on the peer says `track`), where the browser's own jitter buffer and
 // decoder show them, NACK and PLI repair them, and transport-wide feedback drives castd's bitrate. An older castd
 // leaves the section silent and the pictures on `media`, as before.
 
@@ -135,11 +135,14 @@ const timeout = (run: () => void, ms: number): (() => void) => {
 
 const LABELS: readonly RtcChannelLabel[] = [`media`, `audio`, `input`, `pointer`];
 
-// The codecs a track is asked for in: castd's H.264 in packetization mode 1 (the profiles this browser receives), and
-// the retransmission format that goes with them. None when this browser receives no H.264.
+// The codecs a track is asked for in: castd's H.264 in packetization mode 1 (the profiles this browser receives), its AV1
+// in full colour (profile 1), and the retransmission format that goes with them. None when this browser receives no
+// H.264, which castd may go back to at any picture.
 const trackCodecs = (codecs: readonly RTCRtpCodec[]): RTCRtpCodec[] => {
-    const h264 = codecs.filter((codec) => codec.mimeType.toLowerCase() === `video/h264` && /packetization-mode=1/.test(codec.sdpFmtpLine ?? ``));
-    return h264.length === 0 ? [] : [...h264, ...codecs.filter((codec) => codec.mimeType.toLowerCase() === `video/rtx`)];
+    const named = (mimeType: string, parameters: RegExp): RTCRtpCodec[] =>
+        codecs.filter((codec) => codec.mimeType.toLowerCase() === mimeType && parameters.test(codec.sdpFmtpLine ?? ``));
+    const h264 = named(`video/h264`, /packetization-mode=1/);
+    return h264.length === 0 ? [] : [...h264, ...named(`video/av1`, /(^|;)\s*profile=1\b/), ...named(`video/rtx`, /^/)];
 };
 
 const browserCodecs = (): readonly RTCRtpCodec[] | undefined =>
@@ -297,14 +300,20 @@ export const mediaRtc = (options: MediaRtcOptions): MediaRtc => {
         const mine: Held = { peer, channels: new Map(), cancel: later(() => current === mine && giveUp(), OPEN_WITHIN_MS) };
         current = mine;
         state = `connecting`;
-        const ours = <A extends unknown[]>(run: (...args: A) => void) => (...args: A): void => {
-            if (current === mine) {
-                run(...args);
-            }
-        };
+        const ours =
+            <A extends unknown[]>(run: (...args: A) => void) =>
+            (...args: A): void => {
+                if (current === mine) {
+                    run(...args);
+                }
+            };
         mine.channels = openChannels(peer, {
             open: ours(() => {
-                if (state === `connecting` && mine.channels.get(`media`)?.readyState === `open` && mine.channels.get(`input`)?.readyState === `open`) {
+                if (
+                    state === `connecting` &&
+                    mine.channels.get(`media`)?.readyState === `open` &&
+                    mine.channels.get(`input`)?.readyState === `open`
+                ) {
                     state = `open`;
                     mine.cancel();
                     options.carrying(true);

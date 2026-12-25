@@ -5,7 +5,16 @@
 import type { BrowserMediaClientMessage } from "@intentic/sandbox-contract/browser-wire";
 import { MEDIA_HEADER_LEN, RTC_MESSAGE_MAX } from "@intentic/sandbox-contract/browser-wire";
 import { unstubbed } from "@intentic/testing";
-import { type ChannelLike, DISCONNECTED_MS, GATHER_WITHIN_MS, mediaRtc, type MediaRtcOptions, OPEN_WITHIN_MS, type PeerLike, type TransceiverLike } from "./mediaRtc";
+import {
+    type ChannelLike,
+    DISCONNECTED_MS,
+    GATHER_WITHIN_MS,
+    mediaRtc,
+    type MediaRtcOptions,
+    OPEN_WITHIN_MS,
+    type PeerLike,
+    type TransceiverLike,
+} from "./mediaRtc";
 
 class FakeChannel implements ChannelLike {
     binaryType: BinaryType = `blob`;
@@ -83,7 +92,12 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 // A peer that takes a video section, as a browser's does: the transceiver it made, the codecs it was asked for, and the
 // track it receives into.
 class TransceivingPeer extends FakePeer {
-    readonly transceivers: { readonly kind: string; readonly init: RTCRtpTransceiverInit; codecs: RTCRtpCodec[]; receiver: TransceiverLike[`receiver`] }[] = [];
+    readonly transceivers: {
+        readonly kind: string;
+        readonly init: RTCRtpTransceiverInit;
+        codecs: RTCRtpCodec[];
+        receiver: TransceiverLike[`receiver`];
+    }[] = [];
     addTransceiver(kind: `video`, init: RTCRtpTransceiverInit): TransceiverLike {
         const codecs: RTCRtpCodec[] = [];
         const receiver: TransceiverLike[`receiver`] = { track: unstubbed<MediaStreamTrack>(`track`, { kind }), jitterBufferTarget: null };
@@ -271,6 +285,7 @@ const h264 = (profile: string, mode: number): RTCRtpCodec => ({
     sdpFmtpLine: `level-asymmetry-allowed=1;packetization-mode=${mode};profile-level-id=${profile}`,
 });
 const RTX: RTCRtpCodec = { mimeType: `video/rtx`, clockRate: 90_000 };
+const av1 = (profile: number): RTCRtpCodec => ({ mimeType: `video/AV1`, clockRate: 90_000, sdpFmtpLine: `level-idx=5;profile=${profile};tier=0` });
 const VP8: RTCRtpCodec = { mimeType: `video/VP8`, clockRate: 90_000 };
 
 it("asks for the pictures on a video track in castd's codecs where the view shows one, and hands on its track", async () => {
@@ -291,6 +306,18 @@ it("asks for the pictures on a video track in castd's codecs where the view show
     // The peer going takes its track with it.
     rtc.closed(`castd let go`);
     expect(tracks.at(-1)).toBeUndefined();
+});
+
+it("asks for AV1 on the track in full colour only, beside the H.264 castd may go back to", async () => {
+    const baseline = h264(`42e01f`, 1);
+    const { rtc, peers } = harness(true, { track: () => true, codecs: () => [av1(0), av1(1), RTX, baseline] });
+    rtc.hello(true);
+    await settle();
+    expect(peers[0]!.transceivers[0]?.codecs).toEqual([baseline, av1(1), RTX]);
+    const alone = harness(true, { track: () => true, codecs: () => [av1(1), RTX] });
+    alone.rtc.hello(true);
+    await settle();
+    expect(alone.peers[0]!.transceivers).toEqual([]);
 });
 
 it("asks for no track where this browser receives no H.264 or cannot make a video section", async () => {

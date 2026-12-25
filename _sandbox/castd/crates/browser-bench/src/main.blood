@@ -48,7 +48,7 @@ fn video_of(cores: u64, fps: u32, move encoders: Vec<cast.encoder.Kind>) -> cast
         crop: .None, fps, preset: "ultrafast", threads: std.num.clamp(cores / 4, 1u64, 4u64).to_u32(),
         convert_threads: std.num.clamp(cores / 2, 1u64, 4u64), crf: 24.0, max_kbps: 30_000, paintover_crf: 16.0, paintover_burst: 3,
         paintover_delay: 150 * MS, min_kbps: 300, local_crf: 18.0, local_max_kbps: 200_000, local_fps: fps, lossless: false,
-        lossless_delay: 100 * MS, coalesce: 0, stripes: 1, adaptive_threads: true, encoders,
+        lossless_delay: 100 * MS, coalesce: 0, stripes: 1, adaptive_threads: true, av1: false, encoders,
     }
 }
 

@@ -14,6 +14,18 @@ test "a frame in memory has its rows where an encoder looks for them" {
     assert (odd.stride(), odd.rows(), odd.chroma_width()) == (8, 4, 3)
 }
 
+test "a frame in full colour has three planes beside each other" {
+    assert Frame.in_memory(.I444, 32, 32) is .Some(.I444(_))
+    let p: I444 = I444.new(5, 3)
+    assert (p.stride(), p.data.len()) == (15, 45)
+    assert (p.row(2, 0)[4], p.row(2, 1)[0], p.row(2, 2)[4]) == (0, 128, 128)
+    p.data[15 + 5] = 9
+    p.data[15 + 10] = 11
+    assert (p.row(1, 1)[0], p.row(1, 2)[0]) == (9, 11)
+    let f: Frame = .I444(p)
+    assert (f.format(), f.width()) == (Format.I444, 5)
+}
+
 test "only the platform makes a native frame" {
     assert Frame.in_memory(.Native, 1, 1) is .None
     let f: Frame = .Native(Native { width: 64, height: 48, handle: 3 })

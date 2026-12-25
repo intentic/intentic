@@ -257,6 +257,7 @@ priv fn encode_one(mut coder: Coder, frame: cast.frame.Frame, picture: cast.enco
     -> cast.encoder.Encoded needs { Driver } fails { cast.encoder.EncoderError } {
     let p: cast.frame.I420 = match frame {
         .I420(p) => p,
+        .I444(_) => fail .Refused { why: "this encoder takes I420, not I444" },
         .Bgra(_) => fail .Refused { why: "this encoder takes I420, not BGRA" },
         .Native(_) => fail .Refused { why: "this encoder takes I420, not a native frame" },
     }

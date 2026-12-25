@@ -13,6 +13,7 @@ import {
     DEVICE_TERMINAL_PATH,
     DEVICE_UPLINK_PATH,
     EDGE_TRANSPORTS,
+    MEDIA_AV1_QUERY,
     MEDIA_CLIP_LEN,
     MEDIA_CLOSE_CODES,
     MEDIA_FLAGS,
@@ -67,6 +68,7 @@ const browser = manifest("browser-wire") as {
         clipLen: number;
         losslessQuery: string;
         packedQuery: string;
+        av1Query: string;
         rtcChannels: Record<string, { ordered: boolean; maxRetransmits: number | null }>;
         rtcMessageMax: number;
         tokenGraceSeconds: number;
@@ -144,6 +146,7 @@ describe("the wire outside oRPC, as the Blood packages define it", () => {
         expect(MEDIA_CLIP_LEN).toBe(browser.browserMedia.clipLen);
         expect(MEDIA_LOSSLESS_QUERY).toBe(browser.browserMedia.losslessQuery);
         expect(MEDIA_PACKED_QUERY).toBe(browser.browserMedia.packedQuery);
+        expect(MEDIA_AV1_QUERY).toBe(browser.browserMedia.av1Query);
         expect(MEDIA_TOKEN_GRACE_SECONDS).toBe(browser.browserMedia.tokenGraceSeconds);
         expect<Record<string, number>>(MEDIA_CLOSE_CODES).toEqual(browser.browserMedia.closeCodes);
         expect<Record<string, { ordered: boolean; maxRetransmits: number | null }>>(RTC_CHANNELS).toEqual(browser.browserMedia.rtcChannels);

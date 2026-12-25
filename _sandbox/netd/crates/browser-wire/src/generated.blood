@@ -50,6 +50,7 @@ pub fn manifest() -> str {
             ("clipLen", number(browser_wire.MEDIA_CLIP_LEN)),
             ("losslessQuery", text(browser_wire.MEDIA_LOSSLESS_QUERY)),
             ("packedQuery", text(browser_wire.MEDIA_PACKED_QUERY)),
+            ("av1Query", text(browser_wire.MEDIA_AV1_QUERY)),
             ("listenerHeader", text(browser_wire.MEDIA_LISTENER_HEADER)),
             ("loopback", text(browser_wire.MEDIA_LOOPBACK)),
             ("rtcChannels", jsonx.object(channels)),

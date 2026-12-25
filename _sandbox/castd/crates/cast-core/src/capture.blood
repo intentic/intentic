@@ -182,6 +182,10 @@ pub fn cast.frame.Frame.fill_from(mut f: cast.frame.Frame, pixels: [u8], stride:
             p.convert(pixels, stride, band.y0.to_u64(), band.y1.to_u64(), threads)
             .I420(move p)
         },
+        .I444(p) => {
+            p.convert(pixels, stride, band.y0.to_u64(), band.y1.to_u64(), threads)
+            .I444(move p)
+        },
         .Bgra(p) => {
             p.copy_rows(pixels, stride, band.y0.to_u64(), band.y1.to_u64())
             .Bgra(move p)

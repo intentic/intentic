@@ -72,8 +72,12 @@ priv fn kinds() -> Vec<rtc.channel.Kind> {
     ]
 }
 
-priv const H264: rtc.sdp.H264 = rtc.sdp.H264 {
-    pt: 102, rtx: .Some(103), profile_level: 0x42_e0_1f, packetization_mode: 1, nack: true, pli: true, fir: true, transport_cc: true
+priv const H264: rtc.sdp.Codec = rtc.sdp.Codec {
+    pt: 102, rtx: .Some(103), coding: .H264 { profile_level: 0x42_e0_1f, packetization_mode: 1 }, nack: true, pli: true, fir: true, transport_cc: true
+}
+
+priv const AV1: rtc.sdp.Codec = rtc.sdp.Codec {
+    pt: 45, rtx: .Some(46), coding: .Av1 { profile: 1, level: 5, tier: 0 }, nack: true, pli: true, fir: true, transport_cc: true
 }
 
 priv fn World.new(is_lite: bool, seed: u64, with_video: bool) -> World
@@ -86,7 +90,7 @@ needs { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } fails { rtc.Refused
     errdefer rtc.Connection.free(move viewer)
     let _ = server.add_local(.Host, server_address(), server_address())
     let _ = viewer.add_local(.Host, viewer_address(), viewer_address())
-    let video: Vec<rtc.sdp.H264> = if with_video { [H264] } else { [] }
+    let video: Vec<rtc.sdp.Codec> = if with_video { [H264, AV1] } else { [] }
     let offer = viewer.offer(kinds(), video)
     let answer = server.answer(rtc.sdp.parse(offer)?, now)?
     viewer.accept(rtc.sdp.parse(answer)?, now)?
@@ -310,8 +314,8 @@ test "pictures arrive whole and in order over a link that loses some" (seed: u64
         w.keeps_units = true
         w.run(1 * SECOND)
         let codecs = w.server.codecs()
-        assert codecs.len() == 1 && codecs[0].pt == 102 && codecs[0].rtx == .Some(103)
-        w.server.start_video(codecs[0], rates(4e6, 20e6))
+        assert codecs.len() == 2 && codecs[1] == AV1 && codecs[0].pt == 102 && codecs[0].rtx == .Some(103)
+        w.server.start_video(codecs, rates(4e6, 20e6))
         // The first packets and the last: nothing shows that they are missing.
         w.stream(1, 4e6)
         w.down = Way { loss: 20, doubled: 10, delay: 25 * MS, spread: 5 * MS }
@@ -337,7 +341,7 @@ test "what a picture lost for good breaks is mended by one that stands by itself
         let w = World.new(true, 5, true)?
         defer World.free(move w)
         w.run(1 * SECOND)
-        w.server.start_video(w.server.codecs()[0], rates(4e6, 20e6))
+        w.server.start_video(w.server.codecs(), rates(4e6, 20e6))
         w.stream(1, 4e6)
         let before = w.at_viewer.pictures.len()
         assert before > 55
@@ -351,6 +355,50 @@ test "what a picture lost for good breaks is mended by one that stands by itself
         for i in before..w.at_viewer.pictures.len() { if !w.at_viewer.pictures[i].2 { breaks += 1 } }
         assert breaks >= 1 && breaks < 4
         assert w.at_viewer.pictures.len() > before + 100
+    }
+}
+
+/// The same as AV1 codes it: a sequence header where it stands by itself, and a frame.
+priv fn av1_picture(number: u64, size: u64, is_key: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if is_key { out.push_bytes([0x0a, 3, 0x20, 1, 2]) }
+    out.push_bytes([0x32, 0x80 | (size & 0x7f).to_u8(), (size >> 7).to_u8()])
+    for i in 0..size { out.push(((number + i) % 253).to_u8()) }
+    out
+}
+
+test "a track goes from one codec to the other and back at any picture that stands by itself" (seed: u64) {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, seed, true)?
+        defer World.free(move w)
+        w.keeps_units = true
+        w.run(1 * SECOND)
+        w.server.start_video(w.server.codecs(), rates(8e6, 20e6))
+        w.stream(1, 8e6)
+        // Packets of both codecs get lost and are sent again, each under its own type.
+        w.down = Way { loss: 30, delay: 10 * MS, spread: 3 * MS }
+        let sent: Vec<Vec<u8>> = []
+        for i in 0u64..120 {
+            let is_av1 = i / 30 % 2 == 0
+            let unit = if is_av1 { av1_picture(i, 6000, i % 30 == 0) } else { picture(i, 6000, i % 30 == 0) }
+            assert w.server.write(unit, ((w.count + i) * 1500).to_u32(), w.now, w.now)
+            sent.push(move unit)
+            w.run(16_666_667)
+        }
+        w.down.loss = 0
+        w.run(1 * SECOND)
+        assert w.at_viewer.units.len() == w.count + 120 && w.at_server.keys == 0
+        for i in 0u64..120 { assert w.at_viewer.units[w.count + i] == sent[i] }
+    }
+}
+
+test "a picture in a codec the peer did not name is not taken" {
+    provide { awslc.Native, awslc.dtls.Native, awslc.srtp.Native } {
+        let w = World.new(true, 9, true)?
+        defer World.free(move w)
+        w.run(1 * SECOND)
+        w.server.start_video([H264], rates(8e6, 20e6))
+        assert !w.server.write(av1_picture(0, 100, true), 0, w.now, w.now) && w.server.write(picture(0, 100, true), 0, w.now, w.now)
     }
 }
 
@@ -368,7 +416,7 @@ test "the estimate finds what the way holds, up and down, and no queue stands" {
         defer World.free(move w)
         w.down.rate = 6_000_000
         w.run(1 * SECOND)
-        w.server.start_video(w.server.codecs()[0], rates(2e6, 20e6))
+        w.server.start_video(w.server.codecs(), rates(2e6, 20e6))
         w.stream(20, 20e6)
         assert w.at_server.estimate > 4e6 && w.at_server.estimate < 7.5e6
         // It asks for more now and then, and a queue forms until it knows.
@@ -393,7 +441,7 @@ test "copies of all packets make up for what is lost at once" {
             w.down = Way { loss: 20, delay: 100 * MS }
             w.up = Way { delay: 100 * MS }
             w.run(3 * SECOND)
-            w.server.start_video(w.server.codecs()[0], rates(4e6, 20e6))
+            w.server.start_video(w.server.codecs(), rates(4e6, 20e6))
             w.server.set_copies(copies)
             w.stream(10, 4e6)
             let late = w.late(540, 150 * MS)
@@ -411,7 +459,7 @@ test "both ends tell the time by the same reports" {
         w.up.delay = 50 * MS
         w.run(2 * SECOND)
         assert w.server.round_trip() is .None && w.server.loss(w.now) is .None
-        w.server.start_video(w.server.codecs()[0], rates(4e6, 20e6))
+        w.server.start_video(w.server.codecs(), rates(4e6, 20e6))
         w.stream(3, 4e6)
         assert w.server.loss(w.now) == .Some(0.0)
         // The peer waits up to 50 ms before it reports.
@@ -445,7 +493,7 @@ test "what a stranger sends changes nothing, and what is spoiled on the way ends
         for round in 0..400 {
             hear(mut w.server, mut w.at_server, w.now, false)
             hear(mut w.viewer, mut w.at_viewer, w.now, false)
-            if round == 200 { w.server.start_video(w.server.codecs()[0], rates(2e6, 4e6)) }
+            if round == 200 { w.server.start_video(w.server.codecs(), rates(2e6, 4e6)) }
             if round > 200 { let _ = w.server.write(picture(round, 3000, round == 201), (round * 900).to_u32(), w.now, w.now) }
             if round > 200 && round % 10 == 0 { assert w.viewer.send(0, true, "still here") }
             for to_viewer in [true, false] {

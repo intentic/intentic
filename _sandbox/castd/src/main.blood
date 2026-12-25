@@ -37,14 +37,16 @@ pub fn main() -> u8 needs { std.sys.Host } {
     std.sys.Process.ignore_sigpipe()
     provide {
         Stderr(move filter), std.tasks.PoolTasks, Native, reactor.Native, awslc.Native, awslc.tls.Native, awslc.dtls.Native, awslc.srtp.Native,
-        cast.rtc.Native, cast.x11.Native, cast.yuv.Native, cast.opus.Native, cast.pulse.Native, cast.x264.Native, cast.vaapi.Native,
-        cast.nvenc.Native, cast.encoder.Encoders.Nothing,
+        cast.rtc.Native, cast.x11.Native, cast.yuv.Native, cast.opus.Native, cast.pulse.Native, cast.x264.Native, cast.aom.Native,
+        cast.vaapi.Native, cast.nvenc.Native, cast.encoder.Encoders.Nothing,
     } {
         if cfg.encoder != (.Only { kind: .X264 }) { cast.nvenc.reexec_with_wsl_libs() }
         provide { cast.vaapi.Libva.Live, cast.nvenc.Driver.Live } {
             provide { cast.x264.Encoder(cast.x264.Options.of_environment()) } {
-                provide { cast.vaapi.Encoder(cast.vaapi.Settings.of_environment()) } {
-                    provide { cast.nvenc.Encoder(cast.nvenc.Settings.of_environment()) } { return start(cfg) }
+                provide { cast.aom.Encoder } {
+                    provide { cast.vaapi.Encoder(cast.vaapi.Settings.of_environment()) } {
+                        provide { cast.nvenc.Encoder(cast.nvenc.Settings.of_environment()) } { return start(cfg) }
+                    }
                 }
             }
         }
@@ -188,6 +190,9 @@ priv fn video_of(cfg: Config, move encoders: Vec<cast.encoder.Kind>) -> cast.vid
         coalesce: cfg.coalesce_us.saturating_mul(1000),
         stripes: cfg.stripes,
         adaptive_threads: cfg.adaptive_threads,
+        // A GPU's encoder was asked for to spare the processor, which AV1 here would take more of than x264. AV1 comes as one
+        // stripe and may ride a video track, which could not carry the H.264 that follows in several.
+        av1: cfg.av1 && encoders[0] == .X264 && cfg.stripes <= 1,
         encoders,
     }
 }

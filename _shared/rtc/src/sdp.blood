@@ -19,22 +19,37 @@ pub enum Setup { ActPass, Active, Passive }
 @derive(Copy, Eq, Show)
 pub enum Direction { SendRecv, SendOnly, RecvOnly, Inactive }
 
-/// One way H.264 may be sent, by its payload type (RFC 6184, 8.1), and the payload type its packets are sent again under
-/// (RFC 4588). The last four are what the peer says it will send us about it (RFC 4585).
+/// How pictures are coded.
 @derive(Copy, Eq, Show)
-pub struct H264 {
+pub enum Coding {
+    /// H.264 (RFC 6184, 8.1). The first is profile_idc, the constraint flags and level_idc.
+    H264 { profile_level: u32, packetization_mode: u8 }
+    /// AV1 (its RTP payload format, 7.2): seq_profile, seq_level_idx and seq_tier.
+    Av1 { profile: u8, level: u8, tier: u8 }
+}
+
+/// One way pictures may be sent, by its payload type, and the payload type its packets are sent again under (RFC 4588). The
+/// last four are what the peer says it will send us about it (RFC 4585).
+@derive(Copy, Eq, Show)
+pub struct Codec {
     pub pt: u8
     pub rtx: Option<u8> = .None
-    /// profile_idc, the constraint flags and level_idc.
-    pub profile_level: u32 = 0x42_00_0a
-    pub packetization_mode: u8 = 0
+    pub coding: Coding
     pub nack: bool = false
     pub pli: bool = false
     pub fir: bool = false
     pub transport_cc: bool = false
 }
 
-pub fn H264.profile(codec: H264) -> u8 { (codec.profile_level >> 16).to_u8() }
+pub fn Codec.is_av1(codec: Codec) -> bool { codec.coding is .Av1 { .. } }
+
+/// profile_idc, or seq_profile.
+pub fn Codec.profile(codec: Codec) -> u8 {
+    match codec.coding {
+        .H264 { profile_level, .. } => (profile_level >> 16).to_u8(),
+        .Av1 { profile, .. } => profile,
+    }
+}
 
 @derive(Copy, Eq, Show)
 pub enum What { Channels, Video, Other }
@@ -49,7 +64,7 @@ pub struct Media {
     pub mid: str = ""
     pub rejected: bool = false
     pub direction: Direction = Direction.SendRecv
-    pub h264: Vec<H264> = []
+    pub codecs: Vec<Codec> = []
     /// Header extensions and their numbers (RFC 8285).
     pub extensions: Vec<Extension> = []
     pub sctp_port: u16 = 5000
@@ -295,26 +310,18 @@ priv fn media_attribute(mut media: Media, mut formats: Vec<Format>, name: str, r
     }
 }
 
-/// Turns the formats of the last m-line into the ones that are H.264, in their order.
+/// Turns the formats of the last m-line into the ones that are H.264 or AV1, in their order.
 priv fn finish(mut medias: Vec<Media>, mut formats: Vec<Format>) {
     if medias.is_empty() { return }
     let last = medias.len() - 1
     for format in formats {
-        if format.name != "h264/90000" { continue }
-        let codec = H264 { pt: format.pt }
-        if parameter(format.parameters, "profile-level-id") is .Some(level) {
-            // One that does not read names no profile we could have.
-            let bytes = (try std.enc.hex_decode_vec(level)).ok() ?? []
-            if bytes.len() != 3 { continue }
-            codec.profile_level = std.bytes.load_u24_be(bytes, 0)
+        let coding: Option<Coding> = match format.name {
+            "h264/90000" => h264_of(format.parameters),
+            "av1/90000" => av1_of(format.parameters),
+            _ => .None,
         }
-        if parameter(format.parameters, "packetization-mode") is .Some(mode) {
-            codec.packetization_mode = match mode {
-                "0" => 0,
-                "1" => 1,
-                _ => continue,
-            }
-        }
+        let .Some(coding) = coding else { continue }
+        let codec = Codec { pt: format.pt, coding }
         for line in format.feedback {
             match line {
                 "nack" => codec.nack = true,
@@ -327,9 +334,34 @@ priv fn finish(mut medias: Vec<Media>, mut formats: Vec<Format>) {
         for other in formats {
             if other.name == "rtx/90000" && parameter(other.parameters, "apt") == .Some("${format.pt}") { codec.rtx = .Some(other.pt) }
         }
-        medias[last].h264.push(codec)
+        medias[last].codecs.push(codec)
     }
     formats.clear()
+}
+
+/// None for parameters that name nothing we could have.
+priv fn h264_of(parameters: str) -> Option<Coding> {
+    let profile_level: u32 = 0x42_00_0a
+    if parameter(parameters, "profile-level-id") is .Some(level) {
+        let bytes = (try std.enc.hex_decode_vec(level)).ok()?
+        if bytes.len() != 3 { return .None }
+        profile_level = std.bytes.load_u24_be(bytes, 0)
+    }
+    let packetization_mode: u8 = match parameter(parameters, "packetization-mode") ?? "0" {
+        "0" => 0,
+        "1" => 1,
+        _ => return .None,
+    }
+    .Some(.H264 { profile_level, packetization_mode })
+}
+
+/// What is left out has these values (7.2.1).
+priv fn av1_of(parameters: str) -> Option<Coding> {
+    let profile = number_of(parameter(parameters, "profile") ?? "0")?
+    let level = number_of(parameter(parameters, "level-idx") ?? "5")?
+    let tier = number_of(parameter(parameters, "tier") ?? "0")?
+    if profile > 2 || level > 31 || tier > 1 { return .None }
+    .Some(.Av1 { profile: profile.to_u8(), level: level.to_u8(), tier: tier.to_u8() })
 }
 
 /// One of the `name=value` an `a=fmtp` line has between semicolons.

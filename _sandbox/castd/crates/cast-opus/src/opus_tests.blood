@@ -107,3 +107,38 @@ test "a closed encoder's place is taken by the next" {
         }
     }
 }
+
+/// How many bytes a second of a chord takes at the encoder's bitrate.
+priv fn second_of(coder: u64) -> u64 needs { cast.audio.Opus } {
+    let out: Vec<u8> = Vec.filled(4000u64, 0u8)
+    let total: u64 = 0
+    for packet in 0..100u64 {
+        let pcm: Vec<i16> = []
+        for i in 0..cast.audio.FRAME {
+            let at: f64 = (packet * cast.audio.FRAME + i).to_f64()
+            let sum: f64 = 0.0
+            for step in 1..24u64 { sum += (at * 0.0137 * step.to_f64() + step.to_f64()).sin() }
+            pcm.push((sum * 1200.0).to_i16())
+            pcm.push((sum * 700.0).to_i16())
+        }
+        total += cast.audio.Opus.encode(coder, pcm, cast.audio.FRAME, mut out) ?? 0
+    }
+    total
+}
+
+test "music at 256 kbit a second takes them and less once told" {
+    provide { Native } {
+        provide { Encoder } {
+            let coder: u64 = cast.audio.Opus.open(2, .RestrictedLowDelay, 256_000)?
+            defer cast.audio.Opus.close(coder)
+            let rich: u64 = second_of(coder)
+            assert rich > 26_000 && rich < 38_000
+            cast.audio.Opus.set_bitrate(coder, 96_000)
+            let _ = second_of(coder)
+            let lean: u64 = second_of(coder)
+            assert lean > 9_000 && lean < 15_000
+            // One that is not there.
+            cast.audio.Opus.set_bitrate(coder + 1, 96_000)
+        }
+    }
+}

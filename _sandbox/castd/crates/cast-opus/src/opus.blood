@@ -5,6 +5,7 @@ namespace cast.opus
 pub shareable extern service Native {
     priv fn open(channels: u32, application: u32, bitrate: i32, mut status: i32) -> Option<std.ffi.MutPtr<u8>> = "cast_opus_open";
     priv fn close(coder: std.ffi.MutPtr<u8>) = "cast_opus_close";
+    priv fn set_bitrate(coder: std.ffi.MutPtr<u8>, bitrate: i32) = "cast_opus_set_bitrate";
     priv fn encode(coder: std.ffi.MutPtr<u8>, pcm: [i16], frame: u32, mut out: [u8]) -> i32 = "cast_opus_encode";
 }
 
@@ -52,6 +53,11 @@ pub layer Encoder: cast.audio.Opus needs { Native } {
         let native: std.ffi.MutPtr<u8> = held?
         let len: i32 = Native.encode(native, pcm, frame.to_u32(), mut out)
         if len > 0 { .Some(len.to_u64()) } else { .None }
+    }
+
+    fn set_bitrate(coder: u64, bitrate: i32) {
+        let held: Option<std.ffi.MutPtr<u8>> = coders.with({ all => if coder < all.len() { all[coder] } else { .None } })
+        if held is .Some(native) { Native.set_bitrate(native, bitrate) }
     }
 
     fn close(coder: u64) {

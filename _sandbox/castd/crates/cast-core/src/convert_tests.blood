@@ -92,6 +92,42 @@ test "an odd picture's last row and column stand for their pair" {
     }
 }
 
+test "full colour keeps a pixel's own colour, in BT.601 full range" {
+    // White, black, and red as BT.601 full range has them (red: Y 76, U 85, V 255), within a step.
+    let cases: Vec<([u8; 3], [u8; 3])> =
+        [([255, 255, 255], [255, 128, 128]), ([0, 0, 0], [0, 128, 128]), ([0, 0, 255], [76, 85, 255])]
+    let src: Vec<u8> = []
+    for case in cases {
+        src.push_bytes(case.0)
+        src.push(0)
+    }
+    let dst: cast.frame.I444 = cast.frame.I444.new(3, 1)
+    provide { std.tasks.PoolTasks, Convert.Portable } { dst.convert(src, 12, 0, 1, 1) }
+    for i in 0..3u64 { for of in 0..3u64 { assert near(dst.row(0, of)[i], cases[i].1[of]) } }
+}
+
+test "a band in full colour converts only its rows, and several tasks agree with one" {
+    let stride: u64 = 131 * 4 + 24
+    let src: Vec<u8> = picture(131, 301, stride)
+    let one: cast.frame.I444 = cast.frame.I444.new(131, 301)
+    let four: cast.frame.I444 = cast.frame.I444.new(131, 301)
+    let band: cast.frame.I444 = cast.frame.I444.new(131, 301)
+    let short: cast.frame.I444 = cast.frame.I444.new(131, 301)
+    provide { std.tasks.PoolTasks, Convert.Portable } {
+        one.convert(src, stride, 0, 301, 1)
+        four.convert(src, stride, 0, 999, 4)
+        band.convert(src, stride, 101, 200, 2)
+        short.convert(src.view_of()[..src.len() - stride], stride, 0, 301, 4)
+    }
+    assert one.data == four.data
+    let line: u64 = one.stride()
+    let blank: cast.frame.I444 = cast.frame.I444.new(131, 301)
+    assert band.data.view_of()[..101 * line] == blank.data.view_of()[..101 * line]
+    assert band.data.view_of()[101 * line..200 * line] == one.data.view_of()[101 * line..200 * line]
+    assert band.data.view_of()[200 * line..] == blank.data.view_of()[200 * line..]
+    assert short.data == blank.data
+}
+
 test "BGRX rows are copied without the padding" {
     let src: Vec<u8> = picture(5, 4, 32)
     let b: cast.frame.Bgra = cast.frame.Bgra.new(5, 4)

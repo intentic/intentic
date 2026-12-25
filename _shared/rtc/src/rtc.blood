@@ -51,7 +51,7 @@ pub enum Event {
 }
 
 /// A video the peer wants to see.
-priv struct Wanted { mid: str, numbers: rtc.rtp.Numbers, codecs: Vec<rtc.sdp.H264> }
+priv struct Wanted { mid: str, numbers: rtc.rtp.Numbers, codecs: Vec<rtc.sdp.Codec> }
 
 pub linear struct Connection {
     priv settings: Settings
@@ -156,7 +156,7 @@ needs { awslc.dtls.Native, awslc.srtp.Native } fails { Refused } {
 }
 
 /// Makes an offer to a peer that sends pictures, with these channels and, unless `video` is empty, a wish to see one.
-pub fn Connection.offer(mut c: Connection, kinds: Vec<rtc.channel.Kind>, video: [rtc.sdp.H264]) -> str needs { awslc.dtls.Native } {
+pub fn Connection.offer(mut c: Connection, kinds: Vec<rtc.channel.Kind>, video: [rtc.sdp.Codec]) -> str needs { awslc.dtls.Native } {
     c.agent.set_controlling(true)
     c.kinds = kinds.clone()
     rtc.sdp.offer(c.own(), video)
@@ -174,10 +174,9 @@ pub fn Connection.accept(mut c: Connection, answer: rtc.sdp.Description, now: u6
             c.open_channels(media.max_message)
             for channels in mut c.channels { for kind in c.kinds { channels.add(kind.clone()) } }
         }
-        if media.what is .Video && !media.h264.is_empty() {
-            let codec = media.h264[0]
+        if media.what is .Video && !media.codecs.is_empty() {
             c.media.expect(rtc.media.Expected {
-                pt: codec.pt, rtx: codec.rtx, ssrc: media.ssrc, rtx_ssrc: media.rtx_ssrc, numbers: numbers_of(media.extensions)
+                types: rtc.video.Types.of(media.codecs), ssrc: media.ssrc, rtx_ssrc: media.rtx_ssrc, numbers: numbers_of(media.extensions)
             })
         }
     }
@@ -233,8 +232,8 @@ pub fn Connection.send(mut c: Connection, channel: u16, is_text: bool, bytes: [u
     false
 }
 
-/// How the peer takes H.264, if it wants to see a video.
-pub fn Connection.codecs(c: Connection) -> Vec<rtc.sdp.H264> {
+/// How the peer takes pictures, if it wants to see a video.
+pub fn Connection.codecs(c: Connection) -> Vec<rtc.sdp.Codec> {
     match c.video {
         .Some(video) => video.codecs.clone(),
         .None => [],
@@ -247,17 +246,19 @@ pub fn Connection.video_mid(c: Connection) -> Option<str> {
     .Some(video.mid.clone())
 }
 
-/// Begins the video, in one of `codecs`.
-pub fn Connection.start_video(mut c: Connection, codec: rtc.sdp.H264, rates: rtc.media.Rates) {
+/// Begins the video, in one of `codecs` or in two: the first in H.264 and the first in AV1 among `chosen`, and from then on
+/// each picture goes in the one it is coded in. Either's first picture has to stand by itself.
+pub fn Connection.start_video(mut c: Connection, chosen: Vec<rtc.sdp.Codec>, rates: rtc.media.Rates) {
     let .Some(video) = c.video else { return }
     let numbers = video.numbers
-    if !codec.transport_cc { numbers.transport_cc = .None }
-    let again: Option<(u32, u8)> = if codec.rtx is .Some(pt) { .Some((rtx_ssrc_of(c.random), pt)) } else { .None }
-    let track = rtc.video.Track { ssrc: ssrc_of(c.random), pt: codec.pt, again, numbers }
+    if chosen.any({ codec => !codec.transport_cc }) { numbers.transport_cc = .None }
+    // Both or neither: what is sent again has one stream for all.
+    let again: Option<u32> = if chosen.any({ codec => codec.rtx is .None }) { .None } else { .Some(rtx_ssrc_of(c.random)) }
+    let track = rtc.video.Track { ssrc: ssrc_of(c.random), again, types: rtc.video.Types.of(chosen), numbers }
     c.media.send(track, video.mid, std.bytes.load_u32_be(c.random, 64), rates)
 }
 
-/// Queues a picture (one H.264 access unit in Annex B), with its time in 1/90000 s and when it was captured. False when
+/// Queues a picture (one access unit: H.264's in Annex B, or AV1's OBUs, each with its size), with its time in 1/90000 s and when it was captured. False when
 /// there is no video or too much of it waits.
 pub fn Connection.write(mut c: Connection, unit: [u8], timestamp: u32, captured: u64, now: u64) -> bool {
     !c.is_over && c.media.write(unit, timestamp, captured, now)

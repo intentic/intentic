@@ -1,0 +1,113 @@
+/// Which codec a picture goes out in. AV1 in full colour is the better one by far: text keeps its colours, and a scroll
+/// takes a fraction of the bits H.264 needs for less (cast-aom's README). It asks more of everybody, so it is used while
+/// all of this holds, and H.264 otherwise:
+///
+/// - The program has an AV1 encoder, and it opened at this size.
+/// - Every viewer of the picture says it decodes AV1 in full colour. One encoder serves them all, and a recording's file
+///   holds H.264.
+/// - The encoder keeps up with a busy screen ([[Choice.took]]). A game at full size may not leave a processor time for it.
+///
+/// A change of codec opens the encoders again, as a resize does: every viewer hears a new `hello` and starts from a
+/// keyframe. So H.264 comes at once when something needs it, and AV1 returns only once the screen is calm. Times are the
+/// clock's nanoseconds.
+namespace cast.choice
+
+const MS: u64 = 1_000_000
+
+/// How many busy pictures say whether the encoder keeps up: under a second of them.
+const PICTURES: u32 = 40
+
+/// How long a picture may take, as a part of a frame's time at 60 a second or at the screen's own rate when that is lower.
+/// Above it the encoder gives frames up that H.264 would not.
+const MOST: f64 = 1.2
+
+/// The same over a link that carries less than `THIN` kbit/s: H.264 needs several times the bits there, and gives up more
+/// frames to the link than AV1 does to a slow encoder.
+const MOST_THIN: f64 = 2.4
+const THIN: u32 = 6000
+
+/// How much each picture says of the encoder, and the most one may say, in frames' times: a processor that was busy with
+/// something else for a moment makes one picture very late, and says nothing of the next.
+const WEIGHT: f64 = 0.04
+const LATEST: f64 = 3.0
+
+/// The fewest pictures a second AV1 has to keep up with, however fast a viewer's display is.
+const PACE: u32 = 60
+
+/// How long the screen has been calm when AV1 returns.
+const CALM: u64 = 3000 * MS
+
+/// How long H.264 stays after AV1 was too slow: at first, at the most, and how soon after AV1's return being too slow
+/// again doubles it.
+const REST: u64 = 10_000 * MS
+const REST_MAX: u64 = 600_000 * MS
+const AGAIN: u64 = 60_000 * MS
+
+@derive(Copy)
+pub struct Choice {
+    /// The program can make AV1.
+    priv offered: bool
+    /// What the picture is now.
+    pub av1: bool
+    /// The busy pictures since AV1 opened, and how long they take, smoothed, in nanoseconds.
+    priv pictures: u32
+    priv takes: f64
+    /// When AV1 opened last, H.264 until when, and how long the next rest is.
+    priv opened: u64
+    priv until: u64
+    priv rest: u64
+    /// When a large part of the screen last changed.
+    priv busy: u64
+}
+
+pub fn Choice.new() -> Choice {
+    Choice { offered: false, av1: false, pictures: 0, takes: 0.0, opened: 0, until: 0, rest: REST, busy: 0 }
+}
+
+/// Says whether the program can make AV1, before the first picture.
+pub fn Choice.offer(mut c: Choice, can: bool) { c.offered = can }
+
+/// Whether the picture should be AV1 now. `taken` when every viewer takes it, `shown` when some viewer has a picture that
+/// changing the codec would start over.
+pub fn Choice.wants(c: Choice, taken: bool, shown: bool, now: u64) -> bool {
+    if !c.offered || !taken || now < c.until { return false }
+    c.av1 || !shown || now.saturating_sub(c.busy) >= CALM
+}
+
+/// How long until AV1 may return to a screen that stays as it is. None when it is there, or cannot be.
+pub fn Choice.returns(c: Choice, taken: bool, now: u64) -> Option<u64> {
+    if !c.offered || !taken || c.av1 { return .None }
+    .Some(std.num.max(c.until, c.busy + CALM).saturating_sub(now))
+}
+
+/// The encoders opened: AV1's when `av1`.
+pub fn Choice.opened(mut c: Choice, av1: bool, now: u64) {
+    c.av1 = av1
+    c.pictures = 0
+    c.takes = 0.0
+    if av1 { c.opened = now }
+}
+
+/// AV1 could not open at this picture's size, for `why` the program logs: H.264 for the longest rest.
+pub fn Choice.failed(mut c: Choice, now: u64) {
+    c.av1 = false
+    c.until = now + REST_MAX
+}
+
+/// A picture that changed a large part of the screen was taken.
+pub fn Choice.busy(mut c: Choice, now: u64) { c.busy = now }
+
+/// A busy AV1 picture took `took` to encode, or a viewer that long to decode, while the screen shows `fps` a second and the
+/// link carries `kbps`. True when that settles it: too slow, and H.264 for a while.
+pub fn Choice.took(mut c: Choice, took: u64, fps: u32, kbps: u32, now: u64) -> bool {
+    if !c.av1 { return false }
+    c.pictures += 1
+    let frame: f64 = 1.0e9 / std.num.clamp(fps, 1u32, PACE).to_f64()
+    let said: f64 = took.to_f64().min(frame * LATEST)
+    c.takes = if c.pictures == 1 { said } else { c.takes + (said - c.takes) * WEIGHT }
+    let most: f64 = if kbps < THIN { MOST_THIN } else { MOST }
+    if c.pictures < PICTURES || c.takes <= frame * most { return false }
+    c.rest = if c.until > 0 && now.saturating_sub(c.opened) < AGAIN { std.num.min(c.rest * 2, REST_MAX) } else { REST }
+    c.until = now + c.rest
+    true
+}

@@ -5,10 +5,10 @@ import { closeCodec, type DecodeSeams, type FrameLike, type VideoDecoderLike } f
 import { type Ack, ackBook, type FrameQueue, frameQueue } from "../frameBook";
 import type { MediaHeader, PictureRect } from "../mediaHeader";
 
-// THE PICTURE'S DECODERS: one VideoDecoder per stripe, since each stripe is an H.264 stream of its own (castd encodes
-// them in parallel and sends only those that changed), each frame acked once every stripe of it that came has
-// decoded (frameBook.ts). Each is fed AVCC, configured with the record of the parameter sets its stripe's keyframe
-// carries (avcc.ts). A stripe's decoder is built at its first keyframe; one that fails is closed for good, its
+// THE PICTURE'S DECODERS: one VideoDecoder per stripe, since each stripe is a stream of its own (castd encodes them in
+// parallel and sends only those that changed), each frame acked once every stripe of it that came has decoded
+// (frameBook.ts). H.264 is fed as AVCC, configured with the record of the parameter sets its stripe's keyframe carries
+// (avcc.ts); AV1 as it comes. A stripe's decoder is built at its first keyframe; one that fails is closed for good, its
 // stripe waits for a keyframe, and one is asked for (keyframePolicy below). What waits for the frames before it (castd's
 // exact copies, exactPicture.ts) runs once each of them came out of its decoder or was given up.
 
@@ -136,9 +136,22 @@ const keyframePolicy = (seams: Pick<DecodeSeams, `now` | `post`>, send: StripeVi
     };
 };
 
+// AV1's units as they come: each of their parts says its own size, and a keyframe carries the stream's header, so the
+// decoder needs no description.
+const wholeInput: AvcInput = { take: (unit, _key, fresh) => (fresh ? { data: unit, configure: {} } : { data: unit }) };
+
+const inputOf = (codec: string): AvcInput => (codec.startsWith(`av01.`) ? wholeInput : avcInput());
+
 // The stripe at the header's index, made at its first message.
-const stripeOf = (stripes: Map<number, Stripe>, header: MediaHeader): Stripe => {
-    const stripe = stripes.get(header.stripeIndex) ?? { decoder: undefined, top: 0, awaitingKey: true, stamp: 0, input: avcInput(), sent: new Map() };
+const stripeOf = (stripes: Map<number, Stripe>, header: MediaHeader, codec: string): Stripe => {
+    const stripe = stripes.get(header.stripeIndex) ?? {
+        decoder: undefined,
+        top: 0,
+        awaitingKey: true,
+        stamp: 0,
+        input: inputOf(codec),
+        sent: new Map(),
+    };
     stripes.set(header.stripeIndex, stripe);
     stripe.top = header.stripeTop;
     return stripe;
@@ -147,7 +160,13 @@ const stripeOf = (stripes: Map<number, Stripe>, header: MediaHeader): Stripe => 
 // The unit a stripe's decoder is to be fed, the decoder configured first where the unit asks it to be (one just built,
 // or parameter sets that changed); undefined where it cannot take one: no decoder, a delta before its keyframe, or a
 // configuration the browser rejects outright, which refuses the codec.
-const readyUnit = (stripe: Stripe, header: MediaHeader, payload: Uint8Array, codec: string, refuse: (message: string) => void): AvcUnit | undefined => {
+const readyUnit = (
+    stripe: Stripe,
+    header: MediaHeader,
+    payload: Uint8Array,
+    codec: string,
+    refuse: (message: string) => void,
+): AvcUnit | undefined => {
     const decoder = stripe.decoder;
     if (decoder === undefined || decoder.state === `closed` || (stripe.awaitingKey && !header.key)) {
         return undefined;
@@ -213,7 +232,7 @@ export const stripeVideo = (seams: Pick<DecodeSeams, `videoDecoder` | `videoChun
     const push = (header: MediaHeader, payload: Uint8Array, clip?: readonly PictureRect[]): void => {
         const now = seams.now();
         const index = header.stripeIndex;
-        const stripe = stripeOf(stripes, header);
+        const stripe = stripeOf(stripes, header, codec);
         acks.arrived(header.id, index, now);
         keyframe.saw();
         if (header.key && !keyframe.refused() && stripe.decoder?.state !== `configured`) {
