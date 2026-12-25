@@ -92,7 +92,7 @@ const mount = async (): Promise<HTMLElement> => {
 };
 
 const text = (el: Element | null | undefined): string => (el?.textContent ?? ``).replace(/\s+/gu, ` `).trim();
-const picker = (el: HTMLElement): HTMLButtonElement | null => el.querySelector(`button[aria-haspopup="listbox"][aria-label="Access"]`);
+const picker = (el: HTMLElement): HTMLButtonElement | null => el.querySelector(`button[aria-haspopup="listbox"][aria-label^="Access:"]`);
 const facet = (el: HTMLElement, key: string): HTMLElement | null => el.querySelector(`[data-facet="${key}"]`);
 const facetKeys = (el: HTMLElement): (string | undefined)[] =>
     [...el.querySelectorAll<HTMLElement>(`[data-facet]`)].map((row) => row.dataset[`facet`]);

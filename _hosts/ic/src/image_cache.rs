@@ -1831,6 +1831,14 @@ mod tests {
             "a dry run only counts"
         );
         sweep_around(&fresh);
+        // Another test's fork can inherit the dry run's lock until it execs. The next sweep, not a weaker assertion,
+        // proves the abandoned cache goes once that short-lived extra descriptor is gone.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while old.exists() {
+            assert!(Instant::now() < deadline, "an abandoned one is");
+            std::thread::sleep(Duration::from_millis(20));
+            sweep_around(&fresh);
+        }
         assert!(fresh.exists(), "the cache in use is not swept");
         assert!(!old.exists(), "an abandoned one is");
         assert!(held.exists(), "one a fetcher holds is not, however old");

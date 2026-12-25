@@ -106,6 +106,8 @@ const applyPick = (option: PickerOption<T>): void => {
 };
 
 const triggerText = computed(() => selected.value?.label ?? placeholder ?? t(`ui.picker.select`));
+// Combines field name with visible value so assistive tech hears both ("Model: Claude Sonnet 5") rather than replacing the value with only the field name.
+const buttonLabel = computed(() => (ariaLabel === undefined ? undefined : `${ariaLabel}: ${triggerText.value}`));
 
 // A dev build's agent reads the choices and picks one as a press on its row would (composables/agentControls.ts).
 useAgentControl({
@@ -148,7 +150,7 @@ useAgentControl({
         :disabled="disabled"
         aria-haspopup="listbox"
         :aria-expanded="open"
-        :aria-label="ariaLabel"
+        :aria-label="buttonLabel"
         @click="toggle"
         @keydown.down="openFromKey"
         @keydown.up="openFromKey"

@@ -183,6 +183,8 @@ test "a hybrid grant fits the hello and one past the cap is refused" {
         assert outcome.grant == hybrid
         assert outcome.answered == .Some(.Registered)
 
+        let p = connected()?
+        defer pair_free(move p)
         let oversized = "ig2.${"a".repeat(MAX_GRANT)}"
         let introducer = Introducer.open(mut p.netd, p.at_netd, oversized, rog())?
         let outcome = hear(mut p, .Says { hello: .Held, patience: quic.SECOND }, [move introducer])?

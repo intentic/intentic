@@ -226,7 +226,7 @@ const addRole = async (el: HTMLElement, name: string): Promise<void> => {
 // overlay it teleports to the document body.
 const pickAccess = async (el: HTMLElement, label: string): Promise<void> => {
     // The panel points at its trigger and closes on one with no size, which is every element jsdom lays out.
-    const trigger = el.querySelector<HTMLButtonElement>(`button[aria-haspopup="listbox"][aria-label="Access"]`)!;
+    const trigger = el.querySelector<HTMLButtonElement>(`button[aria-haspopup="listbox"][aria-label^="Access:"]`)!;
     trigger.getBoundingClientRect = () => new DOMRect(0, 0, 288, 32);
     trigger.click();
     await new Promise((resolve) => setTimeout(resolve));
@@ -401,7 +401,7 @@ it(`leaves the profile picker to someone who runs people and access`, async () =
     const el = mount({ open: `review` });
     await openRole(el, `review`);
     await openTab(el, `Access`);
-    expect(el.querySelector(`button[aria-haspopup="listbox"][aria-label="Access"]`)).toBeNull();
+    expect(el.querySelector(`button[aria-haspopup="listbox"][aria-label^="Access:"]`)).toBeNull();
     expect(text(el)).toContain(`Only someone who runs people and access changes what a role may reach.`);
 });
 
