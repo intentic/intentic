@@ -65,13 +65,17 @@ const section = ref<RoleFormSection>(showRepositories ? `runs` : `identity`);
         <Notice v-if="error !== undefined" :of="error" />
 
         <RoleIdentityFields v-if="section === `identity`" :draft="draft" :accounts="accounts" :connected="connected" />
-        <RoleAccessFields
-            v-else-if="section === `access`"
-            :role-id="draft.original"
-            :start-in="draft.startIn"
-            @update:start-in="(folders: string[]) => (draft.startIn = folders)"
-        />
         <RoleRunsFields v-else-if="section === `runs`" :draft="draft" />
-        <RoleToldFields v-else :draft="draft" />
+        <RoleToldFields v-else-if="section === `told`" :draft="draft" />
+        <!-- Kept once opened: its limits wait for a Save, where the other tabs save as they go, so a look at another tab
+             must not drop them. -->
+        <KeepAlive>
+            <RoleAccessFields
+                v-if="section === `access`"
+                :role-id="draft.original"
+                :start-in="draft.startIn"
+                @update:start-in="(folders: string[]) => (draft.startIn = folders)"
+            />
+        </KeepAlive>
     </div>
 </template>

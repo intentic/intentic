@@ -3,10 +3,10 @@ import type { SkillDraft } from "@intentic/sandbox-contract/schemas/settings";
 import { BrandMark, ROW_BLOCK_PAD, Row, useRowDensity } from "@intentic/ui";
 import { computed, onMounted, ref } from "vue";
 import SkillEditor from "./SkillEditor.vue";
-import { skillVisual } from "./skillVisual";
+import { kitSkillVisual } from "./skillVisual";
 import { useT } from "@intentic/ui/i18n";
 
-// A role kit's skill not saved yet (RoleKitFields.vue), drawn as the open row it will become: the same head and the editor under one rule, at the top
+// A role kit's skill not saved yet (RoleSkillFields.vue), drawn as the open row it will become: the same head and the editor under one rule, at the top
 // of the list where the header's "Write a skill" put it. Not a <DisclosureRow>: it has nothing to fold, and a stray
 // press on its head must not close it and throw away what was typed. The head is a preview, not a field: it reads "New
 // skill" until a name is typed into the form below, then that name, with the mark that name will carry, so what is
@@ -34,13 +34,8 @@ const description = ref(``);
 const body = ref(``);
 const named = computed(() => name.value.replace(/-+$/, ``) !== ``);
 
-// Asked of the same tiers a saved row is, as one of the reader's own: no extension or connection can claim it yet.
-const visual = computed(() =>
-    skillVisual(
-        { id: name.value, name: name.value, description: ``, origin: `own`, enabled: true, switchable: true, editable: true, removable: true },
-        { capabilities: [], extensions: [] },
-    ),
-);
+// The mark the saved row will wear (SkillRow.vue).
+const visual = computed(() => kitSkillVisual(name.value));
 
 const editor = ref<{ focus: (field: `name` | `description` | `body`) => void }>();
 
@@ -56,13 +51,12 @@ onMounted(() => {
     <div data-skill-draft>
         <Row>
             <template #lead="{ mark }">
-                <BrandMark :size="mark" :name="named ? name : `+`" :logo="visual.logo" :icon="named ? visual.icon : `plus`" />
+                <BrandMark :size="mark" :name="named ? name : `+`" :logo="visual?.logo" :icon="named ? visual?.icon : `plus`" />
             </template>
             <template #title>
-                <span v-if="named" class="font-mono">{{ name }}</span>
+                <span v-if="named" class="block truncate">{{ name }}</span>
                 <span v-else class="text-muted">{{ t(`sandbox.skillForm.newSkill`) }}</span>
             </template>
-            <template #meta>{{ t(`sandbox.skillWords.own`) }}</template>
         </Row>
         <div class="border-t border-line-subtle" :class="ROW_BLOCK_PAD[tier]">
             <SkillEditor

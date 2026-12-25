@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { type CredentialReach, REACHABLE_CREDENTIAL_KINDS } from "@intentic/sandbox-contract/schemas/members";
+import type { CredentialReach } from "@intentic/sandbox-contract/schemas/members";
 import { basePx, BrandMark, SegmentedControl, SkeletonRows } from "@intentic/ui";
 import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
-import { capabilitiesKey, fetchCapabilities } from "../../../models/capabilities/useCapabilities";
-import { capabilityTile } from "../../../models/capabilities/tiles";
-import { useExtensions } from "../../../models/extensions/useExtensions";
 import type { ReachDraft } from "./accessGrant";
+import { useConnections } from "./useConnections";
 import MultiPick from "../../../components/pick/MultiPick.vue";
 import type { PickEntry, PickOption, PickSection } from "../../../components/pick/multiPick";
 import { useT } from "@intentic/ui/i18n";
@@ -25,37 +22,15 @@ const { reach, disabled = false } = defineProps<{ reach: ReachDraft; disabled?: 
 const emit = defineEmits<{ change: [reach: ReachDraft] }>();
 
 // Reads only, on the same cache entries the Capabilities and Secrets pages fill: this picker writes neither.
-const { query: capabilitiesQuery } = useSandboxQuery({ queryKey: capabilitiesKey, queryFn: fetchCapabilities });
+const { connections: accounts, alwaysShared, pending: readingConnections } = useConnections();
 const { query: inventoryQuery } = useSandboxQuery(rpcQuery(`secrets.inventory`));
-const { enabled: extensions } = useExtensions();
-const capabilities = computed<CapabilitySummary[]>(() => capabilitiesQuery.data.value?.capabilities ?? []);
 const inventory = computed(() => inventoryQuery.data.value?.entries ?? []);
 
-const withholdable = (capability: CapabilitySummary): boolean => REACHABLE_CREDENTIAL_KINDS.includes(capability.kind);
-
-// One row per connection: its own name, and the service it is when the name does not already say so.
-const accounts = computed(() =>
-    capabilities.value.filter(withholdable).map((capability) => {
-        // A connection whose tile is not installed here is named by itself alone, never by its kind's internal word.
-        const tile = capabilityTile(capability, extensions.value);
-        return {
-            id: capability.id,
-            family: tile?.name,
-            service: tile === undefined || tile.name.toLowerCase() === capability.id.toLowerCase() ? undefined : tile.name,
-            logo: tile?.logo,
-            icon: tile?.icon,
-        };
-    }),
-);
-// The kinds nothing withholds, by the name a person knows them by.
-const alwaysShared = computed(() =>
-    capabilities.value.filter((capability) => !withholdable(capability)).map((capability) => capabilityTile(capability, extensions.value)?.name ?? capability.id),
-);
 // Values a person or the sandbox keeps, by the name a reference spends them under. A connection's own credential is its
 // row above, and a model account's is the runtime's, never an agent's to spend.
 const secrets = computed(() => inventory.value.filter((entry) => entry.kind === `env`).map((entry) => entry.key));
 
-const reading = computed(() => capabilitiesQuery.isPending.value || inventoryQuery.isPending.value);
+const reading = computed(() => readingConnections.value || inventoryQuery.isPending.value);
 
 type Mode = `all` | `some`;
 const mode = computed<Mode>(() => (reach === `all` ? `all` : `some`));

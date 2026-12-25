@@ -10,11 +10,13 @@ import { modelsHref } from "../../../../lib/routes/modelsPath";
 import { IMAGE_ROLE, imageChoiceDetail, imageDrawer, imageWarning } from "./imageJob";
 import { JOB_STATE } from "./jobState";
 import JobWeekSpend from "./JobWeekSpend.vue";
-import type { SetupsView } from "./modelSetups";
-import { roleBlurb, roleLabel, setupLine, setupName } from "./roleWords";
+import { leadPin, type SetupsView } from "./modelSetups";
+import { roleBlurb, roleLabel, setupName } from "./roleWords";
 import type { DropTarget } from "./useJobDrag";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../../lib/routes/links";
+import ModelRun from "../../../../parts/providers/ModelRun.vue";
+import LadderRung from "../jobs/LadderRung.vue";
 
 // One job, opened from its chip: what it does, and which setup it runs on, as a choice between every setup on the page,
 // a new one, or none (back to the list of jobs that run on nothing). The same move a drag makes, for a phone, a keyboard, or anyone who would rather pick from a list.
@@ -23,13 +25,15 @@ import { here, page } from "../../../../lib/routes/links";
 
 const t = useT();
 
-const { role, view, judgeOff, guidanceSet } = defineProps<{
+const { role, view, judgeOff, guidanceSet, bare = false } = defineProps<{
     role: ModelRole;
     view: SetupsView;
     /** The safety judge is switched off under Safety, so its setup is not in use. */
     judgeOff: boolean;
     /** The router has written guidance, which it reads beside its models. */
     guidanceSet: boolean;
+    /** Opened from a row that already says which job this is: the choices alone, with no name, words or spend over them. */
+    bare?: boolean;
 }>();
 
 const emit = defineEmits<{ move: [DropTarget]; guidance: [] }>();
@@ -52,7 +56,11 @@ const drawWarning = computed(() => (ownDrawer.value === undefined ? undefined : 
 interface Choice {
     readonly key: string;
     readonly label: string;
-    readonly detail: string;
+    /** What the choice runs on, drawn as a model; else what it means, in words. */
+    readonly pin?: ModelPin | undefined;
+    readonly detail: string | undefined;
+    /** Its place on the ladder, from the lowest rung; none for a choice that is on no rung. */
+    readonly rung?: number;
     readonly target: DropTarget;
     readonly on: boolean;
 }
@@ -79,11 +87,13 @@ const none = computed<Choice>(() => ({
 
 const choices = computed<readonly Choice[]>(() => [
     ...(worn.value === undefined ? [] : [none.value]),
-    ...view.setups.map<Choice>((setup) => ({
+    ...view.setups.map<Choice>((setup, rung) => ({
         key: setup.id,
+        rung,
         // The preset suggested for this job says so, which is what a reader placing it for the first time looks for.
         label: setup.id === spec.value?.setup ? t(`sandbox.agentModels.suggestedFor`, { name: setupName(setup) }) : setupName(setup),
-        detail: isImage.value ? imageChoiceDetail(drawerOn(setup.pins), true) : setupLine(setup.pins),
+        pin: isImage.value ? undefined : leadPin(setup.pins, roleSources.value),
+        detail: isImage.value ? imageChoiceDetail(drawerOn(setup.pins), true) : setup.pins.length === 0 ? t(`sandbox.agentModels.noModelsYet`) : undefined,
         target: { kind: `setup`, id: setup.id },
         on: setup.roles.includes(role),
     })),
@@ -100,8 +110,8 @@ const choices = computed<readonly Choice[]>(() => [
 </script>
 
 <template>
-    <div class="flex flex-col gap-3 p-3">
-        <div class="flex flex-col gap-0.5">
+    <div class="flex flex-col gap-3" :class="bare ? `p-1` : `p-3`">
+        <div v-if="!bare" class="flex flex-col gap-0.5">
             <p class="text-sm font-medium text-content">{{ title }}</p>
             <p v-if="blurb !== undefined" class="text-2xs text-muted">{{ blurb }}</p>
             <!-- Spend is filed under a job of its own; a role's conversations are filed under what they were doing. -->
@@ -134,26 +144,25 @@ const choices = computed<readonly Choice[]>(() => [
         </div>
 
         <div role="radiogroup" :aria-label="t(`sandbox.agentModels.runsOn`)" class="flex flex-col gap-1">
-            <SectionHeader :label="t(`sandbox.agentModels.runsOn`)" density="dense" aria-hidden="true" />
+            <SectionHeader v-if="!bare" :label="t(`sandbox.agentModels.runsOn`)" density="dense" aria-hidden="true" />
             <button
                 v-for="choice in choices"
                 :key="choice.key"
                 type="button"
                 role="radio"
                 :aria-checked="choice.on"
-                class="ui-row-select flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs"
+                class="ui-row-select flex items-center gap-3 rounded-md px-2.5 py-1.5 text-left text-xs max-md:min-h-11"
                 :class="{ 'ui-row-select-on': choice.on }"
                 @click="choice.on ? undefined : emit(`move`, choice.target)"
             >
-                <Icon
-                    :name="choice.key === `new` ? `plus` : choice.on ? `check-circle` : `circle`"
-                    class="shrink-0 text-xs"
-                    :class="choice.on ? `text-link` : `text-subtle`"
-                />
-                <span class="flex min-w-0 flex-col">
+                <LadderRung v-if="choice.rung !== undefined" :rungs="view.setups.length" :at="choice.rung" class="shrink-0 text-base text-muted" />
+                <Icon v-else :name="choice.key === `new` ? `plus` : `comments`" class="shrink-0 text-base text-subtle" aria-hidden="true" />
+                <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span class="truncate text-xs text-content" data-select-title>{{ choice.label }}</span>
-                    <span class="truncate text-2xs text-subtle">{{ choice.detail }}</span>
+                    <ModelRun v-if="choice.pin !== undefined" mark :pin="choice.pin" class="text-2xs text-muted" />
+                    <span v-else-if="choice.detail !== undefined" class="truncate text-2xs text-subtle">{{ choice.detail }}</span>
                 </span>
+                <Icon v-if="choice.on" name="check" class="shrink-0 text-link" aria-hidden="true" />
             </button>
         </div>
     </div>

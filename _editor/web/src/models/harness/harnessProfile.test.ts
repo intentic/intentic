@@ -3,7 +3,7 @@
 // off the contract's table.
 import { parseEndpointHarness } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { setLocale } from "@intentic/ui/i18n";
-import { choiceLine, choiceOf, harnessFieldOf, profileDifferences, profileOf, withEndpointProfile } from "./harnessProfile";
+import { choiceLine, choiceOf, harnessFieldOf, profileChips, profileDifferences, profileOf, withEndpointProfile } from "./harnessProfile";
 
 afterEach(async () => {
     await setLocale(`en`);
@@ -24,12 +24,10 @@ describe(`what Auto means where it is chosen`, () => {
         expect(choiceLine(`auto`, { kind: `endpoint`, baseUrl: undefined })).toBe(line);
     });
 
-    it(`leaves a role to its model, and says what a picked profile drops and why`, () => {
-        expect(choiceLine(`auto`, { kind: `role` })).toMatch(/^Auto leaves it to the model/u);
-        expect(choiceLine(`lean`, { kind: `role` })).toBe(
-            `Drops subagents, browsers, most tools and the long instructions: small models follow short instructions and few tools better.`,
-        );
-        expect(choiceLine(`lean`, { kind: `localmodel` })).toBe(choiceLine(`lean`, { kind: `role` }));
+    it(`says what a picked profile drops and why, the same on either card`, () => {
+        const lean = `Drops subagents, browsers, most tools and the long instructions: small models follow short instructions and few tools better.`;
+        expect(choiceLine(`lean`, { kind: `localmodel` })).toBe(lean);
+        expect(choiceLine(`lean`, { kind: `endpoint`, baseUrl: undefined })).toBe(lean);
     });
 
     it(`says it in the reader's language`, async () => {
@@ -83,5 +81,21 @@ describe(`how a profile's turns differ from a full one's`, () => {
         ]);
         expect(profileDifferences(`standard`)).toEqual([`No tool search: every tool is offered up front.`]);
         expect(profileDifferences(`strong`)).toEqual([]);
+    });
+});
+
+describe(`what a profile gives a turn, as a role's Runs on tab draws it`, () => {
+    const lit = (profile: Parameters<typeof profileChips>[0]): string[] => profileChips(profile).flatMap((chip) => (chip.on ? [chip.word] : []));
+
+    it(`is everything for Full, short instructions and fewer notes for Standard, files and a shell for Lean`, () => {
+        expect(lit(`strong`)).toEqual([`Files and shell`, `Every tool`, `Subagents`, `Computers and connections`, `Full instructions`, `Every note`]);
+        expect(lit(`standard`)).toEqual([`Files and shell`, `Every tool`, `Subagents`, `Computers and connections`]);
+        expect(lit(`lean`)).toEqual([`Files and shell`]);
+    });
+
+    it(`keeps every piece in its place, so a pick lights or dims it there`, () => {
+        const keys = profileChips(`strong`).map((chip) => chip.key);
+        expect(profileChips(`standard`).map((chip) => chip.key)).toEqual(keys);
+        expect(profileChips(`lean`).map((chip) => chip.key)).toEqual(keys);
     });
 });

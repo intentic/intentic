@@ -2,6 +2,7 @@
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { Await, ui, ResponsiveOverlay, vAction } from "@intentic/ui";
 import { computed, ref, shallowRef } from "vue";
+import ValuePress from "../../components/pick/ValuePress.vue";
 import { sharedWorkspaceTreeKey } from "../../models/workspace/tree/workspaceTreeKey";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
@@ -19,6 +20,7 @@ const {
     label,
     excludes,
     disabled = false,
+    variant = `field`,
 } = defineProps<{
     /** Several folders (a fence), or exactly one (where a session starts). */
     multiple?: boolean;
@@ -31,15 +33,23 @@ const {
     excludes?: (path: string) => boolean;
     /** Shown, not changed: the chips stay, and neither they nor the tree take a press. */
     disabled?: boolean;
+    // `field`: a form's box, its folders as chips to drop. `value`: one folder as a settings row's control, a press on
+    // what is picked, where picking none is the tree's own first line (the placeholder) rather than a chip to remove.
+    variant?: `field` | `value`;
 }>();
 
 const picked = defineModel<string[]>({ required: true });
 
+const open = ref(false);
+const anchor = ref<HTMLElement | undefined>(undefined);
+
 // Shared workspace tree, under the explorer's own entry so opening this picker after the tree has drawn costs nothing.
-// Not scoped via scopeQuery: folders are workspace-relative regardless of which checkout is active.
+// Asked for once it is opened: closed, it draws only what is picked. Not scoped via scopeQuery: folders are
+// workspace-relative regardless of which checkout is active.
 const { query, loaded } = useSandboxQuery({
     queryKey: sharedWorkspaceTreeKey(),
     queryFn: () => sandboxRpc.workspace.tree({}),
+    enabled: open,
 });
 
 // Only directories, and only non-ignored ones (node_modules, .git, gitignored), minus whatever the caller refuses.
@@ -119,9 +129,6 @@ const openable = (entry: WorkspaceTreeEntry): boolean => {
 
 const isPicked = (path: string): boolean => picked.value.includes(path);
 
-const open = ref(false);
-const anchor = ref<HTMLElement | undefined>(undefined);
-
 const choose = (path: string): void => {
     if (disabled) {
         return;
@@ -135,6 +142,11 @@ const choose = (path: string): void => {
     picked.value = isPicked(path) ? picked.value.filter((entry) => entry !== path) : [...picked.value, path];
 };
 
+const chooseNone = (): void => {
+    picked.value = [];
+    open.value = false;
+};
+
 const remove = (path: string): void => {
     if (disabled) {
         return;
@@ -144,9 +156,15 @@ const remove = (path: string): void => {
 </script>
 
 <template>
-    <div class="flex min-w-0 flex-1 flex-col gap-1">
+    <div class="flex min-w-0 flex-col gap-1" :class="variant === `field` ? `flex-1` : ``">
+        <div v-if="variant === `value`" ref="anchor" role="group" :aria-label="label" class="flex min-w-0">
+            <ValuePress :open="open" :disabled="disabled" @press="open = !open">
+                <Icon :name="picked.length === 0 ? `globe` : `folder`" class="shrink-0 text-sm text-muted" aria-hidden="true" />
+                <span v-tooltip.bottom.overflow="picked[0] ?? placeholder" class="truncate">{{ picked[0] ?? placeholder }}</span>
+            </ValuePress>
+        </div>
         <!-- Picked folders sit in the trigger as removable chips, so seeing and dropping one never opens the tree. -->
-        <div ref="anchor" :class="ui.input('flex min-h-[2.25rem] flex-wrap items-center gap-1.5 py-1.5')" role="group" :aria-label="label">
+        <div v-else ref="anchor" :class="ui.input('flex min-h-[2.25rem] flex-wrap items-center gap-1.5 py-1.5')" role="group" :aria-label="label">
             <button
                 v-for="path in picked"
                 :key="path"
@@ -177,7 +195,14 @@ const remove = (path: string): void => {
         </div>
 
         <!-- Opens downward rather than the overlay's own default (above), which would land the tree over the field's own section heading. -->
-        <ResponsiveOverlay v-model="open" :anchor="anchor" side="bottom" :header="t(`sandbox.folderPicker.chooseFolder`)" panel-class="w-80 p-1">
+        <ResponsiveOverlay
+            v-model="open"
+            :anchor="anchor"
+            side="bottom"
+            :cross="variant === `value` ? `end` : `start`"
+            :header="t(`sandbox.folderPicker.chooseFolder`)"
+            panel-class="w-80 p-1"
+        >
             <!-- One name for the whole tree, whichever folders were open: the last listing seen is the likeliest next one. -->
             <Await :of="loaded" imprint="sandbox.folder-picker" :label="t(`sandbox.folderPicker.readingWorkspace`)">
                 <!-- Until it has been seen once: the top level's folders as the tree draws them, an expander's square, then a
@@ -194,6 +219,21 @@ const remove = (path: string): void => {
                         </div>
                     </div>
                 </template>
+                <!-- No folder is an answer here, so it is a line of its own, first. -->
+                <div v-if="variant === `value`" class="mb-1 flex items-center border-b border-line-subtle pb-1">
+                    <span class="h-6 w-6 shrink-0" />
+                    <button
+                        type="button"
+                        :aria-pressed="picked.length === 0"
+                        class="ui-row-select flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-muted hover:text-content"
+                        :class="{ 'ui-row-select-on': picked.length === 0 }"
+                        @click="chooseNone"
+                    >
+                        <Icon name="globe" class="shrink-0 text-2xs" data-select-glyph />
+                        <span class="truncate" data-select-title>{{ placeholder }}</span>
+                        <Icon v-if="picked.length === 0" name="check" class="ml-auto shrink-0 text-2xs text-link" />
+                    </button>
+                </div>
                 <div v-if="rows.length === 0" :class="ui.emptyState('py-4 text-xs')">
                     {{ t(`sandbox.folderPicker.noFoldersInWorkspace`) }}
                 </div>

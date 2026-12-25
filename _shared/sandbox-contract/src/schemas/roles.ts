@@ -85,100 +85,61 @@ export const TurnBriefingNoteIdSchema = z.enum(["map", "context", "skills", "sea
 export type TurnBriefingNoteId = z.infer<typeof TurnBriefingNoteIdSchema>;
 
 export interface TurnBriefingNote {
-    readonly id: TurnBriefingNoteId;
-    // Verbatim the row's own title in the chat's "Sent with your message" fold, so a card turns off the line its reader
-    // actually saw. A daemon-side test holds the two in step.
+    // Never `search`, which covers no row any more.
+    readonly id: Exclude<TurnBriefingNoteId, "search">;
+    // Verbatim the row's own title in the chat's "Sent ahead of your message" fold, so a card turns off the line its reader
+    // actually saw. A daemon-side test holds the two in step. What a turn loses without it is the card editor's to say, in
+    // the reader's language (`sandbox.roleBriefingFields.without` in the web app's catalogs).
     readonly label: string;
-    // When it rides at all. Most are once per conversation, and one whose condition never comes up costs nothing
-    // whether it is switched on or off.
-    readonly when: string;
-    // What the turn loses without it, as the consequence rather than the feature — the only thing that makes this a
-    // decision rather than a guess.
-    readonly cost: string;
+    // When it rides at all: with a conversation's first message, or only on a turn where the thing it reports has happened.
+    // One whose condition never comes up costs nothing whether it is switched on or off.
+    readonly rides: "start" | "event";
 }
 
-// Ordered as a turn meets them: where it is, what it holds, what it can reach, what happens at the end, then the two
+// Ordered as a turn meets them: where it is, what it holds, what it can reach, what happens at the end, then the three
 // that report on state rather than teach.
 export const TURN_BRIEFING_NOTES: readonly TurnBriefingNote[] = [
-    {
-        id: "map",
-        // The setting's name on screen and the note's chat-row title; its text still reaches the model as "## Map of this project".
-        label: "Project outline",
-        when: "First message of a conversation, when the sandbox's own project outline setting is on.",
-        cost: "The agent finds the layout by listing directories instead, which costs tool calls on the first task.",
-    },
-    {
-        id: "context",
-        label: "Context of this session",
-        when: "First message, and again after a compaction, for a card that carries only some repositories.",
-        cost: "A repository this card leaves out of the checkout reads as deleted rather than absent, so the agent may try to restore it.",
-    },
-    {
-        id: "skills",
-        label: "Skills available in this workspace",
-        when: "First message, on a runtime that cannot read the skills folder for itself.",
-        cost: "On those runtimes the agent never learns its skills exist, so it will not load one.",
-    },
-    {
-        id: "delegation",
-        label: "Spawning subagents",
-        when: "First message, on a shell-only runtime, for a card that may delegate.",
-        cost: "The agent does the work itself rather than handing parts of it to other conversations.",
-    },
-    {
-        id: "checks",
-        label: "Checks after landing",
-        when: "First message and after a compaction: that nothing checks its work when it finishes or after it lands, which checks are its to run, and that CI checks what the owner pushes.",
-        cost: "The agent does not know what checks its work, so it may run the whole repository's suite on a shared machine, or chase a failure main already has.",
-    },
-    {
-        id: "dependencies",
-        label: "Dependencies aren't installed yet",
-        when: 'Any turn where a project under the workspace has dependencies missing, or behind what it pins — the second reads "Dependencies are behind" and this covers both.',
-        cost: "An unresolved import reads as broken code, and the agent may edit working source to satisfy it.",
-    },
-    {
-        id: "repoSync",
-        label: "Repos synced with their remotes",
-        when: "A turn on the shared tree where a repository actually moved.",
-        cost: "Files changed under the agent between turns with nothing saying so.",
-    },
-    {
-        id: "handoff",
-        label: "Where the work stands",
-        when: "A turn that starts a fresh session on an existing conversation: a runtime change, or a context limit.",
-        cost: "The largest of these. Without it a re-seeded session has the transcript but none of the sandbox's own readings of the tree, the proof and the checklist, so it re-derives them.",
-    },
+    // The setting's name on screen and the note's chat-row title; its text still reaches the model as "## Map of this project".
+    // Rides only while the sandbox's own project outline setting is on.
+    { id: "map", label: "Project outline", rides: "start" },
+    // Again after a compaction, and only for a card that carries some repositories and not all.
+    { id: "context", label: "Context of this session", rides: "start" },
+    // Only on a runtime that cannot read the skills folder for itself.
+    { id: "skills", label: "Skills available in this workspace", rides: "start" },
+    // Only on a shell-only runtime, for a card that may delegate.
+    { id: "delegation", label: "Spawning subagents", rides: "start" },
+    // Again after a compaction: that nothing checks its work when it finishes or after it lands, which checks are its to
+    // run, and that CI checks what the owner pushes.
+    { id: "checks", label: "Checks after landing", rides: "start" },
+    // Missing, or behind what the project pins: the second reads "Dependencies are behind" and this covers both.
+    { id: "dependencies", label: "Dependencies aren't installed yet", rides: "event" },
+    // A turn on the shared tree where a repository actually moved.
+    { id: "repoSync", label: "Repos synced with their remotes", rides: "event" },
+    // A turn that starts a fresh session on an existing conversation: a runtime change, or a context limit. The largest
+    // loss of these: a re-seeded session has the transcript but none of the sandbox's own readings of the tree, the proof
+    // and the checklist, so it re-derives them.
+    { id: "handoff", label: "Where the work stands", rides: "event" },
 ];
 
-export interface TurnBriefingFixture {
-    readonly label: string;
-    // Why it cannot be switched off, in the one line the card editor shows beside it.
-    readonly why: string;
-}
-
-// Deliberately not switchable, and listed so the checklist above reads as complete rather than arbitrary. Each of these
-// either keeps a turn from writing outside its own branch or explains why something the agent expected is missing —
-// saving a few hundred tokens is never worth either.
-export const TURN_BRIEFING_FIXTURES: readonly TurnBriefingFixture[] = [
-    { label: "Where this turn's files live", why: "Without it a runtime that is only cwd'd into its branch writes into the shared checkout." },
-    { label: "Who this turn is acting as", why: "The card's own identity, on the runtimes that have nowhere else to put it." },
-    // Kept under a card's own system prompt too (system-prompt.ts `ownPrompt`): writing a prompt withdraws this product's
-    // guidance, never the owner's own rules.
-    {
-        label: "Standing instructions for this workspace",
-        why: "Your own AGENTS.md rules, sent even when this card has its own system prompt. Change them in AGENTS.md.",
-    },
-    {
-        label: "Who is speaking",
-        why: "Where several people write in one sandbox: without it whoever is typing is taken for its owner.",
-    },
-    {
-        label: "Some connected accounts need a person's approval",
-        why: "Names who to ask; without it a withheld account reads as simply not connected.",
-    },
-    { label: "This turn reaches no signed-in account", why: "The other reason an account can be missing, which nothing else says out loud." },
-    { label: "How to read this message", why: "Keeps a message that opens with a slash from being eaten by the runtime's own command parser." },
+// Deliberately not switchable, and listed by the card editor so the checklist above reads as complete rather than
+// arbitrary. Each of these either keeps a turn from writing outside its own branch or explains why something the agent
+// expected is missing: saving a few hundred tokens is never worth either.
+export const TURN_BRIEFING_FIXTURES: readonly string[] = [
+    // Without it a runtime that is only cwd'd into its branch writes into the shared checkout.
+    "Where this turn's files live",
+    // The card's own identity, on the runtimes that have nowhere else to put it.
+    "Who this turn is acting as",
+    // The owner's AGENTS.md, kept under a card's own system prompt too (system-prompt.ts `ownPrompt`): writing a prompt
+    // withdraws this product's guidance, never the owner's own rules.
+    "Standing instructions for this workspace",
+    // Where several people write in one sandbox: without it whoever is typing is taken for its owner.
+    "Who is speaking",
+    // Names who to ask; without it a withheld account reads as simply not connected.
+    "Some connected accounts need a person's approval",
+    // The other reason an account can be missing, which nothing else says out loud.
+    "This turn reaches no signed-in account",
+    // Keeps a message that opens with a slash from being eaten by the runtime's own command parser.
+    "How to read this message",
 ];
 // What the sandbox tells a turn before the user's own words (the notes above). A deny list, not a pick list:
 // an id absent from `omit` is sent, so a note added later rides every card that never said otherwise. An object, like
@@ -290,7 +251,9 @@ export const unwatchedPick = (actsAs: string | undefined): string | undefined =>
 // One phrase describing how bounded a card is, from the access profiles that list it (schemas/access-profiles.ts
 // `roles`), shared so the Roles page and the automation picker can't grow different vocabularies for the same card.
 // "Read-only"/"no shell" are named; everything else collapses to a count.
-export const roleBounds = (held: readonly { readonly tools?: ToolCeiling | undefined; readonly areas?: readonly string[] | undefined; readonly credentials?: unknown }[]): string => {
+export const roleBounds = (
+    held: readonly { readonly tools?: ToolCeiling | undefined; readonly areas?: readonly string[] | undefined; readonly credentials?: unknown }[],
+): string => {
     const ceiling = held.reduce<ToolCeiling | undefined>((at, profile) => intersectCeilings(at, profile.tools), undefined);
     if (ceiling?.files === "read" && ceiling.shell === false) {
         return "Read-only";
@@ -298,7 +261,10 @@ export const roleBounds = (held: readonly { readonly tools?: ToolCeiling | undef
     if (ceiling?.shell === false) {
         return "No shell";
     }
-    const limits = ceilingWords(ceiling).length + (held.some((profile) => profile.areas !== undefined) ? 1 : 0) + (held.some((profile) => profile.credentials !== undefined) ? 1 : 0);
+    const limits =
+        ceilingWords(ceiling).length +
+        (held.some((profile) => profile.areas !== undefined) ? 1 : 0) +
+        (held.some((profile) => profile.credentials !== undefined) ? 1 : 0);
     return limits === 0 ? "Full powers" : `${limits} limit${limits === 1 ? "" : "s"}`;
 };
 export const RoleIdParamSchema = z.object({ id: entryId.describe("Which role.") });
@@ -308,7 +274,9 @@ export const RolesListSchema = z.object({
     roles: z
         .array(
             RoleSchema.extend({
-                revision: RevisionSchema.optional().describe("The revision the card is stored at: a save made from this copy names it. Absent from a sandbox that keeps none."),
+                revision: RevisionSchema.optional().describe(
+                    "The revision the card is stored at: a save made from this copy names it. Absent from a sandbox that keeps none.",
+                ),
             }),
         )
         .describe("The characters an agent can wear."),
@@ -332,15 +300,15 @@ export const RoleConflictSchema = z.object({
     reason: z.literal(STALE_WRITE),
     current: RoleSchema.extend({ revision: RevisionSchema })
         .optional()
-        .describe("The card as it is stored now, at its revision: move the change onto it and save again. Absent when the card has been removed since."),
+        .describe(
+            "The card as it is stored now, at its revision: move the change onto it and save again. Absent when the card has been removed since.",
+        ),
 });
 export type RoleConflict = z.infer<typeof RoleConflictSchema>;
 // One route for the kit's prompt and skills, one folder and one screen. Skills come back as name/description only; an
 // empty prompt means no PROMPT.md yet, sent as "" since the field is a textarea.
 export const RoleKitSchema = z.object({
-    prompt: z
-        .string()
-        .describe("What this role is told, on top of everything else. Empty means it simply follows the sandbox's own instructions."),
+    prompt: z.string().describe("What this role is told, on top of everything else. Empty means it simply follows the sandbox's own instructions."),
     skills: z
         .array(
             z.object({

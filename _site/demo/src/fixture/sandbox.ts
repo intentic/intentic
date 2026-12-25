@@ -169,6 +169,13 @@ export const demoCapabilities = (): CapabilitySummary[] => [
     { id: `brand`, kind: `identity`, status: { state: `active` }, config: { email: `brand@acme.dev`, openAccounts: `on`, hasPassword: true }, secrets: [] },
     { id: `x-brand`, kind: `browser`, status: { state: `active` }, config: { platform: `x`, identity: `brand`, username: `acmeshop` }, secrets: [] },
     { id: `reddit`, kind: `browser`, status: { state: `pending`, detail: `sign in once in its browser` }, config: { platform: `reddit` }, secrets: [] },
+    // The accounts the team's roles speak through (daemon/extensions/roles.ts), on sites with no card of their own: each is
+    // a browser session on the site's address.
+    { id: `linkedin`, kind: `browser`, status: { state: `active` }, config: { platform: `website`, homeUrl: `https://www.linkedin.com/feed/`, identity: `brand` }, secrets: [] },
+    { id: `gmail-support`, kind: `browser`, status: { state: `active` }, config: { platform: `website`, homeUrl: `https://mail.google.com/`, username: `support@acme.dev` }, secrets: [] },
+    { id: `intercom`, kind: `browser`, status: { state: `active` }, config: { platform: `website`, homeUrl: `https://app.intercom.com/` }, secrets: [] },
+    { id: `stripe-ops`, kind: `browser`, status: { state: `active` }, config: { platform: `website`, homeUrl: `https://dashboard.stripe.com/` }, secrets: [] },
+    { id: `github-ops`, kind: `browser`, status: { state: `active` }, config: { platform: `website`, homeUrl: `https://github.com/` }, secrets: [] },
     {
         id: `ops-box`,
         kind: `ssh`,

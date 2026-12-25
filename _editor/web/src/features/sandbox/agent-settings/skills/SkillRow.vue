@@ -4,15 +4,14 @@ import { BrandMark, DisclosureRow, Icon } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import SkillDelete from "./SkillDelete.vue";
 import SkillEditor from "./SkillEditor.vue";
-import { skillVisual } from "./skillVisual";
-import { provenanceOf } from "./skillWords";
+import { kitSkillVisual } from "./skillVisual";
 import { useT } from "@intentic/ui/i18n";
 
 // A skill's row opens in place on a press, no menu (<DisclosureRow> owns the chevron, ARIA and open wash): a role card's
-// own kit lists its skills this way (RoleKitFields.vue), where a handful sit under the role's prompt; the sandbox's whole
+// own kit lists its skills this way (RoleSkillFields.vue), where a handful sit under the role's prompt; the sandbox's whole
 // catalog opens each skill as a page instead (SkillPage.vue). A kit's skills are the owner's own, on whenever the role is
-// worn: open, one is written where it is read (<SkillEditor>), and there is nothing to switch. Where it came from is a
-// quiet word, not a coloured chip.
+// worn: open, one is written where it is read (<SkillEditor>), and there is nothing to switch. Where it came from is not
+// said: it is the same for every row under the kit's heading.
 
 const t = useT();
 
@@ -44,14 +43,11 @@ const emit = defineEmits<{
     remove: [];
 }>();
 
-// A kit skill belongs to no extension or connection, so its mark comes from its name, else its origin.
-const visual = computed(() => skillVisual(skill, { capabilities: [], extensions: [] }));
+const visual = computed(() => kitSkillVisual(skill.name));
 const unnamed = computed(() => skill.description === ``);
 
 // The editor edits a draft, not the row: provenance stays on the row, and body arrives only once read.
-const editing = computed<SkillDraft | undefined>(() =>
-    body !== undefined ? { name: skill.name, description: skill.description, body } : undefined,
-);
+const editing = computed<SkillDraft | undefined>(() => (body !== undefined ? { name: skill.name, description: skill.description, body } : undefined));
 // What is typed, seeded each time the row opens on the saved text; a close drops the body, so a reopen seeds again.
 const description = ref(``);
 const text = ref(``);
@@ -65,7 +61,6 @@ watch(
     },
     { immediate: true },
 );
-
 </script>
 
 <template>
@@ -73,20 +68,18 @@ watch(
     <DisclosureRow body="drawer" :open="expanded" @update:open="emit(`toggle`)">
         <template #lead="{ mark }">
             <!-- Size and tier come from the enclosing <RowGroup>, not this file. -->
-            <BrandMark :size="mark" :name="skill.name" :logo="visual.logo" :icon="visual.icon" />
+            <BrandMark :size="mark" :name="skill.name" :logo="visual?.logo" :icon="visual?.icon" />
         </template>
 
-        <template #title>{{ skill.name }}</template>
+        <template #title
+            ><span class="block truncate">{{ skill.name }}</span></template
+        >
 
         <!-- Shown truncated only while closed; the open view states it in full, where it is changed. -->
         <template v-if="!expanded" #description>
             <span class="block truncate" :class="unnamed ? `italic text-subtle` : ``">
                 {{ unnamed ? t(`sandbox.skillRow.noDescriptionAgentRarely`) : skill.description }}
             </span>
-        </template>
-
-        <template #meta>
-            <span class="truncate">{{ provenanceOf(skill) }}</span>
         </template>
 
         <template #below>
@@ -111,7 +104,6 @@ watch(
                     <SkillDelete :name="skill.name" :disabled="disabled || saving" @remove="emit(`remove`)" />
                 </template>
             </SkillEditor>
-
         </template>
     </DisclosureRow>
 </template>

@@ -14,6 +14,7 @@ import pins from "../../../vendor/extensions.json";
 const SHIPPED_MANIFESTS = import.meta.glob<ExtensionSummary["manifest"]>(
     [
         "../../../../../_extensions/connectors/intentic-extension.json",
+        "../../../../../_extensions/social/intentic-extension.json",
         "../../../../../_extensions/discord/intentic-extension.json",
         "../../../../../_extensions/slack/intentic-extension.json",
         "../../../../../_extensions/google-workspace/intentic-extension.json",
@@ -84,6 +85,7 @@ const CONNECTOR_EXTENSIONS: Omit<ExtensionSummary, "enabled">[] = [
         },
     },
     ...shipped(`connectors`, `9f2c41d`),
+    ...shipped(`social`, `6be03f2`),
     ...shipped(`discord`, `4ab7e10`),
     ...shipped(`slack`, `c3e81f4`),
     ...shipped(`google-workspace`, `5d20a7b`),

@@ -4,16 +4,19 @@ import {
     explainHarnessProfile,
     HARNESS_PROFILE_SETTINGS,
     type HarnessProfile,
+    type HarnessProfileSettings,
     LEAN_WINDOW_BELOW,
     parseEndpointHarness,
 } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { t } from "@intentic/ui/i18n";
+import type { IconName } from "@intentic/ui/icons";
+import type { GrantChip } from "../capabilities/grants";
 
 /* "RUNS AS": WHICH HARNESS PROFILE A MODEL OR A ROLE RUNS ON, in the editor's words (the contract's
    models/harness/harness-profile.ts holds the table and the rule that picks a row). Auto stores nothing and leaves the
    pick to the sandbox, so every override here is one an owner made on purpose: on an endpoint card (for the endpoint, and
-   for single models of it), on the local model card, and on a role card. Nothing here resolves a profile the daemon would
-   not: what Auto means on a card is said only as far as the contract's own rule settles it from that card alone. */
+   for single models of it), on the local model card, and on a role's Runs on tab. Nothing here resolves a profile the
+   daemon would not: what Auto means on a card is said only as far as the contract's own rule settles it from that card. */
 
 /** A "Runs as" answer: one of the profiles, or `auto`, which stores nothing. */
 export type HarnessChoice = HarnessProfile | `auto`;
@@ -42,19 +45,13 @@ const WHAT = {
 
 export const profileLine = (profile: HarnessProfile): string => WHAT[profile]();
 
-/** Where the choice is made, which decides what Auto means there. */
-export type HarnessPlace =
-    | { readonly kind: `endpoint`; readonly baseUrl: string | undefined }
-    | { readonly kind: `localmodel` }
-    | { readonly kind: `role` };
+/** The card the choice is made on, which decides what Auto means there. */
+export type HarnessPlace = { readonly kind: `endpoint`; readonly baseUrl: string | undefined } | { readonly kind: `localmodel` };
 
 // What Auto runs a card on, as far as the card alone settles it: a managed model and a server on the owner's own machine
 // or network are lean whatever else holds; any other endpoint is standard until a model's window or a failed tool-call
 // test makes it lean, which only the model's own row knows. Asked of the contract's rule, never worked out here.
 const autoLine = (place: HarnessPlace): string => {
-    if (place.kind === `role`) {
-        return t(`sandbox.harnessProfile.auto.role`);
-    }
     const endpoint = place.kind === `localmodel` ? { baseUrl: ``, managed: true } : { baseUrl: place.baseUrl ?? `` };
     return explainHarnessProfile({ endpoint }).profile === `lean`
         ? t(`sandbox.harnessProfile.auto.local`)
@@ -67,6 +64,26 @@ export const choiceLine = (choice: HarnessChoice, place: HarnessPlace): string =
 /** The choices as a segmented control or a picker lists them, each with its line. */
 export const choiceOptions = (place: HarnessPlace): readonly { readonly value: HarnessChoice; readonly label: string; readonly hint: string }[] =>
     HARNESS_CHOICES.map((value) => ({ value, label: choiceName(value), hint: choiceLine(value, place) }));
+
+// WHAT A TURN IS GIVEN, piece by piece, read off the contract's table so a chip moves with it. The files and the shell are
+// every profile's, so the leanest turn is seen to keep them.
+const GIVEN = [
+    { key: `core`, icon: `terminal`, word: () => t(`sandbox.harnessProfile.given.core`), of: () => true },
+    { key: `tools`, icon: `wrench`, word: () => t(`sandbox.harnessProfile.given.tools`), of: (row, full) => row.tools === full.tools },
+    { key: `subagents`, icon: `subagents`, word: () => t(`sandbox.harnessProfile.given.subagents`), of: (row) => row.orchestration },
+    { key: `reach`, icon: `desktop`, word: () => t(`sandbox.harnessProfile.given.reach`), of: (row, full) => row.reach === full.reach },
+    { key: `instructions`, icon: `book`, word: () => t(`sandbox.harnessProfile.given.instructions`), of: (row, full) => row.basePrompt === full.basePrompt },
+    { key: `notes`, icon: `align-left`, word: () => t(`sandbox.harnessProfile.given.notes`), of: (row, full) => row.notes === full.notes },
+] as const satisfies readonly {
+    readonly key: string;
+    readonly icon: IconName;
+    readonly word: () => string;
+    readonly of: (row: HarnessProfileSettings, full: HarnessProfileSettings) => boolean;
+}[];
+
+/** What a profile gives a turn and what it leaves out, a chip each in one order, so a pick lights or dims them in place. */
+export const profileChips = (profile: HarnessProfile): readonly GrantChip[] =>
+    GIVEN.map(({ key, icon, word, of }) => ({ key, icon, word: word(), on: of(HARNESS_PROFILE_SETTINGS[profile], HARNESS_PROFILE_SETTINGS.strong) }));
 
 /** A card form's field that holds a "Runs as" answer: an endpoint's `harness` text, or a local model's `profile`. */
 export type HarnessField = `endpointHarness` | `localModelProfile`;

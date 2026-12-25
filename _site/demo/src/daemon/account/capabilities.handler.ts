@@ -22,8 +22,17 @@ import { certificateRequest, deviceSignInStart, deviceSignInWait, mcpAuthCheck, 
 // what its next read says, and an add streams its apply.
 export const capabilitiesDoors = {
     list: () => capabilityList(),
-    // The brand's own site is the one site here with an icon to fetch; X and Reddit wear their tile's logo.
-    icons: () => ({ icons: [{ icon: siteIcon(`A`, `#2f6f5e`), connections: [`brand`] }] }),
+    // The icons the sites with no tile of their own serve; X and Reddit wear their tile's logo.
+    icons: () => ({
+        icons: [
+            { icon: siteIcon(`A`, `#2f6f5e`), connections: [`brand`] },
+            { icon: siteIcon(`in`, `#0a66c2`), connections: [`linkedin`] },
+            { icon: siteIcon(`M`, `#d93025`), connections: [`gmail-support`] },
+            { icon: siteIcon(`I`, `#1f8ded`), connections: [`intercom`] },
+            { icon: siteIcon(`S`, `#635bff`), connections: [`stripe-ops`] },
+            { icon: siteIcon(`G`, `#24292f`), connections: [`github-ops`] },
+        ],
+    }),
     status: ({ id }) => capabilityStatus(id),
     add: (capability) => addCapability(capability),
     probe: (capability) => probeCapability(capability),

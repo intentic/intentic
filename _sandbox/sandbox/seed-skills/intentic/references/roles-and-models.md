@@ -30,7 +30,7 @@ The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**)
   secrets, AI accounts and tools edited in place. Whoever else holds that access is named first, since the change
   reaches them too.
 - **Runs on**: the rung its chats and each automation wearing it run on, **Carries** (its repositories) and **Runs as**.
-- **What it is told**: the system prompt (**Sandbox's**, **Intentic**, **Claude** or **Its own**), its own skills and
+- **What it is told**: the system prompt (**Sandbox**, **Intentic**, **Claude** or **Own**), its own skills and
   the notes it may drop.
 
 A new role holds no access of its own and reaches what the people it works for may. **Limit it** gives it one, named

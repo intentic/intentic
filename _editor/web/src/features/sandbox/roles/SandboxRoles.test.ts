@@ -37,7 +37,13 @@ jest.doMock(`../../../models/sandbox/roles/useRoles`, () => ({
 
 const accounts = ref<BrowserAccount[]>([]);
 jest.doMock(`../../extensions/useBrowserAccounts`, () => ({
-    useBrowserAccounts: () => ({ accounts, accountOf: (id: string) => accounts.value.find((entry) => entry.id === id) }),
+    useBrowserAccounts: () => ({
+        accounts,
+        accountOf: (id: string) => accounts.value.find((entry) => entry.id === id),
+        loaded: computed(() => ({ state: `ready`, data: accounts.value, refreshing: false, refreshError: undefined })),
+        iconsWhile: () => computed(() => new Map()),
+        refresh: async () => undefined,
+    }),
 }));
 
 // Stubbed separately from the query mock below, which answers everything with a workspace tree; this suite is about the
@@ -47,13 +53,14 @@ jest.doMock(`./useRoleKit`, () => {
     return {
         useRoleKit: () => ({
             kit: computed(() => ({ prompt: ``, skills: [] })),
+            loaded: computed(() => ({ state: `ready`, data: undefined, refreshing: false, refreshError: undefined })),
             readSkill: jest.fn(),
-            error: shallow(undefined),
-            isLoading: shallow(false),
             savePrompt: idle,
             saveSkill: idle,
             removeSkill: idle,
         }),
+        typedPrompt: () => undefined,
+        holdPrompt: () => undefined,
     };
 });
 
@@ -75,7 +82,9 @@ jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
 // held as them. Holds the `docs` folder of the tree below, so a role starting there is one this area hands over.
 const areas = ref([{ id: `handbook`, label: `Handbook`, folders: [`docs`] }]);
 const saveArea = jest.fn(async (_area: unknown) => ({ ok: true }));
-jest.doMock(`../../../models/sandbox/access/useAreas`, () => ({ useAreas: () => ({ areas, save: { mutateAsync: saveArea, isPending: ref(false) } }) }));
+jest.doMock(`../../../models/sandbox/access/useAreas`, () => ({
+    useAreas: () => ({ areas, save: { mutateAsync: saveArea, isPending: ref(false) } }),
+}));
 jest.doMock(`../../../client/sandbox/useSandboxQuery`, () => {
     const answer = computed(() => ({ root: WORKSPACE_ROOT, tree: tree.value, hidden: 0, repos: [] }));
     return {
@@ -94,11 +103,18 @@ const saveProfile = jest.fn<(profile: AccessProfile) => Promise<unknown>>().mock
     return { ok: true, holders: [] };
 });
 jest.doMock(`../../../models/sandbox/access/useAccessProfiles`, () => ({
-    useAccessProfiles: () => ({ available: computed(() => true), profiles, save: { mutateAsync: saveProfile, isPending: ref(false) } }),
+    useAccessProfiles: () => ({
+        available: computed(() => true),
+        loaded: computed(() => ({ state: `ready`, data: profiles.value, refreshing: false, refreshError: undefined })),
+        profiles,
+        save: { mutateAsync: saveProfile, isPending: ref(false) },
+    }),
     useProfileList: () => profiles,
 }));
 const peopleRight = ref(true);
-jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => peopleRight.value, tier: computed(() => `owner`) }) }));
+jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({
+    useAccess: () => ({ holds: () => peopleRight.value, tier: computed(() => `owner`) }),
+}));
 
 const { default: SandboxRoles } = await import("./SandboxRoles.vue");
 const { flushAutosave, forgetAutosaves } = await import("../../../workbench/autosave/autosave");
@@ -179,10 +195,21 @@ const type = async (field: HTMLInputElement, value: string): Promise<void> => {
     await nextTick();
 };
 
-// The chooser is folded away until opened; every test that picks an account opens it first.
-const chooseAccounts = async (el: HTMLElement): Promise<void> => {
-    buttonLabelled(el, `Choose accounts`)?.click();
-    await nextTick();
+// The picker hangs off Add account, in the document body like every panel, and stays open through several picks.
+const chooseAccounts = async (el: HTMLElement, ids: readonly string[]): Promise<void> => {
+    const add = byAriaLabel(el, `Add account`)!;
+    // The panel closes on an anchor with no size, which is every element jsdom lays out.
+    add.getBoundingClientRect = () => new DOMRect(0, 0, 120, 32);
+    add.click();
+    for (const id of ids) {
+        const option = await waitFor(() => {
+            const found = [...document.body.querySelectorAll<HTMLElement>(`[role="option"]`)].find((entry) => text(entry).includes(id));
+            expect(found, `no account ${id}`).toEqual(expect.any(Object));
+            return found!;
+        });
+        option.click();
+        await nextTick();
+    }
 };
 
 // Used by every test that needs an open role: name, then Create, then wait for the save.
@@ -205,7 +232,8 @@ const pickAccess = async (el: HTMLElement, label: string): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve));
     await nextTick();
     const option = await waitFor(() => {
-        const found = [...document.body.querySelectorAll(`[role="option"]`)].find((entry) => (entry.textContent ?? ``).trim() === label);
+        // By how it starts: an access says what it limits after its name.
+        const found = [...document.body.querySelectorAll(`[role="option"]`)].find((entry) => (entry.textContent ?? ``).trim().startsWith(label));
         expect(found, `no option labelled ${label}`).toEqual(expect.any(Object));
         return found as HTMLElement;
     });
@@ -274,15 +302,13 @@ it(`saves one role holding accounts on two different sites`, async () => {
     const el = mount();
     await addRole(el, `Work`);
     // Opens on "Speaks as" by default, so no tab switch is needed before choosing accounts.
-    await chooseAccounts(el);
-    buttonLabelled(el, `reddit-work`)!.click();
-    buttonLabelled(el, `x-company`)!.click();
+    await chooseAccounts(el, [`reddit-work`, `x-company`]);
 
     await waitFor(() => expect(save.mock.calls.length).toBeGreaterThan(1), { timeout: 2000 });
     expect(save.mock.calls.at(-1)![0]).toMatchObject({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`] });
 });
 
-// Limiting a role no access holds makes it one, named after it and holding it alone; its answers then open in place.
+// Picking limits of its own for a role no access holds makes it one, named after it and holding it alone.
 it(`gives a role no access holds one of its own, named after it`, async () => {
     saveProfile.mockClear();
     const saved = saveProfile.getMockImplementation();
@@ -296,7 +322,7 @@ it(`gives a role no access holds one of its own, named after it`, async () => {
         const el = mount({ open: `review` });
         await openRole(el, `review`);
         await openTab(el, `Access`);
-        buttonLabelled(el, `Limit it`)!.click();
+        await pickAccess(el, `Limits of its own`);
         await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
         // The name is taken by an access already, so the new one counts on from it.
         expect(saveProfile.mock.calls[0]![0]).toEqual({ id: `reviewer-2`, label: `Reviewer 2`, roles: [`review`] });
@@ -341,9 +367,11 @@ it(`edits the access that holds a role in place, naming who else it reaches`, as
         const el = mount({ open: `review` });
         await openRole(el, `review`);
         await openTab(el, `Access`);
-        expect(el.querySelector(`[data-shared-with]`)?.textContent).toContain(`Shared with Triage: a change here reaches them too.`);
+        expect(el.querySelector(`[data-shared-with]`)?.textContent).toContain(`Shared with Triage`);
         expect(buttonLabelled(el, `Save`)).toBeUndefined();
 
+        el.querySelector<HTMLButtonElement>(`[data-facet="folders"] button`)!.click();
+        await nextTick();
         [...el.querySelectorAll<HTMLButtonElement>(`[role="tab"]`)].find((tab) => (tab.textContent ?? ``).trim() === `Only these folders`)!.click();
         await nextTick();
         // Nothing picked reaches nothing, which nobody means: held until a folder is.
@@ -351,6 +379,12 @@ it(`edits the access that holds a role in place, naming who else it reaches`, as
         await openFolderPicker(el, `Folders`);
         folderRow(`docs`)!.click();
         await waitFor(() => expect(buttonLabelled(el, `Save`)?.disabled).toBe(false));
+        expect(el.querySelector(`[data-role-reach-save]`)?.textContent).toContain(`Changes for them too`);
+        // Waiting for its Save, it outlasts a look at another tab, whose own changes save as they are made.
+        await openTab(el, `Runs on`);
+        expect(buttonLabelled(el, `Save`)).toBeUndefined();
+        await openTab(el, `Access`);
+        expect(buttonLabelled(el, `Save`)?.disabled).toBe(false);
         buttonLabelled(el, `Save`)!.click();
         await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
         expect(saveProfile.mock.calls[0]![0]).toEqual({ id: `reviewers`, label: `Reviewers`, roles: [`review`, `triage`], areas: [`handbook`] });
@@ -508,7 +542,7 @@ it(`runs a role on the harness profile picked on Runs on, and stores nothing for
     const el = mount();
     await openRole(el, `work`);
     await openTab(el, `Runs on`);
-    expect(text(el)).toContain(`Drops subagents, browsers, most tools and the long instructions`);
+    expect(text(el)).toContain(`Files and a shell, for small models`);
 
     await openTab(el, `Standard`);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 2000 });
@@ -517,7 +551,7 @@ it(`runs a role on the harness profile picked on Runs on, and stores nothing for
     await openTab(el, `Auto`);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
     expect(save.mock.calls[1]![0]).not.toHaveProperty(`harnessProfile`);
-    expect(text(el)).toContain(`Auto leaves it to the model`);
+    expect(text(el)).toContain(`As much as its model can carry`);
 });
 
 // Few roles name a harness profile or go without a note, so the page's Simple leaves both out until one does.
@@ -530,9 +564,9 @@ it(`asks how a plain role runs, and what it is sent, only in Advanced`, async ()
     await openTab(el, `Advanced`);
     await waitFor(() => expect(el.querySelector(`[data-harness-choice]`)).not.toBeNull());
     await openTab(el, `What it is told`);
-    expect(text(el)).toContain(TURN_BRIEFING_NOTES[0]!.label);
+    expect(text(el)).toContain(`All ${TURN_BRIEFING_NOTES.length} notes`);
     await openTab(el, `Simple`);
-    await waitFor(() => expect(text(el)).not.toContain(TURN_BRIEFING_NOTES[0]!.label));
+    await waitFor(() => expect(text(el)).not.toContain(`All ${TURN_BRIEFING_NOTES.length} notes`));
 });
 
 // Every write sends the role whole from the open draft, which used to be the role as it was when opened: a change made
@@ -553,7 +587,13 @@ it(`keeps what changed elsewhere in the open role when the reader's own change s
     roles.value = [{ ...roles.value[0]!, harnessProfile: `lean` }];
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 2000 });
-    expect(save.mock.calls[0]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], brief: `Posts for the company`, harnessProfile: `lean` });
+    expect(save.mock.calls[0]![0]).toEqual({
+        id: `work`,
+        label: `Work`,
+        capabilities: [`x-company`],
+        brief: `Posts for the company`,
+        harnessProfile: `lean`,
+    });
 });
 
 // Each save names the revision of the role its draft stands on. One the daemon refuses as made from a copy since replaced
@@ -568,7 +608,9 @@ const storedAt = (revision: string) => async (role: Role) => {
 
 it(`moves a save refused as stale onto the role as stored, and saves it once more`, async () => {
     roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], revision: `r1` }];
-    save.mockRejectedValueOnce(staleRole({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], brief: `Posts for the company`, revision: `r2` }));
+    save.mockRejectedValueOnce(
+        staleRole({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], brief: `Posts for the company`, revision: `r2` }),
+    );
     save.mockImplementationOnce(storedAt(`r3`));
     const el = mount();
     await openRole(el, `work`);
@@ -576,7 +618,13 @@ it(`moves a save refused as stale onto the role as stored, and saves it once mor
     byAriaLabel(el, `Stop speaking through reddit-work`)!.click();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
     expect(save.mock.calls[0]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], revision: `r1` });
-    expect(save.mock.calls[1]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], brief: `Posts for the company`, revision: `r2` });
+    expect(save.mock.calls[1]![0]).toEqual({
+        id: `work`,
+        label: `Work`,
+        capabilities: [`x-company`],
+        brief: `Posts for the company`,
+        revision: `r2`,
+    });
     await waitFor(() => expect(el.querySelector<HTMLTextAreaElement>(`#role-brief`)?.value).toBe(`Posts for the company`));
     expect(text(el)).not.toContain(`changed elsewhere`);
 
@@ -589,7 +637,9 @@ it(`moves a save refused as stale onto the role as stored, and saves it once mor
 // A field the reader changed that was changed elsewhere too keeps the reader's value, and that is the one thing said.
 it(`says which of the reader's changes replaced one made elsewhere`, async () => {
     roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], revision: `r1` }];
-    save.mockRejectedValueOnce(staleRole({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`, `reddit-personal`], revision: `r2` }));
+    save.mockRejectedValueOnce(
+        staleRole({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`, `reddit-personal`], revision: `r2` }),
+    );
     save.mockImplementationOnce(storedAt(`r3`));
     const el = mount();
     await openRole(el, `work`);
@@ -637,7 +687,11 @@ it(`opens a stored role on what it drops, and stores nothing once it drops none 
     await openRole(el, `work`);
     await openTab(el, `What it is told`);
 
-    expect(text(el)).toContain(dropped.cost);
+    // Said on the closed row; the switches are behind it.
+    expect(text(el)).toContain(`Without ${dropped.label}`);
+    buttonLabelled(el, `${TURN_BRIEFING_NOTES.length - 1} of ${TURN_BRIEFING_NOTES.length} notes`)!.click();
+    await nextTick();
+    expect(text(el)).toContain(`Finds its way by listing folders`);
     // Switched back on, so the role ends up dropping nothing: the file must then say nothing rather than an empty list.
     toggleSwitch(el, dropped.label);
 

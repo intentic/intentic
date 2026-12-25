@@ -12,7 +12,7 @@ import {
 } from "@intentic/sandbox-contract/models/model-setups";
 import { type ModelRole, PRESET_SETUPS, type PresetSetup, type WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { modelPinKey, type ModelSource, pinnedAccount, withLatest } from "@intentic/sandbox-contract/models/model-pins";
+import { modelPinKey, type ModelSource, pinnedAccount, readyChain, turnPins, withLatest } from "@intentic/sandbox-contract/models/model-pins";
 
 // The Models page as data: every setup in the order the page draws it, the jobs on each, and the writes each press makes.
 // Nothing here is held between visits; it is all read off the two settings (modelSetups, roleSetups) through the
@@ -88,6 +88,15 @@ export function setupsView(
     });
     return { setups: [...presets, ...own], unassigned: ids.filter(onNone), following: wornIds.filter(onNone) };
 }
+
+/**
+ * The entry a list is named by wherever it is offered as one model: the first that can answer a turn now, as a run would
+ * walk the list, else the first written, which its reader is then told is not connected. Undefined for an empty list.
+ */
+export const leadPin = (pins: readonly ModelPin[], sources: readonly ModelSource[]): ModelPin | undefined => {
+    const turns = turnPins(pins, sources);
+    return readyChain(sources, turns)[0] ?? readyChain(sources, pins)[0] ?? turns[0] ?? pins[0];
+};
 
 /** A settings write: whole values, since the settings route merges only at the top level. */
 export interface SetupsWrite {

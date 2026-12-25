@@ -1,20 +1,11 @@
 <script setup lang="ts">
-import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import type { TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { basePx, SegmentedControl, SkeletonRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { useAuth } from "../../../../client/auth/useAuth";
-import { accountsOf } from "../../../../models/conversations/accounts/useChat-accounts";
-import { accountsLoaded, translatorAccounts } from "../../../../models/providers/providerAccounts";
-import { acpProviders, endpointProviders } from "../../../../models/providers/providerCatalog";
+import { accountsLoaded } from "../../../../models/providers/providerAccounts";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
-import { connectorNote } from "../../models/accountRows";
 import type { AiAccountsDraft } from "../accessGrant";
-import { type AccountlessKind, aiAccountRows } from "./aiAccountOptions";
+import { useAiAccountRows } from "./useAiAccountRows";
 import MultiPick from "../../../../components/pick/MultiPick.vue";
 import type { PickSection } from "../../../../components/pick/multiPick";
 
@@ -28,39 +19,7 @@ const t = useT();
 
 const { accounts, disabled = false } = defineProps<{ accounts: AiAccountsDraft; disabled?: boolean }>();
 const emit = defineEmits<{ change: [accounts: AiAccountsDraft] }>();
-const { user } = useAuth();
-
-// The lists every account surface reads, loaded for the whole app whenever the daemon is reachable (loadAccountStatus):
-// this picker reads them and asks for nothing of its own.
-
-const NOTES = {
-    endpoint: () => t(`sandbox.sandboxAccess.aiAccountsEndpoint`),
-    agent: () => t(`sandbox.sandboxAccess.aiAccountsAgent`),
-} satisfies Record<AccountlessKind, () => string>;
-
-// The translator's subscriptions for a provider it routes; none for any other.
-const routedOf = (id: AgentProvider): readonly TranslatorAccount[] => {
-    const keyed = KeyedProviderSchema.safeParse(id);
-    return keyed.success ? translatorAccounts.value[keyed.data] : [];
-};
-
-const rows = computed(() =>
-    aiAccountRows(
-        {
-            providers: NATIVE_PROVIDERS.map((id) => ({
-                id,
-                label: providerLabel(id),
-                native: accountsOf(id),
-                routed: routedOf(id),
-            })),
-            endpoints: endpointProviders.value,
-            agents: acpProviders.value,
-        },
-        (kind) => NOTES[kind](),
-        // Who connected each account, the reader as "you", as the Models page says it.
-        (connectedBy) => connectorNote(connectedBy, user.value?.email),
-    ),
-);
+const rows = useAiAccountRows();
 const sections = computed<PickSection[]>(() => (rows.value.entries.length === 0 ? [] : [{ key: `ai-accounts`, entries: rows.value.entries }]));
 
 type Mode = `all` | `some`;

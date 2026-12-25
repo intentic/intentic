@@ -226,6 +226,18 @@ export const setCapabilitySecret = (id: string, value: string): void => {
 /** GET /capabilities/{id}/status: the row's own state, as the apply left it (a link answers at once in the demo). */
 export const capabilityStatus = (id: string): CapabilityStatus => existing(id).status;
 
+/** The browser accounts a role can act through now, as the daemon names them beside the roles (`roles.list`). */
+export const signedInAccounts = (): string[] =>
+    connections()
+        .filter((row) => row.kind === `browser` && row.status.state === `active`)
+        .map((row) => row.id);
+
+/** An account signed into by hand in its own window (profileView.ts): its card and every role naming it follow. */
+export const accountSignedIn = (id: string): void => {
+    held = connections().map((row): CapabilitySummary => (row.id === id ? { ...row, status: { state: `active` } } : row));
+    pushRuntime(`capabilities`);
+};
+
 export const capabilityList = () => ({
     capabilities: connections(),
     recommendations: RECOMMENDED.filter((offer) => !dismissed.has(offer.entry) && !connections().some((row) => row.id === offer.entry)),

@@ -32,8 +32,8 @@ unless asked to edit that file.
 Claude Code, Codex and OpenCode replace their base prompt with it. Cursor appends it to its own. Pi and ACP have no
 system prompt, so a custom one is not applied there and the role note and `AGENTS.md` go with the message.
 
-**A role's own prompt**: `.intentic/config/roles/<id>/PROMPT.md`, used when the role's **What it is told** is **Its
-own** (`systemPromptMode: "custom"` on its card). It replaces the sandbox's prompt on that role's turns. Empty or
+**A role's own prompt**: `.intentic/config/roles/<id>/PROMPT.md`, used when the role's **What it is told** is
+**Own** (`systemPromptMode: "custom"` on its card). It replaces the sandbox's prompt on that role's turns. Empty or
 missing falls back to the sandbox's (`roles-and-models.md`).
 
 **Skills.** The owner's own are stored in `.intentic/config/skills/` and switched on as copies in

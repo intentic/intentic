@@ -3,9 +3,9 @@ import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { type Automation, automationJob } from "@intentic/sandbox-contract/schemas/automations";
 import { roleJob } from "@intentic/sandbox-contract/schemas/roles";
-import { type IconName, Notice, ResponsiveOverlay, ui } from "@intentic/ui";
+import { Notice, ResponsiveOverlay, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject, provide } from "vue";
+import { computed, inject, provide, ref, shallowRef } from "vue";
 import { RouterLink } from "vue-router";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
@@ -15,13 +15,16 @@ import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.
 import { JOB_PLACEMENT_KEY, useJobPanel, useJobPlacement } from "../agent-settings/jobs/jobPlacement";
 import { JOB_STATE } from "../agent-settings/models/jobState";
 import ModelJobPanel from "../agent-settings/models/ModelJobPanel.vue";
-import { setupLine, setupName } from "../agent-settings/models/roleWords";
+import { leadPin, type SetupsView } from "../agent-settings/models/modelSetups";
+import { setupName } from "../agent-settings/models/roleWords";
 import type { DropTarget } from "../agent-settings/models/useJobDrag";
+import RoleModelRow, { type RoleJobRow } from "./runs/RoleModelRow.vue";
 
 // (2026-12-23) What a role runs on: the setups its jobs are on, placed here or on the Jobs page. A role is one job there,
 // its chats'; each automation wearing it is another, which its own setup answers whatever the role says. Both are listed,
 // since a role worn only by automations would otherwise be given a model nothing runs on, as the list of models each
-// card kept until then was.
+// card kept until then was. (2026-12-25) They are two groups, not one list: the role's own first, then what else the tab
+// asks of the role (the slot), and its automations last, so their arriving after the rest moves nothing on the page.
 
 const t = useT();
 
@@ -36,7 +39,7 @@ const emit = defineEmits<{
 }>();
 
 const place = inject(JOB_PLACEMENT_KEY, useJobPlacement, true);
-const { settings, refusal, roles, worn } = place;
+const { settings, refusal, roles, worn, sources } = place;
 
 const chats = computed<ModelRole>(() => worn.value?.find((entry) => entry.role === roleId)?.id ?? roleJob(roleId));
 
@@ -63,32 +66,50 @@ provide(JOB_STATE, {
     worn: (role: ModelRole) => worn.value?.find((entry) => entry.id === role),
 });
 
-interface Row {
-    readonly job: ModelRole;
-    readonly icon: IconName;
-    readonly name: string;
-    readonly on: string;
-    readonly models: string | undefined;
-}
+// A card's own list wins over a setup, as it does where the role is worn (schemas/roles.ts roleCardLadder).
+const ownList = computed(() => own.length > 0);
 
-const onNone = (role: ModelRole): Pick<Row, "on" | "models"> =>
-    role === chats.value
-        ? own.length > 0
-            ? { on: t(`sandbox.roleRunsOn.ownModels`), models: setupLine(own) }
-            : { on: t(`sandbox.agentModels.roles.chatModel`), models: undefined }
-        : { on: t(`sandbox.agentModels.notAssigned`), models: undefined };
-const placeOf = (role: ModelRole): Pick<Row, "on" | "models"> => {
-    // A card's own list wins over a setup, as it does where the role is worn (schemas/roles.ts roleCardLadder).
-    const setup = role === chats.value && own.length > 0 ? undefined : setupOf(role);
-    return setup === undefined ? onNone(role) : { on: setupName(setup), models: setupLine(setup.pins) };
+const placeOf = (role: ModelRole): Pick<RoleJobRow, "on" | "rung" | "pin" | "note"> => {
+    const isChats = role === chats.value;
+    const setup = isChats && ownList.value ? undefined : setupOf(role);
+    if (setup !== undefined) {
+        return { on: setupName(setup), rung: view.value.setups.indexOf(setup), pin: leadPin(setup.pins, sources.value), note: t(`sandbox.agentModels.noModelsYet`) };
+    }
+    if (!isChats) {
+        return { on: t(`sandbox.agentModels.notAssigned`), rung: undefined, pin: undefined, note: t(`sandbox.agentModels.chatModel`) };
+    }
+    return ownList.value
+        ? { on: t(`sandbox.roleRunsOn.ownModels`), rung: undefined, pin: leadPin(own, sources.value), note: `` }
+        : { on: t(`sandbox.agentModels.roles.chatModel`), rung: undefined, pin: undefined, note: t(`sandbox.agentModels.roles.chatModelNote`) };
 };
-const rows = computed<readonly Row[]>(() => [
-    { job: chats.value, icon: `comments`, name: t(`sandbox.roleRunsOn.chats`), ...placeOf(chats.value) },
-    ...automations.value.map((job): Row => ({ job: job.id, icon: `automations`, name: job.label, ...placeOf(job.id) })),
-]);
+const chatsRow = computed<RoleJobRow>(() => ({ job: chats.value, icon: `comments`, name: t(`sandbox.roleRunsOn.chats`), ...placeOf(chats.value) }));
+const automationRows = computed(() => automations.value.map((job): RoleJobRow => ({ job: job.id, icon: `automations`, name: job.label, ...placeOf(job.id) })));
+
+// A role an owner gives most of their automations would be a screen of rows, so past a few the rest wait behind a press.
+const SHOWN = 5;
+const all = ref(false);
+const shownRows = computed(() => (all.value || automationRows.value.length <= SHOWN + 1 ? automationRows.value : automationRows.value.slice(0, SHOWN)));
+const folded = computed(() => automationRows.value.length - shownRows.value.length);
+
+// The panel over a list the card holds: none of the choices is what it runs on now, the chat's own model included, so
+// each of them can be pressed.
+const panelView = computed<SetupsView>(() => {
+    if (!ownList.value || open.value?.role !== chats.value) {
+        return view.value;
+    }
+    const others = (jobs: readonly ModelRole[]): ModelRole[] => jobs.filter((job) => job !== chats.value);
+    return { ...view.value, setups: view.value.setups.map((setup) => ({ ...setup, roles: others(setup.roles) })), following: others(view.value.following) };
+});
+const openName = computed(() => [chatsRow.value, ...automationRows.value].find((row) => row.job === open.value?.role)?.name);
+
+// Where a refusal is said: under the row whose press it answers, the chats' until one was made here.
+const lastMoved = shallowRef<ModelRole>();
+const refusedAt = computed(() => (refusal.value === undefined ? undefined : (automationRows.value.find((row) => row.job === lastMoved.value)?.job ?? chats.value)));
 
 const choose = (target: DropTarget): void => {
-    if (move(target) === chats.value && own.length > 0) {
+    const held = ownList.value && open.value?.role === chats.value ? own : undefined;
+    lastMoved.value = move(target, held);
+    if (held !== undefined) {
         emit(`placed`);
     }
 };
@@ -97,41 +118,53 @@ const ladder = computed(() => here(page.sandboxSettings(`agent`, { query: { sect
 </script>
 
 <template>
-    <div class="ui-field">
-        <div class="flex items-center justify-between gap-3">
-            <span class="ui-field-label">{{ t(`shared.models`) }}</span>
-            <RouterLink :to="ladder" :class="ui.textButton({ tone: `quiet` })">{{ t(`sandbox.agentModels.setups`) }}<Icon name="arrow-up-right" class="text-2xs" /></RouterLink>
-        </div>
-        <ul class="flex flex-col">
-            <li v-for="row in rows" :key="row.job" class="flex min-h-9 items-center justify-between gap-4">
-                <!-- On a narrow pane the models give way first, then a long name: which row it is and its setup are what the line is for. -->
-                <span class="flex max-w-3/5 shrink-0 items-center gap-2 text-sm text-content">
-                    <Icon :name="row.icon" class="shrink-0 text-xs text-subtle" aria-hidden="true" />
-                    <span class="truncate">{{ row.name }}</span>
-                </span>
-                <button
-                    type="button"
-                    class="ui-row-select -mr-2 flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left disabled:cursor-default"
-                    :class="{ 'ui-row-select-on': open?.role === row.job }"
-                    :aria-label="`${row.name}: ${row.on}`"
-                    aria-haspopup="dialog"
-                    :aria-expanded="open?.role === row.job"
-                    :disabled="!loaded || (outdated && row.job === chats)"
-                    @click="toggle(row.job, $event.currentTarget as HTMLElement)"
+    <div class="flex flex-col gap-6">
+        <RowGroup :label="t(`shared.model`)">
+            <template #actions>
+                <RouterLink :to="ladder" :class="ui.textButton({ tone: `quiet` })"
+                    ><Icon name="arrow-up-right" class="text-2xs" aria-hidden="true" />{{ t(`sandbox.agentModels.setups`) }}</RouterLink
                 >
-                    <span class="flex min-w-0 items-baseline gap-2">
-                        <span class="max-w-full shrink-0 truncate text-sm text-content" data-select-title>{{ row.on }}</span>
-                        <span v-if="row.models !== undefined" class="truncate text-xs text-subtle">{{ row.models }}</span>
-                    </span>
-                    <Icon v-if="!(outdated && row.job === chats)" name="chevron-down" class="shrink-0 text-2xs text-subtle" aria-hidden="true" data-select-glyph />
-                </button>
-            </li>
-        </ul>
-        <SandboxOutdatedNotice v-if="outdated" :missing="t(`sandbox.roleRunsOn.outdated`)" />
-        <Notice v-if="refusal !== undefined" :of="refusal" size="sm" />
+            </template>
+            <RoleModelRow
+                :row="chatsRow"
+                :rungs="view.setups.length"
+                :loaded="loaded"
+                :held="outdated"
+                :open="open !== undefined && open.role === chats"
+                @press="(anchor: HTMLElement) => toggle(chats, anchor)"
+            >
+                <template v-if="refusal !== undefined && refusedAt === chats" #below><Notice :of="refusal" size="sm" /></template>
+            </RoleModelRow>
+            <RowNote v-if="outdated" variant="block"><SandboxOutdatedNotice :missing="t(`sandbox.roleRunsOn.outdated`)" /></RowNote>
+        </RowGroup>
 
-        <ResponsiveOverlay :model-value="open !== undefined" :anchor="open?.anchor" panel-class="w-80" side="bottom" @update:model-value="setOpen">
-            <ModelJobPanel v-if="open !== undefined" :role="open.role" :view="view" :judge-off="false" :guidance-set="false" @move="choose" />
+        <slot />
+
+        <RowGroup v-if="automationRows.length > 0" :label="t(`sandbox.roleRunsOn.automations`)">
+            <RoleModelRow
+                v-for="row in shownRows"
+                :key="row.job"
+                :row="row"
+                :rungs="view.setups.length"
+                :loaded="loaded"
+                :open="open?.role === row.job"
+                @press="(anchor: HTMLElement) => toggle(row.job, anchor)"
+            >
+                <template v-if="refusal !== undefined && refusedAt === row.job" #below><Notice :of="refusal" size="sm" /></template>
+            </RoleModelRow>
+            <RowNote v-if="folded > 0" variant="action" icon="chevron-down" @click="all = true">{{ t(`sandbox.roleRunsOn.moreAutomations`, { count: folded }) }}</RowNote>
+        </RowGroup>
+
+        <ResponsiveOverlay
+            :model-value="open !== undefined"
+            :anchor="open?.anchor"
+            :header="openName"
+            panel-class="w-72"
+            side="bottom"
+            cross="end"
+            @update:model-value="setOpen"
+        >
+            <ModelJobPanel v-if="open !== undefined" bare :role="open.role" :view="panelView" :judge-off="false" :guidance-set="false" @move="choose" />
         </ResponsiveOverlay>
     </div>
 </template>

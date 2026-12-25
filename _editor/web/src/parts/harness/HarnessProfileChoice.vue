@@ -1,7 +1,7 @@
-<!-- "Runs as": which harness profile a model or a role runs on (Auto, Full, Standard, Lean), with one line under it saying
-     what the pick drops and why, or what Auto runs it on here (models/harness/harnessProfile.ts). Auto is `undefined`,
-     which stores nothing. Drawn on the endpoint and local model cards and on a role card's Runs on tab; what goes under
-     the line (an endpoint's per-model list) is the slot's. -->
+<!-- "Runs as": which harness profile a model runs on (Auto, Full, Standard, Lean), with one line under it saying what the
+     pick drops and why, or what Auto runs it on here (models/harness/harnessProfile.ts). Auto is `undefined`, which stores
+     nothing. Drawn on the endpoint and local model cards; what goes under the line (an endpoint's per-model list) is the
+     slot's. A role's own answer is a row on its Runs on tab (features/sandbox/roles/runs/RoleHarness.vue). -->
 <script setup lang="ts">
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { SegmentedControl } from "@intentic/ui";

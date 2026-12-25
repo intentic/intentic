@@ -15,5 +15,7 @@ export function useRepos() {
     // "root" first, then the nested repos, the graph switcher's option list; the workspace's own repository is outside
     // every project, so it is offered only when none is open.
     const options = computed<readonly string[]>(() => (projectScope.value === undefined ? [`root`, ...nested.value] : nested.value));
-    return { nested, all, repoDirs, options, refresh: query.refetch };
+    // Whether the list has been read, for a caller that says how many there are: none yet read is not none.
+    const known = computed(() => query.data.value !== undefined);
+    return { nested, all, known, repoDirs, options, refresh: query.refetch };
 }

@@ -227,7 +227,7 @@ export const connectionState = (kind: CapabilityKind, instance: CapabilitySummar
 
 // A peer nobody has paired yet. A machine that is paired and away was read as offline before this is asked; a browser or a
 // phone that is away stays pending too, so those are told apart by the daemon's words, as a rebuild is.
-const neverPaired = (kind: CapabilityKind, instance: CapabilitySummary): boolean =>
+export const neverPaired = (kind: CapabilityKind, instance: CapabilitySummary): boolean =>
     instance.status.state === `pending` &&
     (kind === `device` || (traitsOf(kind)?.peer !== undefined && String(instance.status.detail).startsWith(`click Connect`)));
 

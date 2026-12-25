@@ -9,6 +9,7 @@ import {
     type StorageReport,
     type StorageScan,
 } from "@intentic/sandbox-contract/schemas/metrics";
+import { REPOS } from "./workspace";
 
 // What the demo box's disk holds, for the Overview's Disk card: the same 100 GiB volume the geek metrics read, most of
 // it the shop's own files and the agents' checkouts. A clean takes what its category could free and a later scan no
@@ -258,7 +259,25 @@ const demoCheckouts = (): CheckoutUsage[] => [
     },
 ];
 
-export const demoStorageReport = (): StorageReport => ({ scan: last, scanning: running !== undefined, checkouts: demoCheckouts() });
+// What a full copy of each repository takes, as the repository picker of a role's Runs on tab says it beside each: small
+// ones, so no conversation is told to leave one out. A repository with no figure here is drawn without one.
+const CHECKOUT_BYTES: ReadonlyMap<string, number> = new Map([
+    [`root`, 6 * MIB],
+    [`web`, 214 * MIB],
+    [`api`, 38 * MIB],
+]);
+const demoRepositoryCheckouts = (): StorageReport[`repositoryCheckouts`] =>
+    [`root`, ...REPOS].flatMap((repo) => {
+        const bytes = CHECKOUT_BYTES.get(repo);
+        return bytes === undefined ? [] : [{ repo, head: `HEAD`, bytes }];
+    });
+
+export const demoStorageReport = (): StorageReport => ({
+    scan: last,
+    scanning: running !== undefined,
+    checkouts: demoCheckouts(),
+    repositoryCheckouts: demoRepositoryCheckouts(),
+});
 
 export const demoDiskPressure = (): DiskPressure => ({
     level: "ok",

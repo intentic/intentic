@@ -1,5 +1,6 @@
 import { demoCapabilities } from "./fixture/sandbox";
-import { type ClientFrame, clientFrame, pushDomains } from "./daemon/machine/machineKit";
+import { accountSignedIn } from "./daemon/account/capabilities";
+import { type ClientFrame, clientFrame } from "./daemon/machine/machineKit";
 import type { DemoSession, DemoSocket } from "./transport";
 import { startVideoCast, type VideoCast } from "./videoCast";
 
@@ -113,7 +114,7 @@ export const profileSession: DemoSession = (socket: DemoSocket) => {
         } else if (said.type === `done`) {
             setTimeout(() => {
                 signedIn.add(capability);
-                pushDomains(`capabilities`);
+                accountSignedIn(capability);
                 socket.emit(JSON.stringify({ type: `saved` }));
             }, SAVE_MS);
         } else {

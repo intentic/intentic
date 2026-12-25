@@ -1,6 +1,7 @@
 import { STATE_DIR } from "@intentic/constants";
 import { roleKit, readRoleSkill, removeRole, removeRoleSkill, saveRole, saveRolePrompt, saveRoleSkill, demoRoles } from "./roles";
 import { pushWorkspaceChanged } from "../broadcast";
+import { signedInAccounts } from "../account/capabilities";
 import { type Doors, okAfter } from "../doors";
 
 // The role picker's data; three roles make the point without turning the column into a directory. Every write is
@@ -10,7 +11,7 @@ const CARDS = `${STATE_DIR}/config/roles.json`;
 const kitPath = (id: string): string => `${STATE_DIR}/config/roles/${id}/`;
 
 export const rolesDoors = {
-    list: () => ({ roles: demoRoles, connected: [`gmail-support`, `intercom`, `x-brand`, `linkedin`, `github`, `stripe-ops`] }),
+    list: () => ({ roles: demoRoles, connected: signedInAccounts() }),
     save: (card) =>
         okAfter(() => {
             saveRole(card);

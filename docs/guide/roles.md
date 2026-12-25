@@ -12,7 +12,7 @@ A role says which accounts an agent speaks through, where it starts and what it 
    | Runs on | The rung of the model ladder its chats use, and its repositories |
    | What it is told | System prompt and skills |
 
-3. To fence it in, press **Limit it** under **Access** and choose its tools, connections, AI accounts and folders.
+3. To fence it in, open a row under **Access ▸ What it may reach**, change it and press **Save**. AI accounts and extensions are in **Advanced**.
 4. In a chat, pick the role with **Acts as**, or type `@role:`.
 
 Turn on **Match new chats to a role** to have a new chat matched by its first message.

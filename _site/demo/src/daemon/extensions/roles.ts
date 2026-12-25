@@ -19,6 +19,7 @@ const codeRoles: Role[] = [
         capabilities: [`gmail-support`, `intercom`],
         brief: `Answers customers: refunds, lost parcels, order questions.`,
         workspace: { startIn: `web/support` },
+        systemPromptMode: `custom`,
     },
     {
         id: `owen-growth`,
@@ -29,7 +30,7 @@ const codeRoles: Role[] = [
         context: { repos: [] },
         briefing: { omit: [`map`, `delegation`] },
     },
-    { id: `priya-ops`, label: `Priya · Operations`, capabilities: [`github`, `stripe-ops`] },
+    { id: `priya-ops`, label: `Priya · Operations`, capabilities: [`github-ops`, `stripe-ops`] },
 ];
 // The desk is one person with one assistant, so it has no team cards to pick between (fixture/openChats.ts says the
 // same of its tabs): the chat's rail would otherwise open on the code workspace's support, growth and ops leads.
@@ -69,8 +70,8 @@ export const removeArea = (id: string): void => {
 };
 
 // Each role's kit, as `.intentic/config/roles/<id>/` holds it: what it is told on top of the sandbox's own
-// prompt, and the skills only its conversations reach. Maya's is filled in, since a support lead is the card whose
-// instructions matter most; the others start empty, which is what a card nobody has written for yet looks like.
+// prompt, and the skills only its conversations reach. Maya's is filled in and is the prompt she runs on, since a support lead is the
+// card whose instructions matter most; the others start empty, which is what a card nobody has written for yet looks like.
 interface Kit {
     prompt: string;
     readonly skills: Map<string, { description: string; body: string }>;
@@ -80,7 +81,17 @@ const MAYA_PROMPT = `You answer acme's customers as Maya, the support lead. Be w
 
 - Look the order up before you answer: never guess a delivery date.
 - Refunds over 200 USD go to Priya before you promise anything.
-- Never paste a tracking link from a carrier you have not checked yourself.`;
+- Never paste a tracking link from a carrier you have not checked yourself.
+
+## How a reply reads
+
+Start with the answer, then the reason, then what happens next and by when. Two short paragraphs at most, in the language the customer wrote in.
+
+## When to hand over
+
+- **Billing or a chargeback:** Priya, with the order id.
+- **Press, or a post with reach:** Owen, before a word goes out.
+- Anybody angry twice in one thread: a person takes it from there.`;
 
 const seededKits = (): Map<string, Kit> =>
     new Map(
@@ -99,7 +110,10 @@ const seededKits = (): Map<string, Kit> =>
                           ],
                           [
                               `shipping-delays`,
-                              { description: `Use when a customer asks where their parcel is.`, body: `# Where is my parcel\n\nRead the carrier's last scan, quote it, and give the next step with a date. Never promise a day the carrier has not.` },
+                              {
+                                  description: `Use when a customer asks where their parcel is.`,
+                                  body: `# Where is my parcel\n\nRead the carrier's last scan, quote it, and give the next step with a date. Never promise a day the carrier has not.`,
+                              },
                           ],
                       ]),
                   }
@@ -122,7 +136,10 @@ const kitOf = (id: string): Kit => {
 
 export const roleKit = (id: string): RoleKit => {
     const kit = kitsNow().get(id);
-    return { prompt: kit?.prompt ?? ``, skills: [...(kit?.skills.entries() ?? [])].map(([name, skill]) => ({ name, description: skill.description })) };
+    return {
+        prompt: kit?.prompt ?? ``,
+        skills: [...(kit?.skills.entries() ?? [])].map(([name, skill]) => ({ name, description: skill.description })),
+    };
 };
 
 // An empty prompt removes the file, so the role falls back to the sandbox's own instructions.
@@ -131,7 +148,8 @@ export const saveRolePrompt = (id: string, prompt: string): void => {
 };
 
 export const readRoleSkill = (id: string, name: string): SandboxHandlerOutput<`roles`, `readSkill`> => {
-    const skill = kitsNow().get(id)?.skills.get(name) ?? refuse(`no such skill on that role, it may have been removed since this list was drawn`, 404);
+    const skill =
+        kitsNow().get(id)?.skills.get(name) ?? refuse(`no such skill on that role, it may have been removed since this list was drawn`, 404);
     return { name, ...skill };
 };
 

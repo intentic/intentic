@@ -162,4 +162,12 @@ export const skillVisual = (skill: SkillSummary, sources: SkillSources): SkillVi
 };
 
 /** Whether a mark would say only what kind of thing brought the skill: the shelf it sits on already says that. */
-export const marksOnlyOrigin = (skill: SkillSummary, visual: SkillVisual): boolean => visual.logo === undefined && visual.icon === ORIGIN_ICONS[skill.origin];
+export const marksOnlyOrigin = (skill: SkillSummary, visual: SkillVisual): boolean =>
+    visual.logo === undefined && visual.icon === ORIGIN_ICONS[skill.origin];
+
+/** The mark of a skill in a role's kit, from its name alone, or none where that would be the glyph every kit skill wears: its initials then tell two rows apart. */
+export const kitSkillVisual = (name: string): SkillVisual | undefined => {
+    const skill = { id: name, name, description: ``, origin: `role`, enabled: true, switchable: false, editable: true, removable: true } as const;
+    const visual = skillVisual(skill, { capabilities: [], extensions: [] });
+    return marksOnlyOrigin(skill, visual) ? undefined : visual;
+};

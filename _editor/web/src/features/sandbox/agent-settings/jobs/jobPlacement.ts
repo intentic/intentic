@@ -1,6 +1,7 @@
 import type { ModelSource } from "@intentic/sandbox-contract/models/model-pins";
 import type { ModelRole, ModelRoleEntry, WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setups";
+import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type InjectionKey, type Ref, shallowRef } from "vue";
 import { useModelRoles } from "../../../../models/jobs/useModelRoles";
@@ -63,8 +64,9 @@ export const useJobPanel = (
         }
     };
 
-    // Onto a setup (or none), or onto a new one that starts as a copy of what the job runs on now. Answers the job moved.
-    const move = (target: DropTarget): ModelRole | undefined => {
+    // Onto a setup (or none), or onto a new one that starts as a copy of what the job runs on now: its setup's models, or
+    // `own`, a list it holds in place of one. Answers the job moved.
+    const move = (target: DropTarget, own?: readonly ModelPin[]): ModelRole | undefined => {
         const role = open.value?.role;
         open.value = undefined;
         if (role === undefined) {
@@ -72,7 +74,7 @@ export const useJobPanel = (
         }
         patch(
             target.kind === `new`
-                ? withJobOnNewSetup(stored.value, known.value, role, (n) => t(`sandbox.agentModels.setupN`, { n }), setupOf(role)?.pins ?? [])
+                ? withJobOnNewSetup(stored.value, known.value, role, (n) => t(`sandbox.agentModels.setupN`, { n }), own ?? setupOf(role)?.pins ?? [])
                 : withJobOn(stored.value, known.value, role, target.kind === `unassigned` ? undefined : target.id),
         );
         return role;
