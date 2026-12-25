@@ -4,6 +4,7 @@ import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities
 import { armPlan, type TurnArmPlan, type TurnContext, type TurnRefusal } from "../../agent/providers/adapter.js";
 import type { AgentRequest, TurnCredential } from "../../agent/providers/agent-request.js";
 import { turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
+import { devicesNoteOf, REACH_SERVER } from "../../agent/run/harness/devices-on-demand.js";
 import { releasingMounts } from "../../agent/tools/turn-mounts.js";
 import { turnToolsOf, type TurnToolsDeps } from "../../agent/tools/turn-tools.js";
 import { browserFields } from "../../browser/tools/browser-fields.js";
@@ -12,6 +13,7 @@ import { opt } from "../../opt.js";
 import { turnRole } from "../../roles/roles.js";
 import { withAttachments } from "../../sessions/vocabulary/attachment-note.js";
 import { type DaemonServersDeps, daemonServersFor } from "./daemon-servers.js";
+import { doorReachOf } from "./door-reach.js";
 
 // The daemon's half of a turn on every runtime that reaches MCP over HTTP. An adapter states its arm: the credential and
 // model on the turn's request, the account they are, the loop that spends them, and what its MCP client needs of the
@@ -20,7 +22,7 @@ import { type DaemonServersDeps, daemonServersFor } from "./daemon-servers.js";
 // the loop attaches its stream, watchdog and gate to, one secret seam for the typist and the loop's own shell, the turn's
 // steering and its attached files. The lease goes with the loop, or at once when anything here fails.
 
-export type DoorToolsDeps = TurnToolsDeps & DaemonServersDeps & Pick<Services, "sandboxSettings">;
+export type DoorToolsDeps = TurnToolsDeps & DaemonServersDeps & Pick<Services, "sandboxSettings"> & Partial<Pick<Services, "hostReach">>;
 
 // What a runtime's MCP client needs of the turn's mounts, each absent where it needs nothing.
 export interface DoorMounts {
@@ -30,6 +32,9 @@ export interface DoorMounts {
     // The policy gate's server (policy-gate-server.ts), for a runtime whose own hooks call it; one that asks the daemon over
     // its own permission channel, or through a hook socket, gains nothing from three more tools.
     readonly gate?: boolean;
+    // Defer rarely used heavy servers (`devices`, `camera`, `audio`, `desktop`, `images`, `onDemand` extensions) behind a
+    // compact `reach` MCP server (door-reach.ts), saving ~25-40k prompt tokens/turn on OpenCode, Codex and Pi.
+    readonly onDemand?: boolean;
     // The longest its MCP client waits on one call, where nothing can tell it longer: the daemon's own servers that need more
     // are handed to its loop to serve itself (TurnTools.inProcess), and a peer's call is cut to fit.
     readonly clientCeilingMs?: number;
@@ -73,13 +78,31 @@ const doorToolsOf = async (
         const secrets = context.base.tools.secrets ?? turnSecretAccess(services, input, context.base.signal);
         const withSecrets: TurnContext = { ...context, base: { ...context.base, tools: { ...context.base.tools, secrets } } };
         const daemon = daemonServersFor(services, { input, context: withSecrets, role, granted, settings, mounted, ...mounts });
-        const remote = [...mounted.tools, ...daemon.tools];
+        const allRemote = [...mounted.tools, ...daemon.tools];
+        const daemonSealed = new Set(daemon.tools.map((tool) => tool.name));
+        const reached =
+            mounts.onDemand === true
+                ? await doorReachOf({
+                      tools: allRemote,
+                      daemonSealed,
+                      lease: mounted.lease,
+                      relay: daemon.relay,
+                      note: {
+                          path: devicesNoteOf(services.config.historyRoot, input.conversationId),
+                          resumed: request.spec.sessionId !== undefined,
+                      },
+                      ...(services.hostReach === undefined ? {} : { hostReach: () => services.hostReach!(granted) }),
+                  })
+                : { tools: allRemote, reachLoaders: [] };
+        const remote = reached.tools;
+        const sealedAtDoor = [...daemonSealed, ...(reached.reachLoaders.length > 0 ? [REACH_SERVER] : [])];
         return {
             tools: {
                 ...request.tools,
                 ...opt("remote", remote.length > 0 ? remote : undefined),
                 ...opt("inProcess", daemon.inProcess.length > 0 ? daemon.inProcess : undefined),
-                sealedAtDoor: daemon.tools.map((tool) => tool.name),
+                sealedAtDoor,
+                ...opt("reachLoaders", reached.reachLoaders.length > 0 ? reached.reachLoaders : undefined),
                 ...browserFields(services.workspace.root, mounted),
                 secrets,
                 diagnostics: daemon.diagnostics,

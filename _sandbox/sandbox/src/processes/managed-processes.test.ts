@@ -342,6 +342,7 @@ test("the launch env carries the assigned port, the run dir's bin, its own histo
     expect(env["HISTFILE"]).toBe("/tmp/intentic-panel-4321.zsh_history");
     expect(env["INTENTIC_DAEMON"]).toBe("http://127.0.0.1:8787");
     expect(env["UV_THREADPOOL_SIZE"]).toBe("4");
+    expect(env["GOMAXPROCS"]).toBe("4");
     expect(env["RAYON_NUM_THREADS"]).toBe("4");
     expect(env["TOKIO_WORKER_THREADS"]).toBe("4");
     expect(env["ROLLDOWN_WORKER_THREADS"]).toBe("4");

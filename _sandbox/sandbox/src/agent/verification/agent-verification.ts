@@ -162,16 +162,19 @@ const taskNames = (args: readonly string[]): string[] => {
     return names;
 };
 
-// The kind one command segment proves, or undefined when it proves nothing.
-export const classifyCommand = (segment: string): VerificationKind | undefined => {
+// Every verification kind one command segment proves (for task runners like `turbo run typecheck test`, all tasks are
+// returned so `provesKind(..., "typecheck")` sees typecheck even when a stronger task like `test` runs beside it).
+const classifyKinds = (segment: string): readonly VerificationKind[] => {
     const tokens = segment
         .trim()
         .split(/\s+/)
         .filter((token) => token !== "");
     if (tokens.some((token) => QUERY_FLAGS.has(token))) {
-        return undefined;
+        return [];
     }
     let managed = false;
+    // Direct `bun check` (without `run`/`exec`) is Bun's native TypeScript typechecker, not a lint script.
+    let bunDirect = false;
     for (let i = 0; i < tokens.length; i += 1) {
         const raw = tokens[i] ?? "";
         // Leading `FOO=bar` env assignments belong to the command, not to the classification.
@@ -188,27 +191,37 @@ export const classifyCommand = (segment: string): VerificationKind | undefined =
         const token = basename(raw);
         if (RUNNERS.has(token)) {
             managed ||= PACKAGE_MANAGERS.has(token);
+            bunDirect = token === "bun";
             continue;
         }
         const args = tokens.slice(i + 1);
         if (args.length === 1 && VERSION_FLAGS.has(args[0] ?? "")) {
-            return undefined;
+            return [];
         }
         if (TASK_RUNNERS.has(token)) {
-            return strongest(taskNames(args).map(scriptKind));
+            return [...new Set(taskNames(args).map(scriptKind).filter((kind): kind is VerificationKind => kind !== undefined))];
         }
         if (SUBCOMMAND_TOOLS.has(token)) {
             // The next non-flag token is the subcommand, `cargo test`, `go build`.
             const next = args.find((t) => !t.startsWith("-"));
-            return next === undefined ? undefined : kindOf(basename(next));
+            const kind = next === undefined ? undefined : kindOf(basename(next));
+            return kind === undefined ? [] : [kind];
+        }
+        if (bunDirect && token === "check") {
+            return ["typecheck"];
         }
         if (managed) {
-            return scriptKind(token);
+            const kind = scriptKind(token);
+            return kind === undefined ? [] : [kind];
         }
-        return SCRIPT_NAMES.has(token) ? undefined : kindOf(token);
+        const kind = SCRIPT_NAMES.has(token) ? undefined : kindOf(token);
+        return kind === undefined ? [] : [kind];
     }
-    return undefined;
+    return [];
 };
+
+// The kind one command segment proves, or undefined when it proves nothing.
+export const classifyCommand = (segment: string): VerificationKind | undefined => strongest(classifyKinds(segment));
 
 // How deep shell wrappers are read; a script that wraps itself is not followed forever.
 const WRAPPER_DEPTH = 4;
@@ -248,11 +261,12 @@ const readCheck = (command: string, depth = 0): CheckReading => {
 };
 
 /** Whether any invocation in `command` is a check of `kind`, shell wrappers read through as `readCheck` reads them; unlike
- *  the ledger's reading, a stronger kind beside it does not hide it (`pnpm typecheck && pnpm test` proves types too). */
+ *  the ledger's reading, a stronger kind beside it does not hide it (`pnpm typecheck && pnpm test` and `turbo run
+ *  typecheck test` both prove types too). */
 export const provesKind = (command: string, kind: VerificationKind, depth = 0): boolean =>
     commandWords(agentCommand(command)).some((words) => {
         const script = depth < WRAPPER_DEPTH ? shellScriptOf(words) : undefined;
-        return script === undefined ? classifyCommand(words.join(" ")) === kind : provesKind(script, kind, depth + 1);
+        return script === undefined ? classifyKinds(words.join(" ")).includes(kind) : provesKind(script, kind, depth + 1);
     });
 
 // What the checks after the last edit add up to, and the one that says so.

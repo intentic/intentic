@@ -67,6 +67,10 @@ const elementWorker = (): Plugin => {
 // request for the app and no page holding its HMR socket. The reason is noted beside the record first, so the conversation's next
 // start says why its preview is gone. The daemon's keeper stops one whose own timer never fired
 // (_sandbox/sandbox/src/processes/dev-previews.ts).
+// Cap how long an idle HMR WebSocket with zero HTTP requests or file edits can keep a ~1.2 GB preview server alive:
+// an agent's headless Chromium tab that finished taking screenshots often leaves `/@vite/client` connected forever.
+const HMR_IDLE_CAP_MS = 30 * 60_000;
+
 const previewKeeper = (): Plugin => ({
     name: `demo-preview-keeper`,
     apply: `serve`,
@@ -76,18 +80,28 @@ const previewKeeper = (): Plugin => ({
             return;
         }
         let usedAt = Date.now();
+        let lastActiveRequestOrEditAt = usedAt;
         let touchedAt = 0;
         // Only the app's own paths count: the daemon's port probe asks for `/` every half minute
         // (_sandbox/sandbox/src/ports/port-probe.ts), and that is nobody using the page.
         server.middlewares.use((request, _response, next) => {
             if (request.url?.startsWith(server.config.base) === true) {
-                usedAt = Date.now();
+                const now = Date.now();
+                usedAt = now;
+                lastActiveRequestOrEditAt = now;
             }
             next();
         });
+        server.watcher.on(`change`, () => {
+            if (server.ws.clients.size > 0) {
+                const now = Date.now();
+                usedAt = now;
+                lastActiveRequestOrEditAt = now;
+            }
+        });
         const tick = setInterval(() => {
             const now = Date.now();
-            if (server.ws.clients.size > 0) {
+            if (server.ws.clients.size > 0 && now - lastActiveRequestOrEditAt < HMR_IDLE_CAP_MS) {
                 usedAt = now;
             }
             if (usedAt > touchedAt) {
@@ -105,7 +119,11 @@ const previewKeeper = (): Plugin => ({
                 // allow(silent-catch): a record already removed was stopped by someone else; this server goes either way.
             }
             if (record !== undefined) {
-                noteStop(dirname(path), record, `idle: no request and no open page for ${String(PREVIEW_IDLE_MS / 60_000)} minutes`);
+                const reason =
+                    server.ws.clients.size > 0
+                        ? `idle: open page with no requests or edits for ${String((HMR_IDLE_CAP_MS + PREVIEW_IDLE_MS) / 60_000)} minutes`
+                        : `idle: no request and no open page for ${String(PREVIEW_IDLE_MS / 60_000)} minutes`;
+                noteStop(dirname(path), record, reason);
             }
             void server.close().finally(() => process.exit(0));
         }, TOUCH_EVERY_MS);

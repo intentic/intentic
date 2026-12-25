@@ -223,11 +223,11 @@ test("a database from before pictures is upgraded by its boot step, its messages
     const id = uuidv7(NOW);
     const before = openS2sDb(history);
     await sqliteThreadsStore(before).file({ contact: "c-1" }, sent(id), [{ name: "numbers.txt", bytes: Buffer.from(FILE_TEXT) }]);
-    before.db.exec("DROP TABLE picture; PRAGMA user_version = 1");
+    before.db.exec("DROP TABLE picture; DROP TABLE meta; PRAGMA user_version = 1");
     before.db.close();
 
     const plan = await s2sSchemaStep.plan(onDisk(history));
-    expect(plan?.changes).toHaveLength(1);
+    expect(plan?.changes).toHaveLength(2);
     expect(plan?.touches).toContain(s2sDbPath(history));
     await apply(plan);
     expect(await s2sSchemaStep.plan(onDisk(history))).toBeUndefined();
@@ -268,7 +268,18 @@ test("with no key, values are stored as they are; a key configured later seals t
     expect(onDiskText(history).includes(SECRET_TEXT)).toBe(false);
     expect(onDiskText(history).includes(FILE_TEXT)).toBe(false);
     expect((await threads.list())[0]?.messages[0]?.text).toBe(SECRET_TEXT);
-    expect(resealS2sDb(store, await loadAtRestSealer())).toBe(0);
+    const firstSealer = await loadAtRestSealer();
+    expect(store.db.prepare("SELECT value FROM meta WHERE key = 'resealed_key_id'").get()?.["value"]).toBe(firstSealer.keyId);
+    expect(resealS2sDb(store, firstSealer)).toBe(0);
+
+    // Writing with no key clears the marker so re-enabling the same key still reseals the new plain rows.
+    useKeys(undefined);
+    const plainAfterSeal = uuidv7(NOW + 10);
+    await threads.file({ contact: "c-2" }, sent(plainAfterSeal), []);
+    expect(store.db.prepare("SELECT value FROM meta WHERE key = 'resealed_key_id'").get()).toBeUndefined();
+    useKeys(first);
+    expect(resealS2sDb(store, await loadAtRestSealer())).toBeGreaterThan(0);
+    expect(store.db.prepare("SELECT value FROM meta WHERE key = 'resealed_key_id'").get()?.["value"]).toBe(firstSealer.keyId);
 
     // A rotation: the new key with the old one beside it seals everything again; then the old one is not needed.
     const second = keyFile(root, "second");

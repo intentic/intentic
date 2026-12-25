@@ -106,6 +106,24 @@ test("a typecheck that failed, or a command that is no typecheck, settles nothin
     expect(await diagnostics.turnEnd()).toContain("TS2304");
 });
 
+test("direct `bun check` and multi-task `turbo run typecheck test` settle TypeScript edits at turn end", async () => {
+    const bunCheck = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
+    await fire(bunCheck, { file_path: APP });
+    await ran(bunCheck, "bun check -p tsconfig.test.json", "✓ No type errors in 7 files");
+    expect(await bunCheck.turnEnd()).toBeUndefined();
+
+    const turboBoth = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
+    await fire(turboBoth, { file_path: APP });
+    await ran(turboBoth, "pnpm turbo run typecheck test --filter=@intentic/sandbox", "");
+    expect(await turboBoth.turnEnd()).toBeUndefined();
+
+    // `lsp diag` exiting non-zero settles nothing even if it printed no TS error line.
+    const crashedLsp = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
+    await fire(crashedLsp, { file_path: APP });
+    await ran(crashedLsp, "lsp diag src/app.ts", "lsp: crashed", 1);
+    expect(await crashedLsp.turnEnd()).toContain("TS2304");
+});
+
 test("`lsp diag` settles the edits only when its answer names no error", async () => {
     const failing = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
     await fire(failing, { file_path: APP });

@@ -102,7 +102,7 @@ export const POLITE_PREFIX = shellPrefix({ class: "command" });
 // says "terminal prompts disabled": answers an agent can act on. A command that sets either itself keeps its own, and
 // `npx --yes` still installs. Prompts that did not reproduce (pagers: stdout is a pipe; corepack: it did not ask) are
 // left alone; input-wait.ts catches whatever asks anyway.
-export const NO_PROMPTS = "env npm_config_yes=false GIT_TERMINAL_PROMPT=0 UV_THREADPOOL_SIZE=4 ";
+export const NO_PROMPTS = "env npm_config_yes=false GIT_TERMINAL_PROMPT=0 UV_THREADPOOL_SIZE=4 GOMAXPROCS=4 ";
 
 /* AN AGENT'S COMMAND READS NOTHING IT WAS NOT GIVEN (2026-11-19, the shinobi-society audit). The pane's terminal was every
    command's stdin, so a program that reads stdin when nothing was piped in sat there until the soft timeout moved it

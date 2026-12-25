@@ -49,7 +49,7 @@ interface HeldServer {
 }
 
 // The daemon's own rarely used servers, each with what its loader says it is for.
-const HELD_DAEMON_SERVERS = new Map<string, string>([
+export const HELD_DAEMON_SERVERS = new Map<string, string>([
     ["camera", "see through the owner's computers' cameras (snapshots, camera controls, watching for a change)."],
     ["audio", "hear the owner's computers (live transcripts of what they play or their microphones hear)."],
     ["desktop", "see and drive this sandbox's own virtual desktop (screenshots, windows, their controls, input)."],
@@ -57,7 +57,7 @@ const HELD_DAEMON_SERVERS = new Map<string, string>([
 ]);
 
 // What a remote mount's loader says it is for, or undefined for one the turn starts with.
-const purposeOf = (tool: AgentTool): string | undefined => tool.onDemand ?? HELD_DAEMON_SERVERS.get(tool.name);
+export const purposeOf = (tool: AgentTool): string | undefined => tool.onDemand ?? HELD_DAEMON_SERVERS.get(tool.name);
 
 /** The names of the servers this turn starts without, each loaded by `mcp__reach__<name>`, as the prompt names them. */
 export const heldServerNames = (tools: Pick<TurnTools, "remote" | "sdkServers">): string[] => [
@@ -170,7 +170,7 @@ export const devicesNoteOf = (historyRoot: string, conversationId: string | unde
         : undefined;
 
 // Where the same conversation notes that its session loaded another held server: beside the devices note, one file a server.
-const loadedNoteOf = (devicesNote: string | undefined, server: string): string | undefined =>
+export const loadedNoteOf = (devicesNote: string | undefined, server: string): string | undefined =>
     devicesNote === undefined ? undefined : join(dirname(devicesNote), `${server}-loaded`);
 
 // The conversation's note, and whether this turn resumes the session it is about.

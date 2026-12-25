@@ -43,6 +43,7 @@ export const planOpenCodeRouteTurn = doorServed<OpenCodeHostedDeps, OpenCodeCred
             credential: { kind: "opencode-route", providerID: openCodeRouteId(route.provider, route.account) },
         },
         account: route.attribution,
+        mounts: { onDemand: true },
     };
 });
 

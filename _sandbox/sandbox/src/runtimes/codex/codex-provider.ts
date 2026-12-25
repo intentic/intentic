@@ -195,7 +195,7 @@ export const planCodexTurn = doorServed<CodexPlanDeps, CodexCredential, AgentTur
         // Attribution key: the shared subscription serving every ChatGPT turn, a hosted route's account where it picked one,
         // else undefined (the api-key fallback, the translator's pool for another provider).
         account: route.attribution,
-        mounts: { gate: true },
+        mounts: { gate: true, onDemand: true },
     };
 });
 

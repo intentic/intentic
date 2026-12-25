@@ -116,6 +116,16 @@ const S2S_DB_STEPS: readonly SqliteStep[] = [
                 FOREIGN KEY (message, slot) REFERENCES file(message, slot) ON DELETE CASCADE
             ) STRICT`),
     },
+    {
+        // Store metadata (currently `resealed_key_id`), so boot reseals skip scanning every BLOB table when the at-rest
+        // key has not changed since the last complete reseal (measured 556 ms on daemon boot).
+        describe: "adds store metadata for tracking the at-rest key id already sealed under",
+        up: (db) =>
+            db.exec(`CREATE TABLE IF NOT EXISTS meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            ) STRICT`),
+    },
 ];
 
 // The upgrade as a boot step, under its journal, with the database copied aside first (conversations-db.ts
@@ -204,12 +214,53 @@ export interface S2sDb {
     readonly sealer: () => Promise<AtRestSealer>;
 }
 
+const RESEALED_KEY_META = "resealed_key_id";
+
+const readResealedKeyId = (db: DatabaseSync): string | undefined => {
+    const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(RESEALED_KEY_META) as { value?: unknown } | undefined;
+    return typeof row?.value === "string" ? row.value : undefined;
+};
+
+const writeResealedKeyId = (db: DatabaseSync, keyId: string): void => {
+    db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(RESEALED_KEY_META, keyId);
+};
+
+const clearResealedKeyId = (db: DatabaseSync): void => {
+    db.prepare("DELETE FROM meta WHERE key = ?").run(RESEALED_KEY_META);
+};
+
+// Wraps an unkeyed sealer so any plaintext write clears `resealed_key_id`, ensuring a key configured later always
+// triggers a full reseal. Keyed sealers pass straight through with zero overhead.
+const trackingSealer = (db: DatabaseSync, raw: AtRestSealer): AtRestSealer => {
+    if (raw.keyId !== undefined) {
+        return raw;
+    }
+    let cleared = false;
+    const markUnsealed = (): void => {
+        if (!cleared) {
+            cleared = true;
+            clearResealedKeyId(db);
+        }
+    };
+    return {
+        ...raw,
+        sealText: (textValue, purpose) => {
+            markUnsealed();
+            return raw.sealText(textValue, purpose);
+        },
+        sealBytes: (bytes, purpose) => {
+            markUnsealed();
+            return raw.sealBytes(bytes, purpose);
+        },
+    };
+};
+
 export const openS2sDb = (historyRoot: string, databases: DatabasesIn = "volume"): S2sDb => {
     const db = openSqlite(databases === "memory" ? IN_MEMORY : s2sDbPath(historyRoot));
     // A value rewritten (sealed again, a thread removed) leaves no copy of what it was in a freed page of the file.
     db.exec("PRAGMA secure_delete = ON");
     migrateSqlite(db, SCHEMA, S2S_DB_STEPS);
-    return { db, sealer: loadAtRestSealer };
+    return { db, sealer: async () => trackingSealer(db, await loadAtRestSealer()) };
 };
 
 type Change = (value: string | Uint8Array, purpose: string) => string | Uint8Array | undefined;
@@ -274,7 +325,11 @@ export const resealS2sDb = (store: S2sDb, sealer: AtRestSealer): number => {
     if (sealer.keyId === undefined) {
         return 0;
     }
+    if (readResealedKeyId(store.db) === sealer.keyId) {
+        return 0;
+    }
     const changed = rewriteSealed(store.db, openAndSeal(sealer), (sealed) => notUnder(sealed, sealer.sealedPrefix));
+    writeResealedKeyId(store.db, sealer.keyId);
     if (changed > 0) {
         // What the values were stays in the WAL's frames until they are copied back and the log emptied.
         store.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -307,6 +362,7 @@ export const snapshotS2sOpened = (store: S2sDb, sealer: AtRestSealer, target: st
     const copy = openSqlite(target);
     try {
         copy.exec("DELETE FROM picture");
+        copy.exec("DELETE FROM meta");
         rewriteSealed(copy, (value, purpose) => (value instanceof Uint8Array ? sealer.openBytes(value, purpose) : sealer.openText(value, purpose)), () => EVERY_ROW);
         copy.exec("PRAGMA journal_mode = DELETE");
     } finally {
@@ -355,6 +411,9 @@ export const adoptS2sSnapshot = (store: S2sDb, sealer: AtRestSealer, snapshot: s
     const arrived = openSqlite(snapshot, { readOnly: true });
     try {
         return immediateTransaction(store.db, () => {
+            if (sealer.keyId === undefined) {
+                clearResealedKeyId(store.db);
+            }
             let added = 0;
             const threads = new Map<string, string>();
             for (const table of S2S_TABLES) {

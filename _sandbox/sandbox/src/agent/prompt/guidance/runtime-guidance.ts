@@ -7,6 +7,7 @@ import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "../../../browse
 import { browserOutputDir } from "../../../browser/cast/browser-artifacts.js";
 import type { Services } from "../../../composition.js";
 import { DESKTOP_SERVER } from "../../../desktop/desktop-tools.js";
+import { DEVICES_SERVER } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import type { ArmPlan } from "../../providers/adapter.js";
 import type { AgentRequest } from "../../providers/agent-request.js";
 import { guidanceBlock, type GuidanceFacts, otherRuntime } from "../guidance.js";
@@ -75,14 +76,18 @@ const browsersBehind = (turn: RuntimeGuidanceTurn, mounted: boolean): Pick<Guida
 const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuidanceTurn): Promise<GuidanceFacts> => {
     const { capabilities, request, granted } = turn;
     const mounted = mountedServers(request.tools);
+    const held = new Set(request.tools.reachLoaders ?? []);
     const browsers = mounted.has(ROUTED_BROWSER_SERVER);
-    const [hostDevices, ownBrowsers, ownPhones, pressure] = await Promise.all([
+    const [rawHostDevices, ownBrowsers, ownPhones, pressure] = await Promise.all([
         deps.hostReach(granted),
         deps.webextReach(granted),
         deps.phoneReach(granted),
         // allow(silent-catch): the paragraph is advice; a fleet that cannot be read leaves the turn as it was.
         fleetPressure(deps).catch(() => undefined),
     ]);
+    const hostDevices =
+        rawHostDevices === undefined ? undefined : held.has(DEVICES_SERVER) ? { ...rawHostDevices, onDemand: true } : rawHostDevices;
+    const reachLoaders = request.tools.reachLoaders;
     return {
         // How this runtime's tool list spells an MCP tool, as its arm said (TurnTools.mcpToolPrefix); absent is `mcp__<server>__<tool>`.
         runtime: otherRuntime(capabilities.secrets, request.tools.mcpToolPrefix, filesShellJobs(capabilities, request)),
@@ -95,10 +100,11 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         ...opt("handsOff", request.policy.handsOff),
         browserOutputDir: browsers ? browserOutputDir(deps.workspace.root) : undefined,
         ...browsersBehind(turn, browsers),
-        desktop: mounted.has(DESKTOP_SERVER),
+        desktop: mounted.has(DESKTOP_SERVER) || held.has(DESKTOP_SERVER),
         diagnostics: request.tools.diagnostics === true,
-        audio: mounted.has(AUDIO_SERVER),
-        camera: mounted.has(CAMERA_SERVER),
+        audio: mounted.has(AUDIO_SERVER) || held.has(AUDIO_SERVER),
+        camera: mounted.has(CAMERA_SERVER) || held.has(CAMERA_SERVER),
+        ...opt("reachLoaders", reachLoaders !== undefined && reachLoaders.length > 0 ? reachLoaders : undefined),
         pages: turn.chatPages && mounted.has(UI_SERVER),
         // The terminal hand-off, where the door mounted it (daemon-servers.ts terminalServer).
         terminal: mounted.has(TERMINAL_SERVER),

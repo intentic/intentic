@@ -361,6 +361,12 @@ const MATCH_EXTRAS = Object.freeze(["size", "cpus", "pin", "exclusive", "quiet",
 const scriptHit = (rule, paths) =>
     rule.scripts !== undefined && (paths ?? []).some((path) => rule.scripts.some((script) => path === script || path.endsWith(`/${script}`)));
 
+// Targeted single-file / filtered test runs take a wider pool than full builds and workspace fan-outs: four at once
+// instead of blocking behind two-slot `cargo` builds or whole-package runs in `heavy`. Only applies when the matched
+// rule did not pin its own pool or limit (an owner's override still wins).
+const TARGETED_TEST_POOL = "tests";
+const TARGETED_TEST_LIMIT = 4;
+
 // The rule a program's invocation falls under, with what the queue does with it; undefined for one that is not heavy.
 // `where.cwd` is the program's working directory, for a rule with a `cwd`; `where.paths` its arguments as absolute paths,
 // for a declared class's `scripts`; `where.heldPools` the pools programs above this one already hold slots of
@@ -381,10 +387,15 @@ const matchInvocation = (invocation, config, report, where = {}) => {
         if (rule.exempt === true) {
             return undefined;
         }
+        const targetedTest =
+            rule.pool === undefined &&
+            rule.limit === undefined &&
+            ["vitest", "package-script"].includes(rule.id) &&
+            targetedRun(text);
         const match = {
             id: rule.id,
-            pool: rule.pool ?? config.defaultPool,
-            limit: rule.limit ?? config.limit,
+            pool: targetedTest ? TARGETED_TEST_POOL : (rule.pool ?? config.defaultPool),
+            limit: targetedTest ? TARGETED_TEST_LIMIT : (rule.limit ?? config.limit),
             maxHold: rule.maxHoldSeconds ?? config.maxHoldSeconds,
             onDeadline: rule.onDeadline ?? config.onDeadline,
         };
@@ -442,7 +453,7 @@ const queueArgs = (match, config) => [
 // memory gate prices it as one worker over a few files (memory-room.mjs TARGETED_RUN_BYTES), not as a package's
 // suite: measured 2026-09-26..10-02, 2,147 of 2,463 test runs named their files, and the gate held them a median 6.4 s
 // for work that takes under one. A recursive or turbo fan-out is never targeted, whatever it names.
-const TEST_VERB = /^(test|vitest|jest)$/u;
+const TEST_VERB = /^(test|vitest|jest|suites)$/u;
 const FAN_OUT = /^(-r|--recursive|turbo|--workspaces?|-ws)$/u;
 const PATHLIKE = /[/.]\p{L}|^\p{L}[\w-]*\.(test|spec)\b|\b(test|spec)s?\b/u;
 const targetedRun = (invocation) => {

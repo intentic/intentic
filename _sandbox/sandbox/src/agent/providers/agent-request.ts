@@ -200,6 +200,9 @@ export interface TurnTools {
     // The daemon's own servers among them, whose results the door already sealed (runtimes/daemon-tools/daemon-servers.ts),
     // for a loop that seals every other server's itself (runtimes/pi/pi-hooks.ts).
     readonly sealedAtDoor?: readonly string[];
+    // Rarely used servers held behind the `reach` loader on door-served runtimes (runtimes/daemon-tools/door-reach.ts),
+    // so runtime guidance names their loaders instead of listing them as mounted upfront.
+    readonly reachLoaders?: readonly string[];
     // The daemon's own servers the loop serves in this process instead, since its MCP client would hang up before their
     // calls answer (runtimes/cursor/cursor-tools.ts); absent where every mount is in `remote`.
     readonly inProcess?: readonly { readonly name: string; readonly server: InProcessServer }[];

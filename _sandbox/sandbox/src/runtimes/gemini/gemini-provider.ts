@@ -104,6 +104,7 @@ export const planGeminiTurn = doorServed<GeminiPlanDeps, ContainerCredential, Ag
             tools: withOpenCodeToolNames(context.base.tools, input.conversationId),
             credential: { kind: "container" },
         },
+        mounts: { onDemand: true },
     };
 });
 

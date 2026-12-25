@@ -187,7 +187,11 @@ const typesProven = (input: HookInput): boolean => {
         return false;
     }
     if (LSP_DIAG.test(command)) {
-        return !/: error TS\d+/u.test(text) && !text.includes("diagnostics unavailable");
+        return (
+            checkOutcome({ status: "completed", text, command }) === "passed" &&
+            !/: error TS\d+/u.test(text) &&
+            !text.includes("diagnostics unavailable")
+        );
     }
     return provesKind(command, "typecheck") && checkOutcome({ status: "completed", text, command }) === "passed";
 };

@@ -288,6 +288,19 @@ test.each([
     expect(targetedRun(invocation)).toBe(targeted);
 });
 
+test("targeted test runs route to the 4-slot tests pool while full suites stay in the 2-slot heavy pool", () => {
+    const config = mergeHeavyRules();
+    expect(matchInvocation("pnpm --filter @intentic/sandbox test src/a.test.ts", config)).toMatchObject({ id: "package-script", pool: "tests", limit: 4 });
+    expect(matchInvocation("vitest run src/a.test.ts", config)).toMatchObject({ id: "vitest", pool: "tests", limit: 4 });
+    expect(matchInvocation("bun test src/x.test.ts", config)).toMatchObject({ id: "package-script", pool: "tests", limit: 4 });
+    // Whole-package and workspace test runs keep the 2-slot heavy pool.
+    expect(matchInvocation("pnpm --filter @intentic/sandbox test", config)).toMatchObject({ id: "package-script", pool: "heavy", limit: 2 });
+    expect(matchInvocation("pnpm test", config)).toMatchObject({ id: "package-script", pool: "heavy", limit: 2 });
+    // An owner's explicit pool/limit override on the rule still wins.
+    const pinned = mergeHeavyRules({ ruleEdits: [{ id: "vitest", pool: "custom", limit: 1 }] });
+    expect(matchInvocation("vitest run src/a.test.ts", pinned)).toMatchObject({ id: "vitest", pool: "custom", limit: 1 });
+});
+
 test("only a test rule's targeted run asks the gate for the smaller price", () => {
     const config = mergeHeavyRules();
     const sized = (invocation: string): string[] => {

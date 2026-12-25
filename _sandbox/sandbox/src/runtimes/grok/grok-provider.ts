@@ -97,6 +97,7 @@ export const planGrokTurn = doorServed<GrokAdapterDeps, OpenCodeCredential, Agen
         },
         // OpenCode holds one xAI auth, so the single Grok account is OpenCode's xAI provider id (see grok-accounts.ts).
         account: OPENCODE_XAI_PROVIDER,
+        mounts: { onDemand: true },
     };
 });
 

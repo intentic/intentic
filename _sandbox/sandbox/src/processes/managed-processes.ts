@@ -90,6 +90,7 @@ const withDesktop = async (key: string, spec: ProcessSpec, options: ManagedProce
 /* THE ENVIRONMENT A MANAGED COMMAND IS TYPED INTO, as one pure function so the switches below can be asserted. */
 export const launchEnv = (spec: ProcessSpec & { port: number }, path: string): Record<string, string> => ({
     UV_THREADPOOL_SIZE: "4",
+    GOMAXPROCS: "4",
     // Cap Rolldown/Rayon/Tokio thread pools in dev panels by default (Vite 8 otherwise spawns ~109 threads per server on
     // a 24-thread host); any spec.env entry overrides these.
     RAYON_NUM_THREADS: "4",

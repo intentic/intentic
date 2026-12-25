@@ -85,6 +85,7 @@ export const planPiTurn = doorServed<PiAdapterDeps, ContainerCredential>(async (
         ok: true,
         loop: (request) => services.piAgent(loop.config, request, options),
         request: { ...context.base, credential: { kind: "container" } },
+        mounts: { onDemand: true },
     };
 });
 

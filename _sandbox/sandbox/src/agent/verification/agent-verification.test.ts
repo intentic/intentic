@@ -16,6 +16,8 @@ describe("command classification", () => {
         ["./node_modules/.bin/vitest run src/a.test.ts", "test"],
         ["CI=1 npx vitest run", "test"],
         ["./node_modules/.bin/tsgo --noEmit -p tsconfig.json", "typecheck"],
+        ["bun check -p tsconfig.test.json", "typecheck"],
+        ["bun run check", "lint"],
         ["pnpm oxlint --deny-warnings", "lint"],
         ["cargo test -V --lib", "test"],
         ["go build ./...", "build"],

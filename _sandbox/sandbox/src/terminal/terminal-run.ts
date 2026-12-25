@@ -84,7 +84,7 @@ export const createTerminalRunner = (): TerminalRunner => {
         // Cancelled while it waited its turn: it never starts, so nothing announces a window that would only be killed.
         options.signal?.throwIfAborted();
         options.onStarted?.();
-        const forwarded = { UV_THREADPOOL_SIZE: "4", ...options.env };
+        const forwarded = { UV_THREADPOOL_SIZE: "4", GOMAXPROCS: "4", ...options.env };
         const env = childEnv({ ...process.env, ...forwarded });
         const execOptions = {
             cwd: options.cwd,
