@@ -1,7 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Named under device_ so an app that embeds this library keeps its own `accent` and the rest. -->
+<!-- Intentic Device's look by day (ui/Look.kt PlainLook); values-night has the other half. Named under device_ so an app
+     that embeds this library keeps its own `accent` and the rest. An app with a look of its own says device_ground,
+     device_card, device_content, device_muted and device_accent over again in both, for the theme and its dialogs. -->
 <resources>
-    <color name="device_ink">#111827</color>
-    <color name="device_ink_dark">#030712</color>
+    <color name="device_ground">#F3F4F6</color>
+    <color name="device_card">#FFFFFF</color>
+    <color name="device_content">#111827</color>
+    <color name="device_muted">#525B69</color>
     <color name="device_accent">#2563EB</color>
+    <color name="device_on_accent">#FFFFFF</color>
+    <color name="device_warning">#92400E</color>
+    <color name="device_danger">#B91C1C</color>
+    <color name="device_line">#D7DBE1</color>
+    <color name="device_wash">#E5E8ED</color>
+    <color name="device_press">#1F2563EB</color>
+    <!-- A watch has one look, on black, whatever its night setting. -->
+    <color name="device_watch_accent">#2563EB</color>
+    <bool name="device_day">true</bool>
 </resources>

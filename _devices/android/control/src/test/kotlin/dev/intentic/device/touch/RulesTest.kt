@@ -105,6 +105,19 @@ class ConfirmRulesTest {
     }
 
     @Test
+    fun `a button is risky in the phone's language, and a word that only starts like one is not`() {
+        val risky = listOf(
+            "Jetzt kaufen", "Bezahlen", "Zahlung bestätigen", "Zahlungspflichtig bestellen", "Löschen", "LÖSCHEN", "Konto entfernen", "Überweisen", "Geld senden",
+            "Pagar", "Paga ahora", "Comprar ahora", "Eliminar cuenta", "Borrar", "Quitar", "Enviar dinero", "Transferir",
+            "Payer", "Acheter", "Commander", "Supprimer le compte", "Effacer", "Retirer", "Envoyer de l’argent", "Virement",
+            "Zapłać", "Zapłać teraz", "Płatność", "Kup teraz", "Usuń", "USUŃ KONTO", "Przelew", "Wyślij pieniądze",
+        )
+        val plain = listOf("Entfernung", "Einkaufswagen", "Zahl", "Senden", "Página", "Borrador", "Comprobar", "Comprimir", "Commandes", "Virgule", "Kupon", "Wyślij", "Usługi")
+        assertEquals(emptyList<String>(), risky.filterNot(ConfirmRules::risky))
+        assertEquals(emptyList<String>(), plain.filter(ConfirmRules::risky))
+    }
+
+    @Test
     fun `sensitive asks before a tap on risky text, not before an ordinary tap or a scroll`() {
         assertEquals("tap \"Pay now\"", ConfirmRules.reason(Confirm.SENSITIVE, plain, act("tap", "Pay now")))
         assertNotNull(ConfirmRules.reason(Confirm.SENSITIVE, plain, act("long_press", "Delete")))

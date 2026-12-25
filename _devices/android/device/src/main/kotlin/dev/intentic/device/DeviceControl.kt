@@ -2,6 +2,7 @@ package dev.intentic.device
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.widget.LinearLayout
 import dev.intentic.device.rules.PhoneRules
 import dev.intentic.device.tools.ScreenPort
@@ -38,8 +39,22 @@ interface DeviceControl {
     /** How screenshots are taken, given the screen-sharing session the person approves. */
     fun screen(projection: ScreenPort): ScreenPort = projection
 
-    /** Rows added to "Access on this phone". */
+    /** Where the touch service stands on this phone, or null in a build that has none. */
+    fun touch(context: Context): Touch? = null
+
+    /** The rows a watch's screen shows for the touch service. */
     fun accessRows(activity: Activity, ui: Ui, content: LinearLayout) = Unit
+
+    /** The touch service, which only the person can switch on, in Android's settings. */
+    data class Touch(val state: State, /** What Android's settings call it. */ val label: String) {
+        enum class State {
+            OFF,
+
+            /** Switched on, and Android has not started it yet. */
+            STARTING,
+            ON,
+        }
+    }
 
     /** A build that carries none of it. */
     object None : DeviceControl

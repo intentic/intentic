@@ -11,8 +11,8 @@ import android.widget.Switch
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import dev.intentic.device.Graph
+import dev.intentic.device.ui.LookActivity
 import dev.intentic.device.ui.Ui
 
 /**
@@ -20,7 +20,7 @@ import dev.intentic.device.ui.Ui
  * the whole of it and answer; afterwards it is the full list of what holds, what is reported, what was given, and how the
  * phone is let go. It shows nothing the sandbox's own page does not, and leaves out nothing it does.
  */
-class RulesActivity : AppCompatActivity() {
+class RulesActivity : LookActivity() {
     private lateinit var ui: Ui
     private lateinit var content: LinearLayout
     private val observer: () -> Unit = { render() }
@@ -34,10 +34,9 @@ class RulesActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Rules on this phone"
         ui = Ui(this)
-        content = ui.column().apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(32)) }
-        RulesScreens.show(this, content)
+        content = ui.column().apply { setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(32)) }
+        ui.screen(this, "Rules on this phone", content)
     }
 
     override fun onStart() {

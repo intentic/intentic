@@ -14,6 +14,8 @@ import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestNotificationInner
 import dev.intentic.app.core.RequestNotifyCardInner
 import dev.intentic.app.core.RequestPendingAsksInner
+import dev.intentic.app.core.SessionState
+import dev.intentic.app.state.AppState
 import dev.intentic.device.IntenticDevice
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -28,8 +30,8 @@ import java.util.concurrent.TimeUnit
  * its agent waits on (`PendingAsks`) for a waiting one, or the agent's card (`NotifyCard`) for news, whose work may be
  * ready to land. The notification is posted as soon as its words are here, and drawn again with its buttons when that
  * read comes, so the read never holds it back. An ask the read no longer finds was answered elsewhere: the notification
- * goes. The daemon's withdrawal of an ask (the same tag, no longer waiting) takes its notification away. What the
- * person's assistant says is not shown while that conversation is the one on screen ([InFront]).
+ * goes. The daemon's withdrawal of what waited (the same tag, silent) takes its notification away. News of a
+ * conversation is not shown while that conversation is the one on screen ([InFront]).
  */
 class NotifyService : FirebaseMessagingService() {
     override fun onNewToken(token: String) = PushSupport.tokenIs(token)
@@ -82,6 +84,9 @@ class NotifyService : FirebaseMessagingService() {
             }
         }
         val said = (words.take(WORDS_MS) as? Outcome.Notification)?.content
+        // Signed out, this phone is still on each sandbox's list until a send there fails: nothing it could say is for
+        // whoever holds it now, and the core has no session to ask with.
+        if (said == null && AppState.snapshot.session is SessionState.SignedOut) return
         val notice = sent.copy(
             title = said?.title ?: if (sent.assistant) getString(R.string.agents_session_kind_home) else sent.title,
             body = said?.body ?: when {
@@ -94,6 +99,10 @@ class NotifyService : FirebaseMessagingService() {
             waiting = sent.waiting || said?.requireInteraction == true,
             silent = sent.silent || said?.silent == true,
         )
+        if (notice.withdrawn) {
+            shade.cancel(notice)
+            return
+        }
         // A moment's grace, so a read that comes with the words is drawn with them rather than a frame after.
         val early = read.take(GRACE_MS)
         shade.post(notice, early?.let { offer(notice, it) })

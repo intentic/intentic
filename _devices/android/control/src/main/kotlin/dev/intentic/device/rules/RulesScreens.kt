@@ -54,16 +54,23 @@ object RulesScreens {
         val view = RulesRuntime.keeper.view()
         val count = view.policy?.rules?.count { it.enabled } ?: 0
         val rules = if (count == 1) "1 rule" else "$count rules"
-        val (text, label) = when {
-            view.management == Management.PENDING -> "${Words.upper(view.manager.orEmpty())} asks to manage this phone. Nothing changes until you answer." to "Read and answer"
-            view.management == Management.ACCEPTED && view.policy == null -> "Managed by ${view.manager}, with rules this version of the app cannot read." to "See all of it"
-            view.management == Management.ACCEPTED -> "Managed by ${view.manager}: $rules." to "See all of it"
+        val open = { activity.startActivity(Intent(activity, RulesActivity::class.java)) }
+        val text = when {
+            view.management == Management.PENDING -> null
+            view.management == Management.ACCEPTED && view.policy == null -> "Managed by ${view.manager}, with rules this version of the app cannot read"
+            view.management == Management.ACCEPTED -> "Managed by ${view.manager}: $rules"
             view.policy == null || view.policy.empty -> return
-            view.switchedOff -> "$rules from your sandbox, switched off." to "See them"
-            else -> "$rules from your sandbox." to "See them"
+            view.switchedOff -> "$rules from your sandbox, switched off"
+            else -> "$rules from your sandbox"
         }
         content.addView(ui.heading("Rules on this phone"))
-        content.addView(ui.action(text, label) { activity.startActivity(Intent(activity, RulesActivity::class.java)) })
+        content.addView(
+            if (text == null) {
+                ui.ask("${Words.upper(view.manager.orEmpty())} asks to manage this phone", "Nothing changes until you answer.", ui.button("Read and answer", onClick = open))
+            } else {
+                ui.group(listOf(ui.row(text, press = open)))
+            },
+        )
         if (view.management != Management.PENDING && !view.switchedOff) {
             listening(activity, ui, content, view, onlyWhenOff = true)
         }

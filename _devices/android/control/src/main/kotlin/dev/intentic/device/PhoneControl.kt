@@ -3,6 +3,7 @@ package dev.intentic.device
 import android.app.Activity
 import android.app.Application
 import android.provider.Settings
+import android.content.Context
 import android.content.Intent
 import android.widget.LinearLayout
 import dev.intentic.device.control.R
@@ -15,7 +16,6 @@ import dev.intentic.device.touch.AccessibilityScreen
 import dev.intentic.device.touch.ServiceSetting
 import dev.intentic.device.touch.TouchRuntime
 import dev.intentic.device.touch.TouchService
-import dev.intentic.device.ui.AccessRows
 import dev.intentic.device.ui.Ui
 import dev.intentic.device.update.DirectUpdater
 
@@ -55,42 +55,37 @@ object PhoneControl : DeviceControl {
     /** Screenshots go through the touch service when it is bound (Android 11 and later), else through the screen-sharing session. */
     override fun screen(projection: ScreenPort): ScreenPort = AccessibilityScreen(projection)
 
-    /** The touch service's row in "Access on this phone". */
-    override fun accessRows(activity: Activity, ui: Ui, content: LinearLayout) {
-        val enabled = ServiceSetting.enabled(
-            Settings.Secure.getString(activity.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-            activity.packageName,
-            TouchService::class.java.name,
-        )
-        val bound = accessibilityBound()
-        if (Graph.watch) {
-            watchAccessRows(activity, ui, content, bound, enabled)
-            return
+    override fun touch(context: Context): DeviceControl.Touch {
+        val state = when {
+            accessibilityBound() -> DeviceControl.Touch.State.ON
+            switchedOn(context) -> DeviceControl.Touch.State.STARTING
+            else -> DeviceControl.Touch.State.OFF
         }
-        val text = when {
-            bound -> "Touch and type (accessibility service): on. Your agent can read the screen and tap, swipe and type in the apps you allowed, when \"Tap, swipe and type\" is on for this phone's card in your sandbox. ${if (Graph.managedBy() == null) "Pause it from Quick Settings." else "On a managed phone that is every app."}"
-            enabled -> "Touch and type (accessibility service): switched on, waiting for Android to start it."
-            else -> "Touch and type (accessibility service): off. Switch it on in Settings, then Accessibility, then ${activity.getString(R.string.touch_service_label)}."
-        }
-        content.addView(ui.action(text, if (bound || enabled) "Change" else "Switch on") { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-        if (!bound && !enabled) {
-            AccessRows.restrictedSettings(activity, ui, content)
-        }
+        return DeviceControl.Touch(state, context.getString(R.string.touch_service_label))
     }
 
-    /** The same row on a watch: stacked, short, and with the way in that a watch's own settings offer. */
-    private fun watchAccessRows(activity: Activity, ui: Ui, content: LinearLayout, bound: Boolean, enabled: Boolean) {
+    private fun switchedOn(context: Context): Boolean =
+        ServiceSetting.enabled(
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+            context.packageName,
+            TouchService::class.java.name,
+        )
+
+    /** Stacked, short, and with the way in that a watch's own settings offer. */
+    override fun accessRows(activity: Activity, ui: Ui, content: LinearLayout) {
+        val state = touch(activity).state
+        val on = state != DeviceControl.Touch.State.OFF
         content.addView(
             ui.body(
-                when {
-                    bound -> "Touch and type: on, in the apps you allowed. Pause it from the Intentic tile."
-                    enabled -> "Touch and type: switched on, waiting for Wear OS to start it."
-                    else -> "Touch and type: off. Your agent can still see the screen when you allow it."
+                when (state) {
+                    DeviceControl.Touch.State.ON -> "Touch and type: on, in the apps you allowed. Pause it from the Intentic tile."
+                    DeviceControl.Touch.State.STARTING -> "Touch and type: switched on, waiting for Wear OS to start it."
+                    DeviceControl.Touch.State.OFF -> "Touch and type: off. Your agent can still see the screen when you allow it."
                 },
             ),
         )
-        content.addView(ui.button(if (bound || enabled) "Change" else "Switch on") { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-        if (!bound && !enabled) {
+        content.addView(ui.button(if (on) "Change" else "Switch on") { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
+        if (!on) {
             content.addView(ui.body(WATCH_TOUCH_HELP, muted = true))
         }
     }

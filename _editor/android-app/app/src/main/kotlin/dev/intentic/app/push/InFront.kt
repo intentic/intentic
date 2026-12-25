@@ -4,9 +4,9 @@ import android.content.Context
 import dev.intentic.app.state.AppState
 
 /**
- * The conversation on screen right now, if one is. What an assistant says is not shown over the conversation it was
- * just said in ([holds]), and opening that one takes away what was shown for it. Only the assistant's: a notification
- * about any other agent says something its conversation does not (its work is ready, it waits on somebody).
+ * The conversation on screen right now, if one is. News of a conversation (a turn that finished, what the assistant said,
+ * a mention) is not shown over the conversation itself ([holds]), and opening it takes away what was shown for it: it is
+ * all there. What waits on the person stays until it is answered ([Settle]).
  */
 object InFront {
     @Volatile private var agent: String? = null
@@ -14,9 +14,10 @@ object InFront {
     /** [agent]'s conversation is on screen, in the open sandbox. */
     fun opened(context: Context, agent: String) {
         this.agent = agent
-        if (!agent.startsWith(Notice.HOME)) return
         val sandbox = AppState.snapshot.open ?: return
-        Shade(context.applicationContext).cancel(Notice.assistantKey(agent, sandbox), sandbox)
+        val shade = Shade(context.applicationContext)
+        // Off the main thread: it reads the system's list, and the conversation is just opening.
+        Thread({ shade.read(agent, sandbox) }, "notices-read").start()
     }
 
     /** It left the screen: covered, closed, or the app put away. */
@@ -24,5 +25,5 @@ object InFront {
         if (this.agent == agent) this.agent = null
     }
 
-    fun holds(notice: Notice): Boolean = notice.assistant && notice.agent == agent && notice.sandbox == AppState.snapshot.open
+    fun holds(notice: Notice): Boolean = !notice.waiting && notice.agent != null && notice.agent == agent && notice.sandbox == AppState.snapshot.open
 }

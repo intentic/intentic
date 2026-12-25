@@ -15225,6 +15225,7 @@
             "sounds": "Töne",
             "tabStatus": "Agentenstatus im Tab anzeigen",
             "tabStatusHint": "Der Titel zählt, was dich braucht, und markiert einen Durchlauf, der fertig wurde, während du weg warst. Das Symbol zeigt außerdem, wenn Agenten arbeiten.",
+            "inPhoneApp": "Die App benachrichtigt dieses Telefon. Ein- und ausschalten kannst du das unter Mehr ▸ Dieses Telefon.",
             "unsupportedBrowser": "Dieser Browser kann keine Push-Benachrichtigungen empfangen.",
             "unsupportedDesktopApp": "Das Fenster der Desktop-App kann keine Push-Benachrichtigungen empfangen. Aktivieren Sie sie stattdessen im Browser oder auf Ihrem Telefon.",
             "unsupportedDesktopAppNotices": "Dieses Fenster empfängt keine Push-Benachrichtigungen, deshalb zeigt die App stattdessen eigene Desktop-Benachrichtigungen. Schalte Push im Browser oder auf dem Handy ein, um auch dort erreicht zu werden.",

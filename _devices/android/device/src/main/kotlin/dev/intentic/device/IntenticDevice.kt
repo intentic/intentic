@@ -88,6 +88,9 @@ object IntenticDevice {
         return { Graph.changes.remove(listener) }
     }
 
+    /** The sandboxes the app knows changed, or their names did: the phone's screens say the one it is paired with ([DeviceHost.sandboxName]). */
+    fun sandboxesChanged() = Graph.changes.fire()
+
     enum class Status {
         /** No sandbox holds this phone. */
         UNPAIRED,

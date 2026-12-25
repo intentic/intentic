@@ -43,6 +43,10 @@ jest.doMock(`../../workbench/push/usePushNotifications`, () => ({
 }));
 // Reaches the agents fleet at import, which this page never reads; only its test notice is pressed from here.
 jest.doMock(`../../shell/browser-tab/desktopSignal`, () => ({ sendTestNotice: jest.fn() }));
+// The phone app around the page, for the tests that put it there.
+let inPhoneApp = false;
+const realNativeApp = await import(`../../app/environments/nativeApp`);
+jest.doMock(`../../app/environments/nativeApp`, () => ({ ...realNativeApp, embedded: () => inPhoneApp }));
 
 const { default: SettingsNotifications } = await import(`./SettingsNotifications.vue`);
 
@@ -64,6 +68,7 @@ afterEach(() => {
     document.body.innerHTML = ``;
     state.value = `off`;
     busy.value = false;
+    inPhoneApp = false;
     jest.clearAllMocks();
 });
 
@@ -121,4 +126,17 @@ test(`a turn-off that does not go through puts the switch back on`, async () => 
 
     await waitFor(() => expect(toggle.getAttribute(`aria-checked`)).toBe(`true`));
     expect(toggle.checked).toBe(true);
+});
+
+test(`inside the phone app it names the app's own switch, and offers none that would do nothing there`, () => {
+    inPhoneApp = true;
+    state.value = `unsupported`;
+    const el = mount();
+
+    expect(el.textContent).toContain(`More ▸ This phone`);
+    expect(el.textContent).not.toContain(NOTIFY);
+    expect(el.textContent).not.toContain(`browser`);
+    // The alert's sound is the one that rings over a page on screen.
+    expect(el.querySelectorAll(`input[role="switch"]`)).toHaveLength(1);
+    expect(el.textContent).toContain(`When an alert comes up`);
 });

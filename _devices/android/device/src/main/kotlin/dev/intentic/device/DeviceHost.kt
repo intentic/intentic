@@ -3,7 +3,11 @@ package dev.intentic.device
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.core.app.NotificationCompat
+import dev.intentic.device.store.Pairing
+import dev.intentic.device.ui.Look
+import dev.intentic.device.ui.PlainLook
 
 /**
  * What the app carrying this library tells it about itself. Two apps carry it: Intentic Device (`_devices/android/app`)
@@ -36,6 +40,18 @@ interface DeviceHost {
      */
     fun wakeToken(): String?
 
+    /** How the app draws, so the phone's own screens look like the rest of it. */
+    val look: Look get() = PlainLook
+
+    /** The sandbox at [url] by the name its owner gave it, or null when this app does not know it: its address stands in. */
+    fun sandboxName(url: String): String? = null
+
+    /** The page with this phone's switches in the sandbox it is paired with, or null in an app that cannot open one. */
+    fun sandboxCard(context: Context, pairing: Pairing): Intent? = null
+
+    /** The sandboxes this app connects the phone to in a press, the one it has open first; none where only a pairing code does. */
+    fun doors(context: Context): List<Door> = emptyList()
+
     /** Wear OS: only an app that runs on a watch has it. Without it the device counts as a phone wherever it runs. */
     val wear: Wear? get() = null
 
@@ -56,6 +72,9 @@ interface DeviceHost {
         /** Opens the pairing screen on [watch] with [code]; `done` gets null when it opened, else why not. */
         fun send(activity: Activity, watch: Watch, code: String, done: (String?) -> Unit)
     }
+
+    /** A sandbox by its name, and the page there that connects this phone. */
+    data class Door(val sandbox: String, val open: Intent)
 
     /** A watch this phone can reach. */
     data class Watch(val id: String, val name: String)

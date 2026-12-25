@@ -39,5 +39,10 @@
             android:name=".PreviewNotify"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Agent on this phone, in the states a sandbox and the phone's own grants leave it in. -->
+        <activity
+            android:name=".PreviewPhone"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

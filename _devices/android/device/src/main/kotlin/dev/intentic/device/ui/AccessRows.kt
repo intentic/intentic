@@ -8,28 +8,18 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.LinearLayout
+import androidx.appcompat.app.AlertDialog
 import androidx.core.app.NotificationManagerCompat
 import dev.intentic.device.Graph
+import dev.intentic.device.R
 import dev.intentic.device.platform.NoticeListener
 
-/**
- * Rows of "Access on this phone" for what only Android's own settings can switch on: notification access here (both builds),
- * and the touch service in the `direct` build's own rows. Each shows on or off and opens the right settings screen.
- */
+/** The ways into the settings only Android can switch on for this app: notification access, and the touch service. */
 object AccessRows {
     /** Whether the person switched notification access on for this app, which is not the same moment Android connects it. */
     fun notificationAccessOn(activity: Activity): Boolean = NotificationManagerCompat.getEnabledListenerPackages(activity).contains(activity.packageName)
 
-    fun notificationAccess(activity: Activity, ui: Ui, content: LinearLayout) {
-        if (notificationAccessOn(activity)) {
-            content.addView(ui.action("Notification access: on. Your agent can read your notifications, including codes and messages, when \"Read notifications\" is on for this phone's card in your sandbox.", "Change") { openNotificationAccess(activity) })
-        } else {
-            content.addView(ui.action("Notification access: off. Your agent cannot read your notifications.", "Switch on") { openNotificationAccess(activity) })
-            restrictedSettings(activity, ui, content)
-        }
-    }
-
-    private fun openNotificationAccess(activity: Activity) {
+    fun openNotificationAccess(activity: Activity) {
         if (Build.VERSION.SDK_INT >= 30) {
             try {
                 activity.startActivity(
@@ -44,20 +34,28 @@ object AccessRows {
         activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
-    /**
-     * For an app installed from outside the Play Store, Android 13 and later block the accessibility and notification-access
-     * switches until the person allows restricted settings in App info. Said plainly, with the way there.
-     */
-    fun restrictedSettings(activity: Activity, ui: Ui, content: LinearLayout) {
-        if (Build.VERSION.SDK_INT < 33 || Graph.host.build != "direct") {
-            return
-        }
-        content.addView(
-            ui.action(
-                "If Android says the setting is restricted: this app was installed from outside the Play Store, so Android 13 and later keep this switch off until you allow it. " +
-                    "Open App info, tap the three dots at the top right, choose \"Allow restricted settings\", then come back and try again.",
-                "App info",
-            ) { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))) },
-        )
+    /** Says what is about to be given and where Android keeps its switch, then opens it with [open]. */
+    fun explain(activity: Activity, title: String, body: String, open: () -> Unit) {
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setMessage(if (restricted()) "$body\n\n${activity.getString(R.string.device_restricted)}" else body)
+            .setPositiveButton(R.string.device_open_settings) { _, _ -> open() }
+            .setNegativeButton(R.string.device_cancel, null)
+        if (restricted()) dialog.setNeutralButton(R.string.device_app_info) { _, _ -> openAppInfo(activity) }
+        dialog.show()
     }
+
+    /** The same said on a screen, under a switch that is off: the rules' screens. */
+    fun restrictedSettings(activity: Activity, ui: Ui, content: LinearLayout) {
+        if (restricted()) {
+            content.addView(ui.action(activity.getString(R.string.device_restricted), activity.getString(R.string.device_app_info)) { openAppInfo(activity) })
+        }
+    }
+
+    // For an app installed from outside the Play Store, Android 13 and later block the accessibility and notification-access
+    // switches until the person allows restricted settings in App info. Whether they have is not something an app can ask.
+    private fun restricted(): Boolean = Build.VERSION.SDK_INT >= 33 && Graph.host.build == "direct"
+
+    private fun openAppInfo(activity: Activity) =
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
 }

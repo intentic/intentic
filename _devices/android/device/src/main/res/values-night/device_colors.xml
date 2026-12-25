@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Intentic Device's look by night: see values/device_colors.xml. -->
+<resources>
+    <color name="device_ground">#0B0F17</color>
+    <color name="device_card">#171C27</color>
+    <color name="device_content">#E5E7EB</color>
+    <color name="device_muted">#9CA3AF</color>
+    <color name="device_accent">#7CB0FF</color>
+    <color name="device_on_accent">#0B1220</color>
+    <color name="device_warning">#FBBF24</color>
+    <color name="device_danger">#F87171</color>
+    <color name="device_line">#2F3745</color>
+    <color name="device_wash">#262D3A</color>
+    <color name="device_press">#337CB0FF</color>
+    <bool name="device_day">false</bool>
+</resources>

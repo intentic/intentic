@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Takes a waiting notification away once the core learns its ask was answered elsewhere, on the board or the web
  * (redesign area 7). The core learns it from the open sandbox's roster while its link is live: a card that no longer
- * waits on anyone, or is gone, settles every notification about it. A board said before the link came up may be the
+ * waits on anyone, or is gone, settles every ask of its ([Notice.onCard]; an alert is over when the daemon says so). A board said before the link came up may be the
  * one kept from long ago, so only a board that changes while live counts. The daemon's own withdrawal (a message under
  * the same tag) and the asks read as a message arrives settle the rest (NotifyService).
  */
@@ -22,6 +22,7 @@ object Settle {
     @Volatile private var read = false
 
     fun posted(notice: Notice) {
+        if (!notice.onCard) return
         shown[notice.key] = Shown(notice.key, notice.sandbox, notice.agent, notice.asked)
     }
 

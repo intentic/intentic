@@ -16,10 +16,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
+import dev.intentic.app.board.CardWords
 import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.MainActivity
+import dev.intentic.app.web.PlaceLink
 
 /**
  * Draws this app's notifications (redesign area 7): one per daemon tag, in a group per sandbox under its summary, on
@@ -37,9 +39,10 @@ class Shade(private val context: Context) {
             cancel(notice)
             return
         }
-        // Work ready to land is worded as its card would be; its buttons carry those words to what follows a press.
-        val shown = offer?.ready?.let { card -> notice.copy(title = readyTitle(card) ?: notice.title, body = readyBody(card)) } ?: notice
+        // Worded as its card would be; its buttons carry those words to what follows a press.
+        val shown = offer?.let { worded(notice, it) } ?: notice
         val builder = base(shown, shown.title, shown.body)
+        offer?.whole?.let { builder.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
         offer?.acts?.forEachIndexed { index, act -> builder.addAction(action(shown, act, index)) }
         show(shown, builder.build())
         if (notice.waiting) Settle.posted(notice)
@@ -95,9 +98,26 @@ class Shade(private val context: Context) {
         if (children(sandbox, except = key).isEmpty()) manager.cancel(summaryTag(sandbox), ID)
     }
 
+    /** Takes away the news of [agent] in [sandbox]: its conversation is open, and says it all. */
+    fun read(agent: String, sandbox: String) {
+        for (shown in children(sandbox, except = null)) {
+            val extras = shown.notification.extras
+            if (extras.getString(EXTRA_AGENT) == agent && !extras.getBoolean(EXTRA_WAITING)) shown.tag?.let { cancel(it, sandbox) }
+        }
+    }
+
+    /** Takes away every notification of the account that signed out: its words are not for whoever signs in next. */
+    fun clear() {
+        for (shown in active()) {
+            if (shown.id != ID || shown.notification.group?.startsWith(GROUP) != true) continue
+            manager.cancel(shown.tag, ID)
+            shown.tag?.let(Settle::gone)
+        }
+    }
+
     /** Every notification of ours on screen now that waits on the person: its tag, sandbox, agent and the card it asks. */
     fun waitingOnScreen(): List<Settle.Shown> =
-        active().filter { it.notification.extras.getBoolean(EXTRA_WAITING) }.mapNotNull { shown ->
+        active().filter { it.notification.extras.getBoolean(EXTRA_ON_CARD) }.mapNotNull { shown ->
             val extras = shown.notification.extras
             val sandbox = extras.getString(EXTRA_SANDBOX) ?: return@mapNotNull null
             Settle.Shown(shown.tag ?: return@mapNotNull null, sandbox, extras.getString(EXTRA_AGENT), extras.getString(EXTRA_ASKED))
@@ -110,6 +130,7 @@ class Shade(private val context: Context) {
             putString(EXTRA_AGENT, notice.agent)
             putString(EXTRA_ASKED, notice.asked)
             putBoolean(EXTRA_WAITING, notice.waiting)
+            putBoolean(EXTRA_ON_CARD, notice.waiting && notice.onCard)
         }
         return NotificationCompat.Builder(context, channel(notice))
             .setSmallIcon(R.drawable.glyph_robot)
@@ -207,6 +228,7 @@ class Shade(private val context: Context) {
                 val pending = PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 NotificationCompat.Action.Builder(0, label, pending)
                     .setShowsUserInterface(false)
+                    .setAuthenticationRequired(act.guarded)
                     .build()
             }
             Move.REPLY -> {
@@ -222,12 +244,16 @@ class Shade(private val context: Context) {
                     .setAllowGeneratedReplies(false)
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
                     .setShowsUserInterface(false)
+                    .setAuthenticationRequired(act.guarded)
                     .build()
             }
         }
     }
 
-    /** The in-app path as the web link the app already routes: a conversation opens natively, its changes over it. */
+    /**
+     * Where a press goes: a conversation as the web link the app already routes (it opens natively, its changes over it),
+     * and anything else as the page of its sandbox it is about, or that sandbox's board ([PlaceLink]).
+     */
     private fun opening(notice: Notice, review: Boolean, code: Int = notice.key.hashCode()): PendingIntent {
         val agent = notice.agent
         val link = when {
@@ -237,10 +263,18 @@ class Shade(private val context: Context) {
         }
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            link?.let { data = Uri.parse(it) }
+            if (link != null) data = Uri.parse(link) else PlaceLink(notice.sandbox, notice.page).into(this)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    // Work ready to land says so; any other turn's end is its conversation's: which one, and how it ended.
+    private fun worded(notice: Notice, offer: Offer): Notice {
+        offer.ready?.let { card -> return notice.copy(title = readyTitle(card) ?: notice.title, body = readyBody(card)) }
+        val card = offer.turn ?: return notice
+        val title = card.title ?: return notice
+        return notice.copy(title = title, body = CardWords.failure(context, card)?.text ?: context.getString(R.string.shell_desktop_signal_finished))
     }
 
     private fun readyTitle(card: BoardCard): String? = card.title?.let { context.getString(R.string.shell_phone_notifications_ready_to_land, it) }
@@ -275,12 +309,15 @@ class Shade(private val context: Context) {
         private const val EXTRA_AGENT = "dev.intentic.app.notify.agent"
         private const val EXTRA_ASKED = "dev.intentic.app.notify.asked"
         private const val EXTRA_WAITING = "dev.intentic.app.notify.waiting"
+        private const val EXTRA_ON_CARD = "dev.intentic.app.notify.card"
         private const val EXTRA_GOING = "dev.intentic.app.notify.going"
 
         /** The launcher icon's orange, which the mock's shade shows the app's notifications in. */
         private const val BRAND = 0xFFC25600.toInt()
 
-        fun group(sandbox: String) = "sandbox:$sandbox"
+        private const val GROUP = "sandbox:"
+
+        fun group(sandbox: String) = "$GROUP$sandbox"
 
         fun summaryTag(sandbox: String) = "summary:$sandbox"
 

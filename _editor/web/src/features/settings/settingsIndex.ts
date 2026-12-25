@@ -1,6 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import { analyticsAvailable } from "../../app/analyticsConsent";
 import { localFace } from "../../app/environments/local";
+import { embedded } from "../../app/environments/nativeApp";
 import type { HubPage, SettingEntry } from "../../workbench/hub/hubSearch";
 import type { SettingsSection } from "./settingsNav";
 
@@ -124,6 +125,8 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         slug: `notifications`,
         title: (reader) => (reader.app ? t(`settings.settingsNotifications.appIcon`) : t(`settings.settingsNotifications.browserTab`)),
         terms: () => [t(`settings.search.statusBadge`)],
+        // The phone app's page has no tab, and no icon to mark.
+        shown: () => !embedded(),
     },
     {
         id: `sounds`,
@@ -131,8 +134,7 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         title: () => t(`settings.settingsNotifications.sounds`),
         terms: () => [
             t(`settings.settingsNotifications.chimeAlerts`),
-            t(`settings.settingsNotifications.chimeAsks`),
-            t(`settings.settingsNotifications.chimeFinished`),
+            ...(embedded() ? [] : [t(`settings.settingsNotifications.chimeAsks`), t(`settings.settingsNotifications.chimeFinished`)]),
             t(`settings.search.sounds`),
         ],
     },

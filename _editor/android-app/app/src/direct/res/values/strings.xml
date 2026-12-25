@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What Android's own settings call the services `:control` brings, in this app's name (`:control` itself speaks for
-     Intentic Device). English only, as every screen of the phone's side is. -->
+     Intentic Device). English only: they say what the person consents to, as the rules screens do. -->
 <resources>
     <string name="touch_service_label">intentic</string>
     <string name="listen_service_label">intentic rules</string>

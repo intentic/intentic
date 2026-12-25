@@ -11,7 +11,10 @@ import dev.intentic.device.IntenticDevice
  */
 object PhoneDoor {
     /** The page that connects this phone to the open sandbox, or null when there is nothing to connect. */
-    fun page(): String? = if (IntenticDevice.status() == IntenticDevice.Status.UNPAIRED) "/phones/connect?name=${Uri.encode(IntenticDevice.phoneName())}" else null
+    fun page(): String? = if (IntenticDevice.status() == IntenticDevice.Status.UNPAIRED) connecting() else null
+
+    /** The page that connects this phone to whichever sandbox it is opened on. */
+    fun connecting(): String = "/phones/connect?name=${Uri.encode(IntenticDevice.phoneName())}"
 
     fun settings(context: Context) = context.startActivity(IntenticDevice.settings(context))
 }

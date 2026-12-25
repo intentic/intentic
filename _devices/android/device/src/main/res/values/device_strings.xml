@@ -1,4 +1,209 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- What the phone's own screens, tile and notifications say, in the languages the editor speaks (values-de, -es, -fr, -pl).
+     The rules' screens (../control) and a watch's are English only. -->
 <resources>
+    <!-- The Quick Settings tile -->
     <string name="device_tile_label">Intentic agent</string>
+    <string name="device_tile_unpaired">Not connected</string>
+    <string name="device_tile_managed">Managed: always on</string>
+    <string name="device_tile_paused">Paused</string>
+    <string name="device_tile_on">Allowed</string>
+    <!-- Words more than one screen says -->
+    <string name="device_back">Back</string>
+    <string name="device_cancel">Cancel</string>
+    <string name="device_allow">Allow</string>
+    <string name="device_deny">Deny</string>
+    <string name="device_remove">Remove</string>
+    <string name="device_on">On</string>
+    <string name="device_off">Off</string>
+    <string name="device_open_settings">Open settings</string>
+    <string name="device_try_again">Try again</string>
+    <string name="device_ok">OK</string>
+    <!-- Where the phone stands -->
+    <string name="device_use">Let your agent use this phone</string>
+    <string name="device_state_connected">Connected</string>
+    <string name="device_state_connecting">Connecting…</string>
+    <string name="device_state_waiting">Your sandbox doesn\'t answer, trying again</string>
+    <string name="device_state_asleep">Asleep until your agent needs it</string>
+    <string name="device_state_off">Not connected</string>
+    <string name="device_state_paused">Paused: everything your agent asks is refused</string>
+    <string name="device_rules_stay">Pausing stops the agent, not this phone\'s rules.</string>
+    <string name="device_managed">%1$s manages this phone, and only they can stop the agent here.</string>
+    <!-- What waits on the person -->
+    <string name="device_notices_off">Notifications are off, so your agent is refused</string>
+    <string name="device_notices_off_managed">Notifications are off</string>
+    <string name="device_notices_why">They show you whenever it is connected.</string>
+    <string name="device_turn_on">Turn on</string>
+    <string name="device_sharing">Your agent can see your screen</string>
+    <string name="device_stop_sharing">Stop sharing</string>
+    <string name="device_asks_look">Your agent asks to look at %1$s</string>
+    <string name="device_asks_act">Your agent asks to use %1$s</string>
+    <string name="device_no_reason">No reason given.</string>
+    <!-- What the agent may do: a row per switch of the phone's card in the sandbox -->
+    <string name="device_may">What your agent may do</string>
+    <string name="device_may_managed">What the agent may do</string>
+    <string name="device_may_screen">See the screen</string>
+    <string name="device_may_control">Tap, swipe and type</string>
+    <string name="device_may_copy">Put text on the clipboard</string>
+    <string name="device_may_files">Read the folders you pick</string>
+    <string name="device_may_write">Change files in those folders</string>
+    <string name="device_may_notifications">Read notifications</string>
+    <string name="device_may_apps">Open apps and links</string>
+    <string name="device_may_destructive">Destructive actions</string>
+    <string name="device_confirm">Asks you before it acts</string>
+    <string name="device_confirm_sensitive">For passwords, payments and deleting</string>
+    <string name="device_confirm_always">Every time</string>
+    <string name="device_confirm_never">Never</string>
+    <string name="device_stand_asks">Asks each time</string>
+    <string name="device_stand_sharing">Sharing now</string>
+    <string name="device_stand_starting">Starting…</string>
+    <string name="device_stand_off_here">Off on this phone</string>
+    <string name="device_stand_off_there">Off in the sandbox</string>
+    <string name="device_stand_no_folder">No folder yet</string>
+    <string name="device_off_there_hint">What is off in the sandbox is turned on there, on this phone\'s card.</string>
+    <string name="device_not_told">Everything is off until your sandbox has connected once.</string>
+    <string name="device_read_title">Let your agent read notifications?</string>
+    <string name="device_read_body">Every app\'s, one-time codes and messages included. You turn it on in Android\'s settings.</string>
+    <string name="device_touch_title">Let your agent tap and type?</string>
+    <string name="device_touch_body">In Android\'s settings, under Accessibility, turn on “%1$s”. Your agent can then see the screen, and tap, swipe and type in the apps you allow.</string>
+    <string name="device_restricted">If Android calls it a restricted setting, open App info, tap the three dots at the top, choose “Allow restricted settings”, and come back.</string>
+    <string name="device_app_info">App info</string>
+    <!-- Folders -->
+    <string name="device_folders">Folders</string>
+    <string name="device_folder_add">Add a folder</string>
+    <string name="device_folder_read">Read only</string>
+    <string name="device_folder_write">Read and change</string>
+    <string name="device_folder_ask">What may your agent do in it?</string>
+    <string name="device_folder_twice">That folder is already added.</string>
+    <string name="device_folder_refused">Android did not keep access to that folder.</string>
+    <!-- Apps the agent may use -->
+    <string name="device_apps">Apps it may use</string>
+    <string name="device_apps_every">Every app, because %1$s manages this phone</string>
+    <string name="device_app_add">Add an app</string>
+    <string name="device_app_find">Find an app</string>
+    <string name="device_app_none">No app by that name</string>
+    <string name="device_app_look">Look only</string>
+    <string name="device_app_act">Look and act</string>
+    <string name="device_app_sensitive">Look and act, asking you each time</string>
+    <string name="device_app_sensitive_short">Asks each time</string>
+    <string name="device_app_sensitive_off">Refused while “Destructive actions” is off</string>
+    <!-- Passwords -->
+    <string name="device_passwords">Passwords</string>
+    <string name="device_fill">Fill and save passwords here</string>
+    <string name="device_save_to">Save new ones on</string>
+    <string name="device_keys_failed">Your computers did not answer</string>
+    <string name="device_keys_offline">Offline</string>
+    <string name="device_keys_locked">Locked</string>
+    <string name="device_keys_paired">Connected</string>
+    <string name="device_keys_unpaired">Not connected</string>
+    <string name="device_keys_ask">Fill passwords from %1$s?</string>
+    <string name="device_keys_ask_body">Each fill takes your fingerprint or screen lock.</string>
+    <string name="device_keys_connect">Connect</string>
+    <string name="device_keys_again">Connect again</string>
+    <string name="device_keys_check">Check %1$s</string>
+    <string name="device_keys_check_body">It shows this code if you are connected to the right one:\n\n%1$s</string>
+    <string name="device_keys_theirs">Its code is %1$s</string>
+    <!-- Activity, the connection, the way out -->
+    <string name="device_did">What it did</string>
+    <string name="device_did_all">See all of it</string>
+    <string name="device_did_none">Nothing yet</string>
+    <string name="device_did_cut">The last %1$d, newest first. Text it typed is cut short here.</string>
+    <string name="device_connection">Connection</string>
+    <string name="device_stay">Stay connected</string>
+    <string name="device_stay_note">Your agent waits less, and the battery drains faster.</string>
+    <string name="device_battery">Android may still cut it off to save battery</string>
+    <string name="device_another">Connect to another sandbox</string>
+    <string name="device_unpair">Disconnect this phone</string>
+    <string name="device_unpair_ask">Disconnect from %1$s?</string>
+    <string name="device_unpair_body">Your agent loses this phone, and the folders and apps you allowed are cleared.</string>
+    <string name="device_unpair_yes">Disconnect</string>
+    <string name="device_stays_paired">This phone stays connected</string>
+    <string name="device_updates_check">Check for updates</string>
+    <string name="device_version">Version %1$s</string>
+    <!-- Connecting the phone -->
+    <string name="device_unpaired_title">No agent uses this phone</string>
+    <string name="device_unpaired_body">Connect it to a sandbox, and the agent there gets what you turn on here, and nothing else.</string>
+    <string name="device_connect_phone">Connect this phone</string>
+    <string name="device_pair_code">Paste the code from your sandbox</string>
+    <string name="device_pair_code_body">It is on the phone\'s card there. Its QR code opens here too, from the camera.</string>
+    <string name="device_pair_paste">Code or link</string>
+    <string name="device_pair_continue">Continue</string>
+    <string name="device_pair_ask">Connect to this sandbox?</string>
+    <string name="device_pair_yours">Only if it is yours: its agent gets what you turn on here.</string>
+    <string name="device_pair_replaces">This phone leaves %1$s, and what you allowed there is cleared.</string>
+    <string name="device_pair_yes">Connect</string>
+    <string name="device_pair_doing">Connecting…</string>
+    <string name="device_pair_unreadable">That is not a code from a sandbox. Copy a fresh one from the phone’s card.</string>
+    <string name="device_pair_stale">That code has expired or was used already. Copy a fresh one from the phone’s card.</string>
+    <string name="device_pair_not_private">This address is not https, so what it sends would not be private. This app connects only over https.</string>
+    <string name="device_pair_unreached">%1$s did not answer. Check it is awake, then try again.</string>
+    <!-- A watch card's code, opened on a phone -->
+    <string name="device_watch_title">Send this code to your watch</string>
+    <string name="device_watch_body">It connects the watch to %1$s. The watch shows that address and asks there.</string>
+    <string name="device_watch_elsewhere">This code is for a Wear OS watch. Open it with Intentic Device on this phone: intentic.dev/watch</string>
+    <string name="device_watch_looking">Looking for watches…</string>
+    <string name="device_watch_none">No watch is connected to this phone. Check the Wear OS app, then open the link again.</string>
+    <string name="device_watch_install">The watch needs Intentic Device first: intentic.dev/watch</string>
+    <string name="device_watch_send">Send to %1$s</string>
+    <string name="device_watch_sending">Sending to %1$s…</string>
+    <string name="device_watch_sent">Sent. Confirm it on %1$s.</string>
+    <!-- The phone's own notifications -->
+    <string name="device_channel_link">Connection to your agent</string>
+    <string name="device_channel_link_hint">Shown while your agent is connected to this phone, with a button to pause it.</string>
+    <string name="device_channel_asks">Requests from your agent</string>
+    <string name="device_channel_asks_hint">When your agent asks to see the screen, open something or use an app. Nothing happens until you tap.</string>
+    <string name="device_channel_screen">Screen sharing</string>
+    <string name="device_channel_screen_hint">Shown while your agent can see your screen.</string>
+    <string name="device_link_paused">Your agent is paused</string>
+    <string name="device_link_connected">Your agent is connected</string>
+    <string name="device_link_waiting">Waiting for your sandbox</string>
+    <string name="device_link_connecting">Connecting your agent</string>
+    <string name="device_link_paused_text">Everything it asks is refused until you resume.</string>
+    <string name="device_link_managed_text">Managed by %1$s, who decides what it may do.</string>
+    <string name="device_pause">Pause</string>
+    <string name="device_resume">Resume</string>
+    <string name="device_ask_screen">Your agent asks to see the screen</string>
+    <string name="device_ask_screen_text">Tap to choose what Android shares. Nothing is shared until you do.</string>
+    <string name="device_sharing_text">Screenshots only, when it asks.</string>
+    <string name="device_ask_open">Your agent wants to open %1$s</string>
+    <string name="device_ask_open_text">Tap to open it.</string>
+    <!-- What a call of the agent's was, by its tool (ui/Did.kt) -->
+    <string name="device_tool_list_dir">Look in a folder</string>
+    <string name="device_tool_read_file">Read a file</string>
+    <string name="device_tool_write_file">Change a file</string>
+    <string name="device_tool_trash_file">Move a file to the trash</string>
+    <string name="device_tool_describe">Check this phone</string>
+    <string name="device_tool_screenshot">Take a screenshot</string>
+    <string name="device_tool_open">Open an app or link</string>
+    <string name="device_tool_apps">List your apps</string>
+    <string name="device_tool_ask_access">Ask to use an app</string>
+    <string name="device_tool_ui_elements">Look at an app</string>
+    <string name="device_tool_ui_act">Act in an app</string>
+    <string name="device_tool_device">Move around the phone</string>
+    <!-- Updates (../control update/) -->
+    <string name="device_update_to">Update to %1$s</string>
+    <string name="device_update_checking">Checking…</string>
+    <string name="device_update_current">Up to date</string>
+    <string name="device_update_unread">Could not check</string>
+    <string name="device_update_downloading">Downloading…</string>
+    <string name="device_update_confirm">Android asks you to confirm</string>
+    <string name="device_update_allow">Allow installs from this app in the settings, then press again</string>
+    <string name="device_update_failed">It could not be downloaded, so nothing was installed</string>
+    <string name="device_update_refused">Android did not install it</string>
+    <string name="device_channel_updates">App updates</string>
+    <string name="device_channel_updates_hint">Says when a newer version is there. It never installs without you.</string>
+    <string name="device_update_there">%1$s %2$s is here</string>
+    <string name="device_update_there_text">Tap to install it</string>
+    <string name="device_update_finish">Finish updating %1$s</string>
+    <string name="device_update_finish_text">Tap to confirm the install</string>
+    <!-- The question before an act (../control touch/) -->
+    <string name="device_act_tap">Your agent wants to tap “%1$s”</string>
+    <string name="device_act_hold">Your agent wants to press and hold “%1$s”</string>
+    <string name="device_act_type">Your agent wants to type into “%1$s”</string>
+    <string name="device_act_clear">Your agent wants to clear “%1$s”</string>
+    <string name="device_act_tap_point">Your agent wants to tap the screen</string>
+    <string name="device_act_type_field">Your agent wants to type</string>
+    <string name="device_act_move">Your agent wants to move around the screen</string>
+    <string name="device_act_where">In %1$s. No answer within a minute is a no.</string>
+    <string name="device_act_password">A password field is open.</string>
 </resources>

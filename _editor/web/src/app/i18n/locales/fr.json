@@ -15225,6 +15225,7 @@
             "sounds": "Sons",
             "tabStatus": "Afficher l'état des agents sur l'onglet",
             "tabStatusHint": "Le titre compte ce qui vous attend et signale un tour terminé pendant votre absence. L'icône indique aussi quand des agents travaillent.",
+            "inPhoneApp": "L'application notifie ce téléphone. Activez ou désactivez cela dans Plus ▸ Ce téléphone.",
             "unsupportedBrowser": "Ce navigateur ne peut pas recevoir de notifications push.",
             "unsupportedDesktopApp": "La fenêtre de l'application de bureau ne peut pas recevoir de notifications push. Activez-les plutôt dans votre navigateur ou sur votre téléphone.",
             "unsupportedDesktopAppNotices": "Cette fenêtre ne peut pas recevoir de notifications push : l'application affiche donc ses propres notifications de bureau. Activez le push dans votre navigateur ou sur votre téléphone pour être joint là aussi.",

@@ -13,6 +13,7 @@ import { parentOf } from "../../models/agent-status/ownership";
 import { type FleetAgent, fleet } from "../../models/fleet/useAgents-fleet";
 import { heldHeard, heldWakes, rosterHeard } from "../../models/fleet/useAgents-registry";
 import { localFace } from "../../app/environments/local";
+import { embedded } from "../../app/environments/nativeApp";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useSandboxAvailability } from "../../features/sandbox/overview/useSandboxAvailability";
@@ -127,6 +128,10 @@ export const startBrowserTab = (): void => {
         }
         if (news.finished.length > 0) {
             doneAway.value = true;
+        }
+        // Inside the phone app a page out of sight stays silent: the app's own notification rings for the same news.
+        if (embedded()) {
+            return;
         }
         // One sound for one reading: an ask outranks a finish that arrived with it.
         let chime: Chime | undefined;

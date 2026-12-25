@@ -9,13 +9,15 @@ Follow your agents, answer them and land their work from your phone, with a noti
 
 The switch covers this device and the sandbox you have open. Turn it on in each sandbox you want to hear from.
 
+The Android app notifies you by itself, from every sandbox. Its switch is **More ▸ Notifications**.
+
 ## Let an agent use your Android phone
 
 This is optional, and separate from following agents.
 
 1. Download the app from https://intentic.dev/phone and sign in.
-2. Open **Agent on this phone** in its menu and connect.
-3. Allow what the agent may use: apps and folders.
+2. Open **More ▸ Agent on this phone** and connect.
+3. Press each thing the agent should be able to do. Where the sandbox still has it off, the row says so and takes you to the switch.
 
 A Quick Settings tile pauses the agent. For a Wear OS watch, see https://intentic.dev/watch.
 
@@ -25,5 +27,5 @@ A Quick Settings tile pauses the agent. For a Wear OS watch, see https://intenti
 - On an iPhone, notifications work only from the Home Screen icon.
 - In an agent's menu, **Notify me** sets how much you hear about that agent.
 - Before you walk away, press the moon at the top of the board and then **I'm leaving**. Agents then stop waiting on questions, but permissions still wait for you.
-- The app from Google Play only lets you follow and answer. To let an agent use that phone, add Intentic Device from https://intentic.dev/phone.
+- With the app from Google Play an agent can see the screen, the folders you pick and your notifications, but it cannot tap or type. For that, install the app from https://intentic.dev/phone.
 - A sandbox on your own machine answers only while that machine is awake.

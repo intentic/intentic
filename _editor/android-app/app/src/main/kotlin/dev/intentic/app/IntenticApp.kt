@@ -22,6 +22,7 @@ import dev.intentic.app.secret.KeystoreKey
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.device.Distribution
 import dev.intentic.app.device.IntenticPhone
+import dev.intentic.app.push.Shade
 import dev.intentic.app.shell.SignOut
 import dev.intentic.device.IntenticDevice
 import dev.intentic.app.state.AppState
@@ -44,6 +45,7 @@ class IntenticApp : Application() {
         forgetTheWebOnSignOut()
         // This phone as a sandbox's tool: hands the library the app and builds nothing until the phone is paired and used.
         IntenticDevice.install(this, IntenticPhone(this))
+        namePhonesSandbox()
         Distribution.control.start(this)
         dev.intentic.app.push.PushSupport.init(this)
         // Off the main thread: loading the core's native library and unwrapping its secret through the Keystore are
@@ -67,6 +69,8 @@ class IntenticApp : Application() {
             Core.launch(filesDir, config)
             started = true
             CoreStart.started()
+            // Made before the first notification, so Android's settings for the app have the kinds to choose between.
+            Shade.channels(this)
             Handler(Looper.getMainLooper()).post(::tell)
             Log.i(TAG, "secret unwrapped in ${unwrapped - began} ms, core loaded and started in ${SystemClock.elapsedRealtime() - unwrapped} ms")
         } catch (error: GeneralSecurityException) {
@@ -115,15 +119,28 @@ class IntenticApp : Application() {
         Calls.send(Request.Visible(RequestVisibleInner(visible)))
     }
 
+    // The phone's own screen can open before the core has said the account's sandboxes, one of which it is paired with.
+    private fun namePhonesSandbox() {
+        var before = emptyList<Pair<String, String?>>()
+        AppState.watch { snapshot ->
+            val now = snapshot.sandboxes.map { it.name to it.host }
+            if (now != before) IntenticDevice.sandboxesChanged()
+            before = now
+        }
+    }
+
     // A sign-out seen here (from either side) clears the WebView's cookies and storage, so its page cannot keep the last
-    // person. Only on the change from signed in: a start that is signed out from the first word must not load the
-    // WebView just to clear it.
+    // person, and takes their notifications out of the shade. Only on the change from signed in: a start that is signed
+    // out from the first word must not load the WebView just to clear it.
     private fun forgetTheWebOnSignOut() {
         var before: SessionState? = null
         AppState.watch { snapshot ->
             val now = snapshot.session
             SignOut.heard(before, now)
-            if (before is SessionState.SignedIn && now !is SessionState.SignedIn) WebHost.forget()
+            if (before is SessionState.SignedIn && now !is SessionState.SignedIn) {
+                WebHost.forget()
+                Shade(this).clear()
+            }
             before = now
         }
     }

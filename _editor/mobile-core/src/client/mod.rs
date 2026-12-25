@@ -93,6 +93,11 @@ fn sandbox_row(sandbox: &SandboxSummary, access: Option<SandboxAccess>) -> Sandb
         .hosted
         .as_ref()
         .and_then(|hosted| hosted.state.clone());
+    let host = sandbox
+        .daemon_url
+        .as_deref()
+        .and_then(|url| reqwest::Url::parse(url).ok())
+        .and_then(|url| url.host_str().map(str::to_owned));
     // Location, not ownership: a colleague's hosted sandbox is in Intentic's cloud, and the Shared pill says whose.
     let (placement, placement_detail) = match &sandbox.hosted {
         Some(hosted) => (
@@ -100,14 +105,7 @@ fn sandbox_row(sandbox: &SandboxSummary, access: Option<SandboxAccess>) -> Sandb
             Some(hosted.region.clone()).filter(|region| !region.is_empty()),
         ),
         None if !owner => (Placement::Shared, None),
-        None => (
-            Placement::Own,
-            sandbox
-                .daemon_url
-                .as_deref()
-                .and_then(|url| reqwest::Url::parse(url).ok())
-                .and_then(|url| url.host_str().map(str::to_owned)),
-        ),
+        None => (Placement::Own, host.clone()),
     };
     SandboxRow {
         id: sandbox.id.clone(),
@@ -116,6 +114,7 @@ fn sandbox_row(sandbox: &SandboxSummary, access: Option<SandboxAccess>) -> Sandb
         asleep: hosted_state.as_deref() == Some("asleep"),
         placement,
         placement_detail,
+        host,
         shared: !owner,
         hosted_state,
         unfinished: unfinished(sandbox),

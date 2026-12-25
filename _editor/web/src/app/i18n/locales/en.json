@@ -15225,6 +15225,7 @@
             "sounds": "Sounds",
             "tabStatus": "Show agent status on the tab",
             "tabStatusHint": "The title counts what needs you and marks a turn that finished while you were away. The icon also shows when agents are working.",
+            "inPhoneApp": "The app notifies this phone. Turn it on or off under More ▸ This phone.",
             "unsupportedBrowser": "This browser can't receive push notifications.",
             "unsupportedDesktopApp": "The desktop app's window can't receive push notifications. Turn them on in your browser or on your phone instead.",
             "unsupportedDesktopAppNotices": "This window can't receive push notifications, so the app shows its own desktop notifications instead. Turn push on in your browser or on your phone to be reached there too.",

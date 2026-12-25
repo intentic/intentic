@@ -26,22 +26,20 @@ class InstallReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
-            else -> DirectUpdater.installerSaid(
-                "The installer did not install it (${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"}).",
-            )
+            else -> DirectUpdater.installerRefused(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status")
         }
     }
 
     private fun offer(context: Context, confirm: Intent) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(NotificationChannel("updates", "App updates", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel("updates", context.getString(R.string.device_channel_updates), NotificationManager.IMPORTANCE_LOW))
         val tap = PendingIntent.getActivity(context, 0, confirm, PendingIntent.FLAG_IMMUTABLE)
         manager.notify(
             3,
             NotificationCompat.Builder(context, "updates")
                 .setSmallIcon(R.drawable.device_stat_agent)
-                .setContentTitle("Finish updating ${Graph.appName}")
-                .setContentText("Tap to confirm the install.")
+                .setContentTitle(context.getString(R.string.device_update_finish, Graph.appName))
+                .setContentText(context.getString(R.string.device_update_finish_text))
                 .setContentIntent(tap)
                 .setAutoCancel(true)
                 .build(),

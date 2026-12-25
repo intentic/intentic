@@ -57,6 +57,55 @@ class OffersTest {
     }
 
     @Test
+    fun choicesWithNoButtonAreReadOpenedOut() {
+        val three = Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Question, questions = listOf(question("A (Recommended)", "B", "C")))), null, canLand = true)
+        assertEquals("Which checkout should annual plans use?\n• A\n• B\n• C", three.whole)
+        assertNull(Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Question, questions = listOf(question("A", "B")))), null, canLand = true).whole)
+        val plan = ask(CardRowKind.Plan).copy(body = "1. Add deletedAt\n2. Filter queries")
+        assertEquals("1. Add deletedAt\n2. Filter queries", Offers.of(notice("awaiting-req_1"), listOf(plan), null, canLand = true).whole)
+    }
+
+    @Test
+    fun aCommandIsAllowedOnlyWhereAllOfItCanBeRead() {
+        fun offer(command: String) = Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Permission).copy(label = "Run a command?", program = command)), null, canLand = true)
+        val short = offer("pnpm add stripe@17.4.0")
+        assertEquals(listOf(Move.ANSWER, Move.ANSWER, Move.OPEN), moves(short))
+        assertEquals("Run a command?\npnpm add stripe@17.4.0", short.whole)
+        for (command in listOf("rm -rf build && " + "x".repeat(Offers.COMMAND), "a\n".repeat(Offers.COMMAND_LINES) + "rm -rf /")) {
+            val long = offer(command)
+            assertEquals(listOf(Move.ANSWER, Move.OPEN), moves(long))
+            assertEquals(Words(R.string.chat_card_status_denied), long.acts[0].settled)
+            assertNull(long.whole)
+        }
+    }
+
+    @Test
+    fun whatTellsAnAgentToGoOnAsksForThePhonesLockAndARefusalDoesNot() {
+        fun guarded(offer: Offer) = offer.acts.map { it.guarded }
+        assertEquals(listOf(true, false, false), guarded(Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Permission)), null, canLand = true)))
+        assertEquals(listOf(true, false), guarded(Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Plan)), null, canLand = true)))
+        assertEquals(listOf(true, true, true), guarded(Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Question, questions = listOf(question("A", "B")))), null, canLand = true)))
+        assertEquals(listOf(true, false), guarded(Offers.of(notice("turn-cnv_1", waiting = false), null, boardCard("cnv_1", status = "ready"), canLand = true)))
+        assertEquals(listOf(false, true), guarded(Offers.of(notice("turn-cnv_1", waiting = false), null, null, canLand = true)))
+    }
+
+    @Test
+    fun aTurnThatEndedIsItsConversations() {
+        val card = boardCard("cnv_1", title = "Annual pricing copy")
+        assertEquals(card, Offers.of(notice("turn-cnv_1", waiting = false), null, card, canLand = true).turn)
+        // A mention says who and where already, and the assistant's words are its own.
+        assertNull(Offers.of(notice("mention-cnv_1", waiting = false), null, card, canLand = true).turn)
+        assertNull(Offers.of(notice("turn-home-1a2b", waiting = false, agent = "home-1a2b"), null, card, canLand = true).turn)
+    }
+
+    @Test
+    fun aNoticeAboutNoConversationOpensItsPage() {
+        assertEquals("/devices", notice("computer-away-rog").copy(url = "/s/acme-zi4n3i/devices").page)
+        assertNull(notice("awaiting-req_1").page)
+        assertNull(notice("alert-a1").copy(url = "/").page)
+    }
+
+    @Test
     fun aPlanIsApprovedOrRead() {
         val offer = Offers.of(notice("awaiting-req_1"), listOf(ask(CardRowKind.Plan)), null, canLand = true)
         assertEquals(listOf(Move.ANSWER, Move.OPEN), moves(offer))
@@ -130,6 +179,10 @@ class OffersTest {
         assertTrue(notice("awaiting-req_1", waiting = false).withdrawn)
         assertTrue(notice("need-n1", waiting = false).withdrawn)
         assertEquals(false, notice("turn-cnv_1", waiting = false).withdrawn)
+        // Whatever else stopped waiting comes back under its tag silent: an alert over, a computer back.
+        assertTrue(notice("alert-a1", waiting = false).copy(silent = true).withdrawn)
+        assertTrue(notice("computer-away-rog", waiting = false, agent = null).copy(silent = true).withdrawn)
+        assertEquals(false, notice("computer-away-rog", agent = null).withdrawn)
         assertEquals("req_1", notice("awaiting-req_1").asked)
     }
 }

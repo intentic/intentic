@@ -42,6 +42,7 @@ import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Face
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.web.AgentLink
+import dev.intentic.app.web.PlaceLink
 import dev.intentic.app.web.WebActivity
 import dev.intentic.app.web.WebScreen
 import dev.intentic.app.web.sandboxOfSegment
@@ -83,6 +84,9 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
 
     // A web link to an agent: opened once someone is signed in, which may be after signing in.
     private var agentLink: AgentLink? = null
+
+    // Where one of the app's own notifications leads when it is about no conversation, opened as that link is.
+    private var placeLink: PlaceLink? = null
 
     // Redesign area 6: the New agent sheet, built once the board's first frame is up; and what was asked of it (a share,
     // a shortcut, a fork) before it could open, which may be before signing in.
@@ -206,6 +210,10 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
                 agentLink?.let { link ->
                     agentLink = null
                     openLink(link, snapshot)
+                }
+                placeLink?.let { link ->
+                    placeLink = null
+                    openPlace(link, snapshot)
                 }
                 // Not while either shell may still come up: the words are for the board's sheet or the assistant's box. Nor
                 // before there is a sandbox to start an agent in: they wait while one is set up, as they do for a sign-in.
@@ -362,6 +370,11 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
             render(AppState.snapshot)
             return
         }
+        intent?.let(PlaceLink::of)?.let {
+            placeLink = it
+            render(AppState.snapshot)
+            return
+        }
         val link: Uri = intent?.data ?: return
         AgentLink.of(link.toString(), BuildConfig.WEB_URL)?.let {
             agentLink = it
@@ -387,10 +400,7 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
     // conversation opens on it); a page or the changes go over it on the shared WebView, Back returning to it. A web
     // address names the sandbox by its name and the tail of its id (web/SandboxSegment.kt), read back to its id here.
     private fun openLink(link: AgentLink, snapshot: Snapshot) {
-        val sandbox = link.sandbox?.let { named -> sandboxOfSegment(named, snapshot.sandboxes)?.id ?: named } ?: snapshot.open
-        if (sandbox != null && sandbox != snapshot.open) {
-            Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = sandbox)))
-        }
+        val sandbox = openNamed(link.sandbox, snapshot)
         // Assistant only there: this activity is that conversation, so moving to the sandbox is all there is to open. A
         // page the assistant made goes over it.
         val only = Snapshot.assistantOf(snapshot.sandboxes.firstOrNull { it.id == sandbox })
@@ -412,6 +422,24 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host, Convers
         } else {
             startActivities(arrayOf(conversation, WebActivity.intent(this, WebActivity.onSandbox(over, sandbox))))
         }
+    }
+
+    // The sandbox a link names, by its name or its id, opened when it is not the open one; the open one when it names none.
+    private fun openNamed(named: String?, snapshot: Snapshot): String? {
+        val sandbox = named?.let { sandboxOfSegment(it, snapshot.sandboxes)?.id ?: it } ?: snapshot.open
+        if (sandbox != null && sandbox != snapshot.open) {
+            Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = sandbox)))
+        }
+        return sandbox
+    }
+
+    // A page of a sandbox over its board, Back returning to it; the board itself when no page is named. For somebody who
+    // has their assistant only, moving to the sandbox is all there is to open.
+    private fun openPlace(link: PlaceLink, snapshot: Snapshot) {
+        val sandbox = openNamed(link.sandbox, snapshot)
+        if (Snapshot.assistantOf(snapshot.sandboxes.firstOrNull { it.id == sandbox }) != null) return
+        shell?.home()
+        link.path?.let { WebActivity.open(this, WebActivity.onSandbox(it, sandbox)) }
     }
 
     // The one place a card opens: its conversation, native.

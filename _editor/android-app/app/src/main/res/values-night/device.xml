@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- As values/device.xml: said again for the night, where the library's own would otherwise be the nearer match. -->
+<resources>
+    <color name="device_ground">@color/canvas</color>
+    <color name="device_card">@color/card</color>
+    <color name="device_content">@color/content</color>
+    <color name="device_muted">@color/muted</color>
+    <color name="device_accent">@color/accent</color>
+</resources>

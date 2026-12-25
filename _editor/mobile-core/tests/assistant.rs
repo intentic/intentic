@@ -189,6 +189,8 @@ fn cold_start(dir: &Path) {
     };
     assert_eq!(access(SHARED), Some(assistant(true)));
     assert_eq!(access(OWN), None, "the owner's own is never in question");
+    // Whoever's it is: the phone's own screen finds the sandbox it is paired with by this.
+    assert!(sandboxes.iter().all(|row| row.host.as_deref() == Some("127.0.0.1")));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

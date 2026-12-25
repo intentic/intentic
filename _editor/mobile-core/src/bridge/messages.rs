@@ -929,6 +929,8 @@ pub struct SandboxRow {
     pub placement: Placement,
     /// The hosted machine's region, or the daemon's host for one of the owner's own.
     pub placement_detail: Option<String>,
+    /// The daemon's host, which tells the sandbox this phone is paired with from the others. Absent until it has one.
+    pub host: Option<String>,
     /// Someone else's sandbox shared with this account: the web's "Shared" pill.
     pub shared: bool,
     /// A hosted machine's state word (awake, asleep, starting, down), absent off the platform's machines.

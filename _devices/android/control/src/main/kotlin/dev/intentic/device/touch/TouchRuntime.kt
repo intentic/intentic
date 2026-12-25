@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import dev.intentic.device.Graph
+import dev.intentic.device.R
 import dev.intentic.device.policy.Switch
 import dev.intentic.device.tools.Tool
 import dev.intentic.device.tools.ToolDeps
@@ -35,8 +36,28 @@ object TouchRuntime {
             allowed = deps.allowList::find,
             destructiveOn = { deps.scopes()?.allows(Switch.DESTRUCTIVE) == true },
         )
-        val env = TouchEnv(AndroidTouch, deps.scopes, policy, confirmations, deps.frames, deps.screen, managed = { Graph.managedBy() != null })
+        val env = TouchEnv(AndroidTouch, deps.scopes, policy, confirmations, deps.frames, deps.screen, managed = { Graph.managedBy() != null }, question = ::question)
         return listOf(UiElementsTool(env), UiActTool(env), DeviceTool(env))
+    }
+
+    /** The question in the phone's language. The reason itself is English, for the agent: here the act says it. */
+    private fun question(act: PlannedAct, reason: String, app: String): Pair<String, String> {
+        val context = Graph.appContext()
+        val named = when (act.action) {
+            "tap" -> R.string.device_act_tap
+            "long_press" -> R.string.device_act_hold
+            "type", "set_text" -> R.string.device_act_type
+            "clear" -> R.string.device_act_clear
+            else -> null
+        }
+        val title = when {
+            named != null && act.targetLabel.isNotBlank() -> context.getString(named, act.targetLabel)
+            act.action == "tap" || act.action == "long_press" -> context.getString(R.string.device_act_tap_point)
+            named != null -> context.getString(R.string.device_act_type_field)
+            else -> context.getString(R.string.device_act_move)
+        }
+        val password = if (act.targetIsPassword || act.passwordHasFocus) "${context.getString(R.string.device_act_password)} " else ""
+        return title to password + context.getString(R.string.device_act_where, app)
     }
 
     /** The home screens installed, looked up when needed: the person can change their launcher. */

@@ -2,13 +2,11 @@ package dev.intentic.device.rules
 
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.WindowCompat
 import dev.intentic.device.Graph
+import dev.intentic.device.ui.LookActivity
 import dev.intentic.device.ui.Ui
 import java.time.ZoneId
 
@@ -17,17 +15,13 @@ import java.time.ZoneId
  * home screen, never over the app, and every way out of it leads there. A reminder uses the same screen when notifications
  * are off, and then only gets out of the way.
  */
-class ClosedActivity : AppCompatActivity() {
+class ClosedActivity : LookActivity() {
     private lateinit var ui: Ui
     private val observer: () -> Unit = { render() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = Ui(this)
-        supportActionBar?.hide()
-        // Without the bar the clock and battery stand on this screen's own background, light or dark as the phone is.
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !night
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {

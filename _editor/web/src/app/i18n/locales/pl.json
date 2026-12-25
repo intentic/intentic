@@ -14285,6 +14285,7 @@
             "pushNotifications": "Powiadomienia push",
             "sendTest": "Wyślij test",
             "sendTest2": "Wyślij test",
+            "inPhoneApp": "Aplikacja powiadamia ten telefon. Włączysz to lub wyłączysz w Więcej ▸ Ten telefon.",
             "unsupportedBrowser": "Ta przeglądarka nie odbiera powiadomień push.",
             "unsupportedDesktopApp": "Okno aplikacji desktopowej nie odbiera powiadomień push. Włącz je zamiast tego w przeglądarce albo na telefonie.",
             "unsupportedHomeScreen": "Ta przeglądarka nie odbierze powiadomień push, dopóki nie dodasz aplikacji do ekranu początkowego: Udostępnij ▸ Do ekranu początkowego, a potem otwórz ją stamtąd.",

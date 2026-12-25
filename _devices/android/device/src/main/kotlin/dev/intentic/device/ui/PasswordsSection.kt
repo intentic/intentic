@@ -1,87 +1,108 @@
 package dev.intentic.device.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import android.view.View
 import android.view.autofill.AutofillManager
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import dev.intentic.device.Graph
+import dev.intentic.device.R
 import dev.intentic.device.passwords.PasswordsClient
-import dev.intentic.device.passwords.PhoneKeys
+import dev.intentic.device.passwords.PasswordsClient.Keyring
 import dev.intentic.device.store.Pairing
 import org.json.JSONObject
 
-/** "Passwords" rows on the main screen: computers from the sandbox, pairing, save target, autofill settings. */
+/** Passwords on the main screen: whether this phone fills them, the computers they come from, and where new ones go. */
 object PasswordsSection {
-    fun render(activity: Activity, ui: Ui, content: LinearLayout, pairing: Pairing, keyrings: List<PasswordsClient.Keyring>?, loading: Boolean, onRefresh: () -> Unit) {
-        content.addView(ui.heading("Passwords"))
-        content.addView(ui.body("Save sign-ins to your Passwords on a computer you trust, and fill them back after you confirm with your fingerprint or screen lock.", muted = true))
-        val manager = activity.getSystemService(AutofillManager::class.java)
-        if (manager != null && !manager.hasEnabledAutofillServices()) {
-            content.addView(ui.action("Intentic is not your autofill app yet. Android needs that before it can offer to fill or save.", "Turn on") {
-                activity.startActivity(
-                    Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:${activity.packageName}")),
-                )
-            })
-        } else if (manager != null && !manager.isAutofillSupported) {
-            content.addView(ui.body("This Android version does not support autofill.", muted = true))
-        }
-        if (loading) {
-            content.addView(ui.body("Loading your computers...", muted = true))
-            return
-        }
-        if (keyrings == null) {
-            content.addView(ui.action("Could not load your computers.", "Try again", onRefresh))
-            return
-        }
-        Graph.passwords.rememberKeyrings(keyrings)
-        if (keyrings.isEmpty()) {
-            content.addView(ui.body("No computers with Passwords are reachable from this sandbox yet.", muted = true))
-            return
-        }
-        val saveChoices = keyrings.filter { it.inbox != null && it.remember && it.online && !it.locked }
-        if (saveChoices.isNotEmpty()) {
-            content.addView(ui.body("Save passwords to"))
-            val current = Graph.passwords.settings.saveToKeyring ?: saveChoices.first().device
-            for (choice in saveChoices) {
-                val mark = if (choice.device == current) " ✓" else ""
-                content.addView(ui.button("${choice.label}$mark") {
-                    Graph.passwords.settings.saveToKeyring = choice.device
-                    Graph.changes.fire()
-                })
-            }
-        }
-        for (row in keyrings) {
-            val status = buildString {
-                append(row.label)
-                append(" — ")
-                append(
-                    when {
-                        !row.online -> "offline"
-                        row.locked == true -> "locked"
-                        row.paired -> "paired"
-                        else -> "not paired"
-                    },
-                )
-                if (row.remember) append(", remembering from this phone")
-            }
-            content.addView(ui.body(status))
-            if (row.online && row.inbox != null) {
-                content.addView(ui.button(if (row.paired) "Pair again" else "Pair") {
-                    pair(activity, pairing, row, onRefresh)
-                })
-                Graph.passwords.settings.pairedFingerprint(row.device)?.let { fp ->
-                    content.addView(ui.mono("Your computer shows: $fp"))
-                }
-            }
+    /** What the section would say, or null for nothing: while the computers load, and where there is none to fill from. */
+    fun key(activity: Activity, keyrings: PasswordsClient.Result<List<Keyring>>?): Any? {
+        val fills = fills(activity)
+        return when (keyrings) {
+            null -> null
+            is PasswordsClient.Result.Refused -> listOf(fills, null)
+            is PasswordsClient.Result.Ok ->
+                if (keyrings.value.isEmpty() && fills != true) null else listOf(fills, keyrings.value, Graph.passwords.settings.saveToKeyring)
         }
     }
 
-    private fun pair(activity: Activity, pairing: Pairing, row: PasswordsClient.Keyring, onRefresh: () -> Unit) {
+    fun render(activity: Activity, ui: Ui, content: LinearLayout, pairing: Pairing, keyrings: PasswordsClient.Result<List<Keyring>>?, again: () -> Unit) {
+        val rows = ArrayList<View>()
+        fills(activity)?.let { on ->
+            val fill = activity.getString(R.string.device_fill)
+            rows += if (on) ui.row(fill, value = activity.getString(R.string.device_on)) else ui.row(fill, value = activity.getString(R.string.device_off)) { askToFill(activity) }
+        }
+        when (keyrings) {
+            is PasswordsClient.Result.Refused -> rows += ui.row(activity.getString(R.string.device_keys_failed), value = activity.getString(R.string.device_try_again), valueInk = Look.Ink.ACCENT, goes = false, press = again)
+            is PasswordsClient.Result.Ok -> {
+                Graph.passwords.rememberKeyrings(keyrings.value)
+                keyrings.value.forEach { rows += computer(activity, ui, pairing, it, again) }
+                val takes = keyrings.value.filter { it.inbox != null && it.remember && it.online && !it.locked }
+                // One computer to save to is no choice.
+                if (takes.size > 1) {
+                    val now = takes.firstOrNull { it.device == Graph.passwords.settings.saveToKeyring } ?: takes.first()
+                    rows += ui.row(activity.getString(R.string.device_save_to), value = now.label) { chooseSaveTo(activity, takes, now) }
+                }
+            }
+            null -> Unit
+        }
+        content.addView(ui.heading(activity.getString(R.string.device_passwords)))
+        content.addView(ui.group(rows))
+    }
+
+    /** Whether Android fills with this app; null where it cannot fill at all. */
+    private fun fills(activity: Activity): Boolean? =
+        activity.getSystemService(AutofillManager::class.java)?.takeIf { it.isAutofillSupported }?.hasEnabledAutofillServices()
+
+    private fun askToFill(activity: Activity) {
+        try {
+            activity.startActivity(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:${activity.packageName}")))
+        } catch (none: ActivityNotFoundException) {
+            activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    private fun computer(activity: Activity, ui: Ui, pairing: Pairing, row: Keyring, again: () -> Unit): View {
+        val stands = activity.getString(
+            when {
+                !row.online -> R.string.device_keys_offline
+                row.locked -> R.string.device_keys_locked
+                row.paired -> R.string.device_keys_paired
+                else -> R.string.device_keys_unpaired
+            },
+        )
+        if (!row.online || row.inbox == null) return ui.row(row.label, value = stands)
+        return ui.row(row.label, value = stands) {
+            val code = Graph.passwords.settings.pairedFingerprint(row.device).takeIf { row.paired }
+            AlertDialog.Builder(activity)
+                .setTitle(if (row.paired) row.label else activity.getString(R.string.device_keys_ask, row.label))
+                .setMessage(code?.let { activity.getString(R.string.device_keys_theirs, it) } ?: activity.getString(R.string.device_keys_ask_body))
+                .setPositiveButton(if (row.paired) R.string.device_keys_again else R.string.device_keys_connect) { _, _ -> pair(activity, pairing, row, again) }
+                .setNegativeButton(R.string.device_cancel, null)
+                .show()
+        }
+    }
+
+    private fun chooseSaveTo(activity: Activity, takes: List<Keyring>, now: Keyring) {
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.device_save_to)
+            .setSingleChoiceItems(takes.map { it.label }.toTypedArray(), takes.indexOf(now)) { dialog, choice ->
+                Graph.passwords.settings.saveToKeyring = takes[choice].device
+                Graph.changes.fire()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.device_cancel, null)
+            .show()
+    }
+
+    private fun pair(activity: Activity, pairing: Pairing, row: Keyring, again: () -> Unit) {
         Thread({
-            val keys = Graph.passwords.phoneKeys.load(activity, pairing.id, android.os.Build.MODEL)
+            val keys = Graph.passwords.phoneKeys.load(activity, pairing.id, Build.MODEL)
             // The phone's post-quantum key only to a keyring that listed its own: an older one refuses the field.
             val withPq = row.inboxPq != null && keys.sealPq != null
             val phone = JSONObject()
@@ -98,12 +119,15 @@ object PasswordsSection {
                         Graph.passwords.settings.saveToKeyring = row.device
                     }
                     activity.runOnUiThread {
-                        Toast.makeText(
-                            activity,
-                            "Check that your computer shows ${keys.pairingFingerprint(withPq)}",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        onRefresh()
+                        again()
+                        // Compared by eye with what the computer shows, so it stays until it has been.
+                        if (!activity.isFinishing) {
+                            AlertDialog.Builder(activity)
+                                .setTitle(activity.getString(R.string.device_keys_check, row.label))
+                                .setMessage(activity.getString(R.string.device_keys_check_body, keys.pairingFingerprint(withPq)))
+                                .setPositiveButton(R.string.device_ok, null)
+                                .show()
+                        }
                     }
                 }
                 is PasswordsClient.Result.Refused -> activity.runOnUiThread {

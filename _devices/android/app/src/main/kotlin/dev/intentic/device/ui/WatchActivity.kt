@@ -231,9 +231,8 @@ class WatchActivity : AppCompatActivity() {
         content.addView(ui.heading("About"))
         content.addView(ui.body("Version ${BuildConfig.VERSION_NAME}, ${BuildConfig.DISTRIBUTION} build.", muted = true))
         val updates = Distribution.control.updates ?: return
-        val label = updates.availableLabel()
-        if (label != null) {
-            content.addView(ui.button(label) { updates.install(this) })
+        updates.available()?.let { newer ->
+            content.addView(ui.button("Download and install $newer") { updates.install(this) })
         }
     }
 }

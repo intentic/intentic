@@ -30,19 +30,19 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
 
     fun createChannels() {
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_LINK, "Connection to your agent", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown for as long as your agent is connected to this phone, with a button to pause it."
+            NotificationChannel(CHANNEL_LINK, context.getString(R.string.device_channel_link), NotificationManager.IMPORTANCE_LOW).apply {
+                description = context.getString(R.string.device_channel_link_hint)
                 setShowBadge(false)
             },
         )
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ASKS, "Requests from your agent", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "When your agent asks to see the screen, open something or use an app. Nothing happens until you tap."
+            NotificationChannel(CHANNEL_ASKS, context.getString(R.string.device_channel_asks), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = context.getString(R.string.device_channel_asks_hint)
             },
         )
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_SCREEN, "Screen sharing", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while your agent can see your screen."
+            NotificationChannel(CHANNEL_SCREEN, context.getString(R.string.device_channel_screen), NotificationManager.IMPORTANCE_LOW).apply {
+                description = context.getString(R.string.device_channel_screen_hint)
                 setShowBadge(false)
             },
         )
@@ -62,17 +62,18 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
 
     /** [managedBy] is who manages the phone: then stopping the agent is theirs, and no Pause is offered. */
     fun link(state: LinkState, paused: Boolean, sandbox: String?, managedBy: String?): Notification {
-        val title = when {
-            paused -> "Your agent is paused"
-            state == LinkState.CONNECTED -> "Your agent is connected"
-            state == LinkState.WAITING -> "Waiting for your sandbox"
-            else -> "Connecting your agent"
-        }
+        val title = context.getString(
+            when {
+                paused -> R.string.device_link_paused
+                state == LinkState.CONNECTED -> R.string.device_link_connected
+                state == LinkState.WAITING -> R.string.device_link_waiting
+                else -> R.string.device_link_connecting
+            },
+        )
         val text = when {
-            paused -> "Every request is refused until you resume."
-            managedBy != null -> "Managed by $managedBy, who decides what it may do. Tap to see what it did."
-            sandbox != null -> "Sandbox: $sandbox. Tap to see what it did."
-            else -> "Tap to open ${Graph.appName}."
+            paused -> context.getString(R.string.device_link_paused_text)
+            managedBy != null -> context.getString(R.string.device_link_managed_text, managedBy)
+            else -> sandbox
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_LINK)
             .setSmallIcon(R.drawable.device_stat_agent)
@@ -88,9 +89,9 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
             // Nothing to pause: see above.
         } else if (paused) {
             // Resuming hands the agent the phone again, so it takes an unlocked phone; pausing never does.
-            builder.addAction(NotificationCompat.Action.Builder(0, "Resume", control(ControlReceiver.ACTION_RESUME)).setAuthenticationRequired(true).build())
+            builder.addAction(NotificationCompat.Action.Builder(0, context.getString(R.string.device_resume), control(ControlReceiver.ACTION_RESUME)).setAuthenticationRequired(true).build())
         } else {
-            builder.addAction(NotificationCompat.Action.Builder(0, "Pause", control(ControlReceiver.ACTION_PAUSE)).build())
+            builder.addAction(NotificationCompat.Action.Builder(0, context.getString(R.string.device_pause), control(ControlReceiver.ACTION_PAUSE)).build())
         }
         if (watch) {
             // A watch shows an ongoing notification only in its list; an ongoing activity also puts the agent's icon on the
@@ -103,15 +104,15 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
     fun screenSharing(): Notification =
         NotificationCompat.Builder(context, CHANNEL_SCREEN)
             .setSmallIcon(R.drawable.device_stat_agent)
-            .setContentTitle("Your agent can see your screen")
-            .setContentText("Screenshots only, when it asks. Stop sharing any time.")
+            .setContentTitle(context.getString(R.string.device_sharing))
+            .setContentText(context.getString(R.string.device_sharing_text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp())
-            .addAction(0, "Stop sharing", control(ControlReceiver.ACTION_STOP_SCREEN))
+            .addAction(0, context.getString(R.string.device_stop_sharing), control(ControlReceiver.ACTION_STOP_SCREEN))
             .build()
 
     /** "Your agent asks to see the screen": the tap opens the activity that shows Android's own consent dialog. */
@@ -123,7 +124,7 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
         )
         manager.notify(
             ID_SCREEN_ASK,
-            ask("Your agent asks to see the screen", "Tap to choose what Android shares. Nothing is shared until you do.")
+            ask(context.getString(R.string.device_ask_screen), context.getString(R.string.device_ask_screen_text))
                 .setContentIntent(tap).setTimeoutAfter(FIVE_MINUTES).build(),
         )
     }
@@ -134,19 +135,20 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
         val tap = PendingIntent.getActivity(context, ID_OPEN + code, what.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         manager.notify(
             ID_OPEN + code,
-            ask("Your agent wants to open $label", "Tap to open it. It does not open until you do.").setContentIntent(tap).setTimeoutAfter(TEN_MINUTES).build(),
+            ask(context.getString(R.string.device_ask_open, label), context.getString(R.string.device_ask_open_text)).setContentIntent(tap).setTimeoutAfter(TEN_MINUTES).build(),
         )
     }
 
     /** Allow and Deny for an app the agent asked to use; neither happens without the owner's tap, on an unlocked phone. */
     fun askAccess(request: AccessRequest) {
-        val verb = if (request.mode == AppMode.READ) "read" else "act in"
-        val builder = ask("Your agent asks to $verb ${request.label}", request.reason.ifBlank { "No reason given." })
-            .setStyle(NotificationCompat.BigTextStyle().bigText(request.reason.ifBlank { "No reason given." }))
+        val title = context.getString(if (request.mode == AppMode.READ) R.string.device_asks_look else R.string.device_asks_act, request.label)
+        val reason = request.reason.ifBlank { context.getString(R.string.device_no_reason) }
+        val builder = ask(title, reason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
             .setContentIntent(openApp())
             .setTimeoutAfter(DAY)
-            .addAction(NotificationCompat.Action.Builder(0, "Allow", accessIntent(AccessReceiver.ACTION_ALLOW, request)).setAuthenticationRequired(true).build())
-            .addAction(NotificationCompat.Action.Builder(0, "Deny", accessIntent(AccessReceiver.ACTION_DENY, request)).build())
+            .addAction(NotificationCompat.Action.Builder(0, context.getString(R.string.device_allow), accessIntent(AccessReceiver.ACTION_ALLOW, request)).setAuthenticationRequired(true).build())
+            .addAction(NotificationCompat.Action.Builder(0, context.getString(R.string.device_deny), accessIntent(AccessReceiver.ACTION_DENY, request)).build())
         manager.notify(accessId(request.pkg, request.mode), builder.build())
     }
 
@@ -162,8 +164,8 @@ class Notifier(private val context: Context, private val watch: Boolean = false,
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(openApp())
                 .setTimeoutAfter(timeoutMs)
-                .addAction(NotificationCompat.Action.Builder(0, "Allow", broadcast(id * 2, allow)).setAuthenticationRequired(true).build())
-                .addAction(NotificationCompat.Action.Builder(0, "Deny", broadcast(id * 2 + 1, deny)).build())
+                .addAction(NotificationCompat.Action.Builder(0, context.getString(R.string.device_allow), broadcast(id * 2, allow)).setAuthenticationRequired(true).build())
+                .addAction(NotificationCompat.Action.Builder(0, context.getString(R.string.device_deny), broadcast(id * 2 + 1, deny)).build())
                 .build(),
         )
     }

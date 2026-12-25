@@ -11,6 +11,7 @@ import dev.intentic.app.core.CardAnswerQuestionInner
 import dev.intentic.app.core.CardOption
 import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.PermissionDecision
+import dev.intentic.app.web.PlaceLink
 import java.net.URI
 import java.net.URLDecoder
 
@@ -34,11 +35,18 @@ data class Notice(
     /** The card an `awaiting-` tag names: its request, or the conversation when the daemon could not read the card. */
     val asked: String? get() = tag.removePrefix(AWAITING).takeIf { tag.startsWith(AWAITING) }
 
+    /** Whether a card on the board stands for it, whose corner then says when it stops waiting ([Settle]). An alert, a full disk or a computer gone has none. */
+    val onCard: Boolean get() = tag.startsWith(AWAITING) || tag.startsWith(NEED)
+
     /**
-     * The daemon's withdrawal: an ask that stopped waiting is sent again under its own tag without the flag that keeps it
-     * (`awaitingResolved`, `needResolved`), to replace what the lock screen showed. Here it only takes it away.
+     * The daemon's withdrawal: what stopped waiting (an ask answered, an alert over, a computer back) is sent again under
+     * its own tag, silent and without the flag that keeps it, to replace what the lock screen showed. Here it only takes
+     * it away. Nothing else the daemon sends is silent; an ask is known by its tag too, from before it said so.
      */
-    val withdrawn: Boolean get() = !waiting && (tag.startsWith(AWAITING) || tag.startsWith(NEED))
+    val withdrawn: Boolean get() = !waiting && (silent || onCard)
+
+    /** The page of its sandbox a press opens when it is about no conversation; null for the board. */
+    val page: String? get() = if (agent == null) PlaceLink.pathOf(url) else null
 
     val assistant: Boolean get() = tag.startsWith(TURN + HOME)
 
@@ -101,19 +109,33 @@ data class Act(
     val requestId: String? = null,
     /** What the notification says once the press went through; a Reply's says its words. */
     val settled: Words? = null,
-)
+) {
+    /**
+     * Android asks for the phone's lock first (12 and up): whatever tells an agent to go on, in the person's name, is not
+     * for whoever holds a locked phone. A refusal is: it stops something, and the agent asks again.
+     */
+    val guarded: Boolean
+        get() = when (move) {
+            Move.ANSWER -> (answer as? CardAnswer.Permission)?.content?.decision != PermissionDecision.Deny
+            Move.LAND, Move.REPLY -> true
+            Move.OPEN, Move.REVIEW -> false
+        }
+}
 
 /**
  * What a notification offers once what it is about has been read: its buttons, or that it is settled already (an ask
- * answered elsewhere before the message arrived), and the card when its work is ready to land, which it is reworded for.
+ * answered elsewhere before the message arrived), the card when its work is ready to land, which it is reworded for, and
+ * what it says opened out where that is more than its line: a permission's whole command, a plan's steps, the choices no
+ * button had room for. `turn` is the card of a turn that ended, whose conversation it is then named after.
  */
-data class Offer(val acts: List<Act>, val settled: Boolean = false, val ready: BoardCard? = null)
+data class Offer(val acts: List<Act>, val settled: Boolean = false, val ready: BoardCard? = null, val whole: String? = null, val turn: BoardCard? = null)
 
 /**
  * The buttons a notification shows (the approved mock's "Answer from the shade"), from the asks its agent waits on
  * (`PendingAsks`) and its card (`NotifyCard`):
  * - a question that fits: up to two of its choices, then Reply, whose words answer as its Other;
- * - a plan: Approve, Read plan; a permission: Allow once, Deny, Open;
+ * - a plan: Approve, Read plan; a permission: Allow once, Deny, Open, but no Allow for a command too long to be read
+ *   here ([COMMAND]);
  * - work ready to land: Land now, Review;
  * - news about an agent, and what the assistant says: Open, Reply, whose words go to it as a message; anything else:
  *   Open.
@@ -123,6 +145,10 @@ object Offers {
     /** A choice fits on a button at this length, and two of them beside Reply together at [BOTH]. */
     const val CHOICE = 24
     const val BOTH = 36
+
+    /** The longest command a notification shows whole, opened out: allowing one takes having seen all of it. */
+    const val COMMAND = 300
+    const val COMMAND_LINES = 6
 
     /** Before anything is read, and when the reads fail: the one press that always works. */
     val OPEN_ONLY = Offer(listOf(open()))
@@ -139,14 +165,17 @@ object Offers {
                 ?: asks.firstOrNull().takeIf { asked == notice.agent }
                 // Read, and not among what waits: answered before this message came.
                 ?: return Offer(emptyList(), settled = true)
-            return Offer(forAsk(ask))
+            return Offer(forAsk(ask), whole = whole(ask))
         }
         if (notice.tag.startsWith(Notice.NEED)) return OPEN_ONLY
         if (card != null && canLand && !notice.assistant && !card.archived && card.status == READY) {
             val land = Act(Move.LAND, Words(R.string.agents_words_land_now), settled = Words(R.string.agents_agent_status_landed))
             return Offer(listOf(land, Act(Move.REVIEW, Words(R.string.shared_review))), ready = card)
         }
-        if (notice.agent != null && !notice.waiting) return Offer(listOf(open(), Act(Move.REPLY, Words(R.string.shell_phone_notifications_reply))))
+        if (notice.agent != null && !notice.waiting) {
+            val turn = card?.takeIf { notice.tag.startsWith(Notice.TURN) && !notice.assistant }
+            return Offer(listOf(open(), Act(Move.REPLY, Words(R.string.shell_phone_notifications_reply))), turn = turn)
+        }
         return OPEN_ONLY
     }
 
@@ -176,13 +205,13 @@ object Offers {
                 ),
                 open(Words(R.string.shell_phone_notifications_read_plan)),
             )
-            CardRowKind.Permission -> listOf(
+            CardRowKind.Permission -> listOfNotNull(
                 Act(
                     Move.ANSWER,
                     Words(R.string.chat_chat_message_view_allow_once),
                     answer = CardAnswer.Permission(CardAnswerPermissionInner(id, PermissionDecision.Once)),
                     settled = Words(R.string.chat_card_status_allowed),
-                ),
+                ).takeIf { readable(ask.program) },
                 Act(
                     Move.ANSWER,
                     Words(R.string.processes_action_deny),
@@ -195,6 +224,18 @@ object Offers {
             else -> listOf(open())
         }
     }
+
+    // The daemon's line is cut to a lock screen's length: opened out, the ask is whole.
+    private fun whole(ask: AskCard): String? =
+        when (ask.card.kind) {
+            CardRowKind.Question -> ask.card.questions.singleOrNull()?.takeUnless { fits(it.multiSelect, it.options) || it.options.isEmpty() }
+                ?.let { question -> question.question + question.options.joinToString("") { "\n• ${shown(it)}" } }
+            CardRowKind.Permission -> ask.program?.takeIf(::readable)?.let { "${ask.label}\n$it" }
+            CardRowKind.Plan -> ask.body?.ifBlank { null }
+            else -> null
+        }
+
+    private fun readable(command: String?): Boolean = command == null || (command.length <= COMMAND && command.lineSequence().count() <= COMMAND_LINES)
 
     private fun fits(multiSelect: Boolean, options: List<CardOption>): Boolean {
         if (multiSelect || options.isEmpty() || options.size > 2) return false

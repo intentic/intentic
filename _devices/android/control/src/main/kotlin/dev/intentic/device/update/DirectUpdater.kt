@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import dev.intentic.device.DeviceHost
 import dev.intentic.device.Graph
@@ -27,11 +28,12 @@ import java.security.MessageDigest
 /**
  * The `direct` build's updater. It reads the app's release manifest
  * ([DeviceHost.updateManifest]) on launch and daily, and only downloads when
- * the owner taps "Download and install". The APK must match the manifest's SHA-256 before it reaches Android's installer,
+ * the owner presses it. The APK must match the manifest's SHA-256 before it reaches Android's installer,
  * and the installer asks the owner to confirm; it also refuses an APK not signed with this app's own key, which is what
  * makes the update trustworthy (the digest only catches a corrupt download, since both come from the same place).
  */
 object DirectUpdater : Updates {
+    private const val TAG = "DirectUpdater"
     private const val CHANNEL = "updates"
     private const val NOTICE_ID = 3
     private const val JOB_ID = 7101
@@ -44,7 +46,7 @@ object DirectUpdater : Updates {
     private var release: Release? = null
 
     @Volatile
-    private var line = "Not checked yet."
+    private var line: String? = null
 
     @Volatile
     private var busy = false
@@ -70,16 +72,16 @@ object DirectUpdater : Updates {
         )
     }
 
-    override fun status(): String = line
+    override fun status(): String? = line
 
-    override fun availableLabel(): String? = release?.let { "Download and install ${it.version}" }
+    override fun available(): String? = release?.version
 
     override fun check() {
         if (busy) {
             return
         }
         busy = true
-        line = "Checking..."
+        line = app.getString(R.string.device_update_checking)
         Graph.changes.fire()
         Thread({
             try {
@@ -97,35 +99,35 @@ object DirectUpdater : Updates {
             val address = Graph.host.updateManifest ?: return
             val manifest = http.newCall(Request.Builder().url(address).build()).execute().use { response ->
                 if (!response.isSuccessful) {
-                    line = "Could not check for updates (HTTP ${response.code})."
+                    line = app.getString(R.string.device_update_unread)
                     return
                 }
                 response.body.string()
             }
             val found = UpdateManifest.parse(manifest)
             if (found == null) {
-                line = "The update information could not be read."
+                line = app.getString(R.string.device_update_unread)
                 return
             }
             if (UpdateManifest.isNewer(found.version, Graph.host.version)) {
                 release = found
-                line = "Version ${found.version} is available."
+                line = null
                 if (announce) {
                     announce(found)
                 }
             } else {
                 release = null
-                line = "Up to date."
+                line = app.getString(R.string.device_update_current)
             }
         } catch (error: java.io.IOException) {
-            line = "Could not reach the update server."
+            line = app.getString(R.string.device_update_unread)
         }
     }
 
     private fun announce(found: Release) {
         (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-            NotificationChannel(CHANNEL, "App updates", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Says when a newer ${Graph.host.appName} is available. It never installs without you."
+            NotificationChannel(CHANNEL, app.getString(R.string.device_channel_updates), NotificationManager.IMPORTANCE_LOW).apply {
+                description = app.getString(R.string.device_channel_updates_hint)
             },
         )
         val tap = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -133,8 +135,8 @@ object DirectUpdater : Updates {
             NOTICE_ID,
             NotificationCompat.Builder(app, CHANNEL)
                 .setSmallIcon(R.drawable.device_stat_agent)
-                .setContentTitle("${Graph.host.appName} ${found.version} is available")
-                .setContentText("Open the app to download and install it.")
+                .setContentTitle(app.getString(R.string.device_update_there, Graph.host.appName, found.version))
+                .setContentText(app.getString(R.string.device_update_there_text))
                 .setContentIntent(tap)
                 .setAutoCancel(true)
                 .build(),
@@ -147,24 +149,25 @@ object DirectUpdater : Updates {
             return
         }
         if (!app.packageManager.canRequestPackageInstalls()) {
-            line = "Allow this app to install updates in the settings that just opened, then try again."
+            line = app.getString(R.string.device_update_allow)
             activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")))
             Graph.changes.fire()
             return
         }
         busy = true
-        line = "Downloading ${found.version}..."
+        line = app.getString(R.string.device_update_downloading)
         Graph.changes.fire()
         Thread({
             try {
                 val apk = download(found)
                 if (apk != null) {
-                    line = "Waiting for you to confirm the install."
+                    line = app.getString(R.string.device_update_confirm)
                     Graph.changes.fire()
                     commit(apk)
                 }
             } catch (error: java.io.IOException) {
-                line = "The update could not be downloaded or handed to Android: ${error.message}"
+                Log.w(TAG, "the update was not downloaded or handed to Android: ${error.message}")
+                line = app.getString(R.string.device_update_failed)
             } finally {
                 busy = false
                 Graph.changes.fire()
@@ -180,7 +183,8 @@ object DirectUpdater : Updates {
         val digest = MessageDigest.getInstance("SHA-256")
         http.newCall(Request.Builder().url(found.url).build()).execute().use { response ->
             if (!response.isSuccessful) {
-                line = "The download failed (HTTP ${response.code})."
+                Log.w(TAG, "the download answered HTTP ${response.code}")
+                line = app.getString(R.string.device_update_failed)
                 return null
             }
             file.outputStream().use { out ->
@@ -198,7 +202,8 @@ object DirectUpdater : Updates {
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
         if (actual != found.sha256) {
             file.delete()
-            line = "The download did not match its checksum, so it was not installed."
+            Log.w(TAG, "the download did not match its checksum")
+            line = app.getString(R.string.device_update_failed)
             return null
         }
         return file
@@ -226,9 +231,10 @@ object DirectUpdater : Updates {
         }
     }
 
-    /** What the installer said, for the About screen. */
-    fun installerSaid(message: String) {
-        line = message
+    /** The installer did not install it, and said [why]. */
+    fun installerRefused(why: String) {
+        Log.w(TAG, "the installer did not install it: $why")
+        line = app.getString(R.string.device_update_refused)
         Graph.changes.fire()
     }
 }

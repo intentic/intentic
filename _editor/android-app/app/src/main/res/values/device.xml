@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone's own screens (:device, :control) in this app's colours, type and dialogs. What they draw themselves asks
+     device/PhoneLook.kt; this is for what Android draws: the window, dialogs, fields and their cursor. The colours flip by
+     themselves, each naming a role that does. -->
+<resources>
+    <color name="device_ground">@color/canvas</color>
+    <color name="device_card">@color/card</color>
+    <color name="device_content">@color/content</color>
+    <color name="device_muted">@color/muted</color>
+    <color name="device_accent">@color/accent</color>
+
+    <style name="Theme.IntenticDevice" parent="Base.IntenticDevice">
+        <item name="android:fontFamily">@font/public_sans</item>
+        <item name="fontFamily">@font/public_sans</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="alertDialogTheme">@style/Theme.IntenticDevice.Dialog</item>
+    </style>
+
+    <style name="Theme.IntenticDevice.Dialog" parent="Theme.AppCompat.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_face</item>
+        <item name="android:textColorPrimary">@color/content</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="textColorAlertDialogListItem">@color/content</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:fontFamily">@font/public_sans</item>
+        <item name="fontFamily">@font/public_sans</item>
+        <item name="android:windowTitleStyle">@style/Intentic.Dialog.Title</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Intentic.Dialog.Press</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Intentic.Dialog.Press.Quiet</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Intentic.Dialog.Press.Quiet</item>
+    </style>
+</resources>

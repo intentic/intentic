@@ -56,6 +56,10 @@ class TouchEnv(
     val settleMs: Long = SETTLE_MS,
     /** Somebody manages this phone, so the person holding it is not who is asked before an act. */
     val managed: () -> Boolean = { false },
+    /** The question before an act, as its title and text: what it is, why it is asked, and the app it happens in. */
+    val question: (act: PlannedAct, reason: String, app: String) -> Pair<String, String> = { _, reason, app ->
+        "Your agent wants to $reason" to "In $app. Allow or deny here; no answer within a minute counts as no."
+    },
 ) {
     class Guarded(val foreground: Foreground, val app: AllowedApp)
 
@@ -92,10 +96,8 @@ class TouchEnv(
         }
         val confirm = scopes()?.confirm ?: Confirm.ALWAYS
         val reason = ConfirmRules.reason(confirm, guarded.app, planned) ?: return
-        val answer = confirmations.ask(
-            "Your agent wants to $reason",
-            "In ${guarded.foreground.label}. Allow or deny here; no answer within a minute counts as no.",
-        )
+        val (title, text) = question(planned, reason, guarded.foreground.label)
+        val answer = confirmations.ask(title, text)
         when (answer) {
             Answer.ALLOWED -> Unit
             Answer.DENIED -> throw ToolRefused("The person said no on the phone, so nothing was done.")

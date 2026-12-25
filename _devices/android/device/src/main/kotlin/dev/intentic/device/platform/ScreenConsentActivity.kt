@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import dev.intentic.device.Graph
+import dev.intentic.device.R
 
 /**
  * Opened by the "Your agent asks to see the screen" notification, only ever by the owner's tap. It shows Android's own
@@ -36,7 +37,7 @@ class ScreenConsentActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Graph.settings.paused) {
-            Toast.makeText(this, "The agent is paused. Resume it first.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.device_state_paused, Toast.LENGTH_LONG).show()
             finish()
             return
         }

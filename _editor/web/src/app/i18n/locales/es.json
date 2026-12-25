@@ -15225,6 +15225,7 @@
             "sounds": "Sonidos",
             "tabStatus": "Mostrar el estado de los agentes en la pestaña",
             "tabStatusHint": "El título cuenta lo que te necesita y marca un turno que terminó mientras no estabas. El icono también muestra cuándo trabajan los agentes.",
+            "inPhoneApp": "La aplicación notifica a este teléfono. Actívalo o desactívalo en Más ▸ Este teléfono.",
             "unsupportedBrowser": "Este navegador no puede recibir notificaciones push.",
             "unsupportedDesktopApp": "La ventana de la app de escritorio no puede recibir notificaciones push. Actívalas en tu navegador o en tu teléfono.",
             "unsupportedDesktopAppNotices": "Esta ventana no recibe notificaciones push, así que la aplicación muestra sus propias notificaciones de escritorio. Activa push en tu navegador o en tu teléfono para que te lleguen también allí.",

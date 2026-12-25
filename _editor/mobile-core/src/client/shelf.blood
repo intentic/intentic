@@ -35,6 +35,7 @@ fn sandbox_row(summary: mobile.wire.SandboxSummary, access: Option<mobile.bridge
         asleep: hosted_state == .Some("asleep")
         placement
         placement_detail
+        host: host_of(summary.daemon_url)
         shared: !owner
         hosted_state
         unfinished: unfinished(summary)

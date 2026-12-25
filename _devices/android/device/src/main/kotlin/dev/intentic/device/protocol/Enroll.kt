@@ -8,8 +8,8 @@ sealed interface EnrollResult {
     /** The durable pairing: [id] is the phone's capability card, [token] what the hello frame carries from now on. */
     data class Enrolled(val id: String, val token: String) : EnrollResult
 
-    /** A sentence for the owner: the sandbox's own reason when it gave one. */
-    data class Refused(val message: String) : EnrollResult
+    /** A sentence for the owner: the sandbox's own reason when it gave one. [stale] when only a fresh code would help. */
+    data class Refused(val message: String, val stale: Boolean = false) : EnrollResult
 }
 
 object Enrollment {
@@ -30,7 +30,7 @@ object Enrollment {
         }
         val said = json?.opt("error") as? String
         if (status == 401) {
-            return EnrollResult.Refused(said ?: "The sandbox refused this pairing code. It may have expired or been used already.")
+            return EnrollResult.Refused(said ?: "The sandbox refused this pairing code. It may have expired or been used already.", stale = true)
         }
         return EnrollResult.Refused(said ?: "The sandbox answered with HTTP $status.")
     }

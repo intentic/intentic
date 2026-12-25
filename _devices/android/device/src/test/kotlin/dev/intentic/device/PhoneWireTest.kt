@@ -90,7 +90,7 @@ class PhoneWireTest {
     @Test
     fun `an enrollment is read as an id and a token, and a refusal keeps the sandbox's own words`() {
         assertEquals(EnrollResult.Enrolled("pixel", "iph_t"), Enrollment.interpret(200, """{"id":"pixel","token":"iph_t"}"""))
-        assertEquals(EnrollResult.Refused("that code has expired"), Enrollment.interpret(401, """{"error":"that code has expired"}"""))
+        assertEquals(EnrollResult.Refused("that code has expired", stale = true), Enrollment.interpret(401, """{"error":"that code has expired"}"""))
         assertTrue(Enrollment.interpret(401, "").let { it is EnrollResult.Refused })
         assertTrue(Enrollment.interpret(200, """{"id":"pixel"}""").let { it is EnrollResult.Refused })
         assertTrue((Enrollment.interpret(502, "<html>") as EnrollResult.Refused).message.contains("502"))

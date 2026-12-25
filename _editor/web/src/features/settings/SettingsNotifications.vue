@@ -6,6 +6,7 @@ import { type Chime, playChime } from "../../workbench/browser-tab/chimes";
 import { sendTestNotice } from "../../shell/browser-tab/desktopSignal";
 import { chimeAlerts, chimeAsks, chimeFinished, noticeAsks, noticeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { desktopVersion } from "../../app/environments/desktop";
+import { embedded } from "../../app/environments/nativeApp";
 import { askDesktopNoticeSetting, desktopNotices, desktopNoticeSetting } from "../../app/environments/desktopNotices";
 import { readerHere } from "../../workbench/browser-tab/readerHere";
 import { pushUnsupportedReason } from "./pushAdvice";
@@ -22,7 +23,11 @@ const t = useT();
 // One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is whether this device is told, and
 // with which sounds, with the test a newly switched-on push offers; Advanced adds the mark on the tab or the app's icon
 // and the desktop app's own test notice.
-const detail = usePageDetail(`notifications`, () => t(`settings.section.notifications`), [`status-badge`]);
+//
+// INSIDE THE PHONE APP the app notifies the phone, switched on its own More tab, and this page has no tab: it says where
+// that switch is, and keeps the one sound that rings over a page on screen. Nothing is left for Advanced to add.
+const inPhoneApp = embedded();
+const detail = usePageDetail(`notifications`, () => t(`settings.section.notifications`), [`status-badge`], { shown: () => !inPhoneApp });
 const { advanced, level } = detail;
 
 const { state, busy, error, delivered, canToggle, enable, disable, sendTest } = usePushNotifications();
@@ -135,7 +140,7 @@ const status = computed(() => {
 <template>
     <div class="flex flex-col gap-6">
         <!-- The page's switch, where no hub draws it beside the title. -->
-        <div v-if="!detail.hosted" class="flex justify-end">
+        <div v-if="!detail.hosted && detail.offered.value" class="flex justify-end">
             <DetailSwitch v-model="level" page :label="t(`settings.section.notifications`)" />
         </div>
         <div v-if="inApp" class="flex flex-col gap-2">
@@ -168,8 +173,9 @@ const status = computed(() => {
             <p v-else class="text-xs text-muted">{{ t(`settings.settingsNotifications.desktopNoticesWhen`) }}</p>
         </div>
 
-        <div class="flex flex-col gap-2">
-            <RowGroup data-setting="push-notifications" :label="t(`settings.settingsNotifications.pushNotifications`)">
+        <div class="flex flex-col gap-2" data-setting="push-notifications">
+            <p v-if="inPhoneApp" class="px-1 text-sm text-muted">{{ t(`settings.settingsNotifications.inPhoneApp`) }}</p>
+            <RowGroup v-else :label="t(`settings.settingsNotifications.pushNotifications`)">
                 <Row icon="bolt" :title="t(`settings.settingsNotifications.notifyDevice`)" :description="status">
                     <template #control><ToggleSwitch :model-value="shown" :disabled="!canToggle" @update:model-value="toggle" /></template>
                 </Row>
@@ -189,7 +195,7 @@ const status = computed(() => {
 
         <!-- One switch for one mark: the tab's in a browser, the app's icon in the app, whose window has no tab. -->
         <RowGroup
-            v-if="advanced"
+            v-if="advanced && !inPhoneApp"
             data-setting="status-badge"
             :label="inApp ? t(`settings.settingsNotifications.appIcon`) : t(`settings.settingsNotifications.browserTab`)"
         >
@@ -209,6 +215,7 @@ const status = computed(() => {
                     <template #control><ToggleSwitch :model-value="chimeAlerts" @update:model-value="setChimeAlerts" /></template>
                 </Row>
                 <Row
+                    v-if="!inPhoneApp"
                     as="label"
                     icon="exclamation-circle"
                     :title="t(`settings.settingsNotifications.chimeAsks`)"
@@ -217,6 +224,7 @@ const status = computed(() => {
                     <template #control><ToggleSwitch :model-value="chimeAsks" @update:model-value="setChimeAsks" /></template>
                 </Row>
                 <Row
+                    v-if="!inPhoneApp"
                     as="label"
                     icon="check-circle"
                     :title="t(`settings.settingsNotifications.chimeFinished`)"
@@ -225,7 +233,7 @@ const status = computed(() => {
                     <template #control><ToggleSwitch :model-value="chimeFinished" @update:model-value="setChimeFinished" /></template>
                 </Row>
             </RowGroup>
-            <p class="text-xs text-muted">
+            <p v-if="!inPhoneApp" class="text-xs text-muted">
                 {{ inApp ? t(`settings.settingsNotifications.chimesWhenApp`) : t(`settings.settingsNotifications.chimesWhen`) }}
             </p>
         </div>

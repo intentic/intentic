@@ -748,6 +748,8 @@ data class SandboxRow (
 	val placement: Placement,
 	/// The hosted machine's region, or the daemon's host for one of the owner's own.
 	val placementDetail: String? = null,
+	/// The daemon's host, which tells the sandbox this phone is paired with from the others. Absent until it has one.
+	val host: String? = null,
 	/// Someone else's sandbox shared with this account: the web's "Shared" pill.
 	val shared: Boolean,
 	/// A hosted machine's state word (awake, asleep, starting, down), absent off the platform's machines.

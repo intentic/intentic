@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControlRegistryTest {
@@ -40,6 +39,6 @@ class ControlRegistryTest {
         assertEquals(listOf("touch"), PhoneControl.features)
         assertFalse(PhoneControl.accessibilityBound())
         assertNotNull(PhoneControl.updates)
-        assertTrue(PhoneControl.updates!!.status().isNotEmpty())
+        assertNull("nothing to say before it has looked", PhoneControl.updates!!.status())
     }
 }

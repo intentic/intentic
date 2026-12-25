@@ -98,11 +98,22 @@ class PlannedAct(
 /**
  * When the person's own say-so is needed before an act, from the `confirm` setting of the phone's card:
  * "always" asks before every act, "never" never asks, and "sensitive" asks before typing into a password field and before
- * tapping something that reads like paying, buying, sending money, deleting, removing or transferring. An app the person
+ * tapping something that reads like paying, buying, sending money, deleting, removing or transferring, in any language the
+ * apps speak: the button is in the phone's language, not the agent's. An app the person
  * marked sensitive asks before every act in it, unless they said "never".
  */
 object ConfirmRules {
-    private val RISKY = Regex("""\b(pay\w*|buy\w*|purchas\w*|send\s+money|delet\w*|remov\w*|transfer\w*)""", RegexOption.IGNORE_CASE)
+    // Whole words where a longer one means something else: Entfernung is a distance, borrador a draft, Kupon a voucher.
+    private val RISKY = Regex(
+        listOf(
+            """pay\p{L}*|buy\p{L}*|purchas\p{L}*|send\s+money|delet\p{L}*|remov\p{L}*|transfer\p{L}*""",
+            """bezahl\p{L}*|zahlen|zahle|zahlung\p{L}*|kaufen?|kostenpflichtig\p{L}*|bestellen|überweis\p{L}*|geld\s+senden|lösch\p{L}*|entfernen?""",
+            """pagar\p{L}*|pag[aoue]|pague|compr(?:ar|a|e|o)|enviar\s+dinero|elimin\p{L}*|borr(?:ar|a|e)|quitar""",
+            """achet\p{L}*|achats?|commander|virements?|virer|envoyer\s+de\s+l['’]argent|supprim\p{L}*|effac\p{L}*|retirer""",
+            """(?:za)?płać|zapłac\p{L}*|płac\p{L}*|płatnoś\p{L}*|kup|kupić|kupuj\p{L}*|kupuję|przelej|przelew\p{L}*|wyślij\s+pieniądze|usuń|usuwa\p{L}*|usuną\p{L}*|skasuj|kasuj""",
+        ).joinToString("|", prefix = """(?<![\p{L}\p{N}_])(?:""", postfix = """)(?![\p{L}\p{N}_])"""),
+        RegexOption.IGNORE_CASE,
+    )
 
     private val TYPING = setOf("type", "set_text")
     private val TOUCHING = setOf("tap", "long_press", "swipe")
