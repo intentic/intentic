@@ -17695,6 +17695,7 @@
             "thisBranch": "esta rama",
             "fixTitle": "La copia de seguridad falló en {repo}",
             "takeOutTitle": "Quitar la credencial de {repo}",
+            "backedUp": "Respaldado",
             "maker": {
                 "backedUpAll": "Todo guardado y con copia de seguridad",
                 "backedUp": "Las versiones guardadas tienen copia de seguridad",

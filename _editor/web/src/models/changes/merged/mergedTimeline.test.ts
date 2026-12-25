@@ -56,7 +56,7 @@ describe(`a row`, () => {
 
         expect(others).toEqual([]);
         expect(more).toEqual([]);
-        expect(row).toMatchObject({ lead: `Stream exports`, note: `Exports are faster.`, at: NOON + HOUR });
+        expect(row).toMatchObject({ lead: `Stream exports`, at: NOON + HOUR });
         expect(row?.commits).toHaveLength(2);
     });
 
@@ -67,9 +67,13 @@ describe(`a row`, () => {
     });
 
     test(`says what breaks before what is new`, () => {
-        const day = mergedTimeline([commit({ note: `Exports are faster.`, breaking: `The old export is gone.` })])[0];
+        const sessions = [session(`a`)];
+        const day = mergedTimeline([
+            commit({ at: NOON + HOUR, subject: `perf: stream exports`, note: `Exports are faster.`, sessions }),
+            commit({ subject: `refactor!: drop the old export`, breaking: `The old export is gone.`, sessions }),
+        ])[0];
 
-        expect(rowsOf(day)[0]?.note).toBe(`The old export is gone.`);
+        expect(rowsOf(day)[0]).toMatchObject({ lead: `Drop the old export`, kind: `breaking` });
     });
 
     test(`names the person of a commit no session made, nobody for a session's`, () => {

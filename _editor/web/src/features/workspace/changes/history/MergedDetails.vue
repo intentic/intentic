@@ -1,9 +1,8 @@
 <!-- What an opened timeline row holds: the files its work changed, by module, the chat it came from, and the press that
-     takes it back out. A row of several updates reads as one, and one at a time from a picker. -->
+     takes it back out. A row of several updates reads as one, or as the one of them its line was set to. -->
 <script setup lang="ts">
 import type { DiffPayload } from "@intentic/extension-api";
-import { Await, ConfirmDialog, Notice, Picker, SkeletonRows, ui } from "@intentic/ui";
-import { formatClock } from "@intentic/ui/format";
+import { Await, ConfirmDialog, Notice, SkeletonRows, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
@@ -11,7 +10,7 @@ import { useAudience } from "../../../../app/useAudience";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { here, page } from "../../../../lib/routes/links";
 import type { MergedFile } from "../../../../models/changes/merged/mergedFiles";
-import { type MergedRow, updatesOf } from "../../../../models/changes/merged/mergedTimeline";
+import type { MergedRow, Update } from "../../../../models/changes/merged/mergedTimeline";
 import { mergedTab, mergedTabId, readMergedTab, useMergedFiles } from "../../../../models/changes/merged/useMergedFiles";
 import { homeRevertKey, homeRevertRun, type RevertRefusal } from "../../../../models/home/homeCommits";
 import type { OpenMode } from "../../../../models/workspace/tabs/workspaceTabs";
@@ -24,20 +23,14 @@ const { maker } = useAudience();
 const { canShip } = useTier();
 const { activeId, fillDiff } = useWorkspaceTabs();
 
-const { row } = defineProps<{ row: MergedRow }>();
+const { row, update } = defineProps<{
+    row: MergedRow;
+    /** The one update to show of the row's several; all of them without it. */
+    update?: Update | undefined;
+}>();
 const emit = defineEmits<{ "open-diff": [payload: DiffPayload, mode: OpenMode] }>();
 
-// One update of several, by its key, or the whole row's work as one.
-const ALL = `all`;
-const picked = ref(ALL);
-const updates = computed(() => updatesOf(row.commits));
-const choices = computed(() => [
-    { value: ALL, label: t(`workspace.historyPanel.updates`, { count: updates.value.length }, updates.value.length) },
-    ...updates.value.map((update) => ({ value: update.key, label: `${formatClock(update.at)} ${update.lead}` })),
-]);
-const commits = computed(() => updates.value.find((update) => update.key === picked.value)?.commits ?? row.commits);
-
-const files = useMergedFiles(() => commits.value);
+const files = useMergedFiles(() => update?.commits ?? row.commits);
 const openDiff = (file: MergedFile, mode: OpenMode): void => {
     emit(`open-diff`, { ...mergedTab(file), pending: true }, mode);
     void readMergedTab(file).then(fillDiff);
@@ -70,16 +63,11 @@ const chats = computed(() => row.sessions.filter((session) => session.title !== 
 
 <template>
     <div class="flex min-w-0 flex-col pb-2">
-        <p v-if="row.note" class="pr-3 pb-1.5 pl-10 text-2xs text-muted">{{ row.note }}</p>
-
-        <div v-if="updates.length > 1" class="pb-0.5 pl-8.5">
-            <Picker v-model="picked" variant="ghost" :options="choices" :aria-label="t(`workspace.historyPanel.updatesShown`)" class="max-w-full text-2xs text-muted" />
-        </div>
         <div class="pr-1 pl-8.5">
             <Await :of="files">
                 <template #fallback><SkeletonRows :rows="3" /></template>
                 <template #default="{ data }">
-                    <HistoryFiles :key="picked" :files="data" :current="currentOf(data)" @open="openDiff" />
+                    <HistoryFiles :key="update?.key" :files="data" :current="currentOf(data)" @open="openDiff" />
                 </template>
             </Await>
         </div>
@@ -93,7 +81,8 @@ const chats = computed(() => row.sessions.filter((session) => session.title !== 
                 </RouterLink>
                 <span v-if="row.by" class="max-w-full truncate text-2xs text-muted">{{ row.by }}</span>
             </span>
-            <button v-if="canShip && !row.reverted" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `shrink-0`)" :disabled="work.busy.value" @click="confirming = true">
+            <!-- It takes back the whole row, so it is offered beside the whole row's files. -->
+            <button v-if="canShip && !row.reverted && !update" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `shrink-0`)" :disabled="work.busy.value" @click="confirming = true">
                 <Icon :name="work.busy.value ? `spinner` : `undo`" :spin="work.busy.value" />{{ undoWord }}
             </button>
         </div>

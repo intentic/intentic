@@ -4,10 +4,10 @@ import { dayOf } from "@intentic/ui/clock";
 
 // THE HISTORY PANEL'S TIMELINE (features/workspace/changes/history): what was merged, a day at a time, one row per session.
 //
-// A row is WHAT CHANGED, in its commit's own few words, and when. Everything else waits for the press that opens it: the
-// sentence written for the people using it runs to twice the subject's length (92 characters against 52 at the median,
-// 2026-12-25), and the session is named after what was asked of it, which is often something else ("Explain muffin-h4tn
-// code increase" made generated files leave the line counts). With all three on every row, five changes filled a screen.
+// A row is WHAT CHANGED, in its commit's own few words, and when: one text, shut or open. The sentence written for the
+// people using it says the same at twice the length (92 characters against 52 at the median, 2026-12-25), so it only
+// decides how much a row stands out; the session is named after what was asked of it, which is often something else
+// ("Explain muffin-h4tn code increase" made generated files leave the line counts), and waits for the press that opens it.
 
 /** How much of the eye a row asks for. */
 export type RowWeight =
@@ -27,8 +27,6 @@ export interface MergedRow {
     readonly at: number;
     /** What changed, in a few words. */
     readonly lead: string;
-    /** What someone using it would notice, or what stops working for them, in a sentence. */
-    readonly note: string | undefined;
     /** The person or program whose it is, where no session made it. */
     readonly by: string | undefined;
     readonly kind: RowKind;
@@ -171,7 +169,6 @@ const rowOf = (key: string, commits: readonly MergedCommit[], home: string | und
     if (newest === undefined) {
         return undefined;
     }
-    const spoken = speaker(commits);
     const sessions = [...new Map(commits.flatMap((commit) => commit.sessions).map((session) => [session.id, session])).values()];
     const additions = commits.reduce((sum, commit) => sum + commit.additions, 0);
     const deletions = commits.reduce((sum, commit) => sum + commit.deletions, 0);
@@ -180,8 +177,7 @@ const rowOf = (key: string, commits: readonly MergedCommit[], home: string | und
         type: `row`,
         key,
         at: newest.at,
-        lead: plainSubject(spoken.subject),
-        note: spoken.breaking ?? spoken.note,
+        lead: plainSubject(speaker(commits).subject),
         by: sessions.length > 0 ? undefined : newest.author,
         kind: kindOf(commits),
         weight: reverted ? `plain` : weightOf(commits, additions + deletions),

@@ -1,12 +1,14 @@
-<!-- One session's work of a day on the timeline's rail, in a line: what changed, and when. Pressed, it opens onto its files. -->
+<!-- One session's work of a day on the timeline's rail, in a line: what changed, and when. Pressed, it opens onto its files.
+     Work that landed several times is one update after another: the time of an opened one is the choice of which to read,
+     and the line then says that one. -->
 <script setup lang="ts">
 import type { DiffPayload } from "@intentic/extension-api";
-import { Icon, type IconName, type Tone, toneWash } from "@intentic/ui";
+import { Icon, type IconName, Picker, type Tone, toneWash } from "@intentic/ui";
 import { formatClock, formatTimestamp } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useAudience } from "../../../../app/useAudience";
-import type { MergedRow, RowKind } from "../../../../models/changes/merged/mergedTimeline";
+import { type MergedRow, type RowKind, updatesOf } from "../../../../models/changes/merged/mergedTimeline";
 import type { OpenMode } from "../../../../models/workspace/tabs/workspaceTabs";
 import MergedDetails from "./MergedDetails.vue";
 import TimelineRail from "./TimelineRail.vue";
@@ -31,6 +33,22 @@ const KIND: Readonly<Record<RowKind, { readonly icon: IconName; readonly tone: T
 };
 const kindWord = computed(() => t(`workspace.historyPanel.kind.${row.kind}`));
 const headline = computed(() => row.weight === `headline`);
+
+// Every update, until one is asked for by its key; a row opened again starts from all of them.
+const ALL = `all`;
+const picked = ref(ALL);
+watch(
+    () => open,
+    () => (picked.value = ALL),
+);
+const updates = computed(() => (open ? updatesOf(row.commits) : []));
+const update = computed(() => updates.value.find(({ key }) => key === picked.value));
+const choices = computed(() => [
+    { value: ALL, label: t(`workspace.historyPanel.updates`, { count: updates.value.length }, updates.value.length) },
+    ...updates.value.map(({ key, lead, at }) => ({ value: key, label: `${formatClock(at)} ${lead}` })),
+]);
+const lead = computed(() => update.value?.lead ?? row.lead);
+const at = computed(() => update.value?.at ?? row.at);
 </script>
 
 <template>
@@ -58,19 +76,35 @@ const headline = computed(() => row.weight === `headline`);
                         open ? `font-medium` : headline ? `line-clamp-2` : `truncate`,
                         row.reverted ? `text-subtle line-through` : open || row.weight !== `small` ? `text-content` : `text-muted`,
                     ]"
-                    v-tooltip.right.overflow="row.lead"
-                    >{{ row.lead }}</span
+                    v-tooltip.right.overflow="lead"
+                    >{{ lead }}</span
                 >
                 <span v-if="row.reverted" class="shrink-0 text-2xs text-warning">{{
                     maker ? t(`chat.noticeHomeCommit.plain.undone`) : t(`chat.noticeHomeCommit.reverted`)
                 }}</span>
                 <span v-if="row.elsewhere" class="max-w-20 shrink-0 truncate text-2xs text-subtle">{{ row.elsewhere === `root` ? t(`shared.workspace`) : row.elsewhere }}</span>
-                <time class="shrink-0 text-2xs text-subtle tabular-nums" :datetime="new Date(row.at).toISOString()" v-tooltip.left="formatTimestamp(row.at)">{{
-                    formatClock(row.at)
-                }}</time>
+                <!-- Under the choice of update where there is one, holding its place: a control cannot stand inside another. -->
+                <time
+                    class="shrink-0 text-2xs text-subtle tabular-nums"
+                    :class="{ 'invisible pr-3': updates.length > 1 }"
+                    :datetime="new Date(at).toISOString()"
+                    v-tooltip.left="formatTimestamp(at)"
+                    >{{ formatClock(at) }}</time
+                >
             </span>
         </button>
-        <MergedDetails v-if="open" class="relative" :row="row" @open-diff="(payload, mode) => emit(`open-diff`, payload, mode)" />
+        <Picker
+            v-if="updates.length > 1"
+            v-model="picked"
+            variant="ghost"
+            :options="choices"
+            :trigger-label="formatClock(at)"
+            label-class="tabular-nums"
+            :aria-label="t(`workspace.historyPanel.updatesShown`)"
+            class="absolute right-1.5 h-5 gap-1 py-0 text-2xs font-normal tabular-nums"
+            :class="[headline ? `top-1` : `top-0.5`, update ? `text-content` : `text-subtle`]"
+        />
+        <MergedDetails v-if="open" class="relative" :row="row" :update="update" @open-diff="(payload, mode) => emit(`open-diff`, payload, mode)" />
     </li>
 </template>
 

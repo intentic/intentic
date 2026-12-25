@@ -6,6 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import type { OpenMode } from "../../../../models/workspace/tabs/workspaceTabs";
+import BackupGlyph from "../backup/BackupGlyph.vue";
 import BackupStanding from "../backup/BackupStanding.vue";
 import MergedTimeline from "./MergedTimeline.vue";
 import RestorePoints from "./RestorePoints.vue";
@@ -17,7 +18,7 @@ const t = useT();
 const emit = defineEmits<{ "open-diff": [payload: DiffPayload, mode: OpenMode] }>();
 const openDiff = (payload: DiffPayload, mode: OpenMode): void => emit(`open-diff`, payload, mode);
 
-// A hands-off sandbox backs its work up by itself, and says here how far it got.
+// A hands-off sandbox backs its work up by itself: a glyph in the foot says so, and a line over the list what stops it.
 const { maker } = useAudience();
 const { mobile } = useDevice();
 
@@ -56,6 +57,7 @@ defineExpose({ refresh, loading });
             >
                 <span class="flex w-5 shrink-0 justify-center"><Icon name="history" class="text-2xs" /></span>
                 <span class="min-w-0 flex-1 truncate">{{ t(`workspace.historyPanel.restorePoints`) }}</span>
+                <BackupGlyph v-if="maker" />
                 <Icon name="chevron-right" class="text-3xs text-subtle" />
             </button>
         </template>

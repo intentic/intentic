@@ -16772,6 +16772,7 @@
             "thisBranch": "ta gałąź",
             "fixTitle": "Kopia zapasowa nie powiodła się w {repo}",
             "takeOutTitle": "Usuń dane logowania z {repo}",
+            "backedUp": "Kopia gotowa",
             "maker": {
                 "backedUpAll": "Wszystko zapisane i ma kopię zapasową",
                 "backedUp": "Zapisane wersje mają kopię zapasową",

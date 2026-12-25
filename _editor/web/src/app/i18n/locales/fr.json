@@ -17695,6 +17695,7 @@
             "thisBranch": "cette branche",
             "fixTitle": "La sauvegarde a échoué dans {repo}",
             "takeOutTitle": "Retirer l'identifiant de {repo}",
+            "backedUp": "Sauvegardé",
             "maker": {
                 "backedUpAll": "Tout est enregistré et sauvegardé",
                 "backedUp": "Les versions enregistrées sont sauvegardées",

@@ -9,7 +9,7 @@ import { useBackupPress } from "../../../../models/changes/backup/useBackup";
 import BackupAction from "./BackupAction.vue";
 import SecretFindings from "./SecretFindings.vue";
 
-// ONE LINE OF WHETHER THE WORK IS BACKED UP, over the restore points (BackupStanding.vue, backupWords.ts backupLines): the state, or the problem
+// ONE LINE OF WHETHER THE WORK IS BACKED UP, over History (BackupStanding.vue, backupWords.ts backupLines): the state, or the problem
 // in one sentence with its one press, git's own words folded under Details, and the review link while backups go as a
 // pull request. Drawn in the panel's own grid: the glyph in the 10px lead slot, the words beside it.
 

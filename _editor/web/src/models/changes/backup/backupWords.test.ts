@@ -1,5 +1,5 @@
 import type { BackupProblem, BackupStatus, RepoBackup } from "@intentic/sandbox-contract/schemas/git/backup";
-import { backupAction, backupLines } from "./backupWords";
+import { asksNothing, backupAction, backupLines } from "./backupWords";
 
 const repo = (fields: Partial<RepoBackup> = {}): RepoBackup => ({
     repo: `shop`,
@@ -101,4 +101,16 @@ test(`the status says one line for every repository, or one per repository with 
     const pullRequest = { url: `https://github.com/acme/shop/pull/12`, number: 12, branch: `intentic/backup`, base: `main`, opened: true };
     const review = backupLines(status([repo({ destination: `pull-request`, pullRequest })]), `maker`, { clean: true });
     expect(review[0]?.pullRequest).toEqual(pullRequest);
+});
+
+test(`only backups that go by themselves ask nothing; a review to follow, a stop or a first backup is said`, () => {
+    const pullRequest = { url: `https://github.com/acme/shop/pull/12`, number: 12, branch: `intentic/backup`, base: `main`, opened: true };
+    const asked = (fields: Partial<RepoBackup>): boolean[] => backupLines(status([repo(fields)]), `maker`, { clean: true }).map((line) => !asksNothing(line));
+
+    expect([asked({}), asked({ state: `waiting` }), asked({ state: `sending` })]).toEqual([[false], [false], [false]]);
+    expect(asked({ destination: `pull-request`, pullRequest })).toEqual([true]);
+    expect(asked({ state: `not-published` })).toEqual([true]);
+    expect(asked({ state: `no-remote` })).toEqual([true]);
+    // Stopped with no reason read yet is still stopped.
+    expect(asked({ state: `problem` })).toEqual([true]);
 });

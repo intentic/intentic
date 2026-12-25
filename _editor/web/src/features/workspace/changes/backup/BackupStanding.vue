@@ -1,26 +1,18 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { useAudience } from "../../../../app/useAudience";
-import { SHARED_SCOPE } from "../../../../app/workspaceScope";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { backupLines } from "../../../../models/changes/backup/backupWords";
-import { useBackup } from "../../../../models/changes/backup/useBackup";
-import { useChanges } from "../../../../models/changes/useChanges";
+import { useBackupLines } from "../../../../models/changes/backup/useBackupLines";
 import BackupStatusLine from "./BackupStatusLine.vue";
 
-// WHERE THE SAVED VERSIONS STAND AGAINST THE REMOTE, at the head of the restore points: the one place a hands-off sandbox
-// says it when nothing is wrong, since its Changes panel is offered only when something is (models/changes/needsLook.ts).
+// WHAT STOPS THE SAVED VERSIONS FROM REACHING THE REMOTE, over History, for as long as it does. Backups that go by
+// themselves are the glyph at the panel's foot (BackupGlyph.vue): until 2026-12-25 "Everything saved and backed up" stood
+// here all day.
 
-const { audience } = useAudience();
 const { canShip } = useTier();
-const backup = useBackup();
-const changes = useChanges(SHARED_SCOPE);
-
-const lines = computed(() => backupLines(backup.status.value, audience.value, { clean: changes.loaded.value && changes.count.value === 0 }));
+const { asking } = useBackupLines();
 </script>
 
 <template>
-    <div v-if="lines.length > 0" class="flex shrink-0 flex-col gap-1 px-2 pt-2">
-        <BackupStatusLine v-for="line in lines" :key="line.named ? line.repo : `all`" :line="line" :actionable="canShip" />
+    <div v-if="asking.length > 0" class="flex shrink-0 flex-col gap-1 px-2 pt-2">
+        <BackupStatusLine v-for="line in asking" :key="line.named ? line.repo : `all`" :line="line" :actionable="canShip" />
     </div>
 </template>

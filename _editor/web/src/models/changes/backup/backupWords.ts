@@ -205,7 +205,7 @@ const DEVELOPER_STATE = {
 const repoLine = (repo: RepoBackup, audience: Audience, clean = true): string =>
     (audience === `maker` ? MAKER_STATE : DEVELOPER_STATE)[repo.state](repo, clean);
 
-/** One line of the backup status over the restore points: one repository's problem, or the state of all of them together. */
+/** One line of the backup status over History: one repository's problem, or the state of all of them together. */
 export interface BackupLine {
     // The repository a line is about, which its press is on; for the line that speaks for every repository, the speaker.
     readonly repo: string;
@@ -270,6 +270,12 @@ export const backupLines = (
     const review = reachable.find((repo) => repo.destination === `pull-request` && repo.pullRequest !== undefined)?.pullRequest;
     return [{ ...line, pullRequest: line.pullRequest ?? review }];
 };
+
+// Where the versions stand while the sandbox sees to them by itself.
+const BY_ITSELF: ReadonlySet<BackupState> = new Set([`backed-up`, `waiting`, `sending`]);
+
+/** Whether a line asks nothing of anyone, so a glyph says it; a review to follow, or anything stopped, takes the line. */
+export const asksNothing = (line: BackupLine): boolean => BY_ITSELF.has(line.state) && line.pullRequest === undefined;
 
 /** The repositories whose work is not on the remote because something stopped it, for the attention list and banners. */
 export const problemRepos = (status: BackupStatus | undefined): readonly RepoBackup[] =>

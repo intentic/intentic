@@ -24,6 +24,7 @@ const {
     ariaLabel,
     header,
     labelClass,
+    triggerLabel,
 } = defineProps<{
     options: PickerOptions<T>;
     placeholder?: string;
@@ -38,6 +39,8 @@ const {
     header?: string;
     /** Extra classes on every option label, in the trigger and in the panel rows. */
     labelClass?: string;
+    /** Drawn on the closed trigger instead of the choice's label, where there is only room for a short form of it. */
+    triggerLabel?: string;
 }>();
 
 const model = defineModel<T | undefined>();
@@ -169,7 +172,7 @@ useAgentControl({
             :class="[selected === undefined ? `text-subtle` : ``, selected?.mono === true ? `font-mono` : ``, labelClass]"
             v-tooltip.bottom.overflow="selected?.label"
         >
-            {{ triggerText }}
+            {{ triggerLabel ?? triggerText }}
         </span>
         <Icon name="chevron-down" class="shrink-0 text-subtle" :class="variant === `ghost` ? `text-4xs` : `text-2xs`" aria-hidden="true" />
     </button>

@@ -17695,6 +17695,7 @@
             "thisBranch": "dieser Branch",
             "fixTitle": "Sicherung in {repo} fehlgeschlagen",
             "takeOutTitle": "Zugangsdaten aus {repo} entfernen",
+            "backedUp": "Gesichert",
             "maker": {
                 "backedUpAll": "Alles gespeichert und gesichert",
                 "backedUp": "Gespeicherte Fassungen sind gesichert",
