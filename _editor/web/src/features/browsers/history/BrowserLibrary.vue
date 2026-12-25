@@ -2,7 +2,7 @@
      where either page puts its title, so moving between the two keeps the place they open in. Escape or the × closes it;
      a page picked in either goes where the view sends it (historyOverlay.ts). -->
 <script setup lang="ts">
-import { SegmentedControl } from "@intentic/ui";
+import { SegmentedControl, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, useTemplateRef, watch } from "vue";
 import BookmarksManager from "../bookmarks/BookmarksManager.vue";
@@ -19,9 +19,14 @@ const tabs = computed(() => [
 ]);
 
 // The keyboard is in the search of whichever page is up, so typing searches it and Escape is heard: the tab pressed to
-// come here went with the page it stood on.
+// come here went with the page it stood on. Under a finger the list is what was asked for, not a keyboard over half of it.
+const { coarse } = useDevice();
 const root = useTemplateRef<HTMLElement>(`root`);
-const takeKeyboard = (): void => root.value?.querySelector(`input`)?.focus();
+const takeKeyboard = (): void => {
+    if (!coarse.value) {
+        root.value?.querySelector(`input`)?.focus();
+    }
+};
 onMounted(takeKeyboard);
 watch(mode, takeKeyboard, { flush: `post` });
 

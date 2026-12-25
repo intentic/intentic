@@ -1560,6 +1560,7 @@
             "toggleNote": "Mostrar algo al agente",
             "on": "Señalando",
             "hint": "Haz clic en un elemento o arrastra sobre una zona. Esc para salir.",
+            "hintTouch": "Toca un elemento o arrastra sobre una zona.",
             "reading": "Leyendo la página…",
             "missed": "Ahí no hay nada que elegir",
             "done": "Listo",
@@ -1696,6 +1697,25 @@
             "ownWindow": "En su propia ventana",
             "putBack": "Devolver a su sitio",
             "takeOut": "Mover a su propia ventana"
+        },
+        "keys": {
+            "left": "Izquierda",
+            "up": "Arriba",
+            "down": "Abajo",
+            "right": "Derecha",
+            "delete": "Supr",
+            "home": "Inicio",
+            "end": "Fin",
+            "pageUp": "RePág",
+            "pageDown": "AvPág",
+            "alt": "Alt",
+            "shift": "Mayús",
+            "paste": "Pegar",
+            "hide": "Ocultar teclado"
+        },
+        "phoneBar": {
+            "tabs": "Pestañas",
+            "closeNamed": "Cerrar {name}"
         }
     },
     "capabilities": {
@@ -6612,7 +6632,8 @@
             "unavailable": "No disponible",
             "unreachable": "El sandbox no está accesible, o no has iniciado sesión.",
             "unsupported": "Este navegador no puede reproducir la vista en vivo. Chrome, Edge, Safari 16.4+ o Firefox 130+ pueden.",
-            "waiting": "Esperando el primer fotograma…"
+            "waiting": "Esperando el primer fotograma…",
+            "watchingOnly": "Solo estás mirando"
         }
     },
     "extension-host": {
@@ -14183,15 +14204,14 @@
             "reconnectNow": "Reconectar ahora",
             "keysCaptured": "Todas las teclas van a {name}. Mantén Esc para salir de pantalla completa.",
             "keysNotCaptured": "Este navegador se queda atajos como Alt+Tab; el menú Teclas los envía. Esc sale de pantalla completa.",
-            "keyboard": "Teclado",
-            "trackpad": "Trackpad",
             "openBeside": "Abrir al lado",
             "openBesideNote": "Sigue al cambiar de vista",
             "newWindow": "Nueva ventana",
             "newWindowNote": "Arrástrala a cualquier pantalla",
             "bringBack": "Traer de vuelta",
             "bringBackNote": "A la ventana principal",
-            "windowBlocked": "El navegador bloqueó la nueva ventana. Permite las ventanas emergentes en este sitio y vuelve a intentarlo."
+            "windowBlocked": "El navegador bloqueó la nueva ventana. Permite las ventanas emergentes en este sitio y vuelve a intentarlo.",
+            "controls": "Mostrar controles"
         },
         "skillPage": {
             "used": "Uso",

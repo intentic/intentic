@@ -15,11 +15,15 @@ export const OBJECT_GLYPHS = {
     "cloud-upload": { outline: `M5 18a4 4 0 0 1 0-8 7 7 0 0 1 12-2 5 5 0 0 1 0 10 M12 22V12 M8 16l4-4 4 4` },
     code: { outline: `m7 6-5 6 5 6 M17 6l5 6-5 6 M14 3l-4 18` },
     // A git branch: two commits on the trunk and one forked off it, for a session's branch name.
-    "git-branch": { outline: `M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 8a6 6 0 0 1-6 6H6` },
+    "git-branch": {
+        outline: `M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 8a6 6 0 0 1-6 6H6`,
+    },
     // An issue, as the forges draw one: a ring with its point, so a board of issues and pull requests tells them apart.
     issue: { outline: `M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z`, solid: `M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z` },
     // A pull request: the branch's two commits on the left, and the change arriving at the one on the right.
-    "pull-request": { outline: `M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3` },
+    "pull-request": {
+        outline: `M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3`,
+    },
     cog: { outline: `M12 2l3 4h4v4l3 2-3 2v4h-4l-3 4-3-4H5v-4l-3-2 3-2V6h4Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z` },
     cpu: { outline: `M6 6h12v12H6Z M10 10h4v4h-4Z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4` },
     // Memory as a RAM stick, its contacts along the foot, beside `cpu` and `database` (disk) in the board's resource meters.
@@ -47,6 +51,10 @@ export const OBJECT_GLYPHS = {
     hammer: { outline: `m3 20 3 2 9-12-3-2Z M8 5l4-3 9 7-3 4Z` },
     image: { outline: `M3 3h18v18H3Z M3 17l6-6 4 4 3-3 5 5`, solid: `m16 5 2 2-2 2-2-2Z` },
     key: { outline: `M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z M10 11l10 10 2-2 M15 16l3-3`, solid: `M6 6h2v2H6Z` },
+    // A keyboard: the board, a row of keys, the space bar.
+    // A laptop's trackpad: the pad and its two buttons.
+    trackpad: { outline: `M3 4h18v16H3Z M3 15h18 M12 15v5` },
+    keyboard: { outline: `M2 6h20v12H2Z M8 15h8`, solid: `M5 9h2v2H5Z M9 9h2v2H9Z M13 9h2v2h-2Z M17 9h2v2h-2Z` },
     // Books on a shelf, one leaning: what is kept to be looked up, where `book` is the one being read.
     library: { outline: `M3 3h5v18H3Z M8 3h5v18H8Z M3 8h10 M15 5l4-1 3 16-4 1Z` },
     // A phone held upright: the body, and the bar a modern one draws at its bottom edge instead of a button.

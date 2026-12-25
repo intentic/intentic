@@ -50,6 +50,16 @@ const placement = ref<Placement>();
 const OVERLAY_TIER = 1000;
 const layer = ref(OVERLAY_TIER);
 
+/* WHERE IT IS DRAWN: <body>, or the element filling the screen around its anchor, since nothing outside that one shows
+   (a computer's screen in full screen, whose Keys menu opened behind it). */
+const hostOf = (from: HTMLElement): HTMLElement => {
+    const { body, documentElement } = from.ownerDocument;
+    // Undefined, not null, in a browser that has no full screen (an iPhone's).
+    const full: Element | null | undefined = from.ownerDocument.fullscreenElement;
+    // SAFETY: what holds an HTML anchor, and fills the screen, is an HTML element.
+    return full && full !== documentElement && full.contains(from) ? (full as HTMLElement) : body;
+};
+
 const layerAbove = (from: HTMLElement): number => {
     const view = from.ownerDocument.defaultView;
     let top = OVERLAY_TIER - 1;
@@ -231,7 +241,7 @@ onBeforeUnmount(disarm);
 </script>
 
 <template>
-    <Teleport v-if="open && anchor !== undefined && anchor !== null" :to="anchor.ownerDocument.body">
+    <Teleport v-if="open && anchor !== undefined && anchor !== null" :to="hostOf(anchor)">
         <div
             ref="box"
             class="ui-anchored"

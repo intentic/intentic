@@ -2,7 +2,8 @@
 import type { BrowserPage, BrowserSession, DesktopWindow } from "@intentic/sandbox-contract/schemas/terminal";
 import { errorMessage } from "@intentic/base/errors";
 import { noticeOf } from "@intentic/ui/async";
-import { AnchoredOverlay, Button, EmptyState, Icon, Picker, ui, useDevice } from "@intentic/ui";
+import { AnchoredOverlay, BottomSheet, Button, ContextMenu, EmptyState, Icon, type IconName, Picker, ui, useDevice, usePageBack } from "@intentic/ui";
+import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { activePageOf, freshestWindow, settledPick } from "../../features/browsers/activePage";
@@ -31,7 +32,12 @@ import { initialOf, pageTabLook, type GroupMark, type StripGroup, type StripTab 
 import { closeBrowser, openBrowser, useBrowsersQuery } from "../../features/browsers/browsersQuery";
 import { useHeldOrder, useTabVerbs } from "../../features/browsers/tabVerbs";
 import type { BrowserCommand } from "../../models/browsers/keyIntent";
+import { useOwnBar } from "../../app/environments/nativeBar";
+import { usePhoneStage } from "../../components/phoneStage";
 import { useStageInput } from "../../features/browsers/stageInput";
+import StageKeys from "../../parts/live-stage/StageKeys.vue";
+import StageTouch from "../../parts/live-stage/StageTouch.vue";
+import PhoneTabs from "./phone/PhoneTabs.vue";
 import LiveStageInput from "./LiveStageInput.vue";
 import LivePicture from "./LivePicture.vue";
 import LiveSound from "./LiveSound.vue";
@@ -72,6 +78,7 @@ import { navigation } from "../../workbench/navigation/navigation";
 import { useT } from "@intentic/ui/i18n";
 import { useWindowTools } from "../../features/browsers/windowTools";
 import DownloadsButton from "../../features/browsers/downloads/DownloadsButton.vue";
+import DownloadsList from "../../features/browsers/downloads/DownloadsList.vue";
 import PageAsks from "../../features/browsers/siteInfo/PageAsks.vue";
 import PageToolsMenu from "../../features/browsers/devtools/PageToolsMenu.vue";
 import DevToolsPanel from "../../features/browsers/devtools/DevToolsPanel.vue";
@@ -163,7 +170,18 @@ const selected = computed<string | undefined>(() => {
         open.toSorted((left, right) => right.activityAt - left.activityAt)[0]
     )?.name;
 });
-const view = useBrowserView(selected, { visible: computed(() => seen.value && webInFront.value) });
+// On a phone the view has bars of its own: the address over the page, everything else in the thumb's reach under it.
+const { phone: inHand, sideways, keyboardOpen } = usePhoneStage();
+const onPhone = computed(() => inHand.value && !beside && !parked);
+useOwnBar(() => onPhone.value);
+const back = usePageBack();
+const view = useBrowserView(selected, {
+    visible: computed(() => seen.value && webInFront.value),
+    // An agent's window is laid out for a desktop, and it is at work in it: watching from a phone leaves its size alone.
+    borrowed: computed(() => onPhone.value && windows.value.find((session) => session.name === selected.value)?.own !== true),
+    onWatchTap: () => sayWatching(),
+    soft: () => stageInput.field.softKeyboard.value,
+});
 // Point mode: the person shows the agent an element or an area of the page (pointing/), which takes no input meanwhile.
 const pictureSize = computed(() => ({ width: view.viewWidth.value, height: view.viewHeight.value }));
 // Each window's session is kept beyond this view (windowSteps.ts), under the active sandbox: popped out or
@@ -175,7 +193,12 @@ const pointing = usePointing({
     store: pointStoreOf({ sandbox: () => sandbox.value, window: () => selected.value }),
 });
 // The window as the newer of its two copies has it: the browsers list's, or the one its own socket sent.
-const current = computed(() => freshestWindow(windows.value.find((session) => session.name === selected.value), view.session.value));
+const current = computed(() =>
+    freshestWindow(
+        windows.value.find((session) => session.name === selected.value),
+        view.session.value,
+    ),
+);
 // Its pages in the strip's order, a tab just dragged already at its new place (tabVerbs.ts).
 const order = useHeldOrder();
 const pages = computed<readonly BrowserPage[]>(() => (current.value === undefined ? [] : order.ordered(current.value)));
@@ -255,7 +278,9 @@ const markOf = (session: BrowserSession): GroupMark => {
 // the one that moved last.
 const agentWindows = computed(() => (personal.value ? openWindows.value.filter((session) => session.own !== true) : []));
 const openAgents = (): void => {
-    const pick = agentWindows.value.find((session) => session.help !== undefined) ?? agentWindows.value.toSorted((left, right) => right.activityAt - left.activityAt)[0];
+    const pick =
+        agentWindows.value.find((session) => session.help !== undefined) ??
+        agentWindows.value.toSorted((left, right) => right.activityAt - left.activityAt)[0];
     openBrowsers(router, { kind: `web`, session: pick?.name });
 };
 
@@ -336,7 +361,8 @@ const frontPreview = computed(() => (front.value.kind === `preview` ? previewHan
 // This sandbox's own and each runner's (runnerDesktops.ts), a window on one named by its id and the runner it is on.
 const desk = useDesktopQuery();
 const windowOf = (id: string, runner?: string): DesktopWindow | undefined => deskWindowOf(desk.state.value, id, runner);
-const desktopLabel = (runner: string | undefined): string => (runner === undefined ? t(`shared.desktop`) : t(`browsers.launcher.runnerDesktop`, { runner }));
+const desktopLabel = (runner: string | undefined): string =>
+    runner === undefined ? t(`shared.desktop`) : t(`browsers.launcher.runnerDesktop`, { runner });
 
 // ===== The strip =====
 
@@ -693,7 +719,23 @@ const address = computed<string>(() => {
 });
 // Where the address bar takes typing: a web page and a live app; the desktop's address is a name, not a place to go.
 const addressEditable = computed(() => front.value.kind === `web` || front.value.kind === `preview`);
-const addressKind = computed(() => (front.value.kind === `desktop` ? `screen` : front.value.kind === `app` ? `window-maximize` : undefined));
+const addressKind = computed((): IconName | undefined =>
+    front.value.kind === `desktop` ? `screen` : front.value.kind === `app` ? `window-maximize` : undefined,
+);
+const addressBar = computed(() => ({
+    editable: addressEditable.value,
+    value: address.value,
+    kind: addressKind.value,
+    page: webInFront.value ? activePage.value : undefined,
+    placeholder: t(`browsers.browsers.addressPlaceholder`),
+    copyLabel: t(`browsers.browsers.copyAddress`),
+    secureLabel: t(`browsers.browsers.connectionSecure`),
+    insecureLabel: t(`browsers.browsers.connectionNotSecure`),
+    siteLabel: t(`browsers.tools.siteInfo`),
+    engine: searchEngine.value,
+    tabs: switchableTabs.value,
+    marks: marks.value,
+}));
 const omnibox = ref<{ focus: () => void } | undefined>();
 const focusAddress = (): void => omnibox.value?.focus();
 
@@ -864,7 +906,19 @@ const submitAddress = (text: string): void => {
 };
 
 // What can be done to a tab (tabVerbs.ts): the closes, a closed one back, a move, a mute, and each tab's own menu.
-const verbs = useTabVerbs({ current, pages, activePage, interactive, usable, pickPage, closeInView: view.closeTab, awaitTab, entryOf, stripTabs, order });
+const verbs = useTabVerbs({
+    current,
+    pages,
+    activePage,
+    interactive,
+    usable,
+    pickPage,
+    closeInView: view.closeTab,
+    awaitTab,
+    entryOf,
+    stripTabs,
+    order,
+});
 const { closeTab, closeElsewhere } = verbs;
 
 // ===== The launcher =====
@@ -899,7 +953,13 @@ const pinnedKeys = computed(() => new Set(pinned.value.map(tabKey)));
 // The desktop is a maintainer's to drive (the daemon refuses the rest), so only they are offered it.
 const deskItems = computed(() =>
     canShip.value
-        ? deskEntries(desk.state.value, desktopLabel).map(({ tab, label, detail, icon }) => ({ key: tabKey(tab), label, detail, icon, open: pinnedKeys.value.has(tabKey(tab)) }))
+        ? deskEntries(desk.state.value, desktopLabel).map(({ tab, label, detail, icon }) => ({
+              key: tabKey(tab),
+              label,
+              detail,
+              icon,
+              open: pinnedKeys.value.has(tabKey(tab)),
+          }))
         : [],
 );
 const launchGroups = computed<readonly LaunchGroup[]>(() => [
@@ -934,8 +994,14 @@ const shownPicture = shallowRef<HTMLElement | undefined>();
 const pictureEl = computed(() => shownPicture.value);
 const stageEl = ref<HTMLElement | null>(null);
 // What the window does besides its pages: downloads, files and permissions its pages ask for, page tools (windowTools.ts).
-const tools = useWindowTools({ window: current, page: activePage, usable: interactive, stage: stageEl, geometry: () =>
-    pictureEl.value && { picture: pictureEl.value, width: view.viewWidth.value, height: view.viewHeight.value, scale: view.viewScale.value } });
+const tools = useWindowTools({
+    window: current,
+    page: activePage,
+    usable: interactive,
+    stage: stageEl,
+    geometry: () =>
+        pictureEl.value && { picture: pictureEl.value, width: view.viewWidth.value, height: view.viewHeight.value, scale: view.viewScale.value },
+});
 
 // Stepping in while an agent drives, and handing the window back to it. Escape is not an exit, keyIntent forwards it
 // to the page.
@@ -980,16 +1046,20 @@ const onStageDown = (event: MouseEvent): void => {
         }
         return;
     }
-    if (event.button !== 0) {
-        return;
+    if (event.button === 0) {
+        sayWatching();
     }
+};
+const sayWatching = (): void => {
     watchHint.value = true;
     window.clearTimeout(hintTimer);
     hintTimer = window.setTimeout(() => (watchHint.value = false), HINT_MS);
 };
 
 // The stage as an input surface: the keyboard's hidden field, a finger, a pinch.
-const stageInput = useStageInput({ view, stage: stageEl, picture: pictureEl, interactive, onWatchTap: (event) => onStageDown(event) });
+const stageInput = useStageInput({ view, stage: stageEl, picture: pictureEl });
+// Turned, the phone fits the picture to another width: what was magnified for the other one starts over.
+watch(sideways, () => view.resetZoom());
 const reload = (): void => {
     if (front.value.kind === `preview`) {
         frontPreview.value?.reload();
@@ -1135,7 +1205,8 @@ const togglePhone = (): void => {
 const webPhone = computed(() => (current.value !== undefined && framesPhone({ kind: `web`, session: current.value.name }) ? phone.value : undefined));
 watch(
     [webPhone, () => current.value?.name],
-    ([model]) => view.emulate(model === undefined ? undefined : { width: model.width, height: model.height, mobile: true, userAgent: phoneUserAgent(model) }),
+    ([model]) =>
+        view.emulate(model === undefined ? undefined : { width: model.width, height: model.height, mobile: true, userAgent: phoneUserAgent(model) }),
     { immediate: true },
 );
 
@@ -1143,7 +1214,15 @@ watch(
 
 // The picture's box at the stage's top-left, and the page's own colour beside it while a new size is on its way; the
 // stage's box is what the daemon sizes the page's viewport to, so the picture is the page at 1:1 (pictureFit.ts).
-const { box: pictureBox, gap: gapStyle } = usePictureFit(view, computed(() => webPhone.value !== undefined), stageEl);
+const { box: pictureBox, gap: gapStyle } = usePictureFit(
+    view,
+    computed(() => webPhone.value !== undefined),
+    stageEl,
+    {
+        own: computed(() => onPhone.value && current.value !== undefined && current.value.own !== true && !interactive.value),
+        keyboard: keyboardOpen,
+    },
+);
 
 // Read off the view's own width, not a viewport breakpoint, since this pane's width has nothing to do with the screen's
 // (a side panel, a window of its own). Only the account's name, the verbs' words and the phone's picker give way; tabs
@@ -1164,6 +1243,76 @@ const compact = computed(() => rootWidth.value > 0 && rootWidth.value < 640);
 
 // Where the tab in front puts its own verbs: a live app's Start and Stop, the desktop's hand on the wheel.
 const toolsEl = ref<HTMLElement | undefined>();
+
+// ===== On a phone =====
+
+// Lying on its side the phone has one bar, over the page: the controls under it move up there.
+const barEnd = ref<HTMLElement | undefined>();
+const tabsOpen = ref(false);
+// The start page has a search box of its own, and a desktop no address to type into: the bar names those instead.
+const addressShown = computed(() => addressEditable.value && !(webInFront.value && current.value === undefined));
+const frontName = computed(() =>
+    front.value.kind === `web`
+        ? t(`shared.browsers`)
+        : (stripTabs.value.find((tab) => tab.id === activeStripId.value)?.label ?? t(`shared.browsers`)),
+);
+const webInHand = computed(() => webInFront.value && current.value !== undefined);
+const typingInPage = computed(() => webInFront.value && interactive.value && stageInput.field.softKeyboard.value);
+const phoneMenu = ref<{ show: (event: Event) => void } | undefined>();
+const phoneMenuItems = computed<MenuItem[]>(() => {
+    const page = webInHand.value && interactive.value;
+    const sound = webInFront.value ? view.media?.sound : undefined;
+    const rows: MenuItem[] = [
+        { label: t(`browsers.browsers.newTab`), icon: `plus`, command: () => openTab() },
+        { label: t(`browsers.history.open`), icon: `history`, command: () => historyPage.open(`history`) },
+        { label: t(`browsers.bookmarks.open`), icon: `star`, command: () => historyPage.open(`bookmarks`) },
+        ...(tools.downloads.list.value.length > 0
+            ? [{ label: t(`browsers.tools.downloads`), icon: `download`, command: () => (tools.downloads.open.value = true) }]
+            : []),
+    ];
+    const here: MenuItem[] = [
+        ...(page
+            ? [
+                  {
+                      label: t(`browsers.browserView.trackpad`),
+                      icon: `trackpad`,
+                      command: () => view.setTrackpad(!view.trackpad.value),
+                      ...(view.trackpad.value ? { checked: true } : {}),
+                  },
+              ]
+            : []),
+        ...(webInHand.value
+            ? [{ label: t(`browsers.point.toggle`), hint: t(`browsers.point.toggleNote`), icon: `pointer`, command: togglePointing }]
+            : []),
+        ...(sound?.available.value === true
+            ? [
+                  {
+                      label: sound.muted.value ? t(`browsers.media.unmute`) : t(`browsers.media.mute`),
+                      icon: sound.muted.value ? `volume-off` : `volume-up`,
+                      command: () => sound.toggleMute(),
+                  },
+              ]
+            : []),
+        ...(addressEditable.value && address.value !== ``
+            ? [{ label: t(`browsers.browsers.openAddressYourself`), icon: `arrow-up-right`, url: address.value, target: `_blank` }]
+            : []),
+        ...(page ? [{ label: t(`browsers.tools.print`), icon: `print`, command: () => void tools.page.print() }] : []),
+    ];
+    const window = webInFront.value ? current.value : undefined;
+    const last: MenuItem[] =
+        window === undefined
+            ? []
+            : [
+                  {
+                      label: t(`browsers.browsers.closeBrowser`),
+                      icon: `times`,
+                      danger: true,
+                      ...(window.own === true ? {} : { hint: t(`browsers.browsers.closeBrowserAgent`) }),
+                      command: () => close(window.name),
+                  },
+              ];
+    return [rows, here, last].filter((group) => group.length > 0).flatMap((group, index) => (index === 0 ? group : [{ separator: true }, ...group]));
+});
 
 // ===== The start page =====
 
@@ -1202,7 +1351,7 @@ const { floats } = useBrowsersFloating();
     <div ref="rootEl" class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card">
         <!-- The strip: the pins, every open window's pages, the +, and at its far end the list of open windows when there is more than one.
              None beside the section, where the side panel's own strip holds a tab for each. -->
-        <div v-if="!beside" class="flex shrink-0 items-end bg-canvas pt-1">
+        <div v-if="!beside && !onPhone" class="flex shrink-0 items-end bg-canvas pt-1">
             <LiveTabStrip
                 :tabs="stripTabs"
                 :active-id="activeStripId"
@@ -1240,7 +1389,7 @@ const { floats } = useBrowsersFloating();
 
         <!-- The toolbar: history, the address bar that is also the search box, what the tab in front owns, and the menu. -->
         <!-- A bar's ground and line (`.view-header`, the kit's utilities.css), which matter most here: the page under it is not ours and may be the bar's own colour. -->
-        <div class="view-header flex h-10 shrink-0 items-center gap-0.5 px-2">
+        <div v-if="!onPhone" class="view-header flex h-10 shrink-0 items-center gap-0.5 px-2">
             <button
                 type="button"
                 :class="ui.iconButton({ size: `md`, round: true })"
@@ -1275,19 +1424,8 @@ const { floats } = useBrowsersFloating();
 
             <Omnibox
                 ref="omnibox"
-                :editable="addressEditable"
-                :value="address"
-                :kind="addressKind"
-                :page="webInFront ? activePage : undefined"
-                :placeholder="t(`browsers.browsers.addressPlaceholder`)"
-                :copy-label="t(`browsers.browsers.copyAddress`)"
-                :secure-label="t(`browsers.browsers.connectionSecure`)"
-                :insecure-label="t(`browsers.browsers.connectionNotSecure`)"
-                :engine="searchEngine"
-                :tabs="switchableTabs"
-                :marks="marks"
+                v-bind="addressBar"
                 class="mx-1.5 flex-1"
-                :site-label="t(`browsers.tools.siteInfo`)"
                 @site="tools.site.show"
                 @submit="submitAddress"
                 @switch-tab="switchToTab"
@@ -1461,7 +1599,9 @@ const { floats } = useBrowsersFloating();
                             <Icon name="times" class="shrink-0 text-2xs text-muted" />
                             <span class="min-w-0 flex-1">
                                 <span class="block">{{ t(`browsers.browsers.closeBrowser`) }}</span>
-                                <span v-if="current.own !== true" class="block text-3xs text-muted">{{ t(`browsers.browsers.closeBrowserAgent`) }}</span>
+                                <span v-if="current.own !== true" class="block text-3xs text-muted">{{
+                                    t(`browsers.browsers.closeBrowserAgent`)
+                                }}</span>
                             </span>
                         </button>
                     </template>
@@ -1469,7 +1609,40 @@ const { floats } = useBrowsersFloating();
             </AnchoredOverlay>
         </div>
 
-        <BookmarksBar v-if="bookmarksBarShown" @open="goTo" />
+        <!-- On a phone: the way back and the address, which has the width to be read, and on its side the controls too. -->
+        <div v-if="onPhone" v-show="!(sideways && typingInPage)" class="flex min-h-12 shrink-0 items-center gap-1 border-b border-line bg-card px-1">
+            <button v-if="back" type="button" :class="ui.iconButton({ size: `xl` })" :aria-label="back.label" @click="back.go()">
+                <Icon name="arrow-left" class="text-lg" />
+            </button>
+            <Omnibox
+                v-if="addressShown"
+                ref="omnibox"
+                v-bind="addressBar"
+                class="min-w-0 flex-1"
+                :class="back ? '' : 'ml-1'"
+                @site="tools.site.show"
+                @submit="submitAddress"
+                @switch-tab="switchToTab"
+                @cancel="stageEl?.focus()"
+            >
+                <template #end>
+                    <BookmarkStar ref="star" :page="webInFront ? activePage : undefined" />
+                    <button
+                        v-if="front.kind === `preview` ? frontPreview?.framed === true : interactive && !blankOnTheWay && address !== ``"
+                        type="button"
+                        :class="ui.iconButton({ size: `lg`, round: true })"
+                        :aria-label="pageLoading ? t(`ui.action.stop`) : t(`ui.action.reload`)"
+                        @click="pageLoading ? view.stop() : reload()"
+                    >
+                        <Icon :name="pageLoading ? `times` : `refresh`" class="text-sm" />
+                    </button>
+                </template>
+            </Omnibox>
+            <h1 v-else class="min-w-0 flex-1 truncate px-2 text-base font-medium text-content">{{ frontName }}</h1>
+            <div ref="barEnd" class="flex shrink-0 items-center empty:hidden"></div>
+        </div>
+
+        <BookmarksBar v-if="bookmarksBarShown && !onPhone" @open="goTo" />
 
         <!-- What is in front. Every pin's body stays mounted behind it, so an app keeps its state and a desktop its socket. -->
         <div class="relative min-h-0 flex-1">
@@ -1572,9 +1745,12 @@ const { floats } = useBrowsersFloating();
                     leave-to-class="-translate-y-1 opacity-0"
                 >
                     <div v-if="watchHint && !interactive" class="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
-                        <div class="pointer-events-auto flex items-center gap-3 rounded-full border border-line bg-card py-1 pl-3.5 pr-1 shadow-lg">
+                        <div
+                            class="pointer-events-auto flex min-h-9 items-center gap-3 rounded-full border border-line bg-card px-3.5 py-1 shadow-lg"
+                        >
                             <span class="text-xs text-content">{{ t(`browsers.browsers.watchingOnly`) }}</span>
-                            <button type="button" :class="ui.chip({ on: true }, `shrink-0 font-medium`)" @click="takeOver">
+                            <!-- A phone has it in the bar under the picture. -->
+                            <button v-if="!onPhone" type="button" :class="ui.chip({ on: true }, `-mr-2.5 shrink-0 font-medium`)" @click="takeOver">
                                 {{ t(`browsers.browsers.takeOver`) }}
                             </button>
                         </div>
@@ -1704,9 +1880,107 @@ const { floats } = useBrowsersFloating();
 
             <!-- The desktop and the windows on it, each its own stream, paused behind the one in front. -->
             <div v-for="pin in deskPins" v-show="isFront(pin)" :key="tabKey(pin)" class="absolute inset-0">
-                <DesktopTab :window="pin.kind === `app` ? pin.id : undefined" :runner="pin.runner" :active="live(pin)" :tools-to="toolsEl" @close="unpinTab(pin)" />
+                <DesktopTab
+                    :window="pin.kind === `app` ? pin.id : undefined"
+                    :runner="pin.runner"
+                    :active="live(pin)"
+                    :tools-to="toolsEl"
+                    @close="unpinTab(pin)"
+                />
             </div>
         </div>
-        <DevToolsPanel v-if="webInFront" :tools="tools.page" :title="activePage?.title" />
+        <DevToolsPanel v-if="webInFront && !onPhone" :tools="tools.page" :title="activePage?.title" />
+        <StageKeys v-if="typingInPage" :field="stageInput.field" :armed="view.armed" :press-key="view.pressKey" :paste="view.onPaste" />
+
+        <!-- What a thumb reaches: whoever has the page, or its history and the keyboard; the tabs; the rest. Under a
+             keyboard it would only take the page's room. -->
+        <template v-if="onPhone">
+            <Teleport defer :to="barEnd ?? `body`" :disabled="!sideways || barEnd === undefined">
+                <div
+                    v-show="!keyboardOpen"
+                    class="flex shrink-0 items-center gap-1"
+                    :class="sideways ? `` : `min-h-13 border-t border-line bg-card px-1.5`"
+                >
+                    <template v-if="webInHand">
+                        <template v-if="agentDriving && !steppedIn">
+                            <Button tier="accent" size="small" :label="t(`browsers.browsers.takeOver`)" @click="takeOver" />
+                            <span class="min-w-0 flex-1 truncate px-2 text-xs text-muted">{{ t(`browsers.browsers.agentBrowsing`) }}</span>
+                        </template>
+                        <template v-else>
+                            <button
+                                type="button"
+                                :class="ui.iconButton({ size: `xl` })"
+                                :disabled="!interactive || blankOnTheWay || activePage?.canGoBack === false"
+                                :aria-label="t(`browsers.browsers.back`)"
+                                @click="view.back()"
+                            >
+                                <Icon name="chevron-left" class="text-lg" />
+                            </button>
+                            <button
+                                type="button"
+                                :class="ui.iconButton({ size: `xl` })"
+                                :disabled="!interactive || blankOnTheWay || activePage?.canGoForward === false"
+                                :aria-label="t(`browsers.browsers.forward`)"
+                                @click="view.forward()"
+                            >
+                                <Icon name="chevron-right" class="text-lg" />
+                            </button>
+                            <StageTouch v-if="interactive && !newTabPage" :field="stageInput.field" />
+                            <Button
+                                v-if="steppedIn"
+                                tier="boring"
+                                size="small"
+                                class="ml-1"
+                                :label="t(`browsers.browsers.handBack`)"
+                                @click="handBack"
+                            />
+                            <span class="flex-1"></span>
+                        </template>
+                    </template>
+                    <div v-else ref="toolsEl" class="flex min-w-0 flex-1 items-center gap-1"></div>
+                    <button
+                        type="button"
+                        :class="ui.iconButton({ size: `xl` }, `relative`)"
+                        :aria-label="t(`browsers.browsers.pageCount`, { count: stripTabs.length }, stripTabs.length)"
+                        aria-haspopup="dialog"
+                        :aria-expanded="tabsOpen"
+                        @click="tabsOpen = true"
+                    >
+                        <span
+                            class="flex h-5 min-w-5 items-center justify-center rounded-sm border-2 border-current px-0.5 text-2xs font-semibold tabular-nums"
+                            >{{ stripTabs.length }}</span
+                        >
+                        <span
+                            v-if="helpBehind"
+                            class="absolute right-1.5 top-1.5 size-2 rounded-full bg-warning ring-2 ring-card"
+                            aria-hidden="true"
+                        ></span>
+                    </button>
+                    <button
+                        type="button"
+                        :class="ui.iconButton({ size: `xl` })"
+                        aria-haspopup="menu"
+                        :aria-label="t(`browsers.browsers.more`)"
+                        @click="phoneMenu?.show($event)"
+                    >
+                        <Icon name="ellipsis" class="text-lg" />
+                    </button>
+                </div>
+            </Teleport>
+            <PhoneTabs
+                v-model="tabsOpen"
+                :tabs="stripTabs"
+                :active-id="activeStripId"
+                :groups="startGroups"
+                @pick="pickStrip"
+                @close="closeStrip"
+                @add="openTab"
+                @launch="launch"
+            />
+            <ContextMenu ref="phoneMenu" :model="phoneMenuItems" />
+            <BottomSheet v-model="tools.downloads.open.value" :header="t(`browsers.tools.downloads`)">
+                <DownloadsList :tools="tools.downloads" />
+            </BottomSheet>
+        </template>
     </div>
 </template>

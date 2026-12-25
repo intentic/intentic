@@ -1,6 +1,17 @@
 import { errorMessage } from "@intentic/base/errors";
 import { onScopeDispose, ref, type Ref, watch } from "vue";
-import { keyMessage, pointerMessage, wheelGauge, type DesktopKey, type DesktopMouse, type DesktopPointerAction, type DesktopText } from "./desktopInput";
+import {
+    desktopPort,
+    keyMessage,
+    pointerMessage,
+    wheelGauge,
+    type DesktopKey,
+    type DesktopMouse,
+    type DesktopPointerAction,
+    type DesktopText,
+} from "./desktopInput";
+import type { PasteEvent } from "../../models/browsers/inputSink";
+import { type LiveInput, liveInput } from "../../models/browsers/liveInput";
 import { mediaKey, mediaPointer, mediaScroll } from "../../models/browsers/media/mediaHands";
 import type { MediaPicture } from "../../models/browsers/media/mediaPicture";
 import { type Screencast, type ScreencastMessage, useScreencast } from "../../models/browsers/useScreencast";
@@ -47,7 +58,9 @@ export interface DesktopView {
     readonly onPointer: (action: DesktopPointerAction, event: MouseEvent, picture: HTMLElement) => void;
     readonly onWheel: (event: WheelEvent, picture: HTMLElement) => void;
     readonly onKeyDown: (event: KeyboardEvent) => void;
-    readonly onPaste: (event: ClipboardEvent) => void;
+    readonly onPaste: (event: PasteEvent) => void;
+    // A finger, a phone's keyboard, and what an input method commits, as every live picture takes them (liveInput.ts).
+    readonly touch: LiveInput;
 }
 
 // The hold as the daemon keeps it: set when it says so, renewed by each input, gone HOLD_MS after the last one.
@@ -83,6 +96,10 @@ export interface DesktopViewOptions {
     // Whether anyone can see the picture (its tab in front, its view not parked): the daemon stops grabbing the display
     // while not, as it does for a hidden document, and a hold taken here is handed back.
     readonly visible?: Ref<boolean>;
+    // A finger tapped the picture while the owner only watches.
+    readonly onWatchTap?: () => void;
+    // Whether a phone's on-screen keyboard is what types.
+    readonly soft?: () => boolean;
 }
 
 // The owner's hands onto whichever socket carries the picture: castd's media socket in its own vocabulary while it is
@@ -92,8 +109,10 @@ const desktopHands = (
     driving: Ref<boolean>,
     sendInput: (message: DesktopMouse | DesktopKey | DesktopText) => void,
     renew: () => void,
-): Pick<DesktopView, `onPointer` | `onWheel` | `onKeyDown` | `onPaste`> => {
+    options: DesktopViewOptions,
+): Pick<DesktopView, `onPointer` | `onWheel` | `onKeyDown` | `onPaste` | `touch`> => {
     const wheel = wheelGauge();
+    const onDaemon = desktopPort(sendInput);
     const media = (): Pick<MediaPicture, `send`> | undefined => (cast.media?.live.value === true ? cast.media : undefined);
     const toMedia = (message: Parameters<MediaPicture[`send`]>[0] | undefined): void => {
         if (message !== undefined && driving.value) {
@@ -102,6 +121,14 @@ const desktopHands = (
         }
     };
     return {
+        touch: liveInput({
+            port: { send: (message) => (media() === undefined ? onDaemon.send(message) : toMedia(message)) },
+            driving,
+            size: () => ({ width: cast.width.value, height: cast.height.value }),
+            onPress: () => cast.media?.gesture(),
+            onWatchTap: options.onWatchTap,
+            soft: options.soft,
+        }),
         onPointer: (action, event, picture) => {
             // Undefined for a move inside the throttle of the desktop's own socket; castd's takes every move.
             const message = cast.pointerAt(action, event, picture);
@@ -131,13 +158,13 @@ const desktopHands = (
                 return;
             }
             const onMedia = media() === undefined ? undefined : mediaKey(event);
-            const onDaemon = media() === undefined ? keyMessage(event) : undefined;
-            if (onMedia !== undefined || onDaemon !== undefined) {
+            const typed = media() === undefined ? keyMessage(event) : undefined;
+            if (onMedia !== undefined || typed !== undefined) {
                 event.preventDefault();
             }
             toMedia(onMedia);
-            if (onDaemon !== undefined) {
-                sendInput(onDaemon);
+            if (typed !== undefined) {
+                sendInput(typed);
             }
         },
         onPaste: (event) => {
@@ -291,6 +318,6 @@ export const useDesktopView = (sandbox: Ref<string | undefined>, options: Deskto
             driving.value = false;
             send({ type: `control`, driving: false });
         },
-        ...desktopHands(cast, driving, sendInput, () => held.value && hold.renew()),
+        ...desktopHands(cast, driving, sendInput, () => held.value && hold.renew(), options),
     };
 };

@@ -2,7 +2,8 @@
 // at the letterbox instead of the picture, a double click replayed as a triple, a keystroke left with the host or
 // stolen from it.
 import "@intentic/testing/dom";
-import { keyMessage, pointerMessage, wheelGauge } from "./desktopInput";
+import type { InputMessage } from "../../models/browsers/inputWire";
+import { desktopPort, keyMessage, pointerMessage, wheelGauge } from "./desktopInput";
 
 const picture = (left: number, top: number, width: number, height: number): HTMLElement => {
     const canvas = document.createElement(`canvas`);
@@ -18,7 +19,11 @@ it.each([
     // The daemon replays clickCount n as n presses, so a double click's running count must not travel.
     [`the second press of a double click`, { clientX: 420, clientY: 50, detail: 2 }, { x: 0, y: 0, button: 0 }],
 ])(`aims a press at %s`, (_name, event, at) => {
-    expect(pointerMessage(`down`, new MouseEvent(`pointerdown`, event), picture(100, 50, 1280, 400), 1280, 800)).toEqual({ type: `mouse`, action: `down`, ...at });
+    expect(pointerMessage(`down`, new MouseEvent(`pointerdown`, event), picture(100, 50, 1280, 400), 1280, 800)).toEqual({
+        type: `mouse`,
+        action: `down`,
+        ...at,
+    });
 });
 
 // A canvas still hidden measures 0x0; answering the origin would click the desktop's top-left corner.
@@ -65,4 +70,43 @@ it.each<[string, KeyboardEventInit, boolean, ReturnType<typeof keyMessage>]>([
     [`ArrowLeft`, alt, false, { type: `key`, key: `ArrowLeft`, alt: true }],
 ])(`sends %p with %p (Mac: %p) as %p`, (key, held, isMac, message) => {
     expect(keyMessage(new KeyboardEvent(`keydown`, { key, ...held }), isMac)).toEqual(message);
+});
+
+// What a finger and a phone's keyboard make is the live picture's vocabulary; this daemon's socket has a smaller one.
+it.each<[string, readonly InputMessage[], object[]]>([
+    [
+        `a tap, without its click count`,
+        [
+            { type: `mouse`, action: `down`, x: 5, y: 6, button: 0, clickCount: 2 },
+            { type: `mouse`, action: `up`, x: 5, y: 6, button: 0, clickCount: 2 },
+        ],
+        [
+            { type: `mouse`, action: `down`, x: 5, y: 6, button: 0 },
+            { type: `mouse`, action: `up`, x: 5, y: 6, button: 0 },
+        ],
+    ],
+    [
+        `a swipe, once it is a whole notch`,
+        [
+            { type: `scroll`, x: 5, y: 6, dx: 0, dy: 40 },
+            { type: `scroll`, x: 5, y: 6, dx: 0, dy: 40 },
+        ],
+        [{ type: `mouse`, action: `wheel`, x: 5, y: 6, deltaX: 0, deltaY: 53 }],
+    ],
+    [`a word the keyboard finished`, [{ type: `text`, text: `zażółć` }], [{ type: `text`, text: `zażółć` }]],
+    [
+        `an armed Ctrl on a letter as the chord`,
+        [{ type: `key`, key: `c`, code: `KeyC`, action: `press`, ctrl: true }],
+        [{ type: `key`, key: `c`, ctrl: true }],
+    ],
+    [`an arrow from the key row`, [{ type: `key`, key: `ArrowUp`, code: `ArrowUp`, action: `press` }], [{ type: `key`, key: `ArrowUp` }]],
+    // It has no such message; every held button is released by its own.
+    [`nothing for "let go of everything"`, [{ type: `releaseAll` }], []],
+])(`sends the desktop %s`, (_name, made, wire) => {
+    const sent: object[] = [];
+    const port = desktopPort((message) => sent.push(message));
+    for (const message of made) {
+        port.send(message);
+    }
+    expect(sent).toEqual(wire);
 });

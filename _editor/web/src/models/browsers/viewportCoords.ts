@@ -43,6 +43,21 @@ export const pictureRect = (
     };
 };
 
+/** The picture as the element paints it `object-contain`, in client pixels: the element's box without its letterbox. */
+export const paintedBox = (
+    element: HTMLElement,
+    viewWidth: number,
+    viewHeight: number,
+): { readonly left: number; readonly top: number; readonly width: number; readonly height: number } => {
+    const box = element.getBoundingClientRect();
+    const scale = pictureScale(element, viewWidth, viewHeight);
+    if (scale === undefined) {
+        return box;
+    }
+    const [width, height] = [viewWidth * scale, viewHeight * scale];
+    return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
+};
+
 /**
  * CSS pixels on screen per pixel of the picture, as the element paints it `object-contain`; undefined while it has no
  * box. What a scroll's on-screen distance is divided by to become the page's own (wheelSteps.ts).

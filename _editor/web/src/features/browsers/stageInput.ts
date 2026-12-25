@@ -1,28 +1,23 @@
-import { type ComponentPublicInstance, computed, type ComputedRef, ref, type Ref } from "vue";
+import type { ComputedRef, Ref } from "vue";
+import { ref, watch } from "vue";
 import type { TouchPhase } from "../../models/browsers/liveInput";
+import { pickedControl, type RefTarget, useKeyboardRoom, useStageDot, useStageField } from "../../models/browsers/stageField";
 import type { BrowserView } from "./useBrowserView";
 
-// The live browser's stage as an input surface (LiveBrowser.vue binds `listeners` on it, LiveStageInput.vue draws the
-// rest): the hidden field that holds the keyboard whenever the stage has focus, where that field sits, a finger on the
-// picture, a phone's on-screen keyboard, and trackpad mode's cursor. What each event means for the page is the view's
-// (useBrowserView, liveInput.ts); this is only where it happens.
+// The live browser's stage as an input surface (LiveBrowser.vue binds `listeners` on it): the hidden field that holds the
+// keyboard whenever the stage has focus (stageField.ts), a finger on the picture, and room for a phone's keyboard. What
+// each event means for the page is the view's (useBrowserView, liveInput.ts); this is only where it happens.
 
 export interface StageInputOptions {
     readonly view: BrowserView;
     readonly stage: Ref<HTMLElement | null>;
     // What pointer coordinates are measured against: the canvas or img painting the picture.
     readonly picture: ComputedRef<HTMLElement | undefined>;
-    // Whether the person drives the window; a touch while only watching is a tap that says why nothing happened.
-    readonly interactive: ComputedRef<boolean>;
-    readonly onWatchTap: (event: MouseEvent) => void;
 }
 
-// A control drawn over the picture (a drop-down's menu, the touch buttons) keeps its own clicks, focus and fingers.
-const pickedControl = (target: EventTarget | null): boolean =>
-    target instanceof Element && target.closest(`button, input, select, a, [role="listbox"]`) !== null;
-
-// What a template's function ref is handed.
-type RefTarget = Element | ComponentPublicInstance | null;
+// A page this much another shape is laid out afresh (taken over for this screen, the phone turned): what was magnified in
+// it is elsewhere now.
+const RESHAPED = 0.05;
 
 // The stage's own events: focus passing on to the field, the keyboard leaving the picture, and a finger.
 const stageListeners = (
@@ -58,24 +53,11 @@ const stageListeners = (
 
 export const useStageInput = (options: StageInputOptions) => {
     const { view, stage } = options;
-    const sinkEl = ref<HTMLTextAreaElement | null>(null);
+    const field = useStageField(stage);
     // The box a pinch magnifies (viewZoom.ts).
     const zoomEl = ref<HTMLElement | null>(null);
-    // Where the field sits: at the last press, so an input method's candidate window opens beside what was clicked,
-    // where the page's caret most likely is.
-    const sinkAt = ref({ left: `0px`, top: `0px` });
-    // Whether a finger has touched the picture (a phone or a tablet), and whether its on-screen keyboard was asked for:
-    // a tap alone keeps it closed, so the picture is not half covered on every click.
-    const touchSeen = ref(false);
-    const softKeyboard = ref(false);
-
-    const focusSink = (): void => sinkEl.value?.focus({ preventScroll: true });
-    const placeSink = (event: { readonly clientX: number; readonly clientY: number }): void => {
-        const rect = stage.value?.getBoundingClientRect();
-        if (rect !== undefined) {
-            sinkAt.value = { left: `${event.clientX - rect.left}px`, top: `${event.clientY - rect.top}px` };
-        }
-    };
+    // Where the picture was last touched, which is what is being typed into once the keyboard comes up over it.
+    let touched: { readonly x: number; readonly y: number } | undefined;
 
     const touch = (phase: TouchPhase, event: PointerEvent): void => {
         const picture = options.picture.value;
@@ -83,26 +65,28 @@ export const useStageInput = (options: StageInputOptions) => {
             return;
         }
         if (phase === `down`) {
-            touchSeen.value = true;
-            placeSink(event);
-            focusSink();
-            if (!options.interactive.value) {
-                options.onWatchTap(event);
-            }
+            field.touchSeen.value = true;
+            field.place(event);
+            field.focus();
         }
+        touched = { x: event.clientX, y: event.clientY };
         view.onTouch(phase, event, picture, zoomEl.value);
     };
 
+    watch(view.picture.painted, (now, before) => {
+        if (now !== undefined && before !== undefined && Math.abs((now.width * before.height) / (now.height * before.width) - 1) > RESHAPED) {
+            view.resetZoom();
+        }
+    });
+
+    useKeyboardRoom((open) => {
+        if (options.picture.value !== undefined && zoomEl.value !== null) {
+            view.refit(options.picture.value, zoomEl.value, open ? touched : undefined);
+        }
+    });
+
     return {
-        sinkEl,
-        zoomEl,
-        sinkAt,
-        touchSeen,
-        softKeyboard,
-        // Template refs set from a function, since the field lives in another component.
-        bindSink: (element: RefTarget): void => {
-            sinkEl.value = element instanceof HTMLTextAreaElement ? element : null;
-        },
+        field,
         bindZoom: (element: RefTarget): void => {
             zoomEl.value = element instanceof HTMLElement ? element : null;
         },
@@ -111,25 +95,13 @@ export const useStageInput = (options: StageInputOptions) => {
         press: (event: MouseEvent): void => {
             if (!pickedControl(event.target)) {
                 event.preventDefault();
-                placeSink(event);
-                focusSink();
-            }
-        },
-        toggleKeyboard: (): void => {
-            softKeyboard.value = !softKeyboard.value;
-            if (softKeyboard.value) {
-                focusSink();
-            } else {
-                sinkEl.value?.blur();
+                field.place(event);
+                field.focus();
             }
         },
         // Trackpad mode's cursor, where the stage draws it.
-        trackpadDot: computed(() => {
-            const at = view.trackpadCursor.value;
-            const rect = stage.value?.getBoundingClientRect();
-            return at === undefined || rect === undefined ? undefined : { left: `${at.x - rect.left}px`, top: `${at.y - rect.top}px` };
-        }),
-        listeners: stageListeners(view, stage, focusSink, touch),
+        trackpadDot: useStageDot(stage, view.trackpadCursor),
+        listeners: stageListeners(view, stage, field.focus, touch),
     };
 };
 

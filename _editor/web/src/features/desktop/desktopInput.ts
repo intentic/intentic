@@ -1,4 +1,5 @@
 import { isApplePlatform } from "@intentic/ui/keys";
+import type { InputMessage } from "../../models/browsers/inputWire";
 import { viewportCoords } from "../../models/browsers/viewportCoords";
 
 // What the owner's hands become on /system/desktop-view (the daemon's desktop-view.ts reads these): pointer events in
@@ -61,7 +62,9 @@ const DOM_DELTA_PAGE = 2;
 
 // The daemon rounds each wheel event to whole notches and drops the rest, so a trackpad's stream of 2 px deltas would
 // scroll nothing. This keeps the remainder here and hands back whole notches once there are any.
-export const wheelGauge = (): ((event: WheelEvent) => { readonly deltaX: number; readonly deltaY: number } | undefined) => {
+export const wheelGauge = (): ((
+    event: Pick<WheelEvent, `deltaX` | `deltaY` | `deltaMode`>,
+) => { readonly deltaX: number; readonly deltaY: number } | undefined) => {
     let restX = 0;
     let restY = 0;
     return (event) => {
@@ -81,7 +84,21 @@ export const wheelGauge = (): ((event: WheelEvent) => { readonly deltaX: number;
 };
 
 // Pressed alone they say nothing; they travel as flags on the key they modify.
-const MODIFIERS = new Set([`Shift`, `Control`, `Alt`, `Meta`, `AltGraph`, `CapsLock`, `NumLock`, `ScrollLock`, `Fn`, `FnLock`, `Hyper`, `Super`, `OS`]);
+const MODIFIERS = new Set([
+    `Shift`,
+    `Control`,
+    `Alt`,
+    `Meta`,
+    `AltGraph`,
+    `CapsLock`,
+    `NumLock`,
+    `ScrollLock`,
+    `Fn`,
+    `FnLock`,
+    `Hyper`,
+    `Super`,
+    `OS`,
+]);
 // Half of a character the keyboard is still composing; the finished character arrives as its own keydown.
 const UNFINISHED = new Set([`Dead`, `Process`, `Unidentified`, `Compose`]);
 
@@ -154,4 +171,41 @@ export const keyMessage = (event: KeyboardEvent, isMac: boolean = isApplePlatfor
         return undefined;
     }
     return chordOf(event, primary, character);
+};
+
+/**
+ * compat(daemon<1.468.0): what a finger and a phone's keyboard make (liveInput.ts) as the daemon's own socket takes it:
+ * a scroll in whole notches, a character with no chord as text, a pasted text typed. It has no "let go of everything",
+ * and a held button is released by its own message.
+ */
+export const desktopPort = (send: (message: DesktopMouse | DesktopKey | DesktopText) => void) => {
+    const gauge = wheelGauge();
+    return {
+        send: (message: InputMessage): void => {
+            if (message.type === `mouse`) {
+                const { action, x, y, button } = message;
+                send({ type: `mouse`, action, x, y, ...(action === `move` || button === undefined ? {} : { button }) });
+            } else if (message.type === `scroll`) {
+                const notches = gauge({ deltaX: message.dx, deltaY: message.dy, deltaMode: 0 });
+                if (notches !== undefined) {
+                    send({ type: `mouse`, action: `wheel`, x: message.x, y: message.y, ...notches });
+                }
+            } else if (message.type === `text`) {
+                send({ type: `text`, text: message.text });
+            } else if (message.type === `key` && (message.action === undefined || message.action === `press`)) {
+                const chorded = message.ctrl === true || message.alt === true;
+                send(
+                    [...message.key].length === 1 && message.key !== ` ` && !chorded
+                        ? { type: `text`, text: message.key }
+                        : {
+                              type: `key`,
+                              key: message.key,
+                              ...(message.ctrl === true ? { ctrl: true } : {}),
+                              ...(message.alt === true ? { alt: true } : {}),
+                              ...(message.shift === true ? { shift: true } : {}),
+                          },
+                );
+            }
+        },
+    };
 };

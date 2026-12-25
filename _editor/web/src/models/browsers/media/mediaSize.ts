@@ -30,6 +30,8 @@ export interface MediaSize {
     // box with a hello of the size it made, which may not be the box (fitted to the screen's limits); asking again
     // for every hello would loop.
     readonly fresh: () => void;
+    // Gives the window a size other than the stage's (its own, back again), until it is next asked for the stage's.
+    readonly give: (box: MediaBox) => void;
     // The stage may be in another window now (popped out, or back): its ratio is read and watched there.
     readonly moved: () => void;
     readonly dispose: () => void;
@@ -76,6 +78,7 @@ export const mediaSize = (
         },
         opened: asker.forget,
         fresh: asker.ask,
+        give: asker.give,
         moved: () => {
             if (view() !== watched) {
                 stop();

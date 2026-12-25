@@ -4,7 +4,7 @@
      instantly and needs no page in the sandbox's browser. Whose history it is can be switched to an agent's browser,
      never mixed with the person's own. -->
 <script setup lang="ts">
-import { OWN_BROWSING_PROFILE, SEARCH_ENGINES, type SearchEngine,type BrowsingEntry } from "@intentic/sandbox-contract/schemas/browsing";
+import { OWN_BROWSING_PROFILE, SEARCH_ENGINES, type SearchEngine, type BrowsingEntry } from "@intentic/sandbox-contract/schemas/browsing";
 import { AnchoredOverlay, Button, EmptyState, Icon, Picker, SearchBar, ui } from "@intentic/ui";
 import { formatClock, formatDayLong } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -122,9 +122,28 @@ const onKeydown = (event: KeyboardEvent): void => {
                 </button>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <SearchBar v-model="search" variant="field" clearable class="min-w-48 flex-1" :placeholder="t(`browsers.history.search`)" :aria-label="t(`browsers.history.search`)" />
-                <Picker v-model="profile" :options="profileOptions" variant="ghost" :aria-label="t(`browsers.history.whose`)" :header="t(`browsers.history.whose`)" />
-                <Picker v-model="engine" :options="engineOptions" variant="ghost" :aria-label="t(`browsers.history.searchEngine`)" :header="t(`browsers.history.searchEngine`)" />
+                <SearchBar
+                    v-model="search"
+                    variant="field"
+                    clearable
+                    class="min-w-48 flex-1"
+                    :placeholder="t(`browsers.history.search`)"
+                    :aria-label="t(`browsers.history.search`)"
+                />
+                <Picker
+                    v-model="profile"
+                    :options="profileOptions"
+                    variant="ghost"
+                    :aria-label="t(`browsers.history.whose`)"
+                    :header="t(`browsers.history.whose`)"
+                />
+                <Picker
+                    v-model="engine"
+                    :options="engineOptions"
+                    variant="ghost"
+                    :aria-label="t(`browsers.history.searchEngine`)"
+                    :header="t(`browsers.history.searchEngine`)"
+                />
                 <Button size="small" tier="boring" aria-haspopup="menu" :aria-expanded="clearOpen" @click="toggleClear">
                     {{ t(`browsers.history.clear`) }}
                 </Button>
@@ -158,7 +177,13 @@ const onKeydown = (event: KeyboardEvent): void => {
                 <EmptyState
                     v-if="list.days.length === 0"
                     icon="history"
-                    :title="!history.loaded ? t(`browsers.history.loading`) : search.trim() === `` ? t(`browsers.history.empty`) : t(`browsers.history.noMatch`, { query: search.trim() })"
+                    :title="
+                        !history.loaded
+                            ? t(`browsers.history.loading`)
+                            : search.trim() === ``
+                              ? t(`browsers.history.empty`)
+                              : t(`browsers.history.noMatch`, { query: search.trim() })
+                    "
                 />
                 <section v-for="day in list.days" :key="day.day" class="flex flex-col">
                     <h3 class="px-2 pb-1 text-2xs font-medium text-muted">{{ headingOf(day.day) }}</h3>
@@ -170,19 +195,24 @@ const onKeydown = (event: KeyboardEvent): void => {
                         @click.prevent="openEntry(entry, $event)"
                         @auxclick.prevent="openEntry(entry, $event)"
                     >
-                        <span class="w-16 shrink-0 whitespace-nowrap tabular-nums text-subtle">{{ formatClock(entry.last) }}</span>
+                        <!-- On a phone the address goes under the title, which has no room beside it. -->
+                        <span class="w-16 shrink-0 whitespace-nowrap tabular-nums text-subtle max-sm:order-1 max-sm:w-auto">{{
+                            formatClock(entry.last)
+                        }}</span>
                         <span class="flex size-4 shrink-0 items-center justify-center text-subtle" aria-hidden="true">
                             <img v-if="iconOf(entry.url)" :src="iconOf(entry.url)" alt="" class="size-4 rounded-sm object-contain" />
                             <Icon v-else name="globe" class="text-2xs" />
                         </span>
-                        <span class="flex min-w-0 flex-1 items-baseline gap-2">
+                        <span class="flex min-w-0 flex-1 items-baseline gap-2 max-sm:flex-col max-sm:items-stretch max-sm:gap-0">
                             <span class="truncate text-content">{{ entry.title ?? shownAddress(entry.url) }}</span>
                             <span class="truncate text-subtle">{{ shownAddress(entry.url) }}</span>
                         </span>
-                        <span v-if="entry.visits > 1" class="shrink-0 tabular-nums text-3xs text-subtle">{{ t(`browsers.history.visits`, { count: entry.visits }, entry.visits) }}</span>
+                        <span v-if="entry.visits > 1" class="shrink-0 tabular-nums text-3xs text-subtle max-sm:hidden">{{
+                            t(`browsers.history.visits`, { count: entry.visits }, entry.visits)
+                        }}</span>
                         <button
                             type="button"
-                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100"
+                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100 max-sm:order-2 pointer-coarse:opacity-100"
                             :aria-label="t(`browsers.omnibox.remove`)"
                             v-tooltip.bottom="t(`ui.action.remove`)"
                             @click.stop.prevent="forget({ kind: `urls`, urls: [entry.url] })"
@@ -191,7 +221,9 @@ const onKeydown = (event: KeyboardEvent): void => {
                         </button>
                     </a>
                 </section>
-                <Button v-if="list.more" size="small" tier="quiet" class="self-center" @click="limit += PAGE">{{ t(`browsers.history.showMore`) }}</Button>
+                <Button v-if="list.more" size="small" tier="quiet" class="self-center" @click="limit += PAGE">{{
+                    t(`browsers.history.showMore`)
+                }}</Button>
             </div>
         </div>
     </section>

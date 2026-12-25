@@ -1,6 +1,6 @@
 // Where a remote screen sits on the stage: fitted whole and letterboxed, one picture pixel per device pixel, or covering
 // the stage, every edge on a whole device pixel, and the box the computer is asked to send for each.
-import { askedBox, placePicture } from "./screenFit";
+import { askedBox, detailOf, placePicture } from "./screenFit";
 
 const STAGE = { width: 1200, height: 700 };
 
@@ -32,4 +32,27 @@ it("asks for the stage to fit, and for the whole screen at actual size or to fil
     expect(askedBox(`fit`, { width: 1200.6, height: 700.2 }, screen, 2)).toEqual({ width: 1200, height: 700 });
     expect(askedBox(`actual`, STAGE, screen, 2)).toEqual({ width: 1920, height: 1080 });
     expect(askedBox(`fill`, STAGE, undefined, 2)).toEqual({ width: 1200, height: 700 });
+});
+
+describe("a magnified view of a fitted picture", () => {
+    const phone = { width: 384, height: 700 };
+    const screen = { width: 2560, height: 1440 };
+    const picture = { width: 1080, height: 608 };
+
+    it("asks for more of the screen in doublings, up to the screen's own size", () => {
+        expect(detailOf(1, picture, phone, screen, 2.8125)).toBe(1);
+        expect(detailOf(1.05, picture, phone, screen, 2.8125)).toBe(1);
+        expect(detailOf(1.4, picture, phone, screen, 2.8125)).toBe(2);
+        // 2560 of the screen's pixels on the phone's 1080 is 2.37 times: there is no more to ask for.
+        expect(detailOf(2.5, picture, phone, screen, 2.8125)).toBeCloseTo(2560 / 1080);
+        expect(askedBox(`fit`, phone, screen, 2.8125, 2)).toEqual({ width: 768, height: 1400 });
+    });
+
+    it("asks a screen smaller than the stage for nothing more", () => {
+        expect(detailOf(4, { width: 800, height: 600 }, { width: 1200, height: 700 }, { width: 800, height: 600 }, 1)).toBe(1);
+    });
+
+    it("leaves a desktop that takes its size from the stage at that size", () => {
+        expect(detailOf(4, { width: 1080, height: 1968 }, phone, screen, 2.8125)).toBe(1);
+    });
 });

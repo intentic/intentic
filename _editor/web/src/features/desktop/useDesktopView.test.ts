@@ -45,7 +45,8 @@ class FakeSocket {
 // The picture at the desktop's own size, so a click's coordinates are the asserted ones (desktopInput has the letterbox).
 const picture = document.createElement(`canvas`);
 picture.getBoundingClientRect = () => new DOMRect(0, 0, 1280, 800);
-const pointerAt = (clientX: number, clientY: number, button = 0): MouseEvent => new MouseEvent(`pointerdown`, { clientX, clientY, button, detail: 1 });
+const pointerAt = (clientX: number, clientY: number, button = 0): MouseEvent =>
+    new MouseEvent(`pointerdown`, { clientX, clientY, button, detail: 1 });
 // Cancelable, so whether the view kept the keystroke from the host reads off `defaultPrevented`.
 const press = (key: string): KeyboardEvent => new KeyboardEvent(`keydown`, { key, cancelable: true });
 
@@ -252,4 +253,36 @@ test("a client that cannot decode video says so instead of showing a black recta
     stubGlobal(`VideoDecoder`, undefined);
     const { view } = await opened();
     expect(view.status.value).toEqual({ kind: `unsupported` });
+});
+
+// A finger on the picture, moved and lifted, as the browser reports it.
+const finger = (type: string, clientX: number, clientY: number): PointerEvent =>
+    Object.assign(new MouseEvent(type, { clientX, clientY, cancelable: true }), { pointerId: 7, pointerType: `touch` }) as unknown as PointerEvent;
+
+test("a finger uses the desktop once taken over, and before that says who has it", async () => {
+    const watched = jest.fn();
+    const { view, wire } = await opened({ onWatchTap: watched });
+    const surface = document.createElement(`div`);
+    surface.append(picture);
+    const tap = (): void => {
+        view.touch.onTouch(`down`, finger(`pointerdown`, 640, 400), picture, surface);
+        view.touch.onTouch(`up`, finger(`pointerup`, 640, 400), picture, surface);
+    };
+    tap();
+    await waitFor(() => expect(watched).toHaveBeenCalledTimes(1));
+    expect(wire()).toEqual([{ type: `resume` }]);
+
+    view.takeOver();
+    tap();
+    view.touch.pressKey({ key: `Escape`, code: `Escape` });
+    expect(
+        wire()
+            .slice(2)
+            .filter((message) => (message as { action?: string }).action !== `move`),
+    ).toEqual([
+        { type: `mouse`, action: `down`, x: 640, y: 400, button: 0 },
+        { type: `mouse`, action: `up`, x: 640, y: 400, button: 0 },
+        { type: `key`, key: `Escape` },
+    ]);
+    expect(watched).toHaveBeenCalledTimes(1);
 });

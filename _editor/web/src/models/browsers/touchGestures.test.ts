@@ -7,9 +7,10 @@ type Said =
     | { readonly scroll: readonly [number, number] }
     | { readonly zoom: `begin` | `pinch`; readonly at: Point; readonly spread: number };
 
-const surface = (pan: (dx: number, dy: number) => readonly [number, number] = (dx, dy) => [dx, dy]) => {
+const surface = (pan: (dx: number, dy: number) => readonly [number, number] = (dx, dy) => [dx, dy], tap?: TouchHooks[`tap`]) => {
     const said: Said[] = [];
     let clock = 0;
+    let frame: ((now: number) => void) | undefined;
     let timer: { run: () => void; due: number } | undefined;
     const cursors: (Point | undefined)[] = [];
     const hooks: TouchHooks = {
@@ -22,6 +23,11 @@ const surface = (pan: (dx: number, dy: number) => readonly [number, number] = (d
         },
         bounds: () => ({ left: 0, top: 0, right: 400, bottom: 300 }),
         cursor: (at) => cursors.push(at),
+        ...(tap === undefined ? {} : { tap }),
+        frame: (run) => {
+            frame = run;
+            return () => (frame = undefined);
+        },
         now: () => clock,
         later: (run, ms) => {
             const due = clock + ms;
@@ -49,8 +55,24 @@ const surface = (pan: (dx: number, dy: number) => readonly [number, number] = (d
                 run();
             }
         },
+        // The display's next frames, 16 ms apart; answers how many were asked for.
+        frames: (most: number): number => {
+            for (let count = 0; count < most; count += 1) {
+                const run = frame;
+                if (run === undefined) {
+                    return count;
+                }
+                frame = undefined;
+                clock += 16;
+                run(clock);
+            }
+            return most;
+        },
     };
 };
+
+const scrolledBy = (said: readonly Said[]) =>
+    said.reduce<readonly [number, number]>(([x, y], entry) => (`scroll` in entry ? [x + entry.scroll[0], y + entry.scroll[1]] : [x, y]), [0, 0]);
 
 const pointers = (said: readonly Said[]) => said.filter((entry) => `pointer` in entry);
 
@@ -81,9 +103,78 @@ describe("one finger", () => {
         ]);
     });
 
-    test("a drag is a left-button drag from where the finger landed", () => {
+    test("a swipe scrolls the page the way the finger moves it, and presses nothing", () => {
+        const { said, touch, point, wait } = surface();
+        touch.down(point(1, 100, 200));
+        wait(16);
+        touch.move(point(1, 100, 160));
+        wait(16);
+        touch.move(point(1, 102, 120));
+        wait(100);
+        touch.up(point(1, 102, 120));
+        // Up shows what is below, and a thumb's drift to the side is none of the page's.
+        expect(scrolledBy(said)).toEqual([0, 80]);
+        expect(pointers(said)).toEqual([]);
+    });
+
+    test("a swipe at a slant scrolls both ways", () => {
         const { said, touch, point } = surface();
+        touch.down(point(1, 100, 200));
+        touch.move(point(1, 60, 160));
+        expect(scrolledBy(said)).toEqual([40, 40]);
+    });
+
+    test("a flick carries on where the finger left off, slows, and stops", () => {
+        const { said, touch, point, wait, frames } = surface();
+        touch.down(point(1, 100, 300));
+        for (const y of [280, 260, 240, 220]) {
+            wait(16);
+            touch.move(point(1, 100, y));
+        }
+        touch.up(point(1, 100, 220));
+        const [, byHand] = scrolledBy(said);
+        expect(byHand).toBe(80);
+        const used = frames(1000);
+        expect(used).toBeLessThan(200);
+        const [, whole] = scrolledBy(said);
+        // 1.25 px/ms, coasting 325 ms' worth: about 400 px more, less the slow end cut off.
+        expect(whole - byHand).toBeGreaterThan(350);
+        expect(whole - byHand).toBeLessThan(410);
+    });
+
+    test("a finger put down on a flick stops it, and clicks nothing", () => {
+        const { said, touch, point, wait, frames } = surface();
+        touch.down(point(1, 100, 300));
+        wait(16);
+        touch.move(point(1, 100, 260));
+        wait(16);
+        touch.move(point(1, 100, 220));
+        touch.up(point(1, 100, 220));
+        frames(3);
+        const before = said.length;
+        touch.down(point(2, 100, 200));
+        touch.up(point(2, 100, 200));
+        expect(frames(10)).toBe(0);
+        expect(said.length).toBe(before);
+    });
+
+    // A magnified view moves first; only what it cannot absorb at its edge scrolls the page.
+    test("a swipe over a magnified view moves the view before the page", () => {
+        const moved: [number, number][] = [];
+        const { said, touch, point } = surface((dx, dy) => {
+            moved.push([dx, dy]);
+            return [0, dy / 2];
+        });
+        touch.down(point(1, 100, 200));
+        touch.move(point(1, 140, 160));
+        expect(moved).toEqual([[40, -40]]);
+        expect(scrolledBy(said)).toEqual([0, 20]);
+    });
+
+    test("held first, a moving finger drags with the left button from where it landed", () => {
+        const { said, touch, point, wait } = surface();
         touch.down(point(1, 50, 50));
+        wait(LONG_PRESS_MS);
         touch.move(point(1, 50 + TAP_SLOP + 5, 50));
         touch.move(point(1, 120, 60));
         touch.up(point(1, 120, 60));
@@ -96,10 +187,22 @@ describe("one finger", () => {
         ]);
     });
 
-    test("a long press right-clicks, and lifting after it clicks nothing more", () => {
+    test("a tap the surface takes for itself clicks nothing, and a second is counted", () => {
+        const taps: number[] = [];
+        const { said, touch, point } = surface(undefined, (_at, count) => taps.push(count) > 0);
+        for (const id of [1, 2, 3]) {
+            touch.down(point(id, 100, 80));
+            touch.up(point(id, 100, 80));
+        }
+        expect(taps).toEqual([1, 2, 1]);
+        expect(said).toEqual([]);
+    });
+
+    test("a long press right-clicks as it lifts", () => {
         const { said, touch, point, wait } = surface();
         touch.down(point(1, 30, 40));
         wait(LONG_PRESS_MS);
+        expect(said).toEqual([]);
         touch.up(point(1, 30, 40));
         expect(said).toEqual([
             { pointer: `move`, at: { x: 30, y: 40 }, button: 2, buttons: 0, clickCount: 0 },
@@ -110,8 +213,9 @@ describe("one finger", () => {
 
     // A cancelled touch (the OS took the gesture) must not leave the remote button down.
     test("a drag the system cancels lets go of the button", () => {
-        const { said, touch, point } = surface();
+        const { said, touch, point, wait } = surface();
         touch.down(point(1, 50, 50));
+        wait(LONG_PRESS_MS);
         touch.move(point(1, 90, 50));
         touch.cancel(point(1, 90, 50));
         expect(pointers(said).at(-1)).toEqual({ pointer: `up`, at: { x: 90, y: 50 }, button: 0, buttons: 0, clickCount: 1 });
@@ -206,12 +310,17 @@ describe("trackpad mode", () => {
         expect(presses.at(-1)).toMatchObject({ pointer: `up`, button: 0, buttons: 0 });
     });
 
-    test("the cursor stays inside the picture however far the finger goes", () => {
-        const { cursors, touch, point, wait } = surface();
+    test("the cursor stays inside the picture however far the finger goes, and takes a magnified view along", () => {
+        const pushed: [number, number][] = [];
+        const { cursors, touch, point, wait } = surface((dx, dy) => {
+            pushed.push([Math.sign(dx), Math.sign(dy)]);
+            return [0, 0];
+        });
         touch.setTrackpad(true);
         touch.down(point(1, 10, 10));
         wait(1);
         touch.move(point(1, 5000, 5000));
         expect(cursors.at(-1)).toEqual({ x: 399, y: 299 });
+        expect(pushed).toEqual([[-1, -1]]);
     });
 });

@@ -79,7 +79,12 @@ it("says the display's rate with the box, asking the same box again once the rat
     const rates = pendingRates();
     const sent: MediaBox[] = [];
     let may = false;
-    const size = mediaSize((box) => sent.push(box), () => may, () => editor.view, rates.rate);
+    const size = mediaSize(
+        (box) => sent.push(box),
+        () => may,
+        () => editor.view,
+        rates.rate,
+    );
     // Nothing is measured before the stage has a size.
     expect(rates.asked()).toBe(0);
     size.measured(1200, 800);
@@ -108,7 +113,12 @@ it("measures the rate of the window the stage moved to, and takes no late word f
     let shown = editor;
     const rates = pendingRates();
     const sent: MediaBox[] = [];
-    const size = mediaSize((box) => sent.push(box), () => true, () => shown.view, rates.rate);
+    const size = mediaSize(
+        (box) => sent.push(box),
+        () => true,
+        () => shown.view,
+        rates.rate,
+    );
     size.measured(800, 600);
     shown = popout;
     size.moved();
@@ -124,9 +134,37 @@ it("asks castd no box until the socket may resize, whatever rate comes", async (
     const editor = fakeWindow(1);
     const rates = pendingRates();
     const sent: MediaBox[] = [];
-    const size = mediaSize((box) => sent.push(box), () => false, () => editor.view, rates.rate);
+    const size = mediaSize(
+        (box) => sent.push(box),
+        () => false,
+        () => editor.view,
+        rates.rate,
+    );
     size.measured(800, 600);
     await rates.settle(editor.view, 60);
     expect(sent).toEqual([]);
+    size.dispose();
+});
+
+it("gives a window its own size back, and asks the stage's again only when told to", async () => {
+    const editor = fakeWindow(2);
+    const sent: MediaBox[] = [];
+    const size = mediaSize(
+        (box) => sent.push(box),
+        () => true,
+        () => editor.view,
+        async () => undefined,
+    );
+    size.measured(384, 640);
+    size.give({ width: 1280, height: 880, scale: 1 });
+    expect(sent).toEqual([
+        { width: 384, height: 640, scale: 2 },
+        { width: 1280, height: 880, scale: 1 },
+    ]);
+    // The same stage measured again asks nothing.
+    size.measured(384, 640);
+    expect(sent).toHaveLength(2);
+    size.fresh();
+    expect(sent.at(-1)).toEqual({ width: 384, height: 640, scale: 2 });
     size.dispose();
 });

@@ -29,7 +29,7 @@ const GAP_SAMPLE_MS = 250;
 
 export interface PictureFit {
     // The picture's box, in the stage's top-left corner; undefined fills the frame (nothing painted yet, or a phone).
-    readonly box: ComputedRef<{ readonly width: string; readonly height: string } | undefined>;
+    readonly box: ComputedRef<{ readonly width: string; readonly height: string; readonly left?: string; readonly top?: string } | undefined>;
     // The stage's background beside a picture smaller than it; undefined leaves the stage's own dark.
     readonly gap: ComputedRef<{ readonly backgroundColor: string } | undefined>;
     // The stage's new size in CSS px, from its ResizeObserver.
@@ -59,6 +59,15 @@ const observeStage = (stage: Ref<HTMLElement | null>, measured: (width: number, 
     onScopeDispose(() => observer?.disconnect());
 };
 
+export interface FitOptions {
+    // The window keeps a size of its own that is not this stage's (an agent's, watched from a phone): shrunk to fit, it
+    // stands in the middle on the stage's own dark, as a film does, rather than at the top of a page that never was.
+    readonly own?: Ref<boolean>;
+    // A phone's keyboard is up. The stage it shortens is the same page looked at through less of it, which a phone's own
+    // browser never lays out again for: the size stays the one it had, and the view moves over it (viewZoom.ts).
+    readonly keyboard?: Ref<boolean>;
+}
+
 // Sized by the frame on the canvas (`painted`) rather than the size `ready` announced, which runs ahead of it until the
 // new stream's first frame decodes, so the frame being replaced is never stretched to the next one's shape. Given the
 // stage, it is measured here and its size asked of the view.
@@ -66,6 +75,7 @@ export const usePictureFit = (
     view: Pick<BrowserView, `kind` | `picture` | `viewScale` | `requestSize`>,
     phone: Ref<boolean>,
     stageElement?: Ref<HTMLElement | null>,
+    options: FitOptions = {},
 ): PictureFit => {
     const stage = ref<Size | undefined>();
     const colour = ref<string | undefined>();
@@ -84,6 +94,9 @@ export const usePictureFit = (
     };
     if (stageElement !== undefined) {
         observeStage(stageElement, (width, height) => {
+            if (options.keyboard?.value === true && stage.value?.width === width) {
+                return;
+            }
             measure(width, height);
             view.requestSize(width, height);
         });
@@ -95,9 +108,16 @@ export const usePictureFit = (
                 return undefined;
             }
             const fitted = fitPicture(painted, view.viewScale.value, stage.value);
-            return { width: `${fitted.width}px`, height: `${fitted.height}px` };
+            const size = { width: `${fitted.width}px`, height: `${fitted.height}px` };
+            return options.own?.value === true
+                ? { ...size, left: `${(stage.value.width - fitted.width) / 2}px`, top: `${(stage.value.height - fitted.height) / 2}px` }
+                : size;
         }),
-        gap: computed(() => (colour.value === undefined || view.kind.value === `frames` || phone.value ? undefined : { backgroundColor: colour.value })),
+        gap: computed(() =>
+            colour.value === undefined || view.kind.value === `frames` || phone.value || options.own?.value === true
+                ? undefined
+                : { backgroundColor: colour.value },
+        ),
         measure,
     };
 };

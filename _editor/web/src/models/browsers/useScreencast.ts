@@ -1,7 +1,7 @@
 import { parseJsonWith } from "@intentic/base/json";
 import { computed, onScopeDispose, ref, type Ref, watch } from "vue";
 import { z } from "zod";
-import { boxAsker } from "./boxAsker";
+import { type Box, boxAsker } from "./boxAsker";
 import type { MediaPicture } from "./media/mediaPicture";
 import { screencastMedia } from "./media/screencastMedia";
 import { canDecodeVideo, type VideoSink, videoSink } from "./videoSink";
@@ -55,8 +55,7 @@ const readMessage = (raw: string): ScreencastMessage | undefined => {
 // What the screencast itself says on the socket, beside each route's own vocabulary. `keyframe`: the decoder lost the
 // stream, and a fresh one is asked for.
 export type ScreencastControl =
-    | { readonly type: `pause` | `resume` | `keyframe` | `media` }
-    | { readonly type: `resize`; readonly width: number; readonly height: number };
+    { readonly type: `pause` | `resume` | `keyframe` | `media` } | { readonly type: `resize`; readonly width: number; readonly height: number };
 
 interface Size {
     readonly width: number;
@@ -100,6 +99,9 @@ export interface ScreencastOptions<Action extends string, Pointer, Out> {
     readonly detached?: () => boolean;
     // A size the caller is not to ask for now (a phone the page is framed as decides the picture's size instead).
     readonly holdSize?: () => boolean;
+    // The window is at a size of its own, and is to keep it for now (an agent's, watched from a phone): neither socket
+    // asks it for the stage's.
+    readonly leaveSize?: () => boolean;
     // A socket that must outlive the scope that made it (a save it is waiting on): disposed by the caller, not the scope.
     readonly outlivesScope?: boolean;
     readonly socket?: Pick<LiveSocketOptions<string, Out | ScreencastControl>, `onMintFailed` | `onUnreachable` | `onOpen` | `onDrop`>;
@@ -126,6 +128,10 @@ export interface Screencast<Action extends string, Pointer, Out> {
     readonly requestSize: (width: number, height: number) => void;
     // Asks for the box again even if it was asked already, as a fresh socket would (a phone frame let go of).
     readonly askSizeAgain: () => void;
+    // Asks for the box now that it may be asked (`leaveSize` no longer says otherwise).
+    readonly askSize: () => void;
+    // Gives the window this size, in CSS px, instead of the box's: its own, back again.
+    readonly giveSize: (box: Box) => void;
     // Tells the daemon whether anyone can see the picture; said on every change, and by the caller on every open.
     readonly syncVisibility: () => void;
     // Forgets the picture: what a switch to another browser or desktop starts from.
@@ -162,7 +168,7 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
     const say = (message: ScreencastControl): void => live.send(message);
     const sizes = boxAsker(
         (box) => say({ type: `resize`, width: box.width, height: box.height }),
-        () => (kind.value === `video` || kind.value === `media`) && options.holdSize?.() !== true,
+        () => (kind.value === `video` || kind.value === `media`) && options.holdSize?.() !== true && options.leaveSize?.() !== true,
     );
     const video = videoSink(options.onVideoError, {
         onLost: () => say({ type: `keyframe` }),
@@ -179,10 +185,18 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
                   redial: () => live.connect(),
                   onHello: (hello) => {
                       [kind.value, width.value, height.value, scale.value] = [`media`, hello.width, hello.height, hello.scale];
-                      options.onReady?.({ type: `ready`, kind: `video`, width: hello.width, height: hello.height, scale: hello.scale, codec: hello.codec });
+                      options.onReady?.({
+                          type: `ready`,
+                          kind: `video`,
+                          width: hello.width,
+                          height: hello.height,
+                          scale: hello.scale,
+                          codec: hello.codec,
+                      });
                   },
                   onPicture: () => options.onPicture?.(),
                   onDrop: () => options.onMediaDrop?.(),
+                  leaveSize: options.leaveSize,
               })
             : undefined;
 
@@ -281,6 +295,17 @@ export const useScreencast = <Action extends string, Pointer extends object, Out
         askSizeAgain: () => {
             sizes.forget();
             sizes.ask();
+        },
+        askSize: () => {
+            sizes.ask();
+            media?.picture.askSize();
+        },
+        giveSize: (box) => {
+            if (kind.value === `media`) {
+                media?.picture.giveSize(box);
+            } else {
+                sizes.give(box);
+            }
         },
         syncVisibility,
         reset: () => {

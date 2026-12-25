@@ -24,6 +24,7 @@ export interface ScreencastMediaOptions {
     readonly onHello: (hello: MediaHello) => void;
     readonly onPicture: () => void;
     readonly onDrop: () => void;
+    readonly leaveSize?: (() => boolean) | undefined;
     // Seams for a test.
     readonly picture?: (options: MediaPictureOptions) => MediaPicture;
     readonly later?: (run: () => void, ms: number) => () => void;
@@ -73,7 +74,10 @@ export const screencastMedia = (options: ScreencastMediaOptions): ScreencastMedi
     const fallBack = (reason: string): void => {
         const hello = picture.hello.value;
         const stream: ReportFields = hello === undefined ? {} : { codec: hello.codec, width: hello.width, height: hello.height, scale: hello.scale };
-        report(`browsers.media-fallback`, reason, { level: `warn`, fields: { ...stream, carrier: picture.carrier.value, pictured: picture.pictured.value } });
+        report(`browsers.media-fallback`, reason, {
+            level: `warn`,
+            fields: { ...stream, carrier: picture.carrier.value, pictured: picture.pictured.value },
+        });
         settle();
         fellBack = true;
         picture.stop();
@@ -88,6 +92,7 @@ export const screencastMedia = (options: ScreencastMediaOptions): ScreencastMedi
         },
         onPicture: options.onPicture,
         onDrop: options.onDrop,
+        leaveSize: () => options.leaveSize?.() === true,
         // The media socket rides the edge's WebTransport where terminals would, and a peer straight to castd is tried
         // wherever the socket is not already on the loopback shortcut, which is as short as a way gets.
         webTransport: webTransportDeclared,

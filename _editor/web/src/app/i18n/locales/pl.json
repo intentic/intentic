@@ -1560,6 +1560,7 @@
             "toggleNote": "Pokaż coś agentowi",
             "on": "Wskazywanie",
             "hint": "Kliknij element albo zaznacz obszar. Esc kończy.",
+            "hintTouch": "Dotknij elementu albo zaznacz obszar.",
             "reading": "Odczytuję stronę…",
             "missed": "Tu nie ma czego wybrać",
             "done": "Gotowe",
@@ -1696,6 +1697,25 @@
             "ownWindow": "W osobnym oknie",
             "putBack": "Wstaw z powrotem",
             "takeOut": "Przenieś do osobnego okna"
+        },
+        "keys": {
+            "left": "W lewo",
+            "up": "W górę",
+            "down": "W dół",
+            "right": "W prawo",
+            "delete": "Del",
+            "home": "Home",
+            "end": "End",
+            "pageUp": "PgUp",
+            "pageDown": "PgDn",
+            "alt": "Alt",
+            "shift": "Shift",
+            "paste": "Wklej",
+            "hide": "Ukryj klawiaturę"
+        },
+        "phoneBar": {
+            "tabs": "Karty",
+            "closeNamed": "Zamknij {name}"
         }
     },
     "capabilities": {
@@ -6612,7 +6632,8 @@
             "unavailable": "Niedostępny",
             "unreachable": "Sandbox jest nieosiągalny albo nie jesteś zalogowany.",
             "unsupported": "Ta przeglądarka nie odtworzy podglądu na żywo. Chrome, Edge, Safari 16.4+ i Firefox 130+ to potrafią.",
-            "waiting": "Czekam na pierwszą klatkę…"
+            "waiting": "Czekam na pierwszą klatkę…",
+            "watchingOnly": "Tylko oglądasz"
         }
     },
     "extension-host": {
@@ -13260,15 +13281,14 @@
             "reconnectNow": "Połącz teraz",
             "keysCaptured": "Wszystkie klawisze trafiają do {name}. Przytrzymaj Esc, aby wyjść z pełnego ekranu.",
             "keysNotCaptured": "Ta przeglądarka zatrzymuje skróty jak Alt+Tab; menu Klawisze je wysyła. Esc zamyka pełny ekran.",
-            "keyboard": "Klawiatura",
-            "trackpad": "Gładzik",
             "openBeside": "Otwórz obok",
             "openBesideNote": "Zostaje przy zmianie widoku",
             "newWindow": "Nowe okno",
             "newWindowNote": "Przeciągnij na dowolny ekran",
             "bringBack": "Przywróć",
             "bringBackNote": "Do głównego okna",
-            "windowBlocked": "Przeglądarka zablokowała nowe okno. Zezwól na wyskakujące okna dla tej strony i spróbuj ponownie."
+            "windowBlocked": "Przeglądarka zablokowała nowe okno. Zezwól na wyskakujące okna dla tej strony i spróbuj ponownie.",
+            "controls": "Pokaż sterowanie"
         },
         "skillPage": {
             "used": "Użycie",

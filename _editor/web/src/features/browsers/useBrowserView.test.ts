@@ -106,7 +106,9 @@ const decodingImages = (): string[] => {
     return types;
 };
 
-const connected = async (): Promise<{
+const connected = async (
+    options: Parameters<typeof useBrowserView>[1] = {},
+): Promise<{
     view: ReturnType<typeof useBrowserView>;
     wire: () => unknown[];
     socket: () => FakeSocket;
@@ -121,7 +123,7 @@ const connected = async (): Promise<{
             }
         },
     );
-    const view = effectScope().run(() => useBrowserView(ref(`browser-abc12345`)))!;
+    const view = effectScope().run(() => useBrowserView(ref(`browser-abc12345`), options))!;
     // connect() awaits the ticket before it constructs anything.
     await waitFor(() => expect(sockets).toHaveLength(1));
     // Geometry comes off the wire, so a test needing readable coordinates must say what the picture is, as the daemon
@@ -193,7 +195,8 @@ test("a runner's window dials the view runners.openView answers, asked afresh, a
     );
     socketUrl.mockClear();
     const asked: unknown[] = [];
-    const runnerView = (name: string) => (name === `rog~browser-1` ? { conversationId: `conv-1`, kind: `browser-view` as const, session: `browser-1` } : undefined);
+    const runnerView = (name: string) =>
+        name === `rog~browser-1` ? { conversationId: `conv-1`, kind: `browser-view` as const, session: `browser-1` } : undefined;
     const runnerUrl = async (input: unknown) => {
         asked.push(input);
         return `wss://sandbox.test/system/runner-view/rog/system/browser-view?ticket=t1&session=browser-1`;
@@ -547,6 +550,50 @@ test("a page framed as a phone is sized by the phone, and back to itself is size
     expect(resizes()).toEqual([{ type: `resize`, width: 900, height: 600 }]);
 });
 
+// An agent's window at a desktop's size, looked at from a phone: watching must not lay its page out 384 px wide under it.
+test("a borrowed window keeps its size while watched, takes the stage's while driven, and gets its own back", async () => {
+    const { view, wire, socket } = await connected({ borrowed: ref(true) });
+    socket().deliver({ type: `ready`, kind: `video`, width: 1280, height: 880, scale: 1, codec: `avc1.42C028` });
+    const resizes = (): unknown[] => wire().filter((message) => (message as { type?: string }).type === `resize`);
+
+    // Past the wait a stage still changing is given.
+    jest.useFakeTimers();
+    view.requestSize(384, 640);
+    jest.advanceTimersByTime(1000);
+    jest.useRealTimers();
+    expect(resizes()).toEqual([]);
+
+    view.driving.value = true;
+    expect(resizes()).toEqual([{ type: `resize`, width: 384, height: 640 }]);
+    socket().deliver({ type: `ready`, kind: `video`, width: 384, height: 640, scale: 1, codec: `avc1.42C028` });
+
+    view.driving.value = false;
+    expect(resizes().at(-1)).toEqual({ type: `resize`, width: 1280, height: 880 });
+    expect(resizes()).toHaveLength(2);
+
+    // Stepped in again, the stage's is asked again.
+    view.driving.value = true;
+    expect(resizes().at(-1)).toEqual({ type: `resize`, width: 384, height: 640 });
+});
+
+test("a borrowed window the person is already driving as its picture comes is sized to the stage then", async () => {
+    // A picture this browser can decode, or the `ready` announcing it is refused before anything is asked for it.
+    stubGlobal(
+        `VideoDecoder`,
+        class {
+            state = `configured`;
+            configure(): void {}
+            decode(): void {}
+            close(): void {}
+        },
+    );
+    const { view, wire, socket } = await connected({ borrowed: ref(true) });
+    view.driving.value = true;
+    view.requestSize(384, 640);
+    socket().deliver({ type: `ready`, kind: `video`, width: 1280, height: 880, scale: 1, codec: `avc1.42C028` });
+    await waitFor(() => expect(wire()).toContainEqual({ type: `resize`, width: 384, height: 640 }));
+});
+
 test("a picture nobody can see is paused, and resumed the moment it can be", async () => {
     const sockets: FakeSocket[] = [];
     stubGlobal(
@@ -589,7 +636,15 @@ test("a view keeps one wait from connecting to its first picture, and none once 
 // since the browsers list it otherwise reads trails it by up to a second.
 const windowState = (name: string, front: string, seq: number) => ({
     type: `state`,
-    session: { name, seq, label: `x`, server: `web`, running: true, activityAt: 0, pages: [{ id: front, url: `https://example.com/`, active: true }] },
+    session: {
+        name,
+        seq,
+        label: `x`,
+        server: `web`,
+        running: true,
+        activityAt: 0,
+        pages: [{ id: front, url: `https://example.com/`, active: true }],
+    },
 });
 
 test("the window's own state is held as it arrives, and a copy of any other window is not taken for it", async () => {
@@ -672,6 +727,28 @@ test("a finger's tap is a click where it landed", async () => {
     ]);
 });
 
+test("a finger's tap on a page only watched presses nothing and says so, and a second one is no such tap", async () => {
+    let told = 0;
+    const { view, wire } = await connected({ onWatchTap: () => (told += 1) });
+    const touch = (type: string) => new PointerEvent(type, { pointerId: 7, pointerType: `touch`, clientX: 640, clientY: 400, cancelable: true });
+    const tap = (): void => {
+        view.onTouch(`down`, touch(`pointerdown`), stage(), stage());
+        view.onTouch(`up`, touch(`pointerup`), stage(), stage());
+    };
+    const before = wire().length;
+    // Past the wait for a second tap, which is when a single one is told.
+    jest.useFakeTimers();
+    tap();
+    tap();
+    jest.advanceTimersByTime(1000);
+    jest.useRealTimers();
+    expect(told).toBe(0);
+    expect(view.zoom.value).toMatchObject({ transform: expect.any(String) });
+    tap();
+    await waitFor(() => expect(told).toBe(1));
+    expect(wire().slice(before)).toEqual([]);
+});
+
 // An IME's commit, an emoji from the panel and dictation arrive as text in the field, never as a keydown that names them.
 test("text an input method commits reaches the page once, inserted", async () => {
     const { view, wire } = await connected();
@@ -726,7 +803,11 @@ test("where castd serves the window, its picture and the person's input move to 
     expect(dial).toMatchObject({ url: `wss://sandbox.test/system/browser-media/cast-1?token=t.m&lossless=1&packed=1` });
     const id = dial?.type === `dial` ? dial.socket : 0;
     worker.say({ type: `open`, socket: id });
-    worker.say({ type: `text`, socket: id, data: JSON.stringify({ type: `hello`, width: 1280, height: 800, scale: 1, codec: `avc1.42c033`, readOnly: false }) });
+    worker.say({
+        type: `text`,
+        socket: id,
+        data: JSON.stringify({ type: `hello`, width: 1280, height: 800, scale: 1, codec: `avc1.42c033`, readOnly: false }),
+    });
     expect(view.kind.value).toBe(`media`);
 
     view.driving.value = true;

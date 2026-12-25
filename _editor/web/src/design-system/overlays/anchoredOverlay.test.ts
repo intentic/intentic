@@ -66,6 +66,29 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+// Nothing outside the element filling the screen shows: a computer's screen in full screen had its Keys menu open behind it.
+it(`opens inside the element filling the screen around its anchor, and on the page otherwise`, async () => {
+    mountPicker();
+    const full = document.body.firstElementChild;
+    Object.defineProperty(document, `fullscreenElement`, { configurable: true, value: full });
+    try {
+        open.value = true;
+        await settle();
+        expect(full?.querySelector(`.ui-anchored`)?.textContent).toBe(`models`);
+        open.value = false;
+        await settle();
+
+        // Something else fills it, or nothing does.
+        Object.defineProperty(document, `fullscreenElement`, { configurable: true, value: null });
+        open.value = true;
+        await settle();
+        expect(full?.querySelector(`.ui-anchored`) ?? undefined).toBeUndefined();
+        expect(document.body.querySelector(`:scope > .ui-anchored`)?.textContent).toBe(`models`);
+    } finally {
+        Reflect.deleteProperty(document, `fullscreenElement`);
+    }
+});
+
 // A panel a press opened hands focus back to what was pressed, so Tab carries on from there. One the pointer raised
 // (a hover preview) says not to: its anchor never had focus, and taking it on a mouse's say-so moves the keyboard's place.
 it(`hands focus back to its anchor on close, unless told not to`, async () => {

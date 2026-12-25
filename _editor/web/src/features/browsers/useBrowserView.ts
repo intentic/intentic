@@ -7,11 +7,12 @@ import { z } from "zod";
 import type { PasteEvent } from "../../models/browsers/inputSink";
 import { mediaInput, viewInput, type InputPort, type ViewInputOptions } from "../../models/browsers/inputWire";
 import type { BrowserCommand } from "../../models/browsers/keyIntent";
-import { liveInput, type LiveInput, type TouchPhase } from "../../models/browsers/liveInput";
+import { liveInput, type LiveInput } from "../../models/browsers/liveInput";
 import { pointerFrame, type PointerAction } from "../../models/browsers/pointerFrame";
 import type { Point } from "../../models/browsers/touchGestures";
 import { selectionCopy } from "../../models/browsers/selectionCopy";
 import type { MediaPicture } from "../../models/browsers/media/mediaPicture";
+import type { Box } from "../../models/browsers/boxAsker";
 import { type PaintedPicture, type ScreencastMessage, useScreencast } from "../../models/browsers/useScreencast";
 import { socketUrl as wsSocketUrl } from "../../client/sandbox/streams/wsTicket";
 import type { RunnerOpenViewInput } from "@intentic/sandbox-contract/schemas/runner-views";
@@ -84,15 +85,22 @@ export interface BrowserView {
     // What an input method, an emoji panel, dictation or a phone's keyboard commits into the field.
     readonly onBeforeInput: (event: InputEvent) => void;
     readonly onInput: (event: Event) => void;
+    readonly onCompositionUpdate: LiveInput[`onCompositionUpdate`];
     readonly onCompositionEnd: (event: CompositionEvent) => void;
     // Left to the host: the remote clipboard is the sandbox's own, and the host's paste event carries the real one.
     readonly onPaste: (event: PasteEvent) => void;
     // A finger on the stage (touchGestures.ts): `surface` is the box a pinch magnifies.
-    readonly onTouch: (phase: TouchPhase, event: PointerEvent, frame: HTMLElement, surface: HTMLElement) => void;
+    readonly onTouch: LiveInput[`onTouch`];
+    // The stage changed size under a picture that kept its own (a phone's keyboard).
+    readonly refit: LiveInput[`refit`];
+    readonly resetZoom: LiveInput[`resetZoom`];
+    // A key from the row over a phone's keyboard, and the modifiers it arms for the next one typed.
+    readonly pressKey: LiveInput[`pressKey`];
+    readonly armed: LiveInput[`armed`];
     // The picture lost the keyboard: every button and key held for the person is let go.
     readonly releaseInput: () => void;
     // A pinch's magnification of the picture here, as the surface's style; undefined at rest.
-    readonly zoom: Ref<{ transform: string; transformOrigin: string } | undefined>;
+    readonly zoom: LiveInput[`zoom`];
     // Trackpad mode for a finger, and its cursor in client pixels while on.
     readonly trackpad: Ref<boolean>;
     readonly setTrackpad: (on: boolean) => void;
@@ -135,6 +143,13 @@ export interface BrowserViewOptions {
     // Whether anyone can see the picture (its tab in front, its view not parked): the daemon stops sending frames while
     // not, as it does for a hidden document, and resumes one frame away.
     readonly visible?: Ref<boolean>;
+    // The window belongs to someone else (an agent) and has a size of its own, which this screen is too small to take
+    // from it: it is asked for the stage's only while the person drives, and given its own back when they are done.
+    readonly borrowed?: Ref<boolean>;
+    // A finger tapped the picture while the person only watches.
+    readonly onWatchTap?: () => void;
+    // Whether a phone's on-screen keyboard is what types.
+    readonly soft?: () => boolean;
     // What a runner's window's picture is opened with (`runners.openView`), undefined for this sandbox's own; read at
     // every dial, since a ticket opens one socket.
     readonly runnerView?: (name: string) => RunnerOpenViewInput | undefined;
@@ -196,6 +211,8 @@ const viewSocketInput = (options: {
     readonly copy: NonNullable<ViewInputOptions[`copy`]>;
     readonly raw: { readonly on: () => boolean; readonly off: () => void };
     readonly size: () => { readonly width: number; readonly height: number };
+    readonly onWatchTap: BrowserViewOptions[`onWatchTap`];
+    readonly soft: BrowserViewOptions[`soft`];
 }): LiveInput => {
     const { raw } = options;
     const viewPort = viewInput(options.send, { raw: raw.on, copy: options.copy });
@@ -217,7 +234,7 @@ const viewSocketInput = (options: {
         },
         { flush: `sync` },
     );
-    return liveInput({ port, driving: options.driving, size: options.size, onPress: raw.off });
+    return liveInput({ port, driving: options.driving, size: options.size, onPress: raw.off, onWatchTap: options.onWatchTap, soft: options.soft });
 };
 
 // Chromium's zoom chords, sent to the display so the browser itself zooms the page as it would under a local Ctrl+=.
@@ -238,6 +255,44 @@ const chromeChord = (media: MediaPicture | undefined, send: (message: BrowserVie
 const frontKey = (window: BrowserSession): string | undefined => {
     const page = window.pages.find((candidate) => candidate.active);
     return page === undefined ? undefined : `${window.name}\n${page.id}`;
+};
+
+// The size of a window this view borrows (`borrowed`): remembered as the window first showed it, before anything was
+// asked, and given back once the person lets go of the window or leaves it.
+const borrowedSize = (options: {
+    readonly borrowed: () => boolean;
+    readonly driving: Ref<boolean>;
+    readonly painted: () => Box | undefined;
+    readonly give: (box: Box) => void;
+    readonly ask: () => void;
+}) => {
+    let own: Box | undefined;
+    let taken = false;
+    const giveBack = (): void => {
+        if (taken && own !== undefined) {
+            options.give(own);
+        }
+        taken = false;
+    };
+    const take = (): void => {
+        if (options.borrowed() && options.driving.value && !taken) {
+            own = options.painted() ?? own;
+            taken = own !== undefined;
+            options.ask();
+        }
+    };
+    watch(options.driving, (now) => (now ? take() : giveBack()), { flush: `sync` });
+    return {
+        // Whether the window is to keep the size it has.
+        kept: (): boolean => options.borrowed() && !taken,
+        // The picture's size is known, which the person may have been waiting on with the wheel already theirs.
+        take,
+        giveBack,
+        forget: (): void => {
+            own = undefined;
+            taken = false;
+        },
+    };
 };
 
 // Follows `name` as the view switches browsers; a change tears the old socket down and opens a new one, with
@@ -270,6 +325,8 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         copy: (chord) => void copy.copyOut(chord, keyTarget),
         raw: { on: () => rawKeys, off: () => (rawKeys = false) },
         size: () => ({ width: cast.width.value, height: cast.height.value }),
+        onWatchTap: options.onWatchTap,
+        soft: options.soft,
     });
 
     // The daemon knows this session is done for good; reconnecting would only ask the same dead question.
@@ -313,6 +370,9 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         }
     };
 
+    // Ahead of the screencast's own clean-up, which closes the socket this is said on.
+    onScopeDispose(() => size.giveBack());
+
     // The daemon pongs every ping, and a still page sends no frames, so the silence clock is the plain one.
     const cast = useScreencast({
         mint: async () => {
@@ -325,9 +385,11 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         onMediaDrop: () => say(t(`browsers.browserView.reconnecting`), true),
         visible: options.visible,
         holdSize: () => device !== undefined,
+        leaveSize: () => size.kept(),
         onMessage: (message) => void (asks.answer(message) || onMessage(message)),
         onReady: () => {
             say(t(`browsers.browserView.waiting`), true);
+            size.take();
         },
         onUnsupported: () => {
             say(t(`browsers.browserView.unsupported`), false);
@@ -363,7 +425,24 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         },
     });
 
+    const size = borrowedSize({
+        borrowed: () => options.borrowed?.value === true,
+        driving,
+        painted: () =>
+            cast.kind.value === undefined
+                ? undefined
+                : {
+                      width: Math.round(cast.width.value / cast.scale.value),
+                      height: Math.round(cast.height.value / cast.scale.value),
+                      scale: cast.scale.value,
+                  },
+        give: cast.giveSize,
+        ask: cast.askSize,
+    });
+
     const teardown = (): void => {
+        size.giveBack();
+        size.forget();
         copy.cancel();
         asks.cancel();
         cast.live.close();
@@ -459,9 +538,14 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         },
         onBeforeInput: input.onBeforeInput,
         onInput: input.onInput,
+        onCompositionUpdate: input.onCompositionUpdate,
         onCompositionEnd: input.onCompositionEnd,
         onPaste: input.onPaste,
         onTouch: input.onTouch,
+        refit: input.refit,
+        resetZoom: input.resetZoom,
+        pressKey: input.pressKey,
+        armed: input.armed,
         releaseInput: input.release,
         zoom: input.zoom,
         trackpad: input.trackpad,

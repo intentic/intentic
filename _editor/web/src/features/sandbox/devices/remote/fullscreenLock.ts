@@ -4,7 +4,8 @@ import { onScopeDispose, ref, type Ref } from "vue";
 // (Chromium) hands the far computer the keys this one would otherwise act on: Windows/⌘, Alt+Tab, Esc, Ctrl+W. The way
 // out stays the browser's own, holding Esc, which it announces itself, and the view's own button, revealed at the top
 // edge. Pointer lock keeps the mouse in the picture and reports only how far it moved (remotePointer.ts); Esc lets go.
-// A browser without either is offered neither, rather than a button that does nothing.
+// A browser without either is offered neither, rather than a button that does nothing. A phone lies down for it: a
+// computer's screen is wider than high.
 
 // The Keyboard Lock API, which TypeScript's DOM types do not carry yet.
 interface KeyboardLock {
@@ -15,13 +16,24 @@ const keyboardLock = (): KeyboardLock | undefined =>
     // SAFETY: `keyboard` is read only where the browser defines it, and lock/unlock are the API's whole surface used here.
     `keyboard` in navigator ? (navigator as Navigator & { readonly keyboard: KeyboardLock }).keyboard : undefined;
 
+// Typed here because TypeScript's DOM library leaves `lock` out: Safari has no such method, and an older engine no orientation.
+type Turnable = ScreenOrientation & { readonly lock?: (orientation: `landscape`) => Promise<void> };
+
+// Refused where the screen does not turn (a desktop), and undone by the browser as full screen ends.
+const lieDown = async (): Promise<void> => {
+    // allow(silent-catch): refused, the screen fills the phone the way it is held.
+    // SAFETY: only the one method the type adds is read, and only where it is there.
+    await (screen.orientation as Turnable | undefined)?.lock?.(`landscape`).catch(() => undefined);
+};
+
 export interface FullscreenLock {
     readonly fullscreen: Ref<boolean>;
     // Every key goes to the far computer while in full screen.
     readonly keysCaptured: Ref<boolean>;
     readonly pointerLocked: Ref<boolean>;
     readonly canFullscreen: boolean;
-    readonly enter: () => Promise<void>;
+    // `wide` turns a phone on its side for it.
+    readonly enter: (wide?: boolean) => Promise<void>;
     readonly exit: () => void;
     readonly lockPointer: () => void;
     readonly unlockPointer: () => void;
@@ -56,6 +68,9 @@ export const useFullscreenLock = (root: Ref<HTMLElement | null>, stage: Ref<HTML
 
     const onFullscreen = (): void => {
         fullscreen.value = root.value !== null && document.fullscreenElement === root.value;
+        if (!fullscreen.value) {
+            delete root.value?.dataset[`wide`];
+        }
         if (!fullscreen.value && keysCaptured.value) {
             keyboardLock()?.unlock();
             keysCaptured.value = false;
@@ -79,12 +94,19 @@ export const useFullscreenLock = (root: Ref<HTMLElement | null>, stage: Ref<HTML
         keysCaptured,
         pointerLocked,
         canFullscreen: document.fullscreenEnabled,
-        enter: async () => {
+        enter: async (wide = false) => {
             const element = root.value;
             if (element === null) {
                 return;
             }
+            if (wide) {
+                // Read by the Android app, whose webview cannot turn itself: it turns its own window (web/FullScreen.kt).
+                element.dataset[`wide`] = `true`;
+            }
             await element.requestFullscreen({ navigationUI: `hide` });
+            if (wide) {
+                await lieDown();
+            }
             const lock = keyboardLock();
             if (lock === undefined) {
                 return;

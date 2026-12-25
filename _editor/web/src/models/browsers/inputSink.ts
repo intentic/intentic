@@ -11,6 +11,11 @@ import { keyFrames, keyIntent, type BrowserCommand, type KeyFrame } from "./keyI
 // and what it commits arrives here as `beforeinput` or `compositionend` and goes as committed text. A paste reads the
 // person's own clipboard (text, HTML and an image), which the far end receives before the Ctrl+V that pastes it.
 //
+// A phone's on-screen keyboard (`soft`) differs in two ways. It composes every word it writes, not only the ones an
+// alphabet needs composing for, so a draft goes as it is typed, letter by letter, and what the keyboard takes back is
+// deleted on the page; held to the word's end, nothing showed until the space after it. And over an empty field its
+// Backspace may delete nothing and say nothing, so the field keeps one character for it to delete.
+//
 // The sink speaks the media vocabulary (inputWire.ts); the socket's adapter decides how each message travels.
 
 export interface InputSinkOptions {
@@ -19,6 +24,8 @@ export interface InputSinkOptions {
     readonly isMac?: boolean | undefined;
     // A pasted image as a PNG in base64, or undefined when it cannot be read; absent drops images from a paste.
     readonly pngOf?: (image: File) => Promise<string | undefined>;
+    // Whether a phone's on-screen keyboard is what types.
+    readonly soft?: () => boolean;
 }
 
 // What a paste carries, as a ClipboardEvent's clipboardData has it; only these fields are read.
@@ -38,6 +45,7 @@ export interface InputSink {
     // Empties the field once an edit has landed in it, unless an input method is still composing there. Any `input`
     // event: the DOM types it as a plain Event.
     readonly input: (event: Event) => void;
+    readonly compositionupdate: (event: CompositionEvent) => void;
     readonly compositionend: (event: CompositionEvent) => void;
     readonly paste: (event: PasteEvent) => void;
 }
@@ -57,10 +65,28 @@ const EDIT_KEYS: ReadonlyMap<string, Omit<KeyMessage, `type`>> = new Map([
 // letter) and an autocorrection's replacement word.
 const INSERTS = new Set([`insertText`, `insertReplacementText`]);
 
-const emptied = (target: EventTarget | null): void => {
+// What an on-screen keyboard's Backspace has to delete.
+const FILLER = ` `;
+
+/** The field with nothing typed in it, ready for the next edit. */
+export const emptied = (target: EventTarget | null, soft = false): void => {
     if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
-        target.value = ``;
+        target.value = soft ? FILLER : ``;
     }
+};
+
+// What turns one draft into the next on the page: what was taken back deleted, what was added typed.
+const redraft = (before: string, after: string): readonly InputMessage[] => {
+    const [was, now] = [[...before], [...after]];
+    let same = 0;
+    while (same < was.length && was[same] === now[same]) {
+        same += 1;
+    }
+    const added = now.slice(same).join(``);
+    return [
+        ...was.slice(same).map((): InputMessage => ({ type: `key`, key: `Backspace`, code: `Backspace`, action: `press` })),
+        ...(added === `` ? [] : [{ type: `text`, text: added } as const]),
+    ];
 };
 
 // One keystroke as the media vocabulary says it, with the physical key where the name is the event's own (a Mac's ⌘← is
@@ -168,6 +194,13 @@ export const inputSink = (options: InputSinkOptions): InputSink => {
     const isMac = options.isMac ?? isApplePlatform();
     const ordered = orderedSend(options.send);
     const { send } = ordered;
+    const soft = (): boolean => options.soft?.() === true;
+    // What of the word being composed is on the page already.
+    let drafted = ``;
+    const draft = (text: string): void => {
+        redraft(drafted, text).forEach(send);
+        drafted = text;
+    };
 
     const keydown = (event: KeyboardEvent, onCommand?: (command: BrowserCommand) => void): void => {
         const intent = keyIntent(event, isMac);
@@ -193,7 +226,8 @@ export const inputSink = (options: InputSinkOptions): InputSink => {
     return {
         keydown,
         beforeinput: (event) => {
-            // A composition's text is sent once, whole, when it ends; what it shows meanwhile is the input method's draft.
+            // A composition's text is sent once, whole, when it ends; what it shows meanwhile is the input method's draft
+            // (an on-screen keyboard's goes as it changes, `compositionupdate`).
             if (event.isComposing) {
                 return;
             }
@@ -210,14 +244,18 @@ export const inputSink = (options: InputSinkOptions): InputSink => {
         },
         input: (event) => {
             if (!(event instanceof InputEvent && event.isComposing)) {
-                emptied(event.target);
+                emptied(event.target, soft());
+            }
+        },
+        compositionupdate: (event) => {
+            if (soft()) {
+                draft(event.data);
             }
         },
         compositionend: (event) => {
-            if (event.data !== ``) {
-                send({ type: `text`, text: event.data });
-            }
-            emptied(event.target);
+            draft(event.data);
+            drafted = ``;
+            emptied(event.target, soft());
         },
         paste: pasteHandler(options, ordered),
     };

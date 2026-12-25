@@ -9,7 +9,7 @@ import { usePixelSnap } from "../../models/browsers/media/pixelSnap";
 
 const props = defineProps<{
     view: BrowserView;
-    box: { readonly width: string; readonly height: string } | undefined;
+    box: { readonly width: string; readonly height: string; readonly left?: string; readonly top?: string } | undefined;
 }>();
 const emit = defineEmits<{ picture: [element: HTMLElement | undefined] }>();
 

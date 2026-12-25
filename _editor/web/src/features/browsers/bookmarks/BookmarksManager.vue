@@ -137,7 +137,10 @@ const dropOnFolder = (target: string): void => {
                     :key="choice.id"
                     type="button"
                     class="ui-row-select flex w-full items-center gap-2 rounded-md py-1.5 pr-2 text-left text-xs"
-                    :class="[folder === choice.id && search === `` ? 'ui-row-select-on' : '', over === choice.id ? 'ring-1 ring-inset ring-primary-500' : '']"
+                    :class="[
+                        folder === choice.id && search === `` ? 'ui-row-select-on' : '',
+                        over === choice.id ? 'ring-1 ring-inset ring-primary-500' : '',
+                    ]"
                     :style="{ paddingLeft: `${0.5 + choice.depth * 0.75}rem` }"
                     @click="
                         folder = choice.id;
@@ -159,7 +162,9 @@ const dropOnFolder = (target: string): void => {
 
             <div class="min-h-0 min-w-0 flex-1 overflow-y-auto">
                 <div class="mx-auto flex w-full max-w-3xl flex-col px-2 py-3">
-                    <h3 class="px-2 pb-1 text-2xs font-medium text-muted">{{ search.trim() === `` ? folderTitle : t(`browsers.bookmarks.found`) }}</h3>
+                    <h3 class="px-2 pb-1 text-2xs font-medium text-muted">
+                        {{ search.trim() === `` ? folderTitle : t(`browsers.bookmarks.found`) }}
+                    </h3>
                     <EmptyState
                         v-if="shown.length === 0"
                         icon="star"
@@ -172,7 +177,10 @@ const dropOnFolder = (target: string): void => {
                         tabindex="0"
                         draggable="true"
                         class="ui-row-select group/entry flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-xs"
-                        :class="[over === `row:${node.id}` ? 'shadow-[inset_0_2px_0_var(--color-primary-500)]' : '', dragged === node.id ? 'opacity-50' : '']"
+                        :class="[
+                            over === `row:${node.id}` ? 'shadow-[inset_0_2px_0_var(--color-primary-500)]' : '',
+                            dragged === node.id ? 'opacity-50' : '',
+                        ]"
                         @click="pick(node, $event)"
                         @auxclick="pick(node, $event)"
                         @keydown.enter="pick(node, $event)"
@@ -186,13 +194,13 @@ const dropOnFolder = (target: string): void => {
                     >
                         <img v-if="node.favicon" :src="node.favicon" alt="" class="size-4 shrink-0 rounded-sm object-contain" />
                         <Icon v-else :name="node.kind === `folder` ? `folder` : `globe`" class="shrink-0 text-2xs text-subtle" />
-                        <span class="flex min-w-0 flex-1 items-baseline gap-2">
+                        <span class="flex min-w-0 flex-1 items-baseline gap-2 max-sm:flex-col max-sm:items-stretch max-sm:gap-0">
                             <span class="truncate text-content">{{ node.title || node.url }}</span>
                             <span v-if="node.url" class="truncate text-subtle">{{ node.url.replace(/^https?:\/\//, ``).replace(/\/$/, ``) }}</span>
                         </span>
                         <button
                             type="button"
-                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100"
+                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100 pointer-coarse:opacity-100"
                             :aria-label="t(`browsers.bookmarks.edit`)"
                             v-tooltip.bottom="t(`browsers.bookmarks.edit`)"
                             @click.stop="editCard(node, $event)"
@@ -201,7 +209,7 @@ const dropOnFolder = (target: string): void => {
                         </button>
                         <button
                             type="button"
-                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100"
+                            class="flex size-6 shrink-0 items-center justify-center rounded-full text-subtle opacity-0 transition-opacity hover:bg-content/10 hover:text-content focus-visible:opacity-100 group-hover/entry:opacity-100 pointer-coarse:opacity-100"
                             :aria-label="t(`ui.action.remove`)"
                             v-tooltip.bottom="t(`ui.action.remove`)"
                             @click.stop="bookmarks.remove(node.id)"

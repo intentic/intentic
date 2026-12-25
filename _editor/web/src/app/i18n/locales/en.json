@@ -1560,6 +1560,7 @@
             "toggleNote": "Show the agent something",
             "on": "Pointing",
             "hint": "Click an element or drag across an area. Esc to stop.",
+            "hintTouch": "Tap an element or drag across an area.",
             "reading": "Reading the page…",
             "missed": "Nothing to pick there",
             "done": "Done",
@@ -1696,6 +1697,25 @@
             "ownWindow": "In its own window",
             "putBack": "Put back",
             "takeOut": "Move to its own window"
+        },
+        "keys": {
+            "left": "Left",
+            "up": "Up",
+            "down": "Down",
+            "right": "Right",
+            "delete": "Del",
+            "home": "Home",
+            "end": "End",
+            "pageUp": "PgUp",
+            "pageDown": "PgDn",
+            "alt": "Alt",
+            "shift": "Shift",
+            "paste": "Paste",
+            "hide": "Hide keyboard"
+        },
+        "phoneBar": {
+            "tabs": "Tabs",
+            "closeNamed": "Close {name}"
         }
     },
     "capabilities": {
@@ -6612,7 +6632,8 @@
             "unavailable": "Not available",
             "unreachable": "The sandbox isn't reachable, or you're not signed in.",
             "unsupported": "This browser can't play the live view. Chrome, Edge, Safari 16.4+ or Firefox 130+ can.",
-            "waiting": "Waiting for the first frame…"
+            "waiting": "Waiting for the first frame…",
+            "watchingOnly": "You're watching"
         }
     },
     "extension-host": {
@@ -14183,15 +14204,14 @@
             "reconnectNow": "Reconnect now",
             "keysCaptured": "Every key goes to {name}. Hold Esc to leave full screen.",
             "keysNotCaptured": "This browser keeps shortcuts like Alt+Tab; the Keys menu sends them. Esc leaves full screen.",
-            "keyboard": "Keyboard",
-            "trackpad": "Trackpad",
             "openBeside": "Open beside",
             "openBesideNote": "Stays while you switch views",
             "newWindow": "New window",
             "newWindowNote": "Drag it to any screen",
             "bringBack": "Bring back",
             "bringBackNote": "Into the main window",
-            "windowBlocked": "The browser blocked the new window. Allow pop-ups for this site, then try again."
+            "windowBlocked": "The browser blocked the new window. Allow pop-ups for this site, then try again.",
+            "controls": "Show controls"
         },
         "skillPage": {
             "used": "Used",

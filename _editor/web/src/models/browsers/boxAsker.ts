@@ -22,6 +22,8 @@ export interface BoxAsker {
     readonly measured: (width: number, height: number, scale?: number) => void;
     // Asks for the box now, unless it is not to be asked or the far side was asked it already.
     readonly ask: () => void;
+    // Hands the far side this box instead of the one measured, which is asked again at the next `ask`.
+    readonly give: (box: Box) => void;
     // The far side has forgotten every box asked (a fresh socket, another picture, a phone let go of).
     readonly forget: () => void;
     readonly dispose: () => void;
@@ -62,6 +64,12 @@ export const boxAsker = (send: (box: Box) => void, canAsk: () => boolean): BoxAs
             }
         },
         ask,
+        give: (given) => {
+            window.clearTimeout(timer);
+            timer = undefined;
+            asked = given;
+            send(given);
+        },
         forget: () => {
             asked = undefined;
         },

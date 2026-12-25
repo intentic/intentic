@@ -1560,6 +1560,7 @@
             "toggleNote": "Dem Agenten etwas zeigen",
             "on": "Zeigen",
             "hint": "Element anklicken oder einen Bereich aufziehen. Esc beendet.",
+            "hintTouch": "Element antippen oder einen Bereich aufziehen.",
             "reading": "Seite wird gelesen…",
             "missed": "Dort ist nichts zu wählen",
             "done": "Fertig",
@@ -1696,6 +1697,25 @@
             "ownWindow": "In eigenem Fenster",
             "putBack": "Zurücklegen",
             "takeOut": "In eigenes Fenster verschieben"
+        },
+        "keys": {
+            "left": "Links",
+            "up": "Hoch",
+            "down": "Runter",
+            "right": "Rechts",
+            "delete": "Entf",
+            "home": "Pos1",
+            "end": "Ende",
+            "pageUp": "Bild↑",
+            "pageDown": "Bild↓",
+            "alt": "Alt",
+            "shift": "Umschalt",
+            "paste": "Einfügen",
+            "hide": "Tastatur ausblenden"
+        },
+        "phoneBar": {
+            "tabs": "Tabs",
+            "closeNamed": "{name} schließen"
         }
     },
     "capabilities": {
@@ -6612,7 +6632,8 @@
             "unavailable": "Nicht verfügbar",
             "unreachable": "Die Sandbox ist nicht erreichbar, oder Sie sind nicht angemeldet.",
             "unsupported": "Dieser Browser kann die Live-Ansicht nicht abspielen. Chrome, Edge, Safari 16.4+ oder Firefox 130+ können es.",
-            "waiting": "Warte auf das erste Bild…"
+            "waiting": "Warte auf das erste Bild…",
+            "watchingOnly": "Du siehst nur zu"
         }
     },
     "extension-host": {
@@ -14183,15 +14204,14 @@
             "reconnectNow": "Jetzt neu verbinden",
             "keysCaptured": "Jede Taste geht an {name}. Halte Esc gedrückt, um das Vollbild zu verlassen.",
             "keysNotCaptured": "Dieser Browser behält Kürzel wie Alt+Tab; das Menü Tasten sendet sie. Esc verlässt das Vollbild.",
-            "keyboard": "Tastatur",
-            "trackpad": "Trackpad",
             "openBeside": "Daneben öffnen",
             "openBesideNote": "Bleibt beim Wechseln der Ansicht",
             "newWindow": "Neues Fenster",
             "newWindowNote": "Auf jeden Bildschirm ziehen",
             "bringBack": "Zurückholen",
             "bringBackNote": "Ins Hauptfenster",
-            "windowBlocked": "Der Browser hat das neue Fenster blockiert. Erlaube Pop-ups für diese Seite und versuche es erneut."
+            "windowBlocked": "Der Browser hat das neue Fenster blockiert. Erlaube Pop-ups für diese Seite und versuche es erneut.",
+            "controls": "Bedienelemente einblenden"
         },
         "skillPage": {
             "used": "Genutzt",

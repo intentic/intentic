@@ -5,7 +5,7 @@
 import type { InputMessage } from "./inputWire";
 import { inputSink, type PasteEvent } from "./inputSink";
 
-const fieldOver = (options: { pngOf?: (image: File) => Promise<string | undefined> } = {}) => {
+const fieldOver = (options: { pngOf?: (image: File) => Promise<string | undefined>; soft?: () => boolean } = {}) => {
     const sent: InputMessage[] = [];
     const commands: string[] = [];
     const sink = inputSink({ send: (message) => sent.push(message), isMac: false, ...options });
@@ -15,6 +15,7 @@ const fieldOver = (options: { pngOf?: (image: File) => Promise<string | undefine
     field.addEventListener(`keydown`, (event) => sink.keydown(event, (command) => commands.push(command)));
     field.addEventListener(`beforeinput`, (event) => sink.beforeinput(event));
     field.addEventListener(`input`, (event) => sink.input(event));
+    field.addEventListener(`compositionupdate`, (event) => sink.compositionupdate(event));
     field.addEventListener(`compositionend`, (event) => sink.compositionend(event));
     // What reaches the window's own shortcuts: anything the sink did not stop.
     const bubbled: string[] = [];
@@ -25,7 +26,8 @@ const fieldOver = (options: { pngOf?: (image: File) => Promise<string | undefine
     const edit = (inputType: string, data: string | null, isComposing = false): boolean =>
         field.dispatchEvent(new InputEvent(`beforeinput`, { inputType, data, isComposing, bubbles: true, cancelable: true }));
     const compose = (data: string): boolean => field.dispatchEvent(new CompositionEvent(`compositionend`, { data, bubbles: true }));
-    return { sent, commands, bubbled, sink, field, press, edit, compose };
+    const draft = (data: string): boolean => field.dispatchEvent(new CompositionEvent(`compositionupdate`, { data, bubbles: true }));
+    return { sent, commands, bubbled, sink, field, press, edit, compose, draft };
 };
 
 describe("keys", () => {
@@ -141,6 +143,42 @@ describe("input methods", () => {
         field.value = `x`;
         field.dispatchEvent(new InputEvent(`input`, { inputType: `insertText`, data: `x` }));
         expect(field.value).toBe(``);
+    });
+});
+
+// Gboard and Samsung's keyboard compose every word they write: held to the word's end, nothing showed on the page until
+// the space after it.
+describe("a phone's on-screen keyboard", () => {
+    const soft = { soft: () => true };
+    const typed = (sent: readonly InputMessage[]) =>
+        sent.map((message) => (message.type === `text` ? message.text : message.type === `key` ? `<${message.key}>` : ``)).join(``);
+
+    test("a word is on the page letter by letter as it is written, and once", () => {
+        const { sent, draft, compose } = fieldOver(soft);
+        draft(`h`);
+        draft(`he`);
+        draft(`hey`);
+        compose(`hey`);
+        expect(typed(sent)).toBe(`hey`);
+    });
+
+    test("what the keyboard corrects is deleted and written over", () => {
+        const { sent, draft, compose } = fieldOver(soft);
+        draft(`teh`);
+        compose(`the`);
+        expect(typed(sent)).toBe(`teh<Backspace><Backspace>he`);
+        // The next word starts on its own.
+        draft(`a`);
+        expect(typed(sent)).toBe(`teh<Backspace><Backspace>hea`);
+    });
+
+    // Android's keyboards delete nothing, and say nothing, over an empty field.
+    test("the field keeps a character for Backspace to delete", () => {
+        const { field, compose } = fieldOver(soft);
+        compose(`a`);
+        expect(field.value).toBe(` `);
+        field.dispatchEvent(new InputEvent(`input`, { inputType: `deleteContentBackward` }));
+        expect(field.value).toBe(` `);
     });
 });
 

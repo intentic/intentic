@@ -6,7 +6,7 @@ import type { FrameWindow } from "./displayRate";
 import type { MediaStats } from "./frameBook";
 import { type MediaHello, type MediaOffer, type MediaServerMessage, readMediaText } from "./mediaMessages";
 import { mediaRtc, type PeerLike } from "./mediaRtc";
-import { mediaSize } from "./mediaSize";
+import { type MediaBox, mediaSize } from "./mediaSize";
 import { windowOf } from "./pixelRatio";
 import { mediaSocket, type MediaSocket } from "./mediaSocket";
 import { mediaSound, type MediaSound } from "./sound/mediaSound";
@@ -59,6 +59,9 @@ export interface MediaPicture {
     // A canvas over that `<video>`, of the same size and place: the exact pixels of what has gone still.
     readonly attachOverlay: (canvas: HTMLCanvasElement | null) => void;
     readonly requestSize: (width: number, height: number) => void;
+    // Asks for the stage's size if it is to be asked and was not; gives the window another instead (mediaSize.ts).
+    readonly askSize: () => void;
+    readonly giveSize: (box: MediaBox) => void;
     readonly setVisible: (visible: boolean) => void;
     // The tab the picture shows (window and page); `switching` when the person picked it.
     readonly showPage: (key: string, switching: boolean) => void;
@@ -88,6 +91,8 @@ export interface MediaPictureOptions {
     readonly peerWanted?: () => boolean;
     // The STUN servers a peer gathers with, for a server behind its own NAT (a connected computer's remoted).
     readonly iceServers?: () => readonly RTCIceServer[] | undefined;
+    // A size the caller is not to ask for now: the window is at one of its own (see useScreencast's `leaveSize`).
+    readonly leaveSize?: () => boolean;
     // Ask for the pictures on the peer's video track: a view that shows a `<video>` (attachVideo). Off by default.
     readonly track?: () => boolean;
     // This browser cannot decode castd's stream, in the decoder's words: no picture will come on this path.
@@ -304,10 +309,23 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
     });
     const drives = (): boolean => live.value && hello.value?.readOnly === false;
     const stageWindow = (): Window => windowOf(stage);
-    const size = mediaSize((box) => send({ type: `resize`, ...box }), drives, stageWindow, options.displayRate);
+    const mayResize = (): boolean => drives() && options.leaveSize?.() !== true;
+    const size = mediaSize((box) => send({ type: `resize`, ...box }), mayResize, stageWindow, options.displayRate);
 
-    const video = videoTrack({ shown: () => reader({ type: `picture` }), report: () => peer.stats(), stats: (stats) => (state.refs.stats.value = stats) });
-    const onText = textReader({ state, sound, size, clipboard, onHello: options.onHello, signalled: (message) => peer.signalled(message), track: video });
+    const video = videoTrack({
+        shown: () => reader({ type: `picture` }),
+        report: () => peer.stats(),
+        stats: (stats) => (state.refs.stats.value = stats),
+    });
+    const onText = textReader({
+        state,
+        sound,
+        size,
+        clipboard,
+        onHello: options.onHello,
+        signalled: (message) => peer.signalled(message),
+        track: video,
+    });
 
     const socket = socketPath(options, parts, onText, {
         opened: () => {
@@ -321,7 +339,10 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
             options.onDrop?.();
         },
     });
-    const peer = peerPath(options, parts, socket, onText, { carried: (open) => (state.refs.carrier.value = open ? `peer` : `socket`), took: video.track.took });
+    const peer = peerPath(options, parts, socket, onText, {
+        carried: (open) => (state.refs.carrier.value = open ? `peer` : `socket`),
+        took: video.track.took,
+    });
     const reader = workerReader(state, sound, {
         socket,
         peerSend: peer.peerSend,
@@ -359,6 +380,8 @@ export const mediaPicture = (options: MediaPictureOptions): MediaPicture => {
             parts.attach(`canvas`, canvas);
         },
         requestSize: size.measured,
+        askSize: size.fresh,
+        giveSize: size.give,
         setVisible: (on) => {
             seen.set(on);
             sound.shown(on && state.refs.pictured.value);

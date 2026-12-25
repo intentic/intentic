@@ -13,6 +13,8 @@ type MediaInput = Extract<BrowserMediaClientMessage, { type: `mouse` | `scroll` 
 
 // Keys that only hold a modifier: castd puts a modifier down around the key it rides with (`ctrl`, `shift`, `alt`).
 const MODIFIERS: ReadonlySet<string> = new Set([`Control`, `Shift`, `Alt`, `Meta`, `AltGraph`, `CapsLock`, `OS`]);
+// Keys an input method or a phone's keyboard keeps for itself; what they make arrives as text.
+const UNFINISHED: ReadonlySet<string> = new Set([`Dead`, `Process`, `Unidentified`, `Compose`]);
 
 export const mediaPointer = (
     action: `move` | `down` | `up`,
@@ -42,7 +44,7 @@ export const mediaScroll = (event: WheelEvent, picture: HTMLElement, width: numb
 
 // No `meta`: the sandbox is Linux, so a Mac's Cmd travels as ctrl, as it does on the daemon's socket.
 export const mediaKey = (event: KeyboardEvent, isMac: boolean = isApplePlatform()): MediaInput | undefined => {
-    if (MODIFIERS.has(event.key) || event.isComposing) {
+    if (MODIFIERS.has(event.key) || UNFINISHED.has(event.key) || event.isComposing) {
         return undefined;
     }
     const ctrl = event.ctrlKey || (isMac && event.metaKey);

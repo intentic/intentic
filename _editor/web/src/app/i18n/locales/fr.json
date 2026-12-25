@@ -1560,6 +1560,7 @@
             "toggleNote": "Montrer quelque chose à l'agent",
             "on": "Pointage",
             "hint": "Cliquez sur un élément ou tracez une zone. Échap pour arrêter.",
+            "hintTouch": "Touchez un élément ou tracez une zone.",
             "reading": "Lecture de la page…",
             "missed": "Rien à choisir ici",
             "done": "Terminé",
@@ -1696,6 +1697,25 @@
             "ownWindow": "Dans sa propre fenêtre",
             "putBack": "Remettre en place",
             "takeOut": "Déplacer dans sa propre fenêtre"
+        },
+        "keys": {
+            "left": "Gauche",
+            "up": "Haut",
+            "down": "Bas",
+            "right": "Droite",
+            "delete": "Suppr",
+            "home": "Début",
+            "end": "Fin",
+            "pageUp": "Pg préc",
+            "pageDown": "Pg suiv",
+            "alt": "Alt",
+            "shift": "Maj",
+            "paste": "Coller",
+            "hide": "Masquer le clavier"
+        },
+        "phoneBar": {
+            "tabs": "Onglets",
+            "closeNamed": "Fermer {name}"
         }
     },
     "capabilities": {
@@ -6612,7 +6632,8 @@
             "unavailable": "Indisponible",
             "unreachable": "Le sandbox est injoignable, ou vous n'êtes pas connecté.",
             "unsupported": "Ce navigateur ne peut pas lire la vue en direct. Chrome, Edge, Safari 16.4+ ou Firefox 130+ le peuvent.",
-            "waiting": "En attente de la première image…"
+            "waiting": "En attente de la première image…",
+            "watchingOnly": "Vous regardez seulement"
         }
     },
     "extension-host": {
@@ -14183,15 +14204,14 @@
             "reconnectNow": "Se reconnecter",
             "keysCaptured": "Toutes les touches vont à {name}. Maintenez Échap pour quitter le plein écran.",
             "keysNotCaptured": "Ce navigateur garde des raccourcis comme Alt+Tab ; le menu Touches les envoie. Échap quitte le plein écran.",
-            "keyboard": "Clavier",
-            "trackpad": "Pavé tactile",
             "openBeside": "Ouvrir à côté",
             "openBesideNote": "Reste en changeant de vue",
             "newWindow": "Nouvelle fenêtre",
             "newWindowNote": "Déplaçable sur un autre écran",
             "bringBack": "Ramener",
             "bringBackNote": "Dans la fenêtre principale",
-            "windowBlocked": "Le navigateur a bloqué la nouvelle fenêtre. Autorisez les fenêtres pop-up pour ce site, puis réessayez."
+            "windowBlocked": "Le navigateur a bloqué la nouvelle fenêtre. Autorisez les fenêtres pop-up pour ce site, puis réessayez.",
+            "controls": "Afficher les commandes"
         },
         "skillPage": {
             "used": "Utilisation",
