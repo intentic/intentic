@@ -1,27 +1,15 @@
 {
-    "_agent-tools/fileq/src/commands/derive.command.ts": "standing when the check arrived (2026-10-16)",
     "_agent-tools/fileq/src/lib/check/package.ts": "standing when the check arrived (2026-10-16)",
-    "_agent-tools/fileq/src/lib/derivers/pptx.ts": "standing when the check arrived (2026-10-16)",
     "_agent-tools/fileq/src/lib/render/render.ts": {
         "count": 3,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_devices/browser/src/launch.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/keyring/src/keys.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
-    "_devices/keyring/src/policy.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
-    },
-    "_devices/keyring/src/powershell.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
     "_devices/keyring/src/testing.ts": {
         "count": 3,
         "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
     },
     "_devices/keyring/src/typing/android.ts": {
-        "count": 5,
+        "count": 4,
         "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
     },
     "_devices/keyring/src/typing/index.ts": {
@@ -29,10 +17,7 @@
         "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
     },
     "_devices/keyring/src/typing/mac.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
-    "_devices/keyring/src/vault.ts": {
-        "count": 4,
-        "why": "standing when the check arrived (2026-10-16); came in with main's own changes"
-    },
+    "_devices/keyring/src/vault.ts": "standing when the check arrived (2026-10-16); came in with main's own changes",
     "_devices/local-agent/src/autostart.ts": {
         "count": 6,
         "why": "standing when the check arrived (2026-10-16)"
@@ -364,24 +349,6 @@
     "_site/site/src/lib/visit.ts": "standing when the check arrived (2026-10-16)",
     "_tools/checks/lib/allow.mjs": "standing when the check arrived (2026-10-16)",
     "_tools/checks/lib/workflows.mjs": "standing when the check arrived (2026-10-16)",
-    "_tools/constants/src/heavy/heavy-turn.cjs": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_tools/e2e/accessibility/audit.ts": "standing when the check arrived (2026-10-16)",
-    "_tools/onboarding/src/containers.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_tools/onboarding/src/seed.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_tools/onboarding/src/world.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_tools/oxlint/anti-slop/shared/dictionary-types.ts": "standing when the check arrived (2026-10-16)",
-    "_tools/perf/src/baseline.ts": "standing when the check arrived (2026-10-16)",
     "_tools/perf/src/mobile/phone.ts": "standing when the check arrived (2026-10-16)"
 }
