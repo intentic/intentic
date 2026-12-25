@@ -28,6 +28,8 @@ const props = defineProps<{
     base: string;
     // Host path of that checkout; absent on a sandbox handed a local image without one, which leaves only the command.
     root?: string | undefined;
+    // Highlight the button when checkout freshness determined a full image rebuild is needed.
+    prominent?: boolean;
 }>();
 
 // The door that can reach `root`, not merely one that reports the container: a PC answers through its Windows side
@@ -295,7 +297,7 @@ const checkout = computed(() => {
                     @focusout="onBlur"
                 >
                     <!-- A hammer, not the bolt a swap onto an image that already exists wears: this one builds it first. -->
-                    <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" tier="boring" @click="onButtonClick">
+                    <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" :tier="prominent ? `accent` : `boring`" @click="onButtonClick">
                         <template #icon><Icon name="hammer" /></template>
                     </Button>
                 </div>

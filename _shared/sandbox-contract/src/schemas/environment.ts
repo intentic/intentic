@@ -172,10 +172,33 @@ export const EnvironmentRuntimeDecisionSchema = z.object({
     decision: z.enum(["adopt", "dismiss", "restore"]),
 });
 export type EnvironmentRuntimeDecision = z.infer<typeof EnvironmentRuntimeDecisionSchema>;
+// What moved in the checkout mounted into a dev sandbox relative to the running container (environment/checkout-freshness.ts):
+//   no-dev-mounts / dependencies / dockerfile / bins / skills / policy → needs a full image rebuild (`pnpm rebuild:sandbox`)
+//   dist / source / netd                                               → picked up by a fast daemon restart (`dev-restart.sh`)
+export const CheckoutChangeKindSchema = z.enum(["no-dev-mounts", "dependencies", "dockerfile", "bins", "skills", "policy", "dist", "source", "netd"]);
+export type CheckoutChangeKind = z.infer<typeof CheckoutChangeKindSchema>;
+
+export const CheckoutFreshnessSchema = z.object({
+    state: z.enum(["current", "restart", "rebuild"]),
+    changes: z.array(CheckoutChangeKindSchema),
+    // Third-party daemon dependencies missing from the image's deploy lockfile (e.g. `zod 4.6.5 → 4.6.7`), capped.
+    missingDeps: z.array(z.string()).max(6).optional(),
+    // Whether `/opt/sandbox/dist` is bind-mounted from the checkout so `dev-restart.sh` works.
+    devMounts: z.boolean(),
+    // Short git SHA of the checkout's HEAD when readable.
+    head: z.string().optional(),
+});
+export type CheckoutFreshness = z.infer<typeof CheckoutFreshnessSchema>;
+
 // A base that was built on the host rather than published, which is what a dogfooding checkout runs: the recipe is
 // rebuilt from that checkout, and a registry update would move the sandbox off it. `root` is the checkout's path out
-// there (SANDBOX_DEV_ROOT), absent on a sandbox that was handed a local image without one.
-export const EnvironmentLocalImageSchema = z.object({ base: z.string(), root: z.string().optional() });
+// there (SANDBOX_DEV_ROOT), absent on a sandbox that was handed a local image without one. `checkout` reports whether
+// the mounted checkout moved past this running container, and whether a fast restart or a full image rebuild is needed.
+export const EnvironmentLocalImageSchema = z.object({
+    base: z.string(),
+    root: z.string().optional(),
+    checkout: CheckoutFreshnessSchema.optional(),
+});
 export type EnvironmentLocalImage = z.infer<typeof EnvironmentLocalImageSchema>;
 // A rebuild the owner asked to start by itself at a quiet moment, kept by the sandbox rather than the page that
 // asked, so a page closed or a phone locked meanwhile does not lose it. Held in the sandbox's memory: a restart of the

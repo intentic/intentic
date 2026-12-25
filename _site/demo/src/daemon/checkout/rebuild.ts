@@ -11,7 +11,7 @@ import {
     DEV_REBUILD_WAITING_MARK,
     type DeviceCommandResult,
 } from "@intentic/sandbox-contract/schemas/devices";
-import type { EnvironmentLocalImage } from "@intentic/sandbox-contract/schemas/environment";
+import type { CheckoutFreshness, EnvironmentLocalImage } from "@intentic/sandbox-contract/schemas/environment";
 import { DEMO_SANDBOX } from "../../world/account";
 
 // A SANDBOX BUILT FROM ITS CHECKOUT, and the rebuild of it a developer starts from the Sandbox overview's "Built from your
@@ -32,7 +32,7 @@ import { DEMO_SANDBOX } from "../../world/account";
 // `-cancel`) as the machine would, in the format dev-rebuild-log.ts in the sandbox contract reads. Its "swap" restarts
 // nothing: the demo's daemon stays up, and the build ends at exit 0 half a minute after the gate let it through.
 
-const STATES = [`idle`, `drift`, `building`, `image`, `swap`, `held`, `done`, `failed`] as const;
+const STATES = [`idle`, `restart`, `rebuild`, `drift`, `building`, `image`, `swap`, `held`, `done`, `failed`] as const;
 export type CheckoutState = (typeof STATES)[number];
 const STORAGE_KEY = `intentic.demo.checkout`;
 
@@ -63,9 +63,26 @@ const ROOT = `/home/ada/code/intentic`;
 const BASE = `intentic-sandbox:dev`;
 const ENV_IMAGE = `intentic-sandbox-dev-env-sandbox-5f0c2a91d7e3:9c41e07b2d58`;
 
+const freshnessOf = (state: CheckoutState): CheckoutFreshness => {
+    if (state === `restart`) {
+        return { state: `restart`, changes: [`dist`, `netd`], devMounts: true, head: `05ed31da` };
+    }
+    if (state === `rebuild`) {
+        return { state: `rebuild`, changes: [`dockerfile`, `dependencies`, `source`], missingDeps: [`mediaplex 1.0.0`, `zod 4.6.6 → 4.6.7`], devMounts: true, head: `05ed31da` };
+    }
+    return { state: `current`, changes: [], devMounts: true, head: `05ed31da` };
+};
+
+let checkoutFreshness: CheckoutFreshness | undefined = demoCheckout === undefined ? undefined : freshnessOf(demoCheckout);
+
 /** What GET /environment says of a checkout-built sandbox: the image the checkout built, and the checkout. */
-export const checkoutEnvironment = (): { readonly localImage: EnvironmentLocalImage; readonly container: string } | undefined =>
-    demoCheckout === undefined ? undefined : { localImage: { base: BASE, root: ROOT }, container: `intentic-sandbox-${SLUG}` };
+export const checkoutEnvironment = (): { readonly localImage: EnvironmentLocalImage; readonly container: string } | undefined => {
+    if (demoCheckout === undefined) {
+        return undefined;
+    }
+    const localImage: EnvironmentLocalImage = checkoutFreshness === undefined ? { base: BASE, root: ROOT } : { base: BASE, root: ROOT, checkout: checkoutFreshness };
+    return { localImage, container: `intentic-sandbox-${SLUG}` };
+};
 
 /* ---- the rebuild's log, as `pnpm rebuild:sandbox` writes it ---- */
 
@@ -402,10 +419,14 @@ const resurfaced = new Set<() => void>();
 export const onCheckoutResurfaced = (listener: () => void): void => void resurfaced.add(listener);
 
 const catchUp = (): void => {
-    if (!drifting) {
+    const stale = checkoutFreshness !== undefined && checkoutFreshness.state !== `current`;
+    if (!drifting && !stale) {
         return;
     }
     drifting = false;
+    if (checkoutFreshness !== undefined) {
+        checkoutFreshness = { state: `current`, changes: [], devMounts: true, head: checkoutFreshness.head };
+    }
     for (const listener of resurfaced) {
         listener();
     }

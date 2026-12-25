@@ -14943,6 +14943,23 @@
             "guide": "Begleiter",
             "guideBrief": "Kümmert sich um eine Person, im Auftrag derer, die diese Sandbox verwalten.",
             "createFailed": "Der Begleiter konnte nicht eingerichtet werden"
+        },
+        "checkoutFreshness": {
+            "restartBadge": "Neustart nötig",
+            "rebuildBadge": "Neu bauen nötig",
+            "restartHeading": "Neu starten, um Checkout-Änderungen zu übernehmen",
+            "rebuildHeading": "Image-Neubau nötig",
+            "changes": {
+                "noDevMounts": "Keine Dev-Mounts",
+                "dependencies": "Abhängigkeiten",
+                "dockerfile": "Dockerfile",
+                "bins": "CLI-Skripte",
+                "skills": "Eingebaute Skills",
+                "policy": "Claude-Richtlinie",
+                "dist": "Kompilierter Build",
+                "source": "Daemon-Code",
+                "netd": "netd"
+            }
         }
     },
     "settings": {

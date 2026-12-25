@@ -14943,6 +14943,23 @@
             "guide": "Guide",
             "guideBrief": "Looks after one person, on behalf of whoever manages this sandbox.",
             "createFailed": "Couldn't set up the guide"
+        },
+        "checkoutFreshness": {
+            "restartBadge": "Restart needed",
+            "rebuildBadge": "Rebuild needed",
+            "restartHeading": "Restart to pick up checkout changes",
+            "rebuildHeading": "Image rebuild needed",
+            "changes": {
+                "noDevMounts": "No dev mounts",
+                "dependencies": "Dependencies",
+                "dockerfile": "Dockerfile",
+                "bins": "CLI scripts",
+                "skills": "Built-in skills",
+                "policy": "Claude policy",
+                "dist": "Compiled build",
+                "source": "Daemon code",
+                "netd": "netd"
+            }
         }
     },
     "settings": {

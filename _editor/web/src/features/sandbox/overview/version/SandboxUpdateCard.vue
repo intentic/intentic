@@ -47,6 +47,7 @@ import { useStepLanding } from "../../../../workbench/hub/stepLanding";
 import { type RestartQuiet, useOperation } from "../../../../workbench/operations/operations";
 import { daemonBehind, daemonDrifted, driftScope } from "../../../../client/sandbox/useDaemonRoutes";
 import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
+import CheckoutFreshnessRow from "./CheckoutFreshnessRow.vue";
 import VersionDrift from "./VersionDrift.vue";
 import { useVersionNotices } from "./versionNotices";
 import { useT } from "@intentic/ui/i18n";
@@ -157,6 +158,10 @@ const canRollBack = computed(() =>
 );
 // This page and the sandbox disagree about what the sandbox can do: the card's first rows, and its reason to show at all.
 const drifting = computed(() => daemonBehind.value || daemonDrifted.value);
+const isDev = import.meta.env.DEV;
+// Checkout freshness read inside the dev container: distinguishes up-to-date, quick restart, and full image rebuild.
+const checkout = computed(() => localImage.value?.checkout);
+const checkoutStale = computed(() => checkout.value !== undefined && checkout.value.state !== `current`);
 const plan = computed(() =>
     updateCardPlan({
         info: info.value,
@@ -323,7 +328,7 @@ const finePrint = computed(
 
 <template>
     <!-- data-drift-scope is read by the compat tier (_tools/e2e/compat), which fails a deploy on a wholesale disagreement. -->
-    <div v-if="plan.visible || drifting || supportNotice" :data-drift-scope="drifting ? driftScope : undefined">
+    <div v-if="plan.visible || drifting || localImage !== undefined || supportNotice" :data-drift-scope="drifting ? driftScope : undefined">
         <!-- THE OFFER. Its own card, lit from one corner with a gold hairline along its top: the one piece of good news
              on this page, and the reading order is the order of the decision. -->
         <section
@@ -581,14 +586,23 @@ const finePrint = computed(
                     >
                         <StatusBadge v-bind="waiting" />
                     </RouterLink>
-                    <!-- Never "up to date" over a first row saying the sandbox has not caught up (VersionDrift). -->
-                    <StatusBadge v-else-if="channel === `stable` && !plan.withdrawn && !drifting" variant="success" :label="t(`shared.upToDate`)" />
-                    <StatusBadge v-else-if="channel && !plan.withdrawn && !drifting" variant="neutral" :label="channel" />
+                    <StatusBadge v-else-if="checkout?.state === `rebuild`" variant="warning" :label="t(`sandbox.checkoutFreshness.rebuildBadge`)" />
+                    <StatusBadge v-else-if="checkout?.state === `restart` && !drifting" variant="warning" :label="t(`sandbox.checkoutFreshness.restartBadge`)" />
+                    <!-- Never "up to date" over a first row saying the sandbox has not caught up (VersionDrift or CheckoutFreshnessRow). -->
+                    <StatusBadge v-else-if="channel === `stable` && !plan.withdrawn && !drifting && !checkoutStale" variant="success" :label="t(`shared.upToDate`)" />
+                    <StatusBadge v-else-if="channel && !plan.withdrawn && !drifting && !checkoutStale" variant="neutral" :label="channel" />
                 </div>
             </template>
 
             <!-- First: the most urgent answer. A rebuild under way below ends in the restart that fixes it, so none is offered twice. -->
             <VersionDrift v-if="drifting" :rebuilding="rebuilding" />
+            <CheckoutFreshnessRow
+                v-if="checkout && checkoutStale && !rebuilding"
+                :checkout="checkout"
+                :slug="slug"
+                :root="localImage?.root"
+                :drift-offers-restart="drifting && isDev"
+            />
             <RowNote v-if="quietBody" variant="block">
                 <div class="flex flex-col gap-4">
                     <!-- A pause the owner can lift, the one thing an update that takes itself says with nothing on offer. -->
@@ -623,6 +637,7 @@ const finePrint = computed(
                                 :slug="slug"
                                 :base="localImage.base"
                                 :root="localImage.root"
+                                :prominent="checkout?.state === `rebuild`"
                             >
                                 <template v-if="troubleBesideRebuild" #trouble>
                                     <button

@@ -14,6 +14,7 @@ import { migratableBlocks, parseKept, readNixCoverage } from "./nix/nix-coverage
 import { nixKeptPath, nixProfileState } from "./nix/nix-profile.js";
 import { nixStoreHere } from "./nix/nix-store-volume.js";
 import { approveEnvironment, decideRuntimeInstall, readEnvironment, rejectEnvironment, removeFromEnvironment } from "./environment.js";
+import { checkoutFreshnessNow } from "./checkout-freshness.js";
 import { clearVersionCache } from "./version-probe.js";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import { quietHoldsNow } from "../bootstrap/restart/quiet-now.js";
@@ -58,6 +59,12 @@ const environmentReader =
         const movable = await nixMigrationOf(services, environment.custom?.content, nix !== undefined);
         if (movable !== undefined) {
             environment.nixMigration = movable;
+        }
+        if (environment.localImage !== undefined) {
+            const checkout = await checkoutFreshnessNow();
+            if (checkout !== undefined) {
+                environment.localImage = { ...environment.localImage, checkout };
+            }
         }
         return environment;
     };

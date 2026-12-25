@@ -122,7 +122,14 @@ jest.doMock(`../../environment/rebuild/HostedRebuild.vue`, () => ({
 jest.doMock(`../../environment/rebuild/ComposeRebuild.vue`, () => ({
     default: defineComponent({ props: { hash: { type: String, default: `` } }, render(): ReturnType<typeof h> { return h(`div`, { "data-executor": `compose`, "data-hash": this.hash }); } }),
 }));
-jest.doMock(`../../environment/rebuild/DevRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `checkout` }) }) }));
+jest.doMock(`../../environment/rebuild/DevRebuild.vue`, () => ({
+    default: defineComponent({
+        props: { prominent: { type: Boolean, default: false } },
+        render(): ReturnType<typeof h> {
+            return h(`div`, { "data-executor": `checkout`, "data-prominent": String(this.prominent) });
+        },
+    }),
+}));
 // The platform's question, marked by whom it would ask about; the dialog's own behaviour is its own suite's.
 jest.doMock(`./HostedRollbackDialog.vue`, () => ({
     default: defineComponent({
@@ -130,6 +137,20 @@ jest.doMock(`./HostedRollbackDialog.vue`, () => ({
         props: { sandbox: { type: Object as () => ActiveRow | undefined, default: undefined } },
         render(): ReturnType<typeof h> | null {
             return this.sandbox === undefined ? null : h(`div`, { "data-hosted-rollback": this.sandbox.id });
+        },
+    }),
+}));
+
+// allow(editor-module-mock): CheckoutFreshnessRow has its own suite; here only that SandboxUpdateCard swaps the Up to date badge for Restart/Rebuild needed and wires prominent to DevRebuild.
+jest.doMock(`./CheckoutFreshnessRow.vue`, () => ({
+    default: defineComponent({
+        props: {
+            // SAFETY: the card passes its own CheckoutFreshness object here, and the stub reads only `state`.
+            checkout: { type: Object as () => NonNullable<Environment[`localImage`]>[`checkout`], required: true },
+            driftOffersRestart: { type: Boolean, default: false },
+        },
+        render(): ReturnType<typeof h> {
+            return h(`div`, { "data-checkout-freshness": this.checkout?.state, "data-drift-offers-restart": String(this.driftOffersRestart) }, `freshness row`);
         },
     }),
 }));
@@ -397,4 +418,40 @@ it(`does not call a sandbox up to date while its approved environment still wait
     const way = el.querySelector(`[data-pending-environment]`);
     expect(way?.textContent).toContain(`Ready to apply`);
     expect(way?.getAttribute(`href`)).toContain(`#sandbox-rebuild`);
+});
+
+it(`shows Restart needed or Rebuild needed instead of Up to date when the checkout moved past the running sandbox`, () => {
+    info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false, running: RUNNING, channel: `stable` };
+    localImage.value = {
+        base: `intentic-sandbox:dev`,
+        root: `/home/ada/intentic`,
+        checkout: { state: `restart`, changes: [`dist`, `netd`], devMounts: true, head: `05ed31da` },
+    };
+    const restartEl = mount();
+    expect(restartEl.textContent).toContain(`Restart needed`);
+    expect(restartEl.textContent).not.toContain(`Up to date`);
+    expect(restartEl.querySelector(`[data-checkout-freshness="restart"]`)).not.toBeNull();
+    expect(restartEl.querySelector(`[data-executor="checkout"]`)?.getAttribute(`data-prominent`)).toBe(`false`);
+    app?.unmount();
+
+    localImage.value = {
+        base: `intentic-sandbox:dev`,
+        root: `/home/ada/intentic`,
+        checkout: { state: `rebuild`, changes: [`dockerfile`, `dependencies`], missingDeps: [`mediaplex 1.0.0`], devMounts: true, head: `05ed31da` },
+    };
+    const rebuildEl = mount();
+    expect(rebuildEl.textContent).toContain(`Rebuild needed`);
+    expect(rebuildEl.textContent).not.toContain(`Up to date`);
+    expect(rebuildEl.querySelector(`[data-checkout-freshness="rebuild"]`)).not.toBeNull();
+    expect(rebuildEl.querySelector(`[data-executor="checkout"]`)?.getAttribute(`data-prominent`)).toBe(`true`);
+    app?.unmount();
+
+    localImage.value = {
+        base: `intentic-sandbox:dev`,
+        root: `/home/ada/intentic`,
+        checkout: { state: `current`, changes: [], devMounts: true, head: `05ed31da` },
+    };
+    const currentEl = mount();
+    expect(currentEl.textContent).toContain(`Up to date`);
+    expect(currentEl.querySelector(`[data-checkout-freshness]`)).toBeNull();
 });

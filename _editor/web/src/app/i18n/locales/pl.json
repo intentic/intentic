@@ -14020,6 +14020,23 @@
             "guide": "Przewodnik",
             "guideBrief": "Opiekuje się jedną osobą w imieniu tych, którzy zarządzają tym sandboxem.",
             "createFailed": "Nie udało się utworzyć przewodnika"
+        },
+        "checkoutFreshness": {
+            "restartBadge": "Wymagany restart",
+            "rebuildBadge": "Wymagana przebudowa",
+            "restartHeading": "Zrestartuj, aby wczytać zmiany z checkoutu",
+            "rebuildHeading": "Wymagana przebudowa obrazu",
+            "changes": {
+                "noDevMounts": "Brak montowań dev",
+                "dependencies": "Zależności",
+                "dockerfile": "Dockerfile",
+                "bins": "Skrypty CLI",
+                "skills": "Wbudowane skille",
+                "policy": "Polityka Claude",
+                "dist": "Skompilowany build",
+                "source": "Kod daemona",
+                "netd": "netd"
+            }
         }
     },
     "settings": {

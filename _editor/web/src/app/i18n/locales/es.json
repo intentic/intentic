@@ -14943,6 +14943,23 @@
             "guide": "Guía",
             "guideBrief": "Cuida de una persona, en nombre de quien administra este sandbox.",
             "createFailed": "No se pudo crear el guía"
+        },
+        "checkoutFreshness": {
+            "restartBadge": "Reinicio necesario",
+            "rebuildBadge": "Reconstrucción necesaria",
+            "restartHeading": "Reinicia para aplicar los cambios del checkout",
+            "rebuildHeading": "Reconstrucción de imagen necesaria",
+            "changes": {
+                "noDevMounts": "Sin montajes dev",
+                "dependencies": "Dependencias",
+                "dockerfile": "Dockerfile",
+                "bins": "Scripts CLI",
+                "skills": "Skills integradas",
+                "policy": "Política de Claude",
+                "dist": "Build compilado",
+                "source": "Código del daemon",
+                "netd": "netd"
+            }
         }
     },
     "settings": {
