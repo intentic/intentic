@@ -54,6 +54,16 @@ ic docker prepare --dry-run
 | Too little free disk | Free at least 5 GB. |
 | Antivirus is blocking `intentic-machine.exe` | Ask whoever manages it to allow the file, then press **Try again**. |
 
+## Installer exit codes
+
+The Microsoft Store shows an exit code when the silent Windows installer (`/S`) stops. The installer only puts the app on disk; the sandbox engine is set up later if you create a sandbox.
+
+| Code | Means | Fix |
+| --- | --- | --- |
+| `0` | Installed. | Nothing. |
+| `1` | Cancelled: you closed it, or declined a Windows prompt. | Run it again and accept the prompt. It installs for your user only and does not need administrator. |
+| `2` | Install failed: usually low disk space, antivirus holding a file, or intentic already running. | Quit intentic from the tray and try again. |
+
 ## Still stuck
 
 Ask on [Discord](https://discord.gg/3veuzYp32T) or [open an issue](https://github.com/intentic/intentic/issues) with the log.
