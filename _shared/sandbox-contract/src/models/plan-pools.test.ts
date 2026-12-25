@@ -31,6 +31,7 @@ import {
     sameGates,
     scopedWindow,
     type ServiceFacts,
+    serviceJudge,
     serviceState,
     serviceStates,
     stampedRefusal,
@@ -1105,6 +1106,47 @@ describe("a spent allowance resolved to its pool as it was filed", () => {
         // A pool of its own is answered as an unstamped one is: every window that could have held it renewed since.
         expect(refusalVerdict({ ...sol, poolUnpublished: true }, [{ account: "a", usage: since(renewedAt) }], now)).toBe("answered");
         expect(refusalVerdict({ ...sol, poolUnpublished: true }, [{ account: "a", usage: since(renewedAt, 100) }], now)).toBe("standing");
+    });
+
+    // 2026-12-25: a Claude account refused at 02:01 "until 04:30" was reset by its owner on claude.ai at 02:05. Each reading
+    // after said 0% used, and the account read 0% left through three re-measures, three conversations moved off it, until a
+    // turn sent there by hand was answered: a five-hour window nobody has spent in publishes no reset, and one that opens
+    // right after the refusal could not pass for one opened since.
+    describe("whose owner reset it minutes later", () => {
+        const refusedAt = Date.parse("2026-12-25T02:01:01Z");
+        const reopens = Date.parse("2026-12-25T04:30:00Z") / 1000;
+        const week = Date.parse("2026-12-27T03:00:00Z") / 1000;
+        const at0206 = Date.parse("2026-12-25T02:06:40Z");
+        const opus = { id: "claude-opus-5-6" };
+        const claude = (measuredAt: number, session: Partial<MeterSpec>, weekly = 0) =>
+            at(measuredAt, meter({ periodSeconds: WEEK, utilization: weekly, resetsAt: week, rounded: true }), meter({ periodSeconds: 5 * HOUR, utilization: 0, rounded: true, ...session }));
+        const spent = claude(refusedAt - 15_000, { utilization: 100, resetsAt: reopens }, 70);
+        const held = stampedRefusal(refusal({ kind: "limit", account: "a", model: opus.id, resetsAt: reopens, at: refusedAt }), [{ account: "a", usage: spent }]);
+        const judged = (reading: AccountUsage) => serviceJudge([{ account: "a", usage: reading }], [held], at0206);
+        const stateOn = (reading: AccountUsage) => judged(reading).statesFor(opus).get("a");
+
+        test("is over at the first reading of the closed window, which publishes no reset", () => {
+            expect(held.pool).toBe("plan:5h");
+            expect(stateOn(spent)).toEqual({ kind: "spent", reopensAt: reopens });
+            const reset = claude(Date.parse("2026-12-25T02:05:49Z"), {});
+            expect(stateOn(reset)).toEqual({ kind: "ready", room: 100, renewsAt: week });
+            // What Usage left draws of it: the session as read, with no refusal laid over it.
+            expect(windowFor(judgedReading(reset, judged(reset).standing("a")), "plan:5h")?.utilization).toBe(0);
+        });
+
+        test("is over where the next window opened before anything read it closed, however soon after the refusal", () => {
+            // Claude counts a window from the ten minutes it opened in, so it can seem to open just before the refusal.
+            const reopened = claude(at0206 - 5_000, { utilization: 3, resetsAt: Date.parse("2026-12-25T07:00:00Z") / 1000 });
+            expect(stateOn(reopened)).toEqual({ kind: "ready", room: 97, renewsAt: week });
+        });
+
+        test("stands while the window it was refused in is the one read, or was read before it", () => {
+            // The endpoint showing room in the very window the provider refused: the provider's instant outranks it.
+            expect(stateOn(claude(at0206 - 5_000, { utilization: 97, resetsAt: reopens }))).toEqual({ kind: "spent", reopensAt: reopens });
+            expect(stateOn(claude(refusedAt - 1, {}))).toEqual({ kind: "spent", reopensAt: reopens });
+            // No reset beside some use is a reading that lost its reset, not a closed window.
+            expect(stateOn(claude(at0206 - 5_000, { utilization: 40 }))).toEqual({ kind: "spent", reopensAt: reopens });
+        });
     });
 
     test("is the fullest of the pools resetting at its instant, so a model's own slice holds that model alone", () => {

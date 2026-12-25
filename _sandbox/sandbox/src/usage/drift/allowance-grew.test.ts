@@ -1,5 +1,5 @@
 import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { allowanceGroups, type MeterSpec } from "@intentic/sandbox-contract/models/plan-pools";
+import { allowanceGroups, type MeterSpec, usageAt } from "@intentic/sandbox-contract/models/plan-pools";
 import { pino } from "pino";
 import type { ChangeListener } from "../headroom.js";
 import { answerGrownAllowances, grewPast, grownPools } from "./allowance-grew.js";
@@ -24,13 +24,20 @@ const limit = (over: Partial<ProviderRefusal> = {}): ProviderRefusal => ({
     ...over,
 });
 
-test("a pool read less used than before, in the same window, grew; a new window, jitter or a carried pool did not", () => {
+test("a pool read less used than before, ahead of its reset, grew; a renewal, jitter or a carried pool did not", () => {
     const before = reading([pool(), pool({ periodSeconds: FIVE_HOURS, utilization: 40, resetsAt: NOW / 1000 + 3_600 })], NOW - 600_000);
     expect(grownPools(before, reading([pool({ utilization: 25 }), pool({ periodSeconds: FIVE_HOURS, utilization: 40, resetsAt: NOW / 1000 + 3_600 })])).map((w) => w.id)).toEqual(["plan:7d"]);
     // A reset worked out from a countdown lands a few seconds apart and is still the same window.
     expect(grownPools(before, reading([pool({ utilization: 25, resetsAt: RESET + 40 })]))).toHaveLength(1);
-    // A window that reset since starts from nothing: that is renewal, the verdict's own to judge.
-    expect(grownPools(before, reading([pool({ utilization: 25, resetsAt: RESET + 7 * 86_400 })]))).toEqual([]);
+    // Given back with its window closed or a new one begun, while the reset it was read with is still ahead: a reset
+    // claimed on claude.ai (2026-12-25), which publishes no reset for a session nobody has spent in.
+    expect(grownPools(before, reading([pool({ utilization: 0, resetsAt: undefined })])).map((w) => w.id)).toEqual(["plan:7d"]);
+    expect(grownPools(before, reading([pool({ utilization: 25, resetsAt: RESET + 7 * 86_400 })])).map((w) => w.id)).toEqual(["plan:7d"]);
+    // One read as its reset comes round, by a clock a minute off, or past it: its own renewal, which gives nothing back.
+    const ending = reading([pool({ resetsAt: NOW / 1000 + 60 })], NOW - 600_000);
+    expect(grownPools(ending, reading([pool({ utilization: 0, resetsAt: NOW / 1000 + WEEK })]))).toEqual([]);
+    expect(grownPools(ending, reading([pool({ utilization: 0, resetsAt: undefined })]))).toEqual([]);
+    expect(grownPools(usageAt(before, (RESET + 1) * 1000), reading([pool({ utilization: 0, resetsAt: undefined })]))).toEqual([]);
     // Rounding jitter is not growth.
     expect(grownPools(before, reading([pool({ utilization: 98 })]))).toEqual([]);
     // A pool carried forward unread, or none to compare with, says nothing.

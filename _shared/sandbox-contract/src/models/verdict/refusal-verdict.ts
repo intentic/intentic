@@ -189,9 +189,29 @@ export const stampedRefusal = (refusal: ProviderRefusal, accounts: readonly Serv
     return stamped;
 };
 
+/* Whether the very pool a refusal was resolved to has room in a later window than the one it was refused in: that window
+   closed ahead of the instant the provider named (its owner claimed a reset, the provider gave one). Two readings say so.
+   Closed and not opened again: nothing used and no reset published, where the pool published the reset it was resolved by.
+   Opened again: its reset has moved past the instant, and it opened no earlier than the refusal, which a reset that only
+   drifted did not (a week restated 40 minutes later opened days before it). Until 2026-12-25 only a window opened half an
+   hour after the refusal counted, and one with no reset never did: a Claude account reset minutes after it ran out read 0%
+   left through every re-measure, and turns moved off it, until one was answered there. */
+const laterWindow = (refusal: ProviderRefusal, resetsAt: number, window: UsageWindow): boolean => {
+    if (window.resetsAt === undefined) {
+        return window.utilization === 0;
+    }
+    const period = windowPeriod(window)?.seconds;
+    return (
+        period !== undefined &&
+        window.utilization < SPENT_UTILIZATION &&
+        window.resetsAt - resetsAt > SAME_RESET_SECONDS &&
+        window.resetsAt - period >= refusal.at / 1000 - SAME_RESET_SECONDS
+    );
+};
+
 // Whether a reading since shows the allowance a refusal named its instant for renewed early, so it is over before then.
-// Resolved as it was filed: the very pool it was refused in opened since with room (a pool the reading no longer names,
-// or one with no reset or length, says nothing, and the instant stands). Resolved to no published pool, or filed before
+// Resolved as it was filed: the very pool it was refused in has room in a later window (laterWindow; a pool the reading no
+// longer names says nothing, and the instant stands). Resolved to no published pool, or filed before
 // refusals were resolved: every pool long enough to have held it did (refusedInstant `renewed`). Never one no reading
 // measures (`unmetered`): the windows renewing say nothing of an admin's credit, and before 2026-12-03 one weekly window
 // opening after such a refusal ended it days ahead of the provider's instant.
@@ -211,9 +231,7 @@ const renewedSince = (refusal: ProviderRefusal, usage: AccountUsage | undefined)
         return pools !== undefined && holdersRenewed(refusal, pools, resetsAt);
     }
     const pinned = refusal.pool === undefined ? undefined : windowFor(usage, refusal.pool);
-    const window = pinned?.lapsedAt === undefined ? pinned : undefined;
-    const period = window === undefined ? undefined : windowPeriod(window)?.seconds;
-    return window?.resetsAt !== undefined && period !== undefined && renewedAfter(refusal, { window, reset: window.resetsAt, period });
+    return pinned !== undefined && pinned.lapsedAt === undefined && laterWindow(refusal, resetsAt, pinned);
 };
 
 /*

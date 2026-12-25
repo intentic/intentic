@@ -572,7 +572,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     // Idle backstop: headroom is otherwise re-read only on a turn, refusal or screen.
     shutdown.push(inBackground("headroom", () => services.headroom.start()));
     shutdown.push(inBackground("burn-rates", () => learnBurnRates(services)));
-    // A reading showing an allowance grew within its window (a plan upgraded) takes back the spent allowances it answers.
+    // A reading showing an allowance grew ahead of its reset (a plan upgraded, a reset given) takes back the spent allowances it answers.
     shutdown.push(inBackground("allowance-grew", () => answerGrownAllowances(services)));
     inBackground("history", () => services.history.start(historyChanges));
 };

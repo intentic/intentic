@@ -7,30 +7,33 @@ import type { ProviderRefusalStore } from "../provider-refusals.js";
 import type { LedgerRefusal } from "../refusal-ends.js";
 
 /* WHEN AN ACCOUNT'S ALLOWANCE GROWS, the spent allowances it was refused in are over. Use only climbs within a window
-   (account-usage.ts), so a pool read as less used than the reading before it, in the same window, means the provider
-   raised the cap (a plan upgraded) or gave use back. A refusal that named its instant outranks a reading's room until then
-   (refusal-verdict.ts verdictOn), which is right while an endpoint shows room as its provider refuses, and wrong once the
-   plan grew: 2026-12-17, an upgraded account kept reading 0% left until the old instant, whatever a re-measure found. */
+   (account-usage.ts), so a pool read as less used than the reading before it, with the reset that one named still ahead,
+   means the provider raised the cap (a plan upgraded) or gave use back (a reset claimed or given). A refusal that named its
+   instant outranks a reading's room until then (refusal-verdict.ts verdictOn), which is right while an endpoint shows room
+   as its provider refuses, and wrong once the plan grew: 2026-12-17, an upgraded account kept reading 0% left until the old
+   instant, whatever a re-measure found.
+
+   The verdict itself reads a later window as the end of the refusal (refusal-verdict.ts laterWindow); this takes it off
+   the ledger, for what one reading cannot show alone: use given back in the window it was refused in. */
 
 // How far a pool's use must fall to count as grown, in points: readings of one window jitter with rounding.
 const GREW_BY = 5;
 // How far apart two resets may be and still name one window: each reader works its reset out from a countdown.
 const SAME_WINDOW_SECONDS = 30 * 60;
 
-// The pools a reading shows less used than the reading it replaced did, in the same window. A pool lapsed since, or
-// carried forward unread (`missingSince`), says nothing of either.
+// The pools a reading shows less used than the reading it replaced did, in the same window or while that one had clearly
+// not reached its reset (within the slack, it may have: a renewal, which gives nothing back). Whatever the new reading says
+// of the reset: a session given back whole publishes none until somebody spends in it, and that very reading was once left
+// out (2026-12-25). A pool lapsed since, or carried forward unread (`missingSince`), says nothing of either.
 export const grownPools = (replaced: AccountUsage | undefined, now: AccountUsage): UsageWindow[] =>
     windowsOf(now).filter((window) => {
-        if (window.lapsedAt !== undefined || window.missingSince !== undefined || window.resetsAt === undefined) {
+        const before = windowById(replaced, window.id);
+        if (window.lapsedAt !== undefined || window.missingSince !== undefined || before?.resetsAt === undefined || before.lapsedAt !== undefined) {
             return false;
         }
-        const before = windowById(replaced, window.id);
-        return (
-            before?.resetsAt !== undefined &&
-            before.lapsedAt === undefined &&
-            Math.abs(before.resetsAt - window.resetsAt) <= SAME_WINDOW_SECONDS &&
-            before.utilization - window.utilization >= GREW_BY
-        );
+        const same = window.resetsAt !== undefined && Math.abs(before.resetsAt - window.resetsAt) <= SAME_WINDOW_SECONDS;
+        const early = before.resetsAt - now.measuredAt / 1000 > SAME_WINDOW_SECONDS;
+        return (same || early) && before.utilization - window.utilization >= GREW_BY;
     });
 
 // Whether a reading whose `grown` pools grew answers this refusal: a spent allowance filed before it, which no reading is
@@ -73,7 +76,7 @@ export const answerGrownAllowances = (deps: {
                 if (dropped) {
                     deps.logger.info(
                         { account: key, provider, pools: grown.map((window) => window.id) },
-                        "headroom: this account's allowance grew within its window (a plan changed); the spent allowances refused in it are over",
+                        "headroom: this account's allowance grew ahead of its reset (a plan changed, or a reset was given); the spent allowances refused in it are over",
                     );
                 }
             })
