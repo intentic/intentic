@@ -43,6 +43,7 @@ import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "
 import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { openingPostures } from "../land/kept-separate.js";
+import { landingComes, landsItself } from "../land/lands-itself.js";
 import { countsOf, rankedModules } from "../land/change-modules.js";
 import { landFailureOnCard } from "../land/land-failure.js";
 import type { LandedPresence, LandedPresences } from "../land/landed-presence.js";
@@ -934,9 +935,15 @@ export const createFleet = (
         const parked = parkedKinds(state);
         const standing = standingOfEntry(entry, standings);
         const coming = turnComing(conversations, entry.id);
-        const facts = { coming, child: parentOfActor(entry.identity.startedBy) !== undefined };
-        const status = conversationStatus(state, endingStatus(entry.ending), standing, facts);
         const held = { ...spentBy(entry.totals, state?.turn.usage ?? NO_USAGE, subagentCountsOf(conversations, entry.id)), ...liveReadings(entry, state) };
+        const next = nextOf(state, entry, answers.of(entry.postures));
+        const byItself = landsItself(entry, answers.rules());
+        const facts = {
+            coming,
+            child: parentOfActor(entry.identity.startedBy) !== undefined,
+            landsLater: byItself && landingComes({ ...held, next }),
+        };
+        const status = conversationStatus(state, endingStatus(entry.ending), standing, facts);
         const card: AgentSummary = {
             id: entry.id,
             status,
@@ -965,7 +972,8 @@ export const createFleet = (
             ...opt("review", entry.review),
             ...opt("reach", entry.reach),
             ...reportedFailure(entry.ending, status, limitHold(state)),
-            ...opt("next", nextOf(state, entry, answers.of(entry.postures))),
+            ...opt("next", next),
+            ...(byItself && standing === "ready" && status === "idle" ? { landsWithNextTurn: true as const } : {}),
             ...postures(entry.postures),
             ...opt("autoApprove", marks.of(entry)),
             ...held,

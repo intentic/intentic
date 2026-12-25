@@ -35,14 +35,15 @@ export const closeTip = (agent: Pick<FleetAgent, "status" | "unsent">): Tip => (
 const familyRows = (family: number): Tip[`rows`] => (family > 0 ? [{ label: t(`agents.words.childAgents`), value: family }] : []);
 
 // The diff count's hover: the card shows it compacted ("+16.6K −7.5K"), the tip names the exact lines, and how many
-// lockfiles and built files the sandbox left out of them.
-export const diffTip = (diff: { readonly insertions: number; readonly deletions: number; readonly generated?: number | undefined }): Tip => ({
+// lockfiles and built files the sandbox left out of them. `note` says what becomes of them, where nothing on the card does.
+export const diffTip = (diff: { readonly insertions: number; readonly deletions: number; readonly generated?: number | undefined }, note?: string): Tip => ({
     title: t(`agents.agentStatus.viewChanges`),
     rows: [
         { label: t(`agents.agentCard.linesAdded`), value: formatCount(diff.insertions), tone: `success` },
         { label: t(`agents.agentCard.linesRemoved`), value: formatCount(diff.deletions), tone: `danger` },
         ...(diff.generated === undefined ? [] : [{ label: t(`shared.generatedFiles`), value: formatCount(diff.generated) }]),
     ],
+    ...(note === undefined ? {} : { note }),
 });
 
 // Everything is kept, except what would go by itself: a message scheduled in it is cancelled (the sandbox's archive.ts),

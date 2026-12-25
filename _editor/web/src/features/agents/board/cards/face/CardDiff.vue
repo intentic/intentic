@@ -7,12 +7,16 @@ import { formatCompact } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
+import { useVocabulary } from "../../../../../workbench/views/vocabulary";
 import { diffTip } from "../cardPresses";
 
 const props = defineProps<{ agent: FleetAgent; receipt: boolean }>();
 
 const t = useT();
 const diff = computed(() => (props.agent.diff === undefined || props.agent.diff.insertions + props.agent.diff.deletions === 0 ? undefined : props.agent.diff));
+// Work its next turn lands by itself has no press on the card, so the figure says where it is headed.
+const words = useVocabulary();
+const headed = computed(() => (props.agent.landsWithNextTurn === true ? words.value.landsWithNextTurn : undefined));
 </script>
 
 <template>
@@ -20,7 +24,7 @@ const diff = computed(() => (props.agent.diff === undefined || props.agent.diff.
         v-if="diff !== undefined"
         class="shrink-0 font-mono tabular-nums"
         :aria-label="t(`agents.agentCard.viewChangesCount`, { added: diff.insertions, removed: diff.deletions })"
-        v-tooltip.top="diffTip(diff)"
+        v-tooltip.top="diffTip(diff, headed)"
         data-card-diff
     >
         <span :class="receipt ? '' : 'text-success'">+{{ formatCompact(diff.insertions) }}</span>

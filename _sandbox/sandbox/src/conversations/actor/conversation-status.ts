@@ -15,20 +15,22 @@ const liveStatus = (stopping: StopEnding | undefined, parked: readonly unknown[]
 
 // What a conversation's record says beside its state. `coming`: the sandbox has a turn on its way to it that has no run yet
 // (conversation-holdings.ts), which reads as a resume does, as one whose run has not begun it does, and outranks the
-// ending it answers. `child`: another agent started it, and takes its work.
+// ending it answers. `child`: another agent started it, and takes its work. `landsLater`: a turn still to come lands what
+// its branch holds, with nobody pressing anything (land/lands-itself.ts).
 export interface StatusFacts {
     readonly coming?: boolean;
     readonly child?: boolean;
+    readonly landsLater?: boolean;
 }
 
 // Precedence: live turn, armed resume, shown land lease (a turn's own land stays `running`), a turn on its way, ending,
-// land standing. Only `idle` yields to the standing, and its `ready` (finished work awaiting a land) is `idle` while a wake
-// still to come is what finishes that work (conversation-state.ts landWaits).
+// land standing. Only `idle` yields to the standing, and its `ready` (finished work awaiting a person's land) is `idle`
+// while a wake still to come is what finishes that work (conversation-state.ts landWaits) or a turn to come lands it.
 export const conversationStatus = (
     state: ConversationState | undefined,
     entryStatus: EndingStatus,
     standing: LandStanding,
-    { coming = false, child = false }: StatusFacts = {},
+    { coming = false, child = false, landsLater = false }: StatusFacts = {},
 ): AgentStatus => {
     if (state?.phase.kind === "running") {
         // Called back to go out again elsewhere (agent.rerouteTurn), it never stopped as far as anyone looking is concerned.
@@ -46,7 +48,7 @@ export const conversationStatus = (
     if (entryStatus !== "idle") {
         return entryStatus;
     }
-    return standing === "ready" && state !== undefined && landWaits(wakeOf(state), child) ? "idle" : standing;
+    return standing === "ready" && (landsLater || (state !== undefined && landWaits(wakeOf(state), child))) ? "idle" : standing;
 };
 
 // What the card's attention lanes read: the kinds of every card parked right now, none outside a live turn.

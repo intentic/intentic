@@ -65,8 +65,11 @@ freed, the work goes to the nearest agent above that still has one. Subagents of
 in the workspace themselves, so each of those keeps its own card with **Land now**.
 
 A parent whose turn ended stays in **Active** while a subagent of its still works, since that report starts its next
-turn; what it asked as it closed brings it to **Attention** only once nothing it started is still running. Its **Land
-now** can be pressed meanwhile, and a subagent's work going in never shows as the parent landing.
+turn; what it asked as it closed brings it to **Attention** only once nothing it started is still running. Where
+finished work lands by itself, what its subagents brought lands with that turn, so its card offers no **Accept**
+meanwhile: hovering the line count says so, and the card's ⋯ menu still lands it at once. Once nothing it started is at
+work and no turn is on its way, that work lands by itself. Where landing waits for a press, **Land now** is on the card
+throughout. A subagent's work going in never shows as the parent landing.
 
 A finished turn's closing words are read for what they ask. A question, or a step only a person can do, puts the card in
 **Attention** with those words on it. What the agent left or offered and nobody waits for keeps the card in **Finished**

@@ -7,6 +7,7 @@ import { DisposableStore } from "@intentic/base/lifecycle";
 import { errorMessage } from "@intentic/base/errors";
 import type { Services } from "../../../composition.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
+import { expectTurn } from "../../../conversations/actor/conversation-holdings.js";
 import { WORDS_SAID, wordsSaid } from "../waiting/work-wait.js";
 import { wakeParent } from "../../../conversations/land/child-lands.js";
 import { opt } from "../../../opt.js";
@@ -137,11 +138,18 @@ const execute = async (services: Services, live: LiveRun, cache: Cache): Promise
             }
         }
     }
+    // Its parent reads as woken from the moment the run is off its card until the ending is said: at rest between the two,
+    // it read for that moment as one nothing wakes, asking the owner to land what the turn on its way lands.
+    const said = live.stoppedBy === "owner" ? undefined : expectTurn(services.conversations, record.parent, "fanout-ending");
     // Off the live list before the last write, so the write that files its ending takes it off its parent's card too.
     dropLiveRun(live.id);
     keepRun(services, live);
     live.ended.resolve();
-    await tellParent(services, live.id, record, live.stoppedBy);
+    try {
+        await tellParent(services, live.id, record, live.stoppedBy);
+    } finally {
+        said?.();
+    }
 };
 
 const launch = (services: Services, id: string, record: ScriptRun, cache: Cache): LiveRun => {

@@ -68,6 +68,18 @@ it(`offers no discard while the turn runs, nor a land of filed or unready work`,
     expect(labels({ status: `ready`, archivedAt: 1 }, {})).not.toContain(land);
 });
 
+// 2026-12-25: a resting orchestrator asked for a land its own next turn was about to make. No card offers that press now,
+// so this row is where a reader who wants the work in sooner finds it.
+it(`offers to land now what its next turn lands by itself, saying so`, () => {
+    const act = actions();
+    const { land, landsWithNextTurn } = useVocabulary().value;
+    const row = find(agentMenuItems(card({ status: `idle`, landsWithNextTurn: true }), facts(), act), land);
+    expect(row?.[`hint`]).toBe(landsWithNextTurn);
+    press(row);
+    expect(act.land.mock.calls.map(([, chosen]) => chosen)).toEqual([`land`]);
+    expect(labels({ status: `idle` }, {})).not.toContain(land);
+});
+
 it(`lands again where work left the workspace, and plainly for a retry`, () => {
     const act = actions();
     press(find(agentMenuItems(card({ status: `conflict` }), facts({ landDrawn: true, landRetry: true }), act), t(`agents.agentSessionMenu.tryLandAgain`)));

@@ -162,7 +162,12 @@ const landRows = (agent: FleetAgent, facts: AgentMenuFacts, act: AgentMenuAction
     if (facts.landRetry === true) {
         return [{ label: t(`agents.agentSessionMenu.tryLandAgain`), hint: t(`agents.agentSessionMenu.landsIfConflictsGone`), icon: `check`, command: () => act.land(agent, `land`) }];
     }
-    return agent.status === `ready` && facts.landDrawn !== true ? [{ label: words.land, icon: `check`, command: () => act.land(agent, `land`) }] : [];
+    if (facts.landDrawn === true) {
+        return [];
+    }
+    const land = { label: words.land, icon: `check`, command: () => act.land(agent, `land`) };
+    // Its next turn lands it, so no surface asks for the press; here it is offered to a reader who wants it in now.
+    return agent.landsWithNextTurn === true ? [{ ...land, hint: words.landsWithNextTurn }] : agent.status === `ready` ? [land] : [];
 };
 
 // A second look at the agent's work by a session that never read how it was made: one row, opening onto each kind there

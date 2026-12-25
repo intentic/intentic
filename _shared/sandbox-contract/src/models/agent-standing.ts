@@ -101,7 +101,7 @@ export const conflictIsYours = (agent: AgentStanding): boolean =>
     agent.conflictCauses !== undefined && agent.conflictCauses.length > 0 && agent.conflictCauses.every((cause) => cause === "workspace");
 
 // This conversation runs again by itself, with nobody pressing anything: its last turn ended (status is `idle`/`landed`,
-// never `ready`, since the daemon holds the land for the wake), but the conversation is not over. The daemon's own
+// or `ready` where what it did waits on a person's land while it watches something outside), but it is not over. The daemon's own
 // reading (a watch, or a wake waiting in its queue); a daemon older than it is read by its watches.
 export const watching = (agent: AgentStanding): boolean => awaitsWake(agent);
 

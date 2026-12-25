@@ -699,7 +699,10 @@ const nowLines = (now) => {
         lines.push("landing: its work is being carried into the workspace right now");
     }
     if (now.awaitingWake === true) {
-        lines.push("waits for a wake, so it runs again by itself; the daemon holds its land until then");
+        lines.push("waits for a wake, so it runs again by itself");
+    }
+    if (now.landsWithNextTurn === true) {
+        lines.push("holds finished work on its branch, which its next turn lands by itself");
     }
     for (const watch of now.watches ?? []) {
         lines.push(`  watch ${watch.id}: ${watch.note} · gives up ${until(watch.deadlineAt)}`);

@@ -115,6 +115,7 @@ const pendingOf = (seal: Seal): SealOpen | undefined => seal.opens?.find((open) 
 const SEALED_KEEPS = [
     `id`, `status`, `provider`, `harness`, `runner`, `updatedAt`, `answeredAt`, `startedAt`, `archivedAt`, `branch`, `branches`, `base`, `owner`,
     `startedBy`, `areas`, `home`, `fresh`, `forkedFrom`, `autoLand`, `landRequested`, `diff`, `landedPresence`, `conflictCauses`, `awaitingWake`,
+    `landsWithNextTurn`,
 ] as const satisfies readonly (keyof AgentSummary)[];
 
 const sealedCard = (agent: AgentSummary, seal: Seal): AgentSummary => {

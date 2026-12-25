@@ -1,4 +1,3 @@
-import type { Services } from "../../composition.js";
 import { decideLanding, performLandingWrites } from "./turn-landing.js";
 import { isIsolated } from "../registry/agents-store.js";
 import { landByHandLeased, type LandByHandDeps } from "./land-by-hand.js";
@@ -14,7 +13,7 @@ import { takeLandHeldForWake } from "./wake-held.js";
 // it: the skipped land runs here, deciding as the close would have (the rules, the turn's own answer to landing by
 // itself) and landing as a person's press does (land-by-hand.ts).
 
-export type WakeHeldLandDeps = LandByHandDeps & Pick<Services, "sandboxSettings" | "activity" | "ruleFirings" | "auth" | "members" | "ownerEmail">;
+export type WakeHeldLandDeps = LandByHandDeps;
 
 /**
  * Lands what the conversation's last close held for a wake that is now gone, once it is at rest and waits on nothing

@@ -16,9 +16,9 @@ describe(`the vocabulary table`, () => {
         const maker = vocabularyFor(`maker`);
 
         expect(Object.keys(maker).toSorted()).toEqual(Object.keys(developer).toSorted());
-        // The two rows that are a message per argument, read at a count that takes the plural and at a branch.
-        for (const { pendingChanges, landOnto, ...rows } of [developer, maker]) {
-            for (const [key, value] of Object.entries({ ...rows, pendingChanges: pendingChanges(2), landOnto: landOnto(`main`) })) {
+        // The rows that are a message per argument, read at a count that takes the plural, at a branch and at a name.
+        for (const { pendingChanges, landOnto, landedInto, ...rows } of [developer, maker]) {
+            for (const [key, value] of Object.entries({ ...rows, pendingChanges: pendingChanges(2), landOnto: landOnto(`main`), landedInto: landedInto(`Fix login`) })) {
                 expect(value.trim(), key).not.toBe(``);
             }
         }

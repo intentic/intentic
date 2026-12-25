@@ -15,7 +15,7 @@ const stub = {
     // inventing its own wording.
     nothingLanded: `Nothing to land: this conversation's branch holds no work your workspace doesn't already have.`,
     // Cards the store answers `agentById` with, and what each press of the watch's Stop asked the store to do.
-    agents: new Map<string, { watches?: { id: string }[]; jobs?: { id: string; watch?: string; endedAt?: number }[]; owner?: { email: string } }>(),
+    agents: new Map<string, { id?: string; title?: string; status?: string; board?: { lane: string }; watches?: { id: string }[]; jobs?: { id: string; watch?: string; endedAt?: number }[]; owner?: { email: string } }>(),
     unwatched: new Set<string>(),
     stoppedJobs: new Set<string>(),
 };
@@ -124,6 +124,23 @@ it("gives a land that carried nothing the receipt, not silence and not the probl
     expect(stub.notice.value).toBeUndefined();
 });
 
+// A card in Finished turns to landed where it lies. One in Active stays, its family at work, and only its button went: on
+// 2026-12-25 it was pressed twice by an owner who could not tell whether the press did anything.
+it("says what a land did where the card stays in Active, and nothing more where Finished shows it", async () => {
+    const { pressLand } = useAgentDrag();
+    const landing = async (lane: `active` | `finished`): Promise<void> => {
+        const card = { id: lane, title: `Phone audit`, status: `ready`, board: { lane } };
+        stub.agents.set(lane, card);
+        const pressed = pressLand({ id: lane, sandboxId: undefined, title: card.title, diff: undefined }, `land`, false);
+        stub.lands.at(-1)?.({ landed: true, changed: true });
+        await pressed;
+    };
+    await landing(`finished`);
+    expect(stub.said).toEqual([]);
+    await landing(`active`);
+    expect(stub.said).toEqual([expect.stringContaining(`Phone audit`)]);
+});
+
 // Re-entry on one card stays a no-op: the card is dimmed and pointer-inert while its action is out, so a second press
 // is a double-click.
 it("refuses a second press on the same card while its action is still out", async () => {
@@ -200,7 +217,7 @@ describe(`a land of a conversation somebody else owns`, () => {
     const theirs = { id: `a`, sandboxId: undefined, title: `Fix signup`, diff: undefined };
 
     beforeEach(() => {
-        stub.agents.set(`a`, { owner: { email: `anna@example.com` } });
+        stub.agents.set(`a`, { owner: { email: `anna@example.com` }, board: { lane: `finished` } });
     });
     afterEach(() => answerForeign(false));
 

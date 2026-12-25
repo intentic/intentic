@@ -107,6 +107,7 @@ const SEALED_KEEPS = [
     "landedPresence",
     "conflictCauses",
     "awaitingWake",
+    "landsWithNextTurn",
 ] as const satisfies readonly (keyof AgentSummary)[];
 
 const pick = (summary: AgentSummary): Partial<AgentSummary> =>

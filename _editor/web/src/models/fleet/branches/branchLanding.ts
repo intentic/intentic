@@ -8,7 +8,7 @@ import type { Vocabulary } from "../../../workbench/views/vocabulary";
 // name, wherever they are drawn.
 
 /** The branch (or branches) a conversation's work lands onto, as one name; undefined for one on the main line. */
-export const landsOnto = (branches: readonly RepoBranch[] | undefined): string | undefined => {
+const landsOnto = (branches: readonly RepoBranch[] | undefined): string | undefined => {
     if (branches === undefined || branches.length === 0) {
         return undefined;
     }
@@ -19,6 +19,12 @@ export const landsOnto = (branches: readonly RepoBranch[] | undefined): string |
 export const landWord = (branches: readonly RepoBranch[] | undefined, words: Pick<Vocabulary, `land` | `landOnto`>): string => {
     const onto = landsOnto(branches);
     return onto === undefined ? words.land : words.landOnto(onto);
+};
+
+/** What a land that moved something says: a branch start's commits onto its branch rather than reaching the workspace. */
+export const landedLine = (name: string, branches: readonly RepoBranch[] | undefined, words: Pick<Vocabulary, `landedInto`>): string => {
+    const onto = landsOnto(branches);
+    return onto === undefined ? words.landedInto(name) : t(`agents.branchStart.committed`, { name, branch: onto });
 };
 
 /** "from <repo> · <branch>", the card's note of where a conversation started; undefined for the main line. */

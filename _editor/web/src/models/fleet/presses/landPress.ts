@@ -3,9 +3,14 @@ import { messageOr } from "@intentic/ui/async";
 import { formatList } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { useNotifications } from "../../../workbench/notifications/notifications";
+import { useVocabulary } from "../../../workbench/views/vocabulary";
+import { laneOf } from "../../agent-status/agentStatus-lanes";
+import { agentDisplayTitle } from "../../agent-status/agentStatus-meta";
 import { blockerLabel, blockersOf, userBlockers } from "../../conversations/review/conflictResolution";
 import { refreshAcross } from "../../sandbox/live/fleetAcross";
 import { invalidateAgentAction, landAgent, nothingLanded } from "../agentActions";
+import { landedLine } from "../branches/branchLanding";
+import { otherFleet } from "../fleetScope";
 import { useAgents } from "../useAgents";
 import type { FleetAgent } from "../useAgents-fleet";
 import { hold, pendingOn } from "../useAgents-provisional";
@@ -44,8 +49,19 @@ export const refusalWords = (conflicts: readonly LandConflict[] | undefined): st
     return yours.length > 0 ? t(`agents.landPress.yoursInTheWay`, { files }) : t(`agents.landPress.clashesOn`, { files });
 };
 
-/** Lands the agent's work and re-reads it; answers the refusal to say, or undefined when it went (an empty land says so). */
+const cardAt = (id: string, at: string | undefined): FleetAgent | undefined =>
+    at === undefined ? useAgents().agentById(id) : otherFleet.value.find((agent) => agent.id === id && agent.sandboxId === at);
+
+/**
+ * Lands the agent's work and re-reads it; answers the refusal to say, or undefined when it went. A card in Finished shows
+ * that itself, turning to landed where it lies. One in Active stays there with its family at work, and all a press
+ * changed on it was that the button went, so it was pressed not knowing whether it did anything (2026-12-25): that land
+ * says what it did, and so does an empty one.
+ */
 export const landByHand = async (id: string, chosen: LandChoice, at: string | undefined): Promise<string | undefined> => {
+    // Read before the press, which draws the card `landing` until it answers.
+    const card = cardAt(id, at);
+    const stays = card !== undefined && laneOf(card) === `active`;
     const result = await landAgent(id, `check`, chosen === `reland` ? `cumulative` : `outstanding`, false, at);
     await invalidateAgentAction(id, at);
     if (!result.landed) {
@@ -55,6 +71,8 @@ export const landByHand = async (id: string, chosen: LandChoice, at: string | un
         // Merged with nothing to show for it. The card carries no trace of that either way, so an unsaid one leaves the
         // press looking like it worked; a receipt, since nothing was refused.
         useNotifications().say(nothingLanded());
+    } else if (stays) {
+        useNotifications().say(landedLine(agentDisplayTitle(card), card.branches, useVocabulary().value));
     }
     return undefined;
 };

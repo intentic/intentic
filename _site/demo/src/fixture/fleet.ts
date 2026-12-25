@@ -959,6 +959,18 @@ export const busyFleet = (now: number): AgentSummary[] => [
         jobs: [{ id: `job_busy_release`, label: `Serve the export preview`, session: `cnv_busy_release`, startedAt: now - minutes(13), handed: true, ports: [5173] }],
         watches: [{ id: `watch_busy_release`, note: `Release 2.4 reaching production`, intervalSeconds: 300, deadlineAt: now + minutes(5 * 60 + 12) }],
     }),
+    // An orchestrator at rest while its fan-out works: what its workers brought waits on its branch for its next turn,
+    // which lands it, so the card shows the figure and no press.
+    busyCard(`cnv_busy_phone`, `Audit the phone app, view by view`, {
+        status: `idle`,
+        updatedAt: now - minutes(24),
+        diff: { files: 41, insertions: 1_902, deletions: 807 },
+        awaitingWake: true,
+        landsWithNextTurn: true,
+        subagents: { running: 4, total: 9 },
+        scriptRuns: [{ id: `wfr-busy-phone`, name: `Phone audit`, calls: 9, working: 4, failed: 0, phase: `Views`, startedAt: now - minutes(150) }],
+        watches: [{ id: `watch_busy_phone`, note: `Check the workers again`, intervalSeconds: 60, deadlineAt: now + minutes(36) }],
+    }),
     // A closing that asked several things at once, and offered more besides.
     busyCard(`cnv_busy_invites`, `Let admins resend expired invites`, {
         status: `landed`,

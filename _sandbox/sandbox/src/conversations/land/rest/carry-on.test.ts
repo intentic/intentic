@@ -1,4 +1,6 @@
 import type { LandResult } from "@intentic/sandbox-contract/schemas/agents";
+import { handsOffRules } from "@intentic/sandbox-contract/schemas/sandbox-mode";
+import { type Rule, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
 import { childActor } from "../../../auth/principal.js";
@@ -28,14 +30,20 @@ interface World {
     readonly standing?: LandStanding;
     readonly state?: ConversationState;
     readonly actors?: ReturnType<typeof memoryFleet>["conversations"];
+    // The sandbox's landing rules: none (hands-on) unless given.
+    readonly rules?: readonly Rule[];
 }
 
-const servicesOf = ({ entries = [top, middle(), leaf()], standing = "ready", state = idleConversation(), actors = memoryFleet().conversations }: World = {}): CarryOnDeps =>
+const LANDS = handsOffRules([]);
+
+const servicesOf = ({ entries = [top, middle(), leaf()], standing = "ready", state = idleConversation(), actors = memoryFleet().conversations, rules = [] }: World = {}): CarryOnDeps =>
     unstubbed<CarryOnDeps>("services", {
         logger: pino({ level: "silent" }),
         agents: unstubbed<Services["agents"]>("agents", { entry: (id) => entries.find((entry) => entry.id === id), standingOf: () => standing }),
         conversations: unstubbed<Services["conversations"]>("conversations", { holdings: actors.holdings, state: () => state, queued: () => NO_QUEUE }),
-        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { attached: async () => true }),
+        agentWorktrees: unstubbed<Services["agentWorktrees"]>("agentWorktrees", { attached: async () => true, worktreeDir: () => "/nowhere" }),
+        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => ({ ...SandboxSettingsSchema.parse({}), rules: [...rules] }) }),
+        ruleFirings: unstubbed<Services["ruleFirings"]>("ruleFirings", { stamp: async () => undefined }),
     });
 
 const landing = () => {
@@ -61,10 +69,31 @@ describe("work a resting parent took from its child", () => {
         expect(landed).toEqual(["mid"]);
     });
 
-    it("waits for the owner on the conversation at the top, and for a parent that judges its children's work first", async () => {
+    it("waits for the owner on the conversation at the top where the rules hold it, and for a parent that judges its children's work first", async () => {
         const { land, landed } = landing();
         await carryOn(servicesOf(), "top", land);
+        const separate = isolatedAgent(ROOT, { id: "top", postures: { autoLand: false } });
+        await carryOn(servicesOf({ entries: [separate, middle()], rules: LANDS }), "top", land);
         await carryOn(servicesOf({ entries: [isolatedAgent(ROOT, { id: "top", identity: { home: true } }), middle()] }), "mid", land);
+        expect(landed).toEqual([]);
+    });
+
+    // 2026-12-25: in a sandbox that lands everything by itself, work that reached a resting conversation nothing was going
+    // to wake waited for a press all the same.
+    it("lands from the top by itself where the sandbox lands finished work, once nothing it started is still at work", async () => {
+        const { land, landed } = landing();
+        const run = { id: "wfr-1", name: "Audit", calls: 9, working: 4, failed: 0, startedAt: 1 };
+        await carryOn(servicesOf({ rules: LANDS, state: { ...idleConversation(), scriptRuns: [run] } }), "top", land);
+        expect(landed).toEqual([]);
+        await carryOn(servicesOf({ rules: LANDS }), "top", land);
+        expect(landed).toEqual(["top"]);
+    });
+
+    it("is brought on by a child's clean ending alone: a turn that failed or was stopped landed nothing", async () => {
+        const { land, landed } = landing();
+        for (const ending of [{ kind: "stopped" }, { kind: "interrupted" }] as const) {
+            await carryOnSettled(servicesOf({ entries: [top, middle(), { ...leaf(), ending }] }), "leaf", land);
+        }
         expect(landed).toEqual([]);
     });
 

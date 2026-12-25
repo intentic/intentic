@@ -36,6 +36,15 @@ describe("a settled conversation holding work on its branch", () => {
         }
     });
 
+    // Nobody owes that work a press: a turn on its way lands it (land/lands-itself.ts). What a person must act on outranks it.
+    test("that a turn to come lands by itself is idle, and still says a conflict or a bad ending", () => {
+        const byItself = { landsLater: true };
+        expect(conversationStatus(watched(), "idle", "ready", byItself)).toBe("idle");
+        expect(conversationStatus(undefined, "idle", "ready", byItself)).toBe("idle");
+        expect(conversationStatus(watched(), "idle", "conflict", byItself)).toBe("conflict");
+        expect(conversationStatus(watched(), "error", "ready", byItself)).toBe("error");
+    });
+
     // Its parent takes the work as finished when it hears from it, which any wake still to come puts off.
     test("that another agent started is idle for any wake", () => {
         expect(conversationStatus(watched(), "idle", "ready", { child: true })).toBe("idle");

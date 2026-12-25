@@ -730,6 +730,15 @@ export const AgentSummarySchema = z.object({
         .describe(
             "Whether this conversation runs again by itself with nobody pressing anything: a watch is armed on it, or words the sandbox or another agent sent wait for it. A finished-looking card that is awaiting a wake is not finished yet.",
         ),
+    // Work held on its branch that nobody owes a press (the daemon's lands-itself.ts): the card reads `idle`, never `ready`,
+    // and a surface that offers the land all the same (a menu) offers it as doing now what the turn does by itself. Absent
+    // from a daemon older than it (2026-12-25), and wherever the work waits on a person.
+    landsWithNextTurn: z
+        .literal(true)
+        .optional()
+        .describe(
+            "Set while finished work on its branch waits for a turn that is on its way with nobody pressing anything, in a sandbox that lands finished work by itself: that turn lands it as it ends.",
+        ),
     // Outside conditions a conversation is parked on (agent-background.ts).
     watches: AgentWatchesSchema,
     // Kept in the needs store, so unlike `jobs` this survives a restart and stands while the conversation is idle.

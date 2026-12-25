@@ -6,7 +6,8 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
 import { memoryHeld } from "@intentic/sandbox-contract/models/agent-standing";
 import type { AgentSummary, LandConflictReason } from "@intentic/sandbox-contract/schemas/agents";
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
+import { handsOffRules } from "@intentic/sandbox-contract/schemas/sandbox-mode";
+import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
 import { noteSubagentTask, resetSubagents, type SubagentTaskMessage } from "../../agent/subagents/subagents.js";
 import { MAX_NOTE_LENGTH, MAX_SUBJECT_LENGTH } from "../../git/ops/commit-message.js";
@@ -1776,11 +1777,12 @@ it("derives a held spent allowance's re-run from the answer it holds now, and fr
 // The sandbox's own answer, changed in Settings, moves every card that inherits it on the write's own broadcast: before
 // 2026-10-20 a held card kept the lane the old answer gave it until the resume pass next re-synced its stored copy.
 it("follows the sandbox's answers as Settings changes them", async () => {
-    let settings: Pick<SandboxSettings, "mode" | "turnBreaks" | "memoryPolicy" | "memoryKillPolicy"> = {
+    let settings: Pick<SandboxSettings, "mode" | "turnBreaks" | "memoryPolicy" | "memoryKillPolicy" | "rules"> = {
         mode: "hands-on",
         turnBreaks: {},
         memoryPolicy: "resend",
         memoryKillPolicy: "resume",
+        rules: [],
     };
     const written = new Set<() => void>();
     const onSet = (listener: () => void): (() => void) => {
@@ -1801,6 +1803,31 @@ it("follows the sandbox's answers as Settings changes them", async () => {
         listener();
     }
     await waitFor(() => expect(told.at(-1)).toMatchObject({ kind: "rerun" }));
+});
+
+// 2026-12-25: a hands-off sandbox's orchestrator rested in Active while its fan-out's workers finished, and its card asked
+// for an Accept each time one's work came in, though its own next turn was going to land it.
+it("asks nobody to land what a resting orchestrator's next turn lands by itself, and asks once no turn is coming", async () => {
+    const verdicts = standings();
+    const settings = { ...SandboxSettingsSchema.parse({}), rules: handsOffRules([]) };
+    const { agents: registry, conversations } = createFleet(memoryStore([isolatedAgent([{ repo: "intentic", base: "b0" }], { id: "c1" })]), verdicts, presences(), {
+        settings: { get: () => Promise.resolve(settings), onSet: () => () => undefined },
+    });
+    await registry.init();
+    verdicts.set("c1", "ready");
+    const said = () => [registry.get("c1")?.status, registry.get("c1")?.landsWithNextTurn];
+    expect(said()).toEqual(["ready", undefined]);
+
+    const run = { id: "wfr-1", name: "Phone audit", calls: 9, working: 4, failed: 0, startedAt: 1 };
+    conversations.send("c1", { kind: "script-runs-shown", runs: [run] });
+    expect(said()).toEqual(["idle", true]);
+    // Kept separate: its work waits for a press whatever else is at work.
+    await registry.setAutoLand("c1", false);
+    expect(said()).toEqual(["ready", undefined]);
+    await registry.setAutoLand("c1", null);
+
+    conversations.send("c1", { kind: "script-runs-shown", runs: [] });
+    expect(said()).toEqual(["ready", undefined]);
 });
 
 // The booking is the actor's hold, which goes without any turn ending: a parent's cancel drops it, its one dispatch

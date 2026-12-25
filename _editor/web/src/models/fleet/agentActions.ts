@@ -20,6 +20,7 @@ import { queryClient } from "../../lib/queryPersistence";
 import { projectScope } from "../../app/projectScope";
 import { ensureProjectRole, projectRoleId } from "../sandbox/roles/projectRole";
 import { navigation } from "../../workbench/navigation/navigation";
+import { useVocabulary } from "../../workbench/views/vocabulary";
 import { here, page } from "../../lib/routes/links";
 import { otherBoxes, refreshAcross } from "../sandbox/live/fleetAcross";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
@@ -245,7 +246,7 @@ const releasesChat = (mode: LandMode, result: LandResult, card: AgentStanding | 
 // What a land that moved nothing says, wherever it was pressed. Landed-with-nothing-to-show is the one outcome neither
 // the board nor the review can see for itself — both list what the BRANCH holds — so saying nothing left a press that
 // did nothing looking exactly like one that worked.
-export const nothingLanded = (): string => t(`agents.agentActions.nothingLanded`);
+export const nothingLanded = (): string => useVocabulary().value.nothingToLand;
 
 // A collaborator's stand-in for a land they can't perform (the daemon floors `land` at maintainer): stamps the ask so
 // every maintainer's board wears it.

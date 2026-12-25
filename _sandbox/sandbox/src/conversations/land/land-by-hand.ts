@@ -12,7 +12,7 @@ import { landAgent, type LandOutcome } from "./land.js";
 import { landTimings } from "./run/land-run.js";
 import { afterLand } from "./rederive.js";
 import { intoOf, type LandTarget, landTargetOf, recordedTargetOf, upstreamOf, underLeases } from "./land-target.js";
-import { carryOn, type RestingLand } from "./rest/carry-on.js";
+import { carryOn, type CarryOnDeps, type RestingLand } from "./rest/carry-on.js";
 import { keepLandFailure, settleParentBooks } from "./turn-landing.js";
 import { syncBeforeLand } from "./sync.js";
 import { settleLandingInBackground, versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
@@ -27,6 +27,7 @@ import { widenedSpan } from "./patch/whole-branch.js";
 // lease too, with none of the main tree's after-land. The same door is its parent's `merge`, in `merge` mode.
 
 export type LandByHandDeps = Pick<Services, "agentWorktrees" | "branchCheckouts" | "agents" | "conversations" | "dependencies" | "events" | "history" | "logger" | "perf" | "turns" | "transcripts" | "activity" | "runBuilds"> &
+    CarryOnDeps &
     Parameters<typeof settleLandingInBackground>[0];
 
 // The composition a manual land applies: the same pre-land rebase as auto-land, with `base` moved onto what each

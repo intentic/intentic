@@ -30,7 +30,8 @@ import { commitOnly, keepDeleted, restoreAndLand } from "../../../models/fleet/o
 import { asksFirst, cleared } from "../../../models/fleet/presses/foreignPress";
 import type { OwnerHold } from "../../../models/conversations/review/ownerHold";
 import { useNotifications } from "../../../workbench/notifications/notifications";
-import { landsOnto } from "../../../models/fleet/branches/branchLanding";
+import { landedLine } from "../../../models/fleet/branches/branchLanding";
+import { useVocabulary } from "../../../workbench/views/vocabulary";
 
 // Per-agent review of what a worktree has that main does not (agents.diff): one flat set per repo, no
 // staged/unstaged split. `landed` is read off the tree; committed files drop into `absorbed`. Land/discard replace
@@ -101,12 +102,6 @@ export const agentFileDiffQuery = (agentId: string, repo: string, path: string, 
 // `at` is this agent's sandbox (undefined = active). Reads, land and discard cross sandboxes by id;
 // fixConflicts/archive use the local fleet store, active sandbox only. `agent` is the caller's resolved
 // roster entry: `land` measures its rung from it, the presses name it, and its `landing` holds them.
-// What a land that moved something says: a branch start's commits onto its branch rather than reaching the workspace.
-const landedLine = (called: string, branches: AgentSummary[`branches`]): string => {
-    const onto = landsOnto(branches);
-    return onto === undefined ? t(`agents.useAgentChanges.landed`, { name: called }) : t(`agents.branchStart.committed`, { name: called, branch: onto });
-};
-
 export function useAgentChanges(
     agentId: Ref<string>,
     at?: Ref<string | undefined>,
@@ -238,7 +233,7 @@ export function useAgentChanges(
                     : !result.landed
                       ? t(`agents.useAgentChanges.landBlocked`, { name: called })
                       : result.changed
-                        ? landedLine(called, agent?.value?.branches)
+                        ? landedLine(called, agent?.value?.branches, useVocabulary().value)
                         : nothingLanded(),
             task: async () => {
                 await commitSettings(settings, box);

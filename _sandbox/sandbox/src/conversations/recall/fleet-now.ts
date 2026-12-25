@@ -41,8 +41,10 @@ export interface FleetJobNow {
 
 export interface FleetNow {
     readonly turn?: FleetTurnNow;
-    // It runs again by itself (a watch, or a wake waiting in its queue), and the daemon holds its land until then.
+    // It runs again by itself: a watch, or a wake waiting in its queue.
     readonly awaitingWake?: boolean;
+    // Its branch holds finished work the turn on its way lands (AgentSummary.landsWithNextTurn).
+    readonly landsWithNextTurn?: boolean;
     readonly watches?: readonly { readonly id: string; readonly note: string; readonly deadlineAt: number }[];
     readonly jobs?: readonly FleetJobNow[];
     // Messages waiting for its next turn, and why they do not go by themselves.
@@ -150,6 +152,7 @@ export const fleetNow = (summary: AgentSummary | undefined, state: ConversationS
     const now: FleetNow = present({
         turn: turnNow(summary, state, running),
         awaitingWake: summary.awaitingWake === true ? true : undefined,
+        landsWithNextTurn: summary.landsWithNextTurn,
         watches: summary.watches === undefined || summary.watches.length === 0 ? undefined : summary.watches.map(({ id, note, deadlineAt }) => ({ id, note, deadlineAt })),
         jobs: jobs.length === 0 ? undefined : jobs,
         queued: queuedNow(summary),

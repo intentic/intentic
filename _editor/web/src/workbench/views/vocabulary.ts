@@ -22,6 +22,11 @@ export interface Vocabulary {
     readonly landOnto: (branch: string) => string;
     readonly landing: string;
     readonly landAgain: string;
+    // What a pressed land says once it is in, by the conversation's name; and one that found nothing left to carry.
+    readonly landedInto: (name: string) => string;
+    readonly nothingToLand: string;
+    // Work a turn on its way lands with nobody pressing (AgentSummary.landsWithNextTurn).
+    readonly landsWithNextTurn: string;
     // A conversation's own answer to whether its finished work goes in by itself: the setting's name, its short tag, and
     // its two values. A developer switches landing on; in a hands-off sandbox everything lands, so a maker keeps one out.
     readonly landSetting: string;
@@ -101,6 +106,9 @@ const developer = (): Vocabulary => ({
     landOnto: (branch) => t(`agents.branchStart.commitTo`, { branch }),
     landing: t(`agents.words.landing`),
     landAgain: t(`agents.words.landAgain`),
+    landedInto: (name) => t(`agents.useAgentChanges.landed`, { name }),
+    nothingToLand: t(`agents.agentActions.nothingLanded`),
+    landsWithNextTurn: t(`agents.words.landsWithNextTurn`),
     landSetting: t(`chat.composerQuickPick.landWhenDone`),
     landBadge: t(`chat.composerQuickPick.badgeLand`),
     landsItself: t(`chat.composerQuickPick.landOn`),
@@ -166,6 +174,9 @@ const maker = (): Vocabulary => ({
     landOnto: () => t(`views.vocabulary.accept`),
     landing: t(`views.vocabulary.accepting`),
     landAgain: t(`views.vocabulary.acceptAgain`),
+    landedInto: (name) => t(`views.vocabulary.acceptedInto`, { name }),
+    nothingToLand: t(`views.vocabulary.nothingToAccept`),
+    landsWithNextTurn: t(`views.vocabulary.acceptsWithNextTurn`),
     landSetting: t(`chat.composerQuickPick.plain.keepSeparate`),
     landBadge: t(`chat.composerQuickPick.plain.badgeSeparate`),
     landsItself: t(`chat.composerQuickPick.plain.goesInItself`),
