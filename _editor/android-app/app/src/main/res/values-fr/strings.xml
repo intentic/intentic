@@ -472,9 +472,9 @@
     <string name="chat_words_acts">Agit en tant que</string>
     <string name="chat_composer_more_one_roles_accounts_only">Les comptes d\'un seul rôle.</string>
     <string name="sandbox_built_in_roles_full_access">Tous les comptes</string>
-    <string name="sandbox_built_in_roles_full_access_note">Chaque compte connecté, dans les limites de ce que la personne ou le bot pour qui il travaille peut atteindre.</string>
+    <string name="sandbox_built_in_roles_full_access_note">Tous les comptes connectés.</string>
     <string name="sandbox_built_in_roles_no_accounts">Aucun compte</string>
-    <string name="sandbox_built_in_roles_no_accounts_note">Aucun de vos comptes connectés : il ne peut ni publier ni naviguer en votre nom. Le reste est ce que la personne ou le bot pour qui il travaille peut atteindre.</string>
+    <string name="sandbox_built_in_roles_no_accounts_note">Aucun compte connecté : il ne peut ni publier ni naviguer en votre nom.</string>
     <string name="chat_words_manage_roles">Gérer les rôles</string>
     <string name="chat_composer_more_land_when_done">Intégrer une fois terminé</string>
     <string name="chat_composer_more_land_when_done_note">Son travail terminé s\'intègre automatiquement.</string>

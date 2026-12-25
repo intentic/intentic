@@ -10752,14 +10752,14 @@
                 "noAccount": "ninguna cuenta",
                 "sample": "Un rol de ejemplo, no uno de los tuyos."
             },
-            "firstMessageReadSend": "El primer mensaje se lee al enviarlo, y el chat dice en qué rol ha caído.",
+            "firstMessageReadSend": "Lo elige tu primer mensaje.",
             "matchNewChatsTo": "Emparejar los chats nuevos con un rol",
             "nameRole": "Ponle nombre a este rol",
             "nameWorkStudioReddit": "Ponle nombre: Trabajo, Estudio, Redactor de Reddit…",
             "newChats": "Chats nuevos",
             "noRolesYet": "Todavía no hay roles",
             "notSignedIn": "Sin sesión iniciada",
-            "nothingReadChatActs": "No se lee nada: un chat actúa como el rol que elijas, o como Todas las cuentas.",
+            "nothingReadChatActs": "Lo eliges tú; si no, actúa como Todas las cuentas.",
             "roleName": "Nombre del rol",
             "roleNameTaken": "Ya tienes un rol llamado {name}.",
             "roles": "Tus roles",
@@ -13434,14 +13434,14 @@
         },
         "builtInRoles": {
             "fullAccess": "Todas las cuentas",
-            "fullAccessNote": "Todas las cuentas con sesión, dentro de lo que puede alcanzar la persona o el bot para quien trabaja.",
-            "fullAccessWhen": "Lo lleva un chat que empiezas sin elegir un rol.",
+            "fullAccessNote": "Todas las cuentas con sesión.",
+            "fullAccessWhen": "Chats que empiezas sin elegir un rol",
             "noAccounts": "Sin cuentas",
-            "noAccountsNote": "Ninguna de tus cuentas con sesión: no puede publicar ni navegar como tú. Todo lo demás es lo que puede alcanzar la persona o el bot para quien trabaja.",
-            "noAccountsWhen": "Lo lleva todo lo que se ejecuta sin que nadie mire (una automatización, una cola, un subagente de una ejecución así) y no nombra ningún rol.",
-            "title": "Integradas",
+            "noAccountsNote": "Ninguna cuenta con sesión: no puede publicar ni navegar como tú.",
+            "noAccountsWhen": "Automatizaciones, colas y sus subagentes que no nombran un rol",
+            "wornBy": "Lo llevan",
             "reserved": "«{name}» es un rol integrado. Elige otro nombre.",
-            "readOnly": "Integrado, así que no se puede editar ni quitar. Para elegir sus cuentas, dónde empieza y qué lo limita, añade un rol propio."
+            "readOnly": "Siempre está. Para cuentas o límites propios, añade un rol."
         },
         "accessProfiles": {
             "title": "Acceso compartido",

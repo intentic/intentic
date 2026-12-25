@@ -32,6 +32,8 @@ import { autosaveNotice } from "../../../workbench/autosave/autosaveNotice";
 import { rebasedDraft, sameDraft } from "../../../workbench/autosave/rebase";
 import { type Held, writeOnRevision } from "../../../workbench/autosave/revisionWrite";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 import { useT } from "@intentic/ui/i18n";
 
 // The roles this sandbox wears when it acts outside: which accounts it speaks through, where it opens, what it is told.
@@ -67,6 +69,9 @@ const openBuiltInView = computed(() => (openBuiltIn.value === undefined ? undefi
 // One selected role, edited below the grid. Changes save as they are made; selecting a tile is never an edit.
 const draft = ref<RoleDraft | undefined>(undefined);
 const saveError = ref<NoticeModel | undefined>(undefined);
+// Simple is what most roles are given; Advanced adds the rest of the open card's tabs. With no card open it adds nothing.
+const detail = usePageDetail(`roles`, () => t(`shared.roles`), [], { shown: () => draft.value !== undefined });
+const { level } = detail;
 const removeError = ref<NoticeModel | undefined>(undefined);
 const detailsId = useId();
 const selected = computed(() => roles.value.find((role) => role.id === draft.value?.original));
@@ -422,6 +427,7 @@ const confirmRemove = async (): Promise<void> => {
 
 <template>
     <div class="flex flex-col gap-6">
+        <DetailSwitch v-if="!detail.hosted && detail.offered.value" v-model="level" page class="self-end" :label="t(`shared.roles`)" />
         <RowGroup
             v-if="settings !== undefined && roles.length > 0"
             data-setting="roles-new-chats"
@@ -503,7 +509,7 @@ const confirmRemove = async (): Promise<void> => {
 
                 <div :id="detailsId" class="mt-4">
                     <BuiltInRolePanel v-if="openBuiltInView" :key="openBuiltInView.id" :role="openBuiltInView" />
-                    <div v-else-if="selected && draft" :key="selected.id" class="flex flex-col gap-3 rounded-xl bg-card p-4 shadow-sm">
+                    <div v-else-if="selected && draft" :key="selected.id" class="flex flex-col gap-3">
                         <!-- The role's name, renamed in place beside its pencil: the app's one rename, as the sandbox's. -->
                         <h3 class="-ml-1 flex min-w-0 text-base font-semibold">
                             <InlineRename

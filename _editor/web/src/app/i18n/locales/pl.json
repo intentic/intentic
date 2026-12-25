@@ -9719,14 +9719,14 @@
                 "noAccount": "żadnego konta",
                 "sample": "Przykładowa rola, nie jedna z Twoich."
             },
-            "firstMessageReadSend": "Pierwsza wiadomość jest czytana przy wysyłce, a czat mówi, na której roli wylądowała.",
+            "firstMessageReadSend": "Wybiera ją twoja pierwsza wiadomość.",
             "matchNewChatsTo": "Dopasowuj nowe czaty do roli",
             "nameRole": "Nazwij tę rolę",
             "nameWorkStudioReddit": "Nazwij ją: Praca, Studio, Autor na Reddicie…",
             "newChats": "Nowe czaty",
             "noRolesYet": "Nie ma jeszcze ról",
             "notSignedIn": "Niezalogowana",
-            "nothingReadChatActs": "Nic nie jest czytane: czat działa jako rola, którą wybierzesz, albo jako Wszystkie konta.",
+            "nothingReadChatActs": "Wybierasz ty, inaczej działa jako Wszystkie konta.",
             "roleName": "Nazwa roli",
             "roleNameTaken": "Masz już rolę o nazwie {name}.",
             "roles": "Twoje role",
@@ -12519,14 +12519,14 @@
         },
         "builtInRoles": {
             "fullAccess": "Wszystkie konta",
-            "fullAccessNote": "Każde zalogowane konto, w granicach tego, do czego sięga osoba lub bot, dla których pracuje.",
-            "fullAccessWhen": "Używa jej czat, który zaczynasz bez wybierania roli.",
+            "fullAccessNote": "Każde zalogowane konto.",
+            "fullAccessWhen": "Czaty, które zaczynasz bez wybierania roli",
             "noAccounts": "Bez kont",
-            "noAccountsNote": "Żadne z twoich zalogowanych kont: nie może publikować ani przeglądać jako ty. Wszystko inne to to, do czego sięga osoba lub bot, dla których pracuje.",
-            "noAccountsWhen": "Używa jej wszystko, co działa, gdy nikt nie patrzy (automatyzacja, kolejka, subagent takiego uruchomienia), i nie wskazuje roli.",
-            "title": "Wbudowane",
+            "noAccountsNote": "Żadne zalogowane konto: nie opublikuje ani nie przegląda jako ty.",
+            "noAccountsWhen": "Automatyzacje, kolejki i ich subagenci bez wskazanej roli",
+            "wornBy": "Używają jej",
             "reserved": "„{name}” to wbudowana rola. Wybierz inną nazwę.",
-            "readOnly": "Wbudowana, więc nie można jej edytować ani usunąć. Aby wybrać jej konta, folder startowy i to, co ją ogranicza, dodaj własną rolę."
+            "readOnly": "Zawsze dostępna. Aby mieć własne konta lub limity, dodaj rolę."
         },
         "accessProfiles": {
             "title": "Wspólny dostęp",

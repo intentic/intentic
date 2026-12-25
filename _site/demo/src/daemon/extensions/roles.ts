@@ -9,10 +9,26 @@ import { deskEdition, freshEdition } from "../../mode";
 // upserts them, so a save is in the next read.
 
 // Where each starts is what decides who may talk to it (policy/role-home.ts), so the three cards cover the three
-// answers: one homed in each area below, and one at the root that only an unfenced person reaches.
+// answers: one homed in each area below, and one at the root that only an unfenced person reaches. Between them they
+// show the lines a card says in the lengths people write: a short one, one that fills the field and carries no
+// repository, and none.
 const codeRoles: Role[] = [
-    { id: `maya-support`, label: `Maya · Customer Care`, capabilities: [`gmail-support`, `intercom`], workspace: { startIn: `web/support` } },
-    { id: `owen-growth`, label: `Owen · Growth`, capabilities: [`x-brand`, `linkedin`], workspace: { startIn: `web/site` } },
+    {
+        id: `maya-support`,
+        label: `Maya · Customer Care`,
+        capabilities: [`gmail-support`, `intercom`],
+        brief: `Answers customers: refunds, lost parcels, order questions.`,
+        workspace: { startIn: `web/support` },
+    },
+    {
+        id: `owen-growth`,
+        label: `Owen · Growth`,
+        capabilities: [`x-brand`, `linkedin`],
+        brief: `Replies to people who mention acme on X and LinkedIn, follows back shop owners in our niche, and drafts the week's posts. Publishes nothing a person has not read.`,
+        workspace: { startIn: `web/site` },
+        context: { repos: [] },
+        briefing: { omit: [`map`, `delegation`] },
+    },
     { id: `priya-ops`, label: `Priya · Operations`, capabilities: [`github`, `stripe-ops`] },
 ];
 // The desk is one person with one assistant, so it has no team cards to pick between (fixture/openChats.ts says the

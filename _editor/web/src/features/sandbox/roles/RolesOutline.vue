@@ -59,9 +59,9 @@ const detailsId = useId();
             </div>
             <!-- The open role's editor (SandboxRoles.vue, RoleForm.vue) on the part a bare visit opens: its tabs and its two
                  fields' names and hint drawn for real, the name, the line and the accounts as bars. -->
-            <div class="mt-4 flex flex-col gap-3 rounded-xl bg-card p-4 shadow-sm" aria-hidden="true">
+            <div class="mt-4 flex flex-col gap-3" aria-hidden="true">
                 <span class="flex h-[1lh] items-center text-base"><span class="skeleton block h-4 w-44" /></span>
-                <div class="flex max-w-4xl flex-col gap-6">
+                <div class="flex flex-col gap-6">
                     <RoleFormTabs model-value="identity" />
                     <div class="ui-field">
                         <span class="ui-field-label">{{ t(`sandbox.roleForm.what`) }}</span>

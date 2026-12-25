@@ -10752,14 +10752,14 @@
                 "noAccount": "kein Konto",
                 "sample": "Eine Beispielrolle, keine von Ihren."
             },
-            "firstMessageReadSend": "Die erste Nachricht wird beim Senden gelesen, und der Chat sagt, auf welcher Rolle sie gelandet ist.",
+            "firstMessageReadSend": "Ihre erste Nachricht wählt sie.",
             "matchNewChatsTo": "Neue Chats einer Rolle zuordnen",
             "nameRole": "Diese Rolle benennen",
             "nameWorkStudioReddit": "Benennen Sie sie: Arbeit, Studio, Reddit-Autor…",
             "newChats": "Neue Chats",
             "noRolesYet": "Noch keine Rollen",
             "notSignedIn": "Nicht angemeldet",
-            "nothingReadChatActs": "Es wird nichts gelesen: ein Chat handelt als die Rolle, die Sie wählen, oder als Alle Konten.",
+            "nothingReadChatActs": "Sie wählen, sonst gilt Alle Konten.",
             "roleName": "Rollenname",
             "roleNameTaken": "Sie haben bereits eine Rolle namens {name}.",
             "roles": "Ihre Rollen",
@@ -13434,14 +13434,14 @@
         },
         "builtInRoles": {
             "fullAccess": "Alle Konten",
-            "fullAccessNote": "Jedes angemeldete Konto, innerhalb dessen, was die Person oder der Bot erreichen darf, für die sie arbeitet.",
-            "fullAccessWhen": "Gilt für einen Chat, den Sie starten, ohne eine Rolle zu wählen.",
+            "fullAccessNote": "Jedes angemeldete Konto.",
+            "fullAccessWhen": "Chats, die Sie ohne Rollenwahl starten",
             "noAccounts": "Keine Konten",
-            "noAccountsNote": "Keines Ihrer angemeldeten Konten: Sie kann nicht als Sie posten oder surfen. Alles andere ist, was die Person oder der Bot erreichen darf, für die sie arbeitet.",
-            "noAccountsWhen": "Gilt für alles, was läuft, während niemand zusieht (eine Automatisierung, eine Warteschlange, ein Subagent eines solchen Laufs), und keine Rolle nennt.",
-            "title": "Eingebaut",
+            "noAccountsNote": "Kein angemeldetes Konto: kann nicht als Sie posten oder surfen.",
+            "noAccountsWhen": "Automatisierungen, Warteschlangen und deren Subagenten ohne genannte Rolle",
+            "wornBy": "Gilt für",
             "reserved": "„{name}“ ist eine eingebaute Rolle. Wählen Sie einen anderen Namen.",
-            "readOnly": "Eingebaut, daher nicht bearbeit- oder entfernbar. Um Konten, Startordner und das haltende Profil zu wählen, lege eine eigene Rolle an."
+            "readOnly": "Immer vorhanden. Für eigene Konten oder Grenzen legen Sie eine Rolle an."
         },
         "accessProfiles": {
             "title": "Geteilter Zugriff",

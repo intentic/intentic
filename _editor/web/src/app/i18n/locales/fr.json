@@ -10752,14 +10752,14 @@
                 "noAccount": "aucun compte",
                 "sample": "Un rôle d'exemple, pas l'un des vôtres."
             },
-            "firstMessageReadSend": "Le premier message est lu à l'envoi, et le chat indique sur quel rôle il a atterri.",
+            "firstMessageReadSend": "Votre premier message le choisit.",
             "matchNewChatsTo": "Associer les nouveaux chats à un rôle",
             "nameRole": "Nommez ce rôle",
             "nameWorkStudioReddit": "Nommez-le : Travail, Studio, Rédacteur Reddit…",
             "newChats": "Nouveaux chats",
             "noRolesYet": "Pas encore de rôles",
             "notSignedIn": "Non connecté",
-            "nothingReadChatActs": "Rien n'est lu : un chat agit en tant que le rôle que vous choisissez, ou en tant que Tous les comptes.",
+            "nothingReadChatActs": "Vous choisissez, sinon il agit avec Tous les comptes.",
             "roleName": "Nom du rôle",
             "roleNameTaken": "Vous avez déjà un rôle nommé {name}.",
             "roles": "Vos rôles",
@@ -13434,14 +13434,14 @@
         },
         "builtInRoles": {
             "fullAccess": "Tous les comptes",
-            "fullAccessNote": "Chaque compte connecté, dans les limites de ce que la personne ou le bot pour qui il travaille peut atteindre.",
-            "fullAccessWhen": "Porté par un chat que vous lancez sans choisir de rôle.",
+            "fullAccessNote": "Tous les comptes connectés.",
+            "fullAccessWhen": "Chats que vous lancez sans choisir de rôle",
             "noAccounts": "Aucun compte",
-            "noAccountsNote": "Aucun de vos comptes connectés : il ne peut ni publier ni naviguer en votre nom. Le reste est ce que la personne ou le bot pour qui il travaille peut atteindre.",
-            "noAccountsWhen": "Porté par tout ce qui tourne sans que personne ne regarde (une automatisation, une file, un sous-agent d'une telle exécution) et ne nomme aucun rôle.",
-            "title": "Intégrés",
+            "noAccountsNote": "Aucun compte connecté : il ne peut ni publier ni naviguer en votre nom.",
+            "noAccountsWhen": "Automatisations, files et leurs sous-agents qui ne nomment aucun rôle",
+            "wornBy": "Porté par",
             "reserved": "« {name} » est un rôle intégré. Choisissez un autre nom.",
-            "readOnly": "Intégré, donc ni modifiable ni supprimable. Pour choisir ses comptes, où il s’ouvre et ce qui le tient, ajoutez un rôle à vous."
+            "readOnly": "Toujours là. Pour vos propres comptes ou limites, ajoutez un rôle."
         },
         "accessProfiles": {
             "title": "Accès partagé",

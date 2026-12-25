@@ -10752,14 +10752,14 @@
                 "noAccount": "no accounts",
                 "sample": "A sample role, not one of yours."
             },
-            "firstMessageReadSend": "The first message is read when you send it, and the chat says which role it landed on.",
+            "firstMessageReadSend": "Your first message picks it.",
             "matchNewChatsTo": "Match new chats to a role",
             "nameRole": "Name this role",
             "nameWorkStudioReddit": "Name it: Work, Studio, Reddit Writer…",
             "newChats": "New chats",
             "noRolesYet": "No roles yet",
             "notSignedIn": "Not signed in",
-            "nothingReadChatActs": "Nothing is read: a chat acts as the role you pick, or as All accounts.",
+            "nothingReadChatActs": "You pick, or it acts as All accounts.",
             "roleName": "Role name",
             "roleNameTaken": "You already have a role called {name}.",
             "roles": "Your roles",
@@ -13434,14 +13434,14 @@
         },
         "builtInRoles": {
             "fullAccess": "All accounts",
-            "fullAccessNote": "Every signed-in account, within what the person or bot it works for may reach.",
-            "fullAccessWhen": "Worn by a chat you start without picking a role.",
+            "fullAccessNote": "Every signed-in account.",
+            "fullAccessWhen": "Chats you start without picking a role",
             "noAccounts": "No accounts",
-            "noAccountsNote": "None of your signed-in accounts: it can't post or browse as you. Everything else is what the person or bot it works for may reach.",
-            "noAccountsWhen": "Worn by anything that runs while nobody watches (an automation, a queue, a subagent of such a run) and names no role.",
-            "title": "Built in",
+            "noAccountsNote": "No signed-in account: it can't post or browse as you.",
+            "noAccountsWhen": "Automations, queues and their subagents that name no role",
+            "wornBy": "Worn by",
             "reserved": "\"{name}\" is a built-in role. Pick another name.",
-            "readOnly": "Built in, so it can't be edited or removed. To choose its accounts, where it opens and what holds it, add a role of your own."
+            "readOnly": "Always here. For accounts or limits of your own, add a role."
         },
         "accessProfiles": {
             "title": "Shared access",

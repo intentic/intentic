@@ -520,6 +520,21 @@ it(`runs a role on the harness profile picked on Runs on, and stores nothing for
     expect(text(el)).toContain(`Auto leaves it to the model`);
 });
 
+// Few roles name a harness profile or go without a note, so the page's Simple leaves both out until one does.
+it(`asks how a plain role runs, and what it is sent, only in Advanced`, async () => {
+    roles.value = [{ id: `work`, capabilities: [] }];
+    const el = mount();
+    await openRole(el, `work`);
+    await openTab(el, `Runs on`);
+    expect(el.querySelector(`[data-harness-choice]`)).toBeNull();
+    await openTab(el, `Advanced`);
+    await waitFor(() => expect(el.querySelector(`[data-harness-choice]`)).not.toBeNull());
+    await openTab(el, `What it is told`);
+    expect(text(el)).toContain(TURN_BRIEFING_NOTES[0]!.label);
+    await openTab(el, `Simple`);
+    await waitFor(() => expect(text(el)).not.toContain(TURN_BRIEFING_NOTES[0]!.label));
+});
+
 // Every write sends the role whole from the open draft, which used to be the role as it was when opened: a change made
 // meanwhile in a second window, by an agent or by hand was taken back by the reader's next change. The draft follows the
 // stored role wherever the reader has not changed it, without writing for it, and the write carries both.

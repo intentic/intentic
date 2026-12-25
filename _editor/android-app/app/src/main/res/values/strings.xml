@@ -458,9 +458,9 @@
     <string name="chat_words_acts">Acts as</string>
     <string name="chat_composer_more_one_roles_accounts_only">One role\'s accounts only.</string>
     <string name="sandbox_built_in_roles_full_access">All accounts</string>
-    <string name="sandbox_built_in_roles_full_access_note">Every signed-in account, within what the person or bot it works for may reach.</string>
+    <string name="sandbox_built_in_roles_full_access_note">Every signed-in account.</string>
     <string name="sandbox_built_in_roles_no_accounts">No accounts</string>
-    <string name="sandbox_built_in_roles_no_accounts_note">None of your signed-in accounts: it can\'t post or browse as you. Everything else is what the person or bot it works for may reach.</string>
+    <string name="sandbox_built_in_roles_no_accounts_note">No signed-in account: it can\'t post or browse as you.</string>
     <string name="chat_words_manage_roles">Manage roles</string>
     <string name="chat_composer_more_land_when_done">Land when done</string>
     <string name="chat_composer_more_land_when_done_note">Its finished work lands by itself.</string>
