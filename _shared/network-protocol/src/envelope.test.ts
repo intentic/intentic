@@ -1,6 +1,6 @@
 import { verifyExtensionPayload } from "@intentic/sandbox-contract/s2s";
 import { keyIdOf } from "./author-id.js";
-import { approvalDigest, bodyDigest, buildEnvelope, checkEnvelope, checkHusk, checkServed, type Envelope, envelopeId, EnvelopeSchema, huskOf, HuskSchema, isHusk, ServedEnvelopeSchema } from "./envelope.js";
+import { approvalDigest, bodyDigest, buildEnvelope, checkEnvelope, checkServed, type Envelope, envelopeId, EnvelopeSchema, huskOf, HuskSchema, isHusk, ServedEnvelopeSchema } from "./envelope.js";
 import { stateOf, supersedes, type Version, versionOf } from "./envelope-state.js";
 import { checked, keyLogWith, record } from "./envelope.testing.js";
 import { at, authorFor, deviceKeyOf, keySetFor, signerFor, verify } from "./identity.testing.js";
@@ -109,10 +109,10 @@ describe("a husk", () => {
 
     it("is refused when its head is not what the author signed, or its signer's bound does not cover its count", async () => {
         const husk = huskOf(await sign(post, 4, 1));
-        expect(checkHusk(husk, aliceState, verify).ok).toBe(true);
-        expect(checkHusk({ ...husk, head: { ...husk.head, n: 5 } }, aliceState, verify)).toEqual({ ok: false, reason: "its signature does not verify" });
-        expect(checkHusk(husk, bobLog.state, verify).ok).toBe(false);
-        expect(checkHusk(husk, afterLeaving, verify)).toEqual({ ok: false, reason: "its signer left the author's key log before count 4 on the public lane" });
+        expect(checkServed(husk, aliceState, verify).ok).toBe(true);
+        expect(checkServed({ ...husk, head: { ...husk.head, n: 5 } }, aliceState, verify)).toEqual({ ok: false, reason: "its signature does not verify" });
+        expect(checkServed(husk, bobLog.state, verify).ok).toBe(false);
+        expect(checkServed(husk, afterLeaving, verify)).toEqual({ ok: false, reason: "its signer left the author's key log before count 4 on the public lane" });
         expect(HuskSchema.safeParse({ ...husk, record: post }).success).toBe(false);
     });
 });

@@ -1,5 +1,3 @@
-import type { GitRunner } from "./runner.js";
-
 // DURABLE GIT WRITES (2026-11-03). A host that loses power (rog, 10-30 15:00: Windows crashed under WSL2) kept the
 // names of the files git had written but not their contents: 45 loose objects and refs/stash came back all NUL, the
 // right size, and the next land failed on "inflate: data stream error". Git's default fsyncs packs but not loose
@@ -15,21 +13,6 @@ export const GIT_DURABILITY_CONFIG = [
 
 // The same pairs as `-c` flags, for every git the daemon's runner starts in any repository.
 export const GIT_DURABILITY_ARGS: readonly string[] = GIT_DURABILITY_CONFIG.flatMap(([key, value]) => ["-c", `${key}=${value}`]);
-
-/**
- * Writes the durability settings into a repository's own config, so a terminal's or an agent's git (which never sees the
- * daemon's `-c` flags) syncs its writes too. `--local` lands them in the shared git dir every worktree reads. A key
- * already set to the value costs one read and no write.
- */
-export const persistGitDurability = async (repoDir: string, git: GitRunner): Promise<void> => {
-    for (const [key, value] of GIT_DURABILITY_CONFIG) {
-        // allow(silent-catch): an absent key exits 1, which reads as "not set yet" and is written below.
-        const current = await git(repoDir, ["config", "--local", "--get", key]).catch(() => undefined);
-        if (current?.stdout.trim() !== value) {
-            await git(repoDir, ["config", "--local", key, value]);
-        }
-    }
-};
 
 // Git's words for an object or index it cannot read back: a loose object that will not inflate (the 10-30 crash's
 // "inflate: data stream error … loose object ff5612cb… is corrupt"), one left empty, an index whose bytes are gone.

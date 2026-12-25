@@ -126,7 +126,7 @@ const heredocsOpenedBy = (line: string): string[] =>
 // The recipe as Compose needs it in the file: its instructions without the comments and blank lines around them (the
 // daemon's header, each fragment's explanation, the directives said as service keys). Docker drops those lines itself,
 // so the build is the same; a heredoc's body is kept whole, since a `#` there is the script's own line.
-export const recipeBuildLines = (content: string): string[] => {
+const recipeBuildLines = (content: string): string[] => {
     const lines: string[] = [];
     const open: string[] = [];
     for (const line of content.trimEnd().split("\n")) {

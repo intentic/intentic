@@ -21,7 +21,7 @@ const PUBLICATION_INTERVAL_MS = 2_000;
 
 // When DNS never showed the record but the provider confirms it holds the value, how long to let the provider's own
 // nameservers catch up before the CA looks. Cloudflare serves a new record within about 10 s; this is generous.
-export const PROVIDER_SETTLE_MS = 30_000;
+const PROVIDER_SETTLE_MS = 30_000;
 
 // Retries for a request that never reached the CA; a slow connection is reliably followed by a fast one.
 const TRANSPORT_ATTEMPTS = 3;

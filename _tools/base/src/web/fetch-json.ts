@@ -9,7 +9,7 @@ import { readCappedText } from "./capped-read.js";
 // caller validates what comes back with its own schema. `cloudflare.ts` is the same idea for one API's envelope.
 
 // A stalled connection would otherwise block for undici's ~5-minute headers timeout, per call.
-export const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
+const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
 // Characters of a refusal's body kept in the thrown message.
 const ERROR_BODY_CHARS = 300;
 

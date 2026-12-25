@@ -13,7 +13,7 @@ export { drawMarks, labelSize, MARK_COLOURS, type MarkBox, markColour, placeLabe
    listing's, so the next pointer or ui_act call takes them, and the listing after replaces them. */
 
 // Past this the boxes bury the screen they mark; ui_elements with a query reaches the rest.
-export const MAX_MARKS = 100;
+const MAX_MARKS = 100;
 
 // A box narrower or shorter than this, once shrunk into the image, is too small to see or to number.
 const MIN_SIDE = 3;
@@ -34,7 +34,7 @@ const clipToImage = (rect: Rect, frame: Frame): Rect | undefined => {
 
 // Which elements get a mark on a frame: each a person could operate now (enabled, with a name, as a listing would show
 // it) whose place falls inside the image, one per place, in the tree's reading order.
-export const marksFor = (elements: readonly UiElement[], frame: Frame): Mark[] => {
+const marksFor = (elements: readonly UiElement[], frame: Frame): Mark[] => {
     const taken = new Set<string>();
     return elements.flatMap((element) => {
         if (!element.enabled || element.bounds.width <= 0 || element.bounds.height <= 0 || !operable(element)) {

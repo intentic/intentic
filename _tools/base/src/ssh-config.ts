@@ -25,7 +25,7 @@ const includeValue = (line: string): string | undefined => {
 
 // The paths a line includes, quotes dropped; undefined for a line that is not a live Include (a comment, a blank, any
 // other keyword).
-export const includedPaths = (line: string): string[] | undefined => {
+const includedPaths = (line: string): string[] | undefined => {
     const value = includeValue(line);
     if (value === undefined) {
         return undefined;
@@ -39,10 +39,6 @@ const isManagedLine = (line: string, ours: (path: string) => boolean): boolean =
     const paths = includedPaths(line);
     return paths?.length === 1 && ours(paths[0] ?? "");
 };
-
-// Whether ssh would read one of our includes from this config.
-export const hasManagedInclude = (config: string, ours: (path: string) => boolean): boolean =>
-    config.split("\n").some((line) => isManagedLine(line, ours));
 
 // The config with every one of our include lines gone, the user's own lines (comments included) left byte for byte.
 export const withoutManagedIncludes = (config: string, ours: (path: string) => boolean): string =>

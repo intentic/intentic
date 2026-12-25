@@ -36,7 +36,7 @@ interface FailureDraft {
     cause?: WorkerFailure;
 }
 
-export const workerFailure = (error: unknown, depth = 0): WorkerFailure => {
+const workerFailure = (error: unknown, depth = 0): WorkerFailure => {
     if (!(error instanceof Error)) {
         return { message: errorMessage(error) };
     }

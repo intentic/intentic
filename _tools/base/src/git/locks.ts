@@ -63,7 +63,7 @@ export const contendedLockOf = (dir: string, stderr: string): string | undefined
     return named === undefined ? undefined : resolve(dir, named);
 };
 
-export interface StaleLockCleared {
+interface StaleLockCleared {
     readonly path: string;
     readonly ageMs: number;
 }
@@ -77,7 +77,7 @@ export const observeStaleLocks = (observer: (cleared: StaleLockCleared) => void)
     staleLockObserver = observer;
 };
 
-export interface StaleLockProbe {
+interface StaleLockProbe {
     readonly now?: number;
     readonly gitRunning?: () => Promise<boolean | undefined>;
 }

@@ -181,7 +181,7 @@ export const checkEnvelope = (envelope: Envelope, state: KeyLogState, verify: Su
 
 // Whether a husk is the head its author signed. It shows that the author's device signed at this count, and nothing of
 // what it signed.
-export const checkHusk = (husk: Husk, state: KeyLogState, verify: SuiteVerifier): Verdict<CheckedHusk> => {
+const checkHusk = (husk: Husk, state: KeyLogState, verify: SuiteVerifier): Verdict<CheckedHusk> => {
     const problem = headProblem(husk, state, verify);
     return problem === undefined ? pass({ kind: "husk", id: envelopeId(husk), husk: huskOf(husk), lane: laneOf(husk.head) }) : fail(problem);
 };

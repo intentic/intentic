@@ -1,4 +1,4 @@
-import { evaluateWhen, isWhenExpression, parseWhen, whenKeys } from "./when.js";
+import { evaluateWhen, isWhenExpression, parseWhen } from "./when.js";
 
 test.each([
     [`chatFocused`, { chatFocused: true }, true],
@@ -32,8 +32,4 @@ test.each([
 
 test.each([`(a && b`, `a &&`, `a == `, `a == 'chat`, `== 'chat'`, `a b`, `a in 'x'`, `a not b`, `a + b`, ``])(`refuses %j`, (source) => {
     expect(isWhenExpression(source)).toBe(false);
-});
-
-test("names every key a condition reads, once each", () => {
-    expect(whenKeys(parseWhen(`a && (b || !a) && c in ['x']`)).toSorted()).toEqual(["a", "b", "c"]);
 });

@@ -385,8 +385,8 @@ nothing of what it signed.
    check; its recipients check what they open.
 7. No reference in the record names an author by host (the strict log's `inp://<host>` forms).
 
-A husk has only its head to show: `checkHusk` runs steps 1 to 4 on it. `checkServed` takes what a holder served,
-checks it as whichever it is, and says which.
+`checkServed` takes what a holder served, checks it as whichever it is, an envelope or a husk, and says which. A husk
+has only its head to show, so it gets steps 1 to 4.
 
 **Writing.** The device takes its next count on the lane, its clock and the digest of what it carries, and signs the
 head (`buildEnvelope`). In a sandbox that is `api.identity.sign("envelope", head)`.

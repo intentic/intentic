@@ -269,8 +269,6 @@ export const gpuProbeArgv = (image: string): string[] => [
 // save this accepts is not dropped by the start that follows; any other mention of "GPU-" proves nothing.
 export const gpuProbePassed = (code: number, stdout: string): boolean => code === 0 && /\(UUID: GPU-[0-9a-f-]+\)/iu.test(stdout);
 
-export const optionalDirective = (token: string): OptionalDirective | undefined => OPTIONAL_DIRECTIVES.find((entry) => entry.token === token);
-
 // Validates tokens against the allowlist, or throws naming the first that isn't; `source` names where it came from.
 // Deduped, first appearance wins, since two askers may want the same grant and not every flag can repeat.
 const allowlistedTokens = (tokens: readonly string[], source: string): string[] => {

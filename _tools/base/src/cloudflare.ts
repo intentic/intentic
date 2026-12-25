@@ -5,13 +5,13 @@ import { errorMessage } from "./errors.js";
 // other refusal. No schema library here, on purpose: base depends on nothing, so the envelope is checked
 // by hand and each caller validates `result` with its own schemas.
 
-export const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 
 // A stalled connection would otherwise block for undici's ~5-minute headers timeout, per call.
 const TIMEOUT_MS = 30_000;
 
 // Cloudflare's error code for a zone that has reached its plan's quota of DNS records.
-export const ZONE_OUT_OF_RECORDS = 81_045;
+const ZONE_OUT_OF_RECORDS = 81_045;
 
 // A refusal Cloudflare answered with: the HTTP status and the envelope's numeric error codes (Cloudflare rewords its
 // messages, so a caller that branches reads the codes).

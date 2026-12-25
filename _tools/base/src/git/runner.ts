@@ -346,7 +346,7 @@ const runGitSlotted = async (
 
 // Every git call passes through this hook, covering callers that use `defaultGit` directly rather than a wrapped
 // service. A callback, not a logger import, since this package is shared with the CLI.
-export interface GitObservation {
+interface GitObservation {
     readonly dir: string;
     readonly args: readonly string[];
     readonly ms: number;
@@ -405,8 +405,8 @@ const callerScope = new AsyncLocalStorage<string>();
 const runsByCaller = new Map<string, number>();
 // A run no labelled span encloses: a timer, a watcher reaction, anything not yet named. Also the entry of a part
 // that ran outside every entry.
-export const UNLABELLED_GIT_CALLER = "unlabelled";
-export const GIT_CALLER_JOIN = " › ";
+const UNLABELLED_GIT_CALLER = "unlabelled";
+const GIT_CALLER_JOIN = " › ";
 
 /** Names the entry: every git `run` starts, timers and watchers it arms included, files under `caller` alone. */
 export const withGitCaller = <T>(caller: string, run: () => T): T => callerScope.run(caller, run);

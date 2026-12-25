@@ -8,7 +8,6 @@ import {
     setupSteps,
     startProgress,
     stepFraction,
-    stepStateOf,
     tick,
 } from "./setup-progress.js";
 
@@ -43,16 +42,12 @@ describe(`a run read line by line`, () => {
     it(`stands on the last phase it heard, in that phase's own words, and ignores everything else`, () => {
         expect(plan[folded.index]?.phase).toBe(`waiting-health`);
         expect(folded.detail).toBe(`waiting for the sandbox daemon to come up…`);
-        expect(stepStateOf(folded, folded.index)).toBe(`running`);
-        expect(stepStateOf(folded, folded.index - 1)).toBe(`done`);
-        expect(stepStateOf(folded, folded.index + 1)).toBe(`waiting`);
     });
 
     it(`ends at 100 when the run does, and keeps where it stood when it fails`, () => {
         expect(advance(folded, { kind: `exit`, ok: true }, 9_000).percent).toBe(100);
         const failed = advance(folded, { kind: `exit`, ok: false }, 9_000);
         expect(failed.percent).toBe(folded.percent);
-        expect(stepStateOf(failed, failed.index)).toBe(`stopped`);
         expect(remainingMsOf(failed, 9_000)).toBeUndefined();
     });
 

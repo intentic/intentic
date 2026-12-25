@@ -141,31 +141,3 @@ export abstract class Disposable implements IDisposable {
         this.store.dispose();
     }
 }
-
-// One slot holding at most one disposable; assigning a new value disposes the old one first, the shape of every
-// "current X" field that would otherwise leak on reassignment.
-export class MutableDisposable<T extends IDisposable> implements IDisposable {
-    private current: T | undefined;
-    private disposed = false;
-
-    get value(): T | undefined {
-        return this.current;
-    }
-
-    set value(next: T | undefined) {
-        if (next === this.current) {
-            return;
-        }
-        this.current?.dispose();
-        this.current = this.disposed ? undefined : next;
-        if (this.disposed) {
-            next?.dispose();
-        }
-    }
-
-    dispose(): void {
-        this.disposed = true;
-        this.current?.dispose();
-        this.current = undefined;
-    }
-}

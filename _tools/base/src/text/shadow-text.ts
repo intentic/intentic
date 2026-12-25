@@ -3,8 +3,6 @@
 // The ripgrep preprocessor (fileq's `bin/fileq-rg-pre`, awk) prints this shape, and a test holds it to this one's
 // output. Lines before the first heading (a one-page PDF has none) are bare.
 
-export const PAGE_MARK_PATTERN = /^\[(p\.|slide) \d+\] /;
-
 const PAGE_HEADING = /^## Page (\d+)$/;
 const SLIDE_HEADING = /^## Slide (\d+)/;
 

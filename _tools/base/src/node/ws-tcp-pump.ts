@@ -2,10 +2,10 @@
 // TCP reads pause above BUFFER_HIGH until the WebSocket drains below BUFFER_LOW; blocked TCP writes pause the WebSocket.
 // A WebSocket without pause support (WHATWG) is dropped above UNPAUSABLE_CEILING, bounding memory until SSH redials.
 
-export const BUFFER_HIGH = 1_048_576;
-export const BUFFER_LOW = 262_144;
-export const DRAIN_POLL_MS = 50;
-export const UNPAUSABLE_CEILING = 64 * 1_048_576;
+const BUFFER_HIGH = 1_048_576;
+const BUFFER_LOW = 262_144;
+const DRAIN_POLL_MS = 50;
+const UNPAUSABLE_CEILING = 64 * 1_048_576;
 
 // The TCP half: what of a net.Socket the pump uses, so a test can stand one up without a connection.
 export interface PumpTcp {

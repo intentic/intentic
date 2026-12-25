@@ -1,4 +1,4 @@
-import { DisposableStore, MutableDisposable, toDisposable } from "./lifecycle.js";
+import { DisposableStore, toDisposable } from "./lifecycle.js";
 
 const throws = (message: string) => (): never => {
     throw new Error(message);
@@ -84,18 +84,4 @@ describe(`DisposableStore.disposeWithin`, () => {
         store.push(async () => undefined);
         expect((await store.disposeWithin(5)).unfinished).toBe(1);
     });
-});
-
-test("a slot releases what it held when another takes its place, and what is put into it after it was disposed", () => {
-    const released: string[] = [];
-    const slot = new MutableDisposable();
-    const first = toDisposable(() => released.push("first"));
-    slot.value = first;
-    slot.value = first;
-    expect(released).toEqual([]);
-    slot.value = toDisposable(() => released.push("second"));
-    slot.dispose();
-    slot.value = toDisposable(() => released.push("late"));
-    expect(released).toEqual(["first", "second", "late"]);
-    expect(slot.value).toBeUndefined();
 });

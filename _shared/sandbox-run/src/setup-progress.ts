@@ -258,24 +258,6 @@ export const advance = <S extends SetupStep>(state: Progress<S>, event: Progress
 export const tick = <S extends SetupStep>(state: Progress<S>, now: number): Progress<S> =>
     state.ended === undefined ? { ...state, percent: Math.max(state.percent, percentOf(state, now)) } : state;
 
-/** How one step of the plan stands: behind the run, the one under way, still to come, or never reached by a run that stopped. */
-export type StepState = `done` | `running` | `waiting` | `stopped`;
-
-export const stepStateOf = (state: Progress, at: number): StepState => {
-    if (state.ended === `ok` || at < state.index) {
-        return `done`;
-    }
-    // Unreached steps after a stopped run are neither done nor pending: marked `stopped`, so a failed install doesn't
-    // look like it's still going.
-    if (state.ended === `failed`) {
-        return `stopped`;
-    }
-    return at > state.index ? `waiting` : `running`;
-};
-
-/** This step's share of the whole plan (0..1), so a bar can be drawn in the plan's own proportions. */
-export const stepShare = (state: Progress, at: number): number => (state.plan[at]?.weight ?? 0) / Math.max(total(state.plan), 1);
-
 /** The pull's bytes as a view reports them, while ic reports them. */
 export interface DownloadFacts {
     readonly done: number;

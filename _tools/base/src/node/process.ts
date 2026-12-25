@@ -5,7 +5,7 @@ import { sleep } from "../async.js";
 import { errnoCode } from "../errors.js";
 import { stopWindowsTree, WINDOWS_SWEEP_TIMEOUT_MS, windowsDescendantSweep, windowsPowershell } from "./windows-stop.js";
 
-export { askWindowsTreeToClose, type CloseAsked, closeAskedBy, forceWindowsTree, forcedBecause, windowsLauncher } from "./windows-stop.js";
+export { askWindowsTreeToClose, type CloseAsked, forceWindowsTree, forcedBecause, windowsLauncher } from "./windows-stop.js";
 
 // ONE BOUNDED CHILD PROCESS, AS EVERY NODE TIER OUTSIDE THE DAEMON RUNS ONE: its own process group, ended whole at its
 // deadline or an abort, settled once it has exited even if a grandchild still holds its pipes, and its output kept in
@@ -16,7 +16,7 @@ export { askWindowsTreeToClose, type CloseAsked, closeAskedBy, forceWindowsTree,
 
 // Characters kept per stream by default: generous, since callers parse what comes back (JSON from a CLI, a file
 // list), and a cut answer is only better than an unbounded one when it is too big to be meant.
-export const DEFAULT_MAX_OUTPUT = 8 * 1024 * 1024;
+const DEFAULT_MAX_OUTPUT = 8 * 1024 * 1024;
 // How long the pipes may stay quiet once the command has exited. Whatever holds them after that was left running in
 // the background, and does not get to hold the call open until it ends.
 const PIPE_QUIET_MS = 1_000;

@@ -285,15 +285,3 @@ export const isWhenExpression = (source: string): boolean => {
         return false;
     }
 };
-
-// Every context key a condition reads; used to explain a chord that is not firing ("waiting on: chatFocused") and to
-// check a surface's published keys against its declared conditions.
-export const whenKeys = (expression: WhenExpression): readonly string[] => {
-    if (expression.kind === "has" || expression.kind === "compare" || expression.kind === "member") {
-        return [expression.key];
-    }
-    if (expression.kind === "not") {
-        return whenKeys(expression.operand);
-    }
-    return [...new Set(expression.operands.flatMap((operand) => whenKeys(operand)))];
-};
