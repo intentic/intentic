@@ -2,6 +2,7 @@ import type { S2sMessageSendOutcome, S2sThreadMessage } from "@intentic/sandbox-
 import { S2S_MESSAGE_BYTES_MAX, S2S_MESSAGE_FILES_MAX } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
 import { inSetup, provided } from "../../../testing/inSetup";
+import type { DraftPlace } from "../../../models/messages/messageDrafts";
 import { MESSAGES_API, type MessagesApi, type S2sMessageSendInput } from "../../../models/messages/messagesApi";
 import { forgetOperations, operationAt, useOperation } from "../../../workbench/operations/operations";
 import { base64Of, filesProblem, resendKey, resendMessage, useComposer } from "./useComposer";
@@ -22,7 +23,8 @@ const apiAnswering = (answer: Answer) => {
     };
     return { api: unstubbed<MessagesApi>(`messages`, { send }), sent };
 };
-const composerWith = (answer: Answer = () => QUEUED, draft?: string, thread?: string) => {
+const draftTo = (contact: string): DraftPlace => ({ sandbox: `box`, contact });
+const composerWith = (answer: Answer = () => QUEUED, draft?: DraftPlace, thread?: string) => {
     const { api, sent } = apiAnswering(answer);
     const { result, stop } = inSetup(() => useComposer({ to: `c-research`, thread }, draft), { provides: [provided(MESSAGES_API, api)] });
     return { composer: result, sent, stop };
@@ -49,10 +51,10 @@ it(`sends a new thread its subject and its files as base64, a reply only its wor
 });
 
 it(`sends an answer to one message into that message's own thread, and the next one into the conversation's`, async () => {
-    const { composer, sent } = composerWith(undefined, `box/c-answers`, THREAD);
-    const asked = unstubbed<S2sThreadMessage>(`asked`, { id: `m-asked`, thread: `t-older` });
+    const { composer, sent } = composerWith(undefined, draftTo(`c-answers`), THREAD);
+    const asked = unstubbed<S2sThreadMessage>(`asked`, { id: `m-asked`, thread: `t-older`, direction: `in`, text: `Which two?`, attachments: [] });
     composer.answers.value = asked;
-    expect(composerWith(undefined, `box/c-answers`).composer.answers.value?.id).toBe(asked.id);
+    expect(composerWith(undefined, draftTo(`c-answers`)).composer.answers.value?.id).toBe(asked.id);
     composer.text.value = `Both of them`;
     await composer.send();
     composer.text.value = `And one more thing`;
@@ -65,23 +67,23 @@ it(`sends an answer to one message into that message's own thread, and the next 
 
 it(`keeps an unsent draft under its own name, through a refusal, for the next composer of that name`, async () => {
     const refusal = { state: `refused`, reason: `They no longer take messages from this sandbox.` } as const;
-    const first = composerWith(() => refusal, `box/c-research`);
+    const first = composerWith(() => refusal, draftTo(`c-research`));
     first.composer.text.value = `Half a thought`;
     first.composer.addFiles([new File([`a`], `events.csv`)]);
     expect(await first.composer.send()).toEqual(refusal);
     first.stop();
-    const back = composerWith(undefined, `box/c-research`).composer;
+    const back = composerWith(undefined, draftTo(`c-research`)).composer;
     expect([back.text.value, back.files.value.map((file) => file.name)]).toEqual([`Half a thought`, [`events.csv`]]);
-    expect(composerWith(undefined, `box/c-billing`).composer.text.value).toBe(``);
+    expect(composerWith(undefined, draftTo(`c-billing`)).composer.text.value).toBe(``);
 });
 
 it(`goes on with a send whose composer went away: a composer opened meanwhile shows it going, sends no second, and empties`, async () => {
     const answer = Promise.withResolvers<S2sMessageSendOutcome>();
-    const first = composerWith(() => answer.promise, `box/c-away`);
+    const first = composerWith(() => answer.promise, draftTo(`c-away`));
     first.composer.text.value = `See you at ten`;
     const pressed = first.composer.send();
     first.stop();
-    const back = composerWith(undefined, `box/c-away`);
+    const back = composerWith(undefined, draftTo(`c-away`));
     expect([back.composer.sending.value, back.composer.text.value]).toEqual([true, `See you at ten`]);
     expect(await back.composer.send()).toBeUndefined();
     answer.resolve(QUEUED);
@@ -91,12 +93,12 @@ it(`goes on with a send whose composer went away: a composer opened meanwhile sh
 });
 
 it(`keeps how a send failed with no composer open, and its words, for the one that opens next`, async () => {
-    const broken = composerWith(() => Promise.reject(new Error(`outbox unreachable`)), `box/c-broken`);
+    const broken = composerWith(() => Promise.reject(new Error(`outbox unreachable`)), draftTo(`c-broken`));
     broken.composer.text.value = `Hello`;
     const failing = broken.composer.send();
     broken.stop();
     await failing;
-    const again = composerWith(undefined, `box/c-broken`).composer;
+    const again = composerWith(undefined, draftTo(`c-broken`)).composer;
     expect([again.failure.value?.detail, again.text.value]).toEqual([`outbox unreachable`, `Hello`]);
 });
 

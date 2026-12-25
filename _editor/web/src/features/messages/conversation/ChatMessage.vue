@@ -9,12 +9,13 @@ import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue"
 import { RouterLink } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
 import ReactionPicker from "../../../components/reactions/ReactionPicker.vue";
-import { composeAgent } from "../../../models/fleet/agentActions";
+import { agentStandingMeta } from "../../../models/agent-status/agentStatus-meta";
 import { vouchFacts } from "../../../models/messages/attestations";
 import type { ByLine } from "../../../models/messages/conversations";
 import { BAR_REACTIONS, MESSAGE_REACTIONS, reactionsServed, SHEET_REACTIONS, useReactions } from "../../../models/messages/live/messageChanges";
 import { pictureType } from "../../../models/messages/messagePictures";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { agentOn, giveToAgent } from "../../../models/messages/messageAgent";
 import { deliveryMark, givenToAgent } from "../../../models/messages/messagesView";
 import { picturesNamed, writesMarkdown } from "../../../models/messages/rich/messageMarkdown";
 import { useSaveFile } from "../../../models/messages/rich/messageSaves";
@@ -43,9 +44,11 @@ import { useSwipeToReply } from "./useSwipeToReply";
 // The reactions either side left stand under it all, and new words a sent one was given take the place of the old, marked.
 //
 // What can be done with it floats over its corner under the pointer (MessageBar): react to it, answer it, reword it when it
-// is the reader's own, copy its words, give it to an agent, save its files. The newest one received says the first two of those in words under it, since a received
-// message starts nothing here by itself and that is where the reading ends. On a phone a long press opens the same list,
-// and a drag to the right answers.
+// is the reader's own, copy its words, give it to an agent, save its files. The newest one received says two of those in
+// words under it, to answer it and to give it to an agent, since a received message starts nothing here by itself and that
+// is where the reading ends. One an agent has says how that agent stands, however old it is, and the same press opens its
+// chat rather than starting a second (messageAgent.ts). On a phone a long press opens the same list, and a drag to the
+// right answers.
 
 const props = defineProps<{
     message: S2sThreadMessage;
@@ -63,8 +66,6 @@ const props = defineProps<{
     face: { readonly src?: string | undefined };
     /** The contact still takes messages: this one can be answered, and one not delivered sent again. */
     canReply: boolean;
-    /** Its thread's subject, which names it to an agent where it carries none of its own. */
-    topic?: string | undefined;
     /** The conversation ends on it and it was received: what to do with it is said under it. */
     newest: boolean;
     /** The contact is accepted, its key the one this sandbox trusts: a page or a document it sent may be opened here. */
@@ -136,15 +137,17 @@ const inWords = computed(() =>
 );
 const under = computed(() => props.message.attachments.length > inWords.value.length);
 
-// WHAT CAN BE DONE WITH IT. Given to an agent it is a prompt left in the composer, not sent: it names the message by what
-// `messages show` takes, so the agent reads the contact's words as another sandbox's, never as the reader's own, and the
-// reader says what to do with them before it goes.
-const giveToAgent = (): void => {
-    const { id, thread } = props.message;
-    const named = { name: props.contactName, thread, message: id };
-    const subject = (props.message.subject ?? props.topic ?? ``).trim();
-    composeAgent(subject === `` ? t(`sandbox.messages.act.prompt`, named) : t(`sandbox.messages.act.promptOn`, { ...named, subject }));
-};
+// WHAT CAN BE DONE WITH IT. Given to an agent it is a prompt left unsent in a chat of its own (messageAgent.ts), and once
+// it has been, the way back to that draft or that agent.
+const agent = computed(() => (givenToAgent(props.message) ? agentOn(props.message) : undefined));
+const standing = computed(() => {
+    if (agent.value === undefined) {
+        return undefined;
+    }
+    const meta = agentStandingMeta(agent.value);
+    return { ...meta, words: t(`sandbox.messages.act.standing`, { state: meta.label }) };
+});
+const toAgent = (): void => giveToAgent(props.message, props.contactName);
 const { copied, copy } = useCopied();
 
 // Reactions: a press on a chip, on the bar's few, or on one from the picker, which hangs off the press that opened it.
@@ -175,7 +178,15 @@ const actions = computed((): ActionItem[] => [
     ...(answer.value === undefined ? [] : [{ id: `reply`, label: t(`sandbox.messages.act.reply`), icon: `reply` as const, run: answer.value }]),
     ...(props.editable ? [{ id: `edit`, label: t(`ui.action.edit`), icon: `pencil` as const, run: () => emit(`edit`) }] : []),
     ...(canDrive.value && givenToAgent(props.message)
-        ? [{ id: `agent`, label: t(`sandbox.messages.act.label`), note: t(`sandbox.messages.act.note`), icon: `sparkles` as const, run: giveToAgent }]
+        ? [
+              {
+                  id: `agent`,
+                  label: standing.value === undefined ? t(`sandbox.messages.act.label`) : t(`sandbox.messages.act.open`),
+                  note: standing.value?.label ?? t(`sandbox.messages.act.note`),
+                  icon: `sparkles` as const,
+                  run: toAgent,
+              },
+          ]
         : []),
     ...(words.value === ``
         ? []
@@ -202,7 +213,10 @@ const actions = computed((): ActionItem[] => [
           ]
         : []),
 ]);
-const offered = computed(() => (props.newest ? actions.value.filter((action) => action.id === `reply` || action.id === `agent`) : []));
+// Said under the newest one: the two answers to it, less the agent's once one has it, whose standing takes that place.
+const offered = computed(() =>
+    props.newest ? actions.value.filter((action) => action.id === `reply` || (action.id === `agent` && standing.value === undefined)) : [],
+);
 
 // On a phone: the list as a sheet on a long press, and a drag to the right that answers.
 const root = useTemplateRef<HTMLElement>(`root`);
@@ -327,7 +341,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                 </p>
                 <MessageChanges v-if="message.edited?.delivery || message.reactions?.ours" :message="message" :open="canReply" />
                 <Notice v-if="said" :of="said" />
-                <p v-if="offered.length > 0" class="flex items-baseline gap-4 pt-0.5" data-message-offers>
+                <p v-if="offered.length > 0 || standing" class="flex items-baseline gap-4 pt-0.5" data-message-offers>
                     <button
                         v-for="action in offered"
                         :key="action.id"
@@ -337,6 +351,15 @@ const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFail
                         @click="action.run($event.currentTarget as HTMLElement)"
                     >
                         <Icon :name="action.icon" />{{ action.label }}
+                    </button>
+                    <button
+                        v-if="standing"
+                        type="button"
+                        class="touch-target flex cursor-pointer items-baseline gap-1.5 text-2xs font-medium text-muted transition-colors hover:text-content"
+                        :data-agent-standing="agent?.status"
+                        @click="toAgent"
+                    >
+                        <Icon :name="standing.icon" :spin="standing.spin" :class="standing.class" />{{ standing.words }}
                     </button>
                 </p>
             </div>

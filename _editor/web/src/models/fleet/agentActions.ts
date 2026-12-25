@@ -15,7 +15,8 @@ import { startingMode } from "../conversations/run/turnDefaults";
 import { planFixAttempt } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { type AgentFix, fixBase, fixNudge, fixPrompt } from "../fixes/agentFix";
 import { transcriptShown } from "../conversations/run/useChat-sessions";
-import { composingConversation, draftConversation } from "../conversations/panel/useChat-reveal";
+import { offerWords } from "../conversations/drafts/offeredWords";
+import { agentTabOf, composingConversation, draftConversation } from "../conversations/panel/useChat-reveal";
 import { queryClient } from "../../lib/queryPersistence";
 import { projectScope } from "../../app/projectScope";
 import { ensureProjectRole, projectRoleId } from "../sandbox/roles/projectRole";
@@ -29,7 +30,7 @@ import { type AgentStanding, awaitingUser, turnInFlight } from "../agent-status/
 import type { FleetAgent } from "./useAgents-fleet";
 import { claim, underClaim } from "./useAgents-provisional";
 import { useAgents } from "./useAgents";
-import { openById } from "./useAgents-actions";
+import { agentSeed, openById } from "./useAgents-actions";
 import { agentReviewKeys, archived, registry } from "./useAgents-registry";
 import { rpcPrefix, workingReviewKeys } from "../../lib/queryKeys";
 import { t } from "@intentic/ui/i18n";
@@ -149,11 +150,36 @@ export const startFix = (fix: AgentFix, run?: AgentRunChoice): string => {
 };
 
 // Same press as startAgent but without the send: a suggestion the user hasn't read isn't a task they asked for, so the
-// text stays in the composer, editable. Writes into the focused chat when nothing's been sent there, so a second
-// suggestion replaces the first rather than opening a new tab.
+// text stays in the composer, editable. It never goes over words of the reader's (composingConversation).
 export const composeAgent = (prompt: string): void => {
     const conversation = composingConversation();
-    conversation.draft.value = prompt;
+    offerWords(conversation, prompt);
+    showComposer(conversation);
+};
+
+/**
+ * The unsent draft about one thing on screen (a contact's message), in the conversation whose id says which, opening on
+ * `words`. Pressed again, what already stands under that id is shown as it is: the draft with whatever the reader made of
+ * it, or the agent on it.
+ */
+export const composeAbout = (id: string, words: string): void => {
+    const card = useAgents().agentById(id);
+    if (card !== undefined && card.status !== `draft`) {
+        openById(id);
+        revealConversation({ conversationId: id });
+        return;
+    }
+    const open = openConversation(id);
+    if (open === undefined && card !== undefined) {
+        // Closed with its words still waiting: opened from its card, which knows who they are for as well.
+        summonChat({ kind: `reveal`, verb: `show`, entries: [agentTabOf(agentSeed(card))], focus: id, caret: true });
+        revealConversation({ conversationId: id });
+        return;
+    }
+    const conversation = open ?? draftConversation(id);
+    if (!conversation.unsent.value) {
+        conversation.draft.value = words;
+    }
     showComposer(conversation);
 };
 
@@ -192,7 +218,7 @@ export const draftStrayAsk = (id: string, strays: readonly StrayCopy[]): void =>
     if (conversation === undefined) {
         return;
     }
-    conversation.draft.value = strayPrompt(strays);
+    offerWords(conversation, strayPrompt(strays));
     showComposer(conversation);
 };
 

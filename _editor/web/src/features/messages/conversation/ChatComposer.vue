@@ -21,8 +21,8 @@ import { useGrowingField } from "./useGrowingField";
 // picture as its thumbnail, which floats large on hover, anything else with its kind's glyph. What is written goes on in
 // the conversation's latest thread; New topic heads the box with a subject line and starts a thread of its own, which the
 // timeline then heads with a topic line. An answer to one message says which over the words, and goes into that message's
-// own thread; Escape, or its press, makes it a message like any other. A draft is kept per contact while the page lives,
-// so looking at another conversation does not throw it away.
+// own thread; Escape, or its press, makes it a message like any other. A draft is kept per contact (messageDrafts.ts), so
+// neither looking at another conversation nor a reload throws it away.
 // Sending files it in the outbox and answers at once, so the message appears marked as waiting until the far side takes it.
 // While somebody writes here the contact is told so (sayWriting.ts), and ArrowUp in an empty box takes them to the last
 // message they sent, to reword it.
@@ -44,7 +44,10 @@ const { mobile } = useDevice();
 const { activeSandboxId } = useSandbox();
 const topical = ref(false);
 const target = computed(() => ({ to: props.to, thread: topical.value ? undefined : props.thread }));
-const { text, subject, files, answers, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(target, `${activeSandboxId.value ?? ``}/${props.to}`);
+const { text, subject, files, answers, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(
+    target,
+    activeSandboxId.value === undefined ? undefined : { sandbox: activeSandboxId.value, contact: props.to },
+);
 // A kept draft that had a topic opens with its subject line.
 topical.value = subject.value !== ``;
 

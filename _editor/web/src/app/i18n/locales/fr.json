@@ -14235,8 +14235,9 @@
             "act": {
                 "label": "Confier à l’agent",
                 "note": "Prépare le prompt, sans l’envoyer.",
-                "prompt": "Occupe-toi de ce message de {name}. Lis-le avec `messages show {thread}` (message {message}).",
-                "promptOn": "Occupe-toi de ce message de {name} : « {subject} ». Lis-le avec `messages show {thread}` (message {message}).",
+                "prompt": "De {name} : « {said} »\nOccupe-toi de ce message. Lis-le avec `messages show {thread}` (message {message}).",
+                "open": "Ouvrir l’agent",
+                "standing": "Agent · {state}",
                 "reply": "Répondre"
             },
             "composer": {
@@ -14674,6 +14675,7 @@
                 "undelivered": "Un message n'a pas été remis | {count} messages n'ont pas été remis",
                 "pendingOut": "N'a pas encore accepté",
                 "youSaid": "Vous : {text}",
+                "draft": "Brouillon :",
                 "waitingCount": "{count} vous attend | {count} vous attendent",
                 "lookAtIt": "Quelque chose à son sujet demande votre attention",
                 "empty": "Aucun contact pour l'instant.",

@@ -13312,8 +13312,9 @@
             "act": {
                 "label": "Zleć agentowi",
                 "note": "Tworzy szkic polecenia, bez wysyłania.",
-                "prompt": "Zajmij się tą wiadomością od {name}. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message}).",
-                "promptOn": "Zajmij się tą wiadomością od {name}: „{subject}”. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message}).",
+                "prompt": "Od {name}: „{said}”\nZajmij się tą wiadomością. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message}).",
+                "open": "Otwórz agenta",
+                "standing": "Agent · {state}",
                 "reply": "Odpowiedz"
             },
             "composer": {
@@ -13751,6 +13752,7 @@
                 "undelivered": "Wiadomość nie została doręczona | {count} wiadomości nie zostały doręczone | {count} wiadomości nie zostało doręczonych",
                 "pendingOut": "Jeszcze nie przyjął",
                 "youSaid": "Ty: {text}",
+                "draft": "Szkic:",
                 "waitingCount": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie",
                 "lookAtIt": "Coś w nim wymaga uwagi",
                 "empty": "Nie ma jeszcze kontaktów.",

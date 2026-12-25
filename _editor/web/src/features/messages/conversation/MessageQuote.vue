@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import type { AnsweredMessage } from "../../../models/messages/messageDrafts";
 import { quoteLine } from "../../../models/messages/rich/messageMarkdown";
 
 // THE MESSAGE ANOTHER ONE ANSWERS, in one line over it: who said it and how it began. A press brings the reader to it.
 // The same line stands over the composer while an answer is being written (ChatComposer).
 
-const props = defineProps<{ message: S2sThreadMessage; contactName: string }>();
+const props = defineProps<{ message: AnsweredMessage; contactName: string }>();
 
 const t = useT();
 const who = computed(() => (props.message.direction === `out` ? t(`sandbox.messages.chat.you`) : props.contactName));

@@ -77,8 +77,6 @@ watch(
 );
 const entries = computed(() => timelineOf(threads.value, handed.value, unreadFrom.value));
 
-// Each thread's subject, by which a message is named to an agent.
-const topics = computed(() => new Map(threads.value.map(({ thread }) => [thread.id, thread.subject])));
 // The message the conversation ends on, when it is the contact's: what to do with it is said under it (ChatMessage).
 const newest = computed(() => {
     const last = entries.value.at(-1);
@@ -264,7 +262,6 @@ const sent = (): void => {
                                     :contact-name="partner.name"
                                     :face="face"
                                     :can-reply="canReply"
-                                    :topic="topics.get(entry.message.thread)"
                                     :newest="entry.key === newest"
                                     :trusted="trusted"
                                     :editable="editable(entry.message)"

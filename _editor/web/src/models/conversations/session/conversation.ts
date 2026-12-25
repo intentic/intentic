@@ -107,6 +107,9 @@ export class Conversation {
     readonly draft = ref(``);
     readonly attachments = ref<PendingAttachment[]>([]);
 
+    // The words the app last put in this composer (offeredWords.ts): while it holds exactly these, none are the reader's.
+    readonly offered = ref<string | undefined>();
+
     // When the composer first held something unsent, for age-based UnsentMark; cleared on the reverse edge.
     readonly draftAt = ref<number | undefined>();
 

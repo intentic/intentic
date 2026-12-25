@@ -2,7 +2,8 @@ import { S2S_MESSAGE_BYTES_MAX, S2S_MESSAGE_FILES_MAX } from "@intentic/sandbox-
 import type { S2sAttachment, S2sMessageSendOutcome, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { formatBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { computed, getCurrentScope, type MaybeRefOrGetter, onScopeDispose, shallowReactive, toValue } from "vue";
+import { computed, type MaybeRefOrGetter, shallowRef, toValue } from "vue";
+import { type DraftPlace, keepMessageDraft, type MessageDraft, messageDraft } from "../../../models/messages/messageDrafts";
 import { type MessagesApi, type S2sMessageSendInput, useMessagesApi } from "../../../models/messages/messagesApi";
 import { threadsChanged } from "../../../models/messages/useMessages";
 import { type Operation, startOperation, useOperation } from "../../../workbench/operations/operations";
@@ -49,24 +50,25 @@ export const filesProblem = (files: readonly Pick<File, `size`>[]): string | und
     return total > S2S_MESSAGE_BYTES_MAX ? t(`sandbox.messages.composer.tooLarge`, { max: formatBytes(S2S_MESSAGE_BYTES_MAX) }) : undefined;
 };
 
-// What was being written and not sent, by the draft's name (a contact in a sandbox), kept while the page lives: looking at
-// another conversation and coming back finds the words, the subject and the files picked where they were left, as in any
-// chat. The composer's fields read and write the entry itself rather than a copy, so the send that empties it (outside
-// any composer) empties every composer open on it. A composer with no name for its draft keeps one of its own here
-// while it lives, under a name nobody else can hold.
-interface Draft {
-    readonly text: string;
-    readonly subject: string;
-    readonly files: readonly File[];
-    /** The message it answers, whose thread it goes into whatever the conversation's latest is. */
-    readonly answers?: S2sThreadMessage | undefined;
-}
-type DraftName = string | symbol;
-// allow(module-state): unsent words per contact, outliving the composer that holds them and emptied by the send that took them
-const drafts = shallowReactive(new Map<DraftName, Draft>());
 const NO_FILES: readonly File[] = [];
+const EMPTY: MessageDraft = { text: ``, subject: ``, files: NO_FILES };
 
-const sameDraft = (one: Draft, other: Draft): boolean =>
+// Where a composer's words are kept (messageDrafts.ts): a contact's draft, or, for a composer named none, one of its own
+// while it lives. Its fields read and write the draft itself rather than a copy, so the send that empties it (outside any
+// composer) empties every composer open on it.
+interface DraftSlot {
+    readonly read: () => MessageDraft | undefined;
+    readonly keep: (draft: MessageDraft | undefined) => void;
+}
+const slotOf = (place: DraftPlace | undefined): DraftSlot => {
+    if (place !== undefined) {
+        return { read: () => messageDraft(place), keep: (draft) => keepMessageDraft(place, draft) };
+    }
+    const own = shallowRef<MessageDraft>();
+    return { read: () => own.value, keep: (draft) => void (own.value = draft) };
+};
+
+const sameDraft = (one: MessageDraft, other: MessageDraft): boolean =>
     one.text === other.text && one.subject === other.subject && one.answers?.id === other.answers?.id && one.files.length === other.files.length && one.files.every((file, at) => file === other.files[at]);
 
 /** The ledger key of the send to one contact: one at a time, its end kept for whichever composer opens on it next. */
@@ -74,7 +76,7 @@ const sendKey = (to: string): string => `messages/${to}/send`;
 
 // The outbox's form of what was written: the words, each file as base64 under its own name, and the thread it continues
 // (with the message it answers, when it answers one), or, starting one, its subject.
-const outgoing = async (to: string, thread: string | undefined, written: Draft): Promise<S2sMessageSendInput> => {
+const outgoing = async (to: string, thread: string | undefined, written: MessageDraft): Promise<S2sMessageSendInput> => {
     const attachments: S2sAttachment[] = await Promise.all(written.files.map(async (file) => ({ name: file.name, data: await base64Of(file) })));
     const message: S2sMessageSendInput = { to, text: written.text, files: attachments };
     const titled = written.subject.trim();
@@ -90,14 +92,14 @@ const outgoing = async (to: string, thread: string | undefined, written: Draft):
 };
 
 /**
- * Sends what the draft named `draft` holds to `to`, into `thread` or a thread of its own, as the ledger's run under
+ * Sends what the draft in `slot` holds to `to`, into `thread` or a thread of its own, as the ledger's run under
  * `sendKey(to)`. Once the outbox takes it the draft is emptied, but only if it still holds what went: words typed while
  * the send was out are the reader's next message, not this one. Quiet: a message taken shows in the conversation, and
  * a refusal or a failure waits for the composer that next opens on the contact. Answers how it ended, or undefined when
  * a send to that contact was already going, or it failed (the run keeps why).
  */
-const sendDraft = async (api: MessagesApi, to: string, thread: string | undefined, draft: DraftName): Promise<SendResult | undefined> => {
-    const written = drafts.get(draft);
+const sendDraft = async (api: MessagesApi, to: string, thread: string | undefined, slot: DraftSlot): Promise<SendResult | undefined> => {
+    const written = slot.read();
     if (written === undefined) {
         return undefined;
     }
@@ -108,9 +110,9 @@ const sendDraft = async (api: MessagesApi, to: string, thread: string | undefine
         task: async () => {
             const outcome = await api.send(await outgoing(to, thread, written));
             const ended: SendResult = outcome.state === `queued` ? { state: `queued`, thread: outcome.thread } : { state: outcome.state, reason: outcome.reason };
-            const now = drafts.get(draft);
+            const now = slot.read();
             if (ended.state === `queued` && now !== undefined && sameDraft(now, written)) {
-                drafts.delete(draft);
+                slot.keep(undefined);
             }
             void threadsChanged();
             return ended;
@@ -144,25 +146,16 @@ export const resendMessage = (
         },
     });
 
-/** One message being written; `draft` names where its unsent words are kept between visits, none keeps nothing. */
-export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: string) => {
+/** One message being written; `draft` says whose unsent words these are, none keeps them no longer than the composer. */
+export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: DraftPlace) => {
     const api = useMessagesApi();
-    const key: DraftName = draft ?? Symbol(`composer`);
-    if (draft === undefined && getCurrentScope() !== undefined) {
-        onScopeDispose(() => drafts.delete(key));
-    }
-    const write = (patch: Partial<Draft>): void => {
-        const next: Draft = { text: ``, subject: ``, files: NO_FILES, ...drafts.get(key), ...patch };
-        if (next.text === `` && next.subject === `` && next.files.length === 0 && next.answers === undefined) {
-            drafts.delete(key);
-        } else {
-            drafts.set(key, next);
-        }
-    };
-    const text = computed({ get: () => drafts.get(key)?.text ?? ``, set: (words: string) => write({ text: words }) });
-    const subject = computed({ get: () => drafts.get(key)?.subject ?? ``, set: (titled: string) => write({ subject: titled }) });
-    const files = computed({ get: () => drafts.get(key)?.files ?? NO_FILES, set: (picked: readonly File[]) => write({ files: picked }) });
-    const answers = computed({ get: () => drafts.get(key)?.answers, set: (message: S2sThreadMessage | undefined) => write({ answers: message }) });
+    const slot = slotOf(draft);
+    const field = <Name extends keyof MessageDraft>(name: Name) =>
+        computed({ get: (): MessageDraft[Name] => (slot.read() ?? EMPTY)[name], set: (value) => slot.keep({ ...EMPTY, ...slot.read(), [name]: value }) });
+    const text = field(`text`);
+    const subject = field(`subject`);
+    const files = field(`files`);
+    const answers = field(`answers`);
 
     // The send to this contact, whoever pressed it: going, or how it ended until read and left.
     const run = useOperation<SendResult>(() => sendKey(toValue(target).to ?? ``));
@@ -184,7 +177,7 @@ export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: st
         if (to === undefined || !ready.value || run.busy.value) {
             return undefined;
         }
-        return sendDraft(api, to, thread, key);
+        return sendDraft(api, to, thread, slot);
     };
 
     return { text, subject, files, answers, sending: run.busy, result: run.value, failure: run.failure, problem, ready, addFiles, removeFile, send };

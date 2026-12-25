@@ -7,15 +7,18 @@ import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { draftLine, messageDraft } from "../../../models/messages/messageDrafts";
 import { partnerAvatar, sandboxFace } from "../../../models/messages/sandboxFace";
 import { messagesPath } from "../../../models/sandbox/sandboxNav";
-import { type ChatList, type ChatPartner, findPartners, partnerBadge } from "../../../models/messages/conversations";
+import { type ChatList, type ChatPartner, findPartners, partnerBadge, takesMessages } from "../../../models/messages/conversations";
 import { plainLine } from "../../../models/messages/rich/messageMarkdown";
 
 // THE CONTACTS, as a messenger lists them (the Messages page's index): sandboxes asking to be one first, since they wait on
 // a person, then everyone this sandbox talks with, the most recently active first. Each row is a face and a name, the
 // last thing said (or what about it needs a look: a key that changed, a task waiting for an Allow, a message not
-// delivered), when it last moved, and a count of what waits on the reader there. The filter matches a name or an address.
+// delivered; or what the reader wrote to it and never sent), when it last moved, and a count of what waits on the reader
+// there. The filter matches a name or an address.
 
 const props = defineProps<{
     list: ChatList;
@@ -55,9 +58,17 @@ const groups = computed((): NavGroup<Item>[] => {
     return shown;
 });
 
-// The row's second line: what about it needs a look first, else that somebody there is writing, else the last thing said,
-// else its address.
+// What the reader wrote to a contact and never sent; not said of the conversation that is open, whose composer holds it.
+const draftTo = (partner: ChatPartner): string | undefined =>
+    partner.id === props.picked || activeSandboxId.value === undefined || !takesMessages(partner)
+        ? undefined
+        : draftLine(messageDraft({ sandbox: activeSandboxId.value, contact: partner.id }));
+
+// The row's second line: what about it needs a look first, else that somebody there is writing, else the reader's own
+// unsent words, else the last thing said, else its address.
 interface RowLine {
+    /** What kind of line it is, said ahead of it. */
+    readonly lead?: string;
     readonly text: string;
     readonly tone: `danger` | `warning` | `link` | ``;
 }
@@ -76,6 +87,10 @@ const lineOf = (partner: ChatPartner): RowLine => {
     }
     if (props.writing.has(partner.id)) {
         return { text: t(`sandbox.messages.chat.writing`), tone: `link` };
+    }
+    const draft = draftTo(partner);
+    if (draft !== undefined) {
+        return { lead: t(`sandbox.messages.list.draft`), text: draft, tone: `` };
     }
     const last = partner.last;
     if (last === undefined) {
@@ -131,7 +146,9 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
                     <template #description>
                         <span class="flex min-w-0 items-center gap-2">
                             <span class="flex min-w-0 flex-1 items-baseline gap-2">
-                                <span class="min-w-0 flex-1 truncate" :class="TONES[lineOf(item.partner).tone]">{{ lineOf(item.partner).text }}</span>
+                                <span class="min-w-0 flex-1 truncate" :class="TONES[lineOf(item.partner).tone]">
+                                    <span v-if="lineOf(item.partner).lead" class="mr-1 font-medium text-link" data-draft>{{ lineOf(item.partner).lead }}</span>{{ lineOf(item.partner).text }}
+                                </span>
                                 <Icon
                                     v-if="item.partner.attention && partnerBadge(item.partner) === 0"
                                     name="exclamation-circle"

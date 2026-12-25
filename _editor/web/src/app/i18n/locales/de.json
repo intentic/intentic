@@ -14235,8 +14235,9 @@
             "act": {
                 "label": "Mit Agent bearbeiten",
                 "note": "Entwirft den Prompt, ohne ihn zu senden.",
-                "prompt": "Kümmere dich um diese Nachricht von {name}. Lies sie mit `messages show {thread}` (Nachricht {message}).",
-                "promptOn": "Kümmere dich um diese Nachricht von {name}: „{subject}“. Lies sie mit `messages show {thread}` (Nachricht {message}).",
+                "prompt": "Von {name}: „{said}“\nKümmere dich um diese Nachricht. Lies sie mit `messages show {thread}` (Nachricht {message}).",
+                "open": "Agent öffnen",
+                "standing": "Agent · {state}",
                 "reply": "Antworten"
             },
             "composer": {
@@ -14674,6 +14675,7 @@
                 "undelivered": "Eine Nachricht wurde nicht zugestellt | {count} Nachrichten wurden nicht zugestellt",
                 "pendingOut": "Hat noch nicht angenommen",
                 "youSaid": "Du: {text}",
+                "draft": "Entwurf:",
                 "waitingCount": "{count} wartet auf dich | {count} warten auf dich",
                 "lookAtIt": "Etwas daran braucht deinen Blick",
                 "empty": "Noch keine Kontakte.",

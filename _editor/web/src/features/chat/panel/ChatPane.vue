@@ -14,6 +14,7 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { useDriveRefusal } from "../session/driveRefusal";
 import AccessNote from "../../../components/access/AccessNote.vue";
 import { useAudience } from "../../../app/useAudience";
+import { offerWords } from "../../../models/conversations/drafts/offeredWords";
 import { useChatAttachments } from "../drafts/useChatAttachments";
 import { useComposerVoice, voiceOffered } from "../composer/voice/useComposerVoice";
 import { useVoiceTalk } from "../voice/useVoiceTalk";
@@ -389,7 +390,7 @@ const wideActions = computed(
 const pillNamed = computed(() => modelReading.value.unset);
 // A first task pressed in the empty chat (first/FirstTasks.vue): into the box, for the reader to change and send.
 const composeStarter = (prompt: string): void => {
-    draft.value = prompt;
+    offerWords(props.conversation, prompt);
     void nextTick(() => {
         grow();
         input.value?.focus();

@@ -1,6 +1,8 @@
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import { looksDrawn } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentStanding } from "../../agent-status/agentStatus-standing";
 import { seedComposer } from "../drafts/composerBinding";
+import { holdsOffer } from "../drafts/offeredWords";
 import type { TurnBooking } from "../drafts/sendLater";
 import { drawsChat } from "../run/chatEcho";
 import { startsIsolated } from "../run/turnDefaults";
@@ -19,7 +21,7 @@ import {
     setPanes,
     takeClosed,
 } from "../tabs/useChat-tabs";
-import { untouchedDraft } from "../tabs/tabFacts";
+import { standingOf, untouched, untouchedDraft } from "../tabs/tabFacts";
 import { fetchTranscript, hydrateOnce, sessions } from "../run/useChat-sessions";
 import { uuid } from "../../../lib/uuid";
 
@@ -254,6 +256,10 @@ export const reopenClosed = (): boolean => {
 export const openAgentConversation = (agent: AgentTabSeed): Conversation =>
     reveal({ verb: `focus`, entries: [agentTabOf(agent)], focus: agent.id, caret: false }) ?? active.value;
 
+// A blank any new task may open in. One whose id says what it is about (a message's, messageAgent.ts), emptied by its
+// reader, is not: another task written there would stand as that message's own.
+const blankDraft = (conversation: Conversation): boolean => untouchedDraft(conversation) && looksDrawn(conversation.conversationId);
+
 // The conversation "New agent" summons: the untouched draft already open, if any (at most one), else a fresh one.
 // Handing back the existing draft, rather than minting a twin, keeps a second press from reading as a no-op.
 // `id`: a session whose id says what it is about (a failure's fix) is never an untouched draft handed back.
@@ -264,7 +270,7 @@ export const draftConversation = (id?: string): Conversation => {
     // Only looks in a window actually drawing the chat: a window not drawing it holds a shadow copy of the strip that
     // can't tell an untouched draft from one being typed elsewhere, since typing is never broadcast. A non-drawing
     // window always mints fresh instead.
-    const open = drawsChat.value ? conversations.value.find(untouchedDraft) : undefined;
+    const open = drawsChat.value ? conversations.value.find(blankDraft) : undefined;
     if (open === undefined) {
         return new Conversation();
     }
@@ -279,11 +285,23 @@ export const draftConversation = (id?: string): Conversation => {
     return open;
 };
 
-// The conversation a suggestion is written into. Looser than `untouchedDraft`: only requires nothing sent yet on the
-// focused chat (no transcript, no session, not on the fleet), else a suggestion opens its own draft.
+// A new chat holding only what was last offered there (offeredWords.ts), unsent and unnamed: free for the next offer.
+const onlyOffered = (conversation: Conversation): boolean =>
+    holdsOffer(conversation) &&
+    untouched({
+        registered: conversation.registered.value,
+        standing: standingOf(conversation),
+        unsent: false,
+        title: conversation.title.value ?? undefined,
+    });
+
+// The conversation a suggestion is written into: the focused chat while it is a blank, or holds only an earlier suggestion
+// nobody changed, so one press after another swaps the words rather than leaving a draft each. A chat holding anything of
+// the reader's (words, a file, a name) keeps it, and the suggestion opens a draft of its own. A window not drawing the
+// chat cannot vouch for its blank (draftConversation), so there only a suggestion is replaced.
 export const composingConversation = (): Conversation => {
     const focused = active.value;
-    return !focused.registered.value && focused.transcript.messages.value.length === 0 && focused.session.value === undefined ? focused : draftConversation();
+    return onlyOffered(focused) || (drawsChat.value && blankDraft(focused)) ? focused : draftConversation();
 };
 
 // Opens a past conversation from the panel's own history rows, focusing an existing tab on that session or loading a

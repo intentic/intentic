@@ -14235,8 +14235,9 @@
             "act": {
                 "label": "Act with agent",
                 "note": "Drafts the prompt, unsent.",
-                "prompt": "Act on this message from {name}. Read it with `messages show {thread}` (message {message}).",
-                "promptOn": "Act on this message from {name}: “{subject}”. Read it with `messages show {thread}` (message {message}).",
+                "prompt": "From {name}: “{said}”\nAct on this message. Read it with `messages show {thread}` (message {message}).",
+                "open": "Open its agent",
+                "standing": "Agent · {state}",
                 "reply": "Reply"
             },
             "composer": {
@@ -14674,6 +14675,7 @@
                 "undelivered": "A message wasn't delivered | {count} messages weren't delivered",
                 "pendingOut": "Hasn't accepted yet",
                 "youSaid": "You: {text}",
+                "draft": "Draft:",
                 "waitingCount": "{count} waits for you | {count} wait for you",
                 "lookAtIt": "Something about it needs a look",
                 "empty": "No contacts yet.",
