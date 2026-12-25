@@ -195,8 +195,10 @@ describe("declared events", () => {
 describe("holding work", () => {
     // Nothing else in flight: no conversations, no subagents.
     const quiet = {
-        agents: unstubbed<Services["agents"]>("agents", { list: () => [] }),
+        agents: unstubbed<Services["agents"]>("agents", {}),
         conversations: unstubbed<Services["conversations"]>("conversations", {
+            inFlightIds: () => [],
+            landingIds: () => [],
             holdings: createHoldingsIndex(() => undefined).holdings,
         }),
     };

@@ -132,8 +132,9 @@ describe("createAnnouncer", () => {
             await advanceTimersByTimeAsync(0);
             expect(calls[0]?.body).toMatchObject({ takeover });
             expect(heard).toEqual([{ active: true, activeHost, activeEpoch: 3 }]);
-            // The removal is real file I/O, which no fake timer moves: a few real round trips to the disk let it land.
-            for (let tries = 0; tries < 50 && existsSync(join(historyRoot, ".ic/takeover.json")); tries += 1) {
+            // The removal is real file I/O, which no fake timer moves: real round trips to the disk let it land, as
+            // many as a busy machine needs (50 were too few on a loaded CI runner).
+            for (let tries = 0; tries < 20_000 && existsSync(join(historyRoot, ".ic/takeover.json")); tries += 1) {
                 await stat(historyRoot);
             }
             expect(existsSync(join(historyRoot, ".ic/takeover.json"))).toBe(false);
