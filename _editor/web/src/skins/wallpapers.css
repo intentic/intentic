@@ -47,7 +47,7 @@
         --wallpaper-ground: linear-gradient(#f1e1d0, #f2e1cb, #dcc9b3);
     }
     [data-wallpaper="mist"][data-mode="dark"] {
-        --wallpaper-ground: linear-gradient(#0c1828, #171c28, #0d111a);
+        --wallpaper-ground: linear-gradient(#112547, #75515a, #192a49);
     }
     [data-wallpaper="valley"] {
         --wallpaper-ground: linear-gradient(#bec2c6, #b9bcbf, #919494);
