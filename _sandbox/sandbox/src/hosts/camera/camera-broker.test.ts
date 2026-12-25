@@ -1,12 +1,12 @@
 import { waitFor } from "@intentic/testing/bun";
 import { CameraRefused } from "./camera-broker.js";
-import { BACKOFF_MS } from "./camera-stream.js";
-import { brokerHarness, FOCUS, frameAt, helloOf, readUntil, tickAt, ZOOM } from "./camera-broker.testing.js";
-import { VECTOR_WALL_MS } from "./device-camera-frames.testing.js";
+import { brokerHarness, FOCUS, frameAt, HELLO, ZOOM } from "./camera-broker.testing.js";
+import { VECTOR_WALL_MS } from "../remote/device-frames.testing.js";
+import { readUntil } from "../remote/sensor-stream.testing.js";
 
 // The broker over a scripted remoted: one device stream per camera and size whatever the readers, the newest frame to
-// each, the stream closed with its last reader, a drop reopened with a gap, the switch going off ending everyone in the
-// owner's words, a snapshot off a running stream, and every refusal said before anything opens.
+// each, the switch going off ending everyone in the owner's words, a snapshot off a running stream, and every refusal
+// said before anything opens. How a stream closes, drops and is opened again is audio-broker.test.ts's: the code is one.
 
 const frameSeqs = (items: readonly { readonly type: string; readonly seq?: number }[]): number[] => items.flatMap((item) => (item.type === "frame" && item.seq !== undefined ? [item.seq] : []));
 
@@ -15,7 +15,7 @@ test("two readers of one camera share one device stream, each reads its frames, 
     const first = await broker.open("rog:default", { by: { conversationId: "keen-otter-a1b2", label: "a test" } });
     const second = await broker.open("rog:default", { by: { label: "host-camera in a terminal" } });
     const stream = await remoted.openedCount(1);
-    stream.push(helloOf(), frameAt(1));
+    stream.push(HELLO, frameAt(1));
     expect((await readUntil(first.next, (item) => item.type === "frame"))[0]).toEqual({ type: "start", label: "ASUS FHD webcam", width: 1280, height: 720, fps: 30 });
     expect(frameSeqs(await readUntil(second.next, (item) => item.type === "frame"))).toEqual([1]);
     expect(remoted.opened).toHaveLength(1);
@@ -39,7 +39,7 @@ test("another size is another device stream, and a reader that falls behind gets
         [undefined, undefined],
         [320, 240],
     ]);
-    remoted.opened[0]?.push(helloOf(), frameAt(1), frameAt(2), frameAt(3));
+    remoted.opened[0]?.push(HELLO, frameAt(1), frameAt(2), frameAt(3));
     await waitFor(() => expect(broker.streams().find((stream) => stream.key === "rog:default")?.live).toBe(true));
     const read = await readUntil(full.next, (item) => item.type === "frame" && item.seq === 3);
     expect(frameSeqs(read)).toEqual([3]);
@@ -47,32 +47,12 @@ test("another size is another device stream, and a reader that falls behind gets
     small.close();
 });
 
-test("a drop is reopened with backoff, readers read reconnecting and then the hole as a gap", async () => {
-    const { broker, remoted, waits, releaseWait } = brokerHarness();
-    const reader = await broker.open("rog:default");
-    const first = await remoted.openedCount(1);
-    first.push(helloOf(), frameAt(1, 100), tickAt(1_000));
-    await readUntil(reader.next, (item) => item.type === "frame");
-    first.cut();
-    expect((await readUntil(reader.next, (item) => item.type === "reconnecting")).at(-1)).toMatchObject({ type: "reconnecting", reason: "the stream from the computer dropped" });
-    await waitFor(() => expect(waits).toEqual([BACKOFF_MS[0]]));
-    releaseWait();
-    const second = await remoted.openedCount(2);
-    second.push(helloOf(), frameAt(2, 3_000));
-    const back = await readUntil(reader.next, (item) => item.type === "frame");
-    expect(back).toEqual([
-        { type: "gap", fromMs: VECTOR_WALL_MS + 1_000, toMs: VECTOR_WALL_MS + 3_000, reason: "reconnecting" },
-        expect.objectContaining({ type: "frame", seq: 2 }),
-    ]);
-    reader.close();
-});
-
 test("the switch going off mid-stream ends every reader as revoked, in the card's words, and closes the stream", async () => {
     const { broker, remoted, holds } = brokerHarness();
     const a = await broker.open("rog:default");
     const b = await broker.open("rog:default");
     const stream = await remoted.openedCount(1);
-    stream.push(helloOf(), frameAt(1), { type: "end", reason: "revoked" });
+    stream.push(HELLO, frameAt(1), { type: "end", reason: "revoked" });
     for (const reader of [a, b]) {
         expect((await readUntil(reader.next, (item) => item.type === "end")).at(-1)).toEqual({
             type: "end",
@@ -96,27 +76,13 @@ test("refusals are said before anything opens: not a ref, no such computer, the 
     expect(off.holds).toEqual([]);
 });
 
-test("a camera that will not open, asked FIRST_TRIES times, ends its readers saying why rather than asking forever", async () => {
-    const { broker, remoted, waits, releaseWait } = brokerHarness();
-    for (let tries = 0; tries < 3; tries += 1) {
-        remoted.refuseNext({ ok: false, status: 503, error: "the OS's camera privacy setting is off for desktop programs" });
-    }
-    const reader = await broker.open("rog:default");
-    const waiting = readUntil(reader.next, (item) => item.type === "end");
-    await waitFor(() => expect(waits).toHaveLength(1));
-    releaseWait();
-    await waitFor(() => expect(waits).toHaveLength(2));
-    releaseWait();
-    expect((await waiting).at(-1)).toEqual({ type: "end", reason: "error", message: "the OS's camera privacy setting is off for desktop programs" });
-});
-
 test("a snapshot takes a running stream's fresh frame, else asks the computer, and each is audited", async () => {
     const { broker, remoted, audit, setNow } = brokerHarness();
     remoted.snapshotNext({ ok: true, jpeg: Buffer.from([0xff, 0xd8, 0x01, 0xff, 0xd9]), wallMs: 1_700_000_000_000 });
     const asked = await broker.snapshot("rog:default", { width: 640 }, { label: "host-camera in a terminal" });
     expect(asked).toMatchObject({ fromStream: false, wallMs: 1_700_000_000_000 });
     const reader = await broker.open("rog:default");
-    (await remoted.openedCount(1)).push(helloOf(), frameAt(7, 500));
+    (await remoted.openedCount(1)).push(HELLO, frameAt(7, 500));
     await readUntil(reader.next, (item) => item.type === "frame");
     const off = await broker.snapshot("rog:default", {}, { label: "a test" });
     expect(off).toMatchObject({ fromStream: true, wallMs: VECTOR_WALL_MS + 500 });
@@ -133,7 +99,6 @@ test("a snapshot takes a running stream's fresh frame, else asks the computer, a
 
 test("controls are read and set, a refusal names the control, and each change is audited", async () => {
     const { broker, remoted, audit } = brokerHarness();
-    remoted.useControls([ZOOM, FOCUS]);
     expect(await broker.controls("rog:default")).toEqual([ZOOM, FOCUS]);
     const after = await broker.setControls("rog:default", { zoom: 200, focus: "auto" }, { conversationId: "keen-otter-a1b2", label: "the camera tools" });
     expect(after.map((control) => [control.id, control.value, control.auto])).toEqual([

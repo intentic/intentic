@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@intentic/base/errors";
 import { type Camera, parseCameraRef } from "@intentic/sandbox-contract/schemas/camera";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
@@ -6,9 +5,10 @@ import type { DeviceCamera, DeviceCameraControl, DeviceCameraControlsSet } from 
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
 import type { SensorHold } from "../remote/remote-access.js";
+import { type ReaderBy, REF_DEVICE, readerActor, readerItems, type StreamReader, waitOrAbort } from "../remote/sensor-stream.js";
 import { deviceListing, refusedWords, switchOffWords } from "./camera-listing.js";
-import { type CameraItem, cameraSlot } from "./camera-reader.js";
-import { type CameraReaderBy, type DeviceStream, openDeviceStream, readerActor, type StreamFormat, type StreamReader } from "./camera-stream.js";
+import { type CameraItem, type CameraSlot, cameraSlot } from "./camera-reader.js";
+import { type CameraStream, openCameraStream, type StreamFormat } from "./camera-stream.js";
 import type { CameraRefusal, RemotedCamera } from "./remoted-camera.js";
 
 /* THE SANDBOX'S EYES ON THE OWNER'S COMPUTERS (2026-12-02; schemas/camera.ts says what it offers). `cameras()` lists
@@ -28,7 +28,7 @@ import type { CameraRefusal, RemotedCamera } from "./remoted-camera.js";
 const FRESH_MS = 2_000;
 
 export interface CameraOpenOptions extends StreamFormat {
-    readonly by?: CameraReaderBy;
+    readonly by?: ReaderBy;
 }
 
 export interface CameraReader extends AsyncIterable<CameraItem> {
@@ -85,9 +85,9 @@ export interface SnapshotAsk {
 export interface CameraBroker {
     readonly cameras: () => Promise<Camera[]>;
     readonly open: (ref: string, options?: CameraOpenOptions) => Promise<CameraReader>;
-    readonly snapshot: (ref: string, ask: SnapshotAsk, by: CameraReaderBy) => Promise<CameraSnapshot>;
+    readonly snapshot: (ref: string, ask: SnapshotAsk, by: ReaderBy) => Promise<CameraSnapshot>;
     readonly controls: (ref: string) => Promise<DeviceCameraControl[]>;
-    readonly setControls: (ref: string, set: DeviceCameraControlsSet["set"], by: CameraReaderBy) => Promise<DeviceCameraControl[]>;
+    readonly setControls: (ref: string, set: DeviceCameraControlsSet["set"], by: ReaderBy) => Promise<DeviceCameraControl[]>;
     readonly subscribe: (listener: (change: CameraChange) => void) => () => void;
     readonly streams: () => CameraStreamStatus[];
 }
@@ -111,14 +111,6 @@ export interface CameraBrokerDeps {
     readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
-// A device name a ref can carry: a native connection's (a card id), never a distro's `rog::wsl:…`.
-const REF_DEVICE = /^[A-Za-z0-9_-]{1,64}$/u;
-
-const realWait = async (ms: number, signal: AbortSignal): Promise<void> => {
-    // allow(silent-catch): an abort is the stream closing mid-wait, which ends the wait as it should; nothing else rejects
-    await sleep(ms, undefined, { signal }).catch(() => undefined);
-};
-
 /** The key one device stream is shared under: the camera and the size asked. Pure. */
 const streamKeyOf = (ref: string, format: Pick<StreamFormat, "width" | "height">): string =>
     format.width === undefined && format.height === undefined ? ref : `${ref}@${String(format.width ?? "")}x${String(format.height ?? "")}`;
@@ -127,7 +119,7 @@ interface BrokerState {
     readonly deps: CameraBrokerDeps;
     readonly now: () => number;
     readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
-    readonly streams: Map<string, DeviceStream>;
+    readonly streams: Map<string, CameraStream>;
     readonly listeners: Set<(change: CameraChange) => void>;
 }
 
@@ -218,20 +210,19 @@ const withRemoted = async <T>(state: BrokerState, device: string, call: (remoted
     }
 };
 
-const streamFor = (state: BrokerState, ref: string, parsed: { readonly device: string; readonly camera: string }, format: StreamFormat): DeviceStream => {
+const streamFor = (state: BrokerState, ref: string, parsed: { readonly device: string; readonly camera: string }, format: StreamFormat): CameraStream => {
     const key = streamKeyOf(ref, format);
     const open = state.streams.get(key);
     if (open !== undefined) {
         return open;
     }
-    const stream = openDeviceStream({ ref, key, ...parsed }, format, {
+    const stream = openCameraStream({ ref, key, ...parsed }, format, {
         hold: state.deps.hold(parsed.device),
         remoted: state.deps.remoted,
         wait: state.wait,
         now: state.now,
         audit: state.deps.audit,
         logger: state.deps.logger,
-        refusedWords,
         changed: () => notify(state, ref),
         closed: () => {
             if (state.streams.get(key) === stream) {
@@ -262,7 +253,7 @@ const open = async (state: BrokerState, ref: string, options: CameraOpenOptions)
     const format = formatOf(options);
     const parsed = await refusalOf(state, ref);
     const slot = cameraSlot();
-    const member: StreamReader = { slot, by: options.by ?? { label: "the sandbox" } };
+    const member: StreamReader<CameraSlot> = { sink: slot, by: options.by ?? { label: "the sandbox" } };
     const stream = streamFor(state, ref, parsed, format);
     stream.add(member);
     const close = (): void => stream.remove(member);
@@ -270,16 +261,7 @@ const open = async (state: BrokerState, ref: string, options: CameraOpenOptions)
         ref,
         next: slot.next,
         close,
-        [Symbol.asyncIterator]: () => ({
-            next: async () => {
-                const item = await slot.next();
-                return item === undefined ? { done: true, value: undefined } : { done: false, value: item };
-            },
-            return: async () => {
-                close();
-                return { done: true, value: undefined };
-            },
-        }),
+        [Symbol.asyncIterator]: () => readerItems(slot.next, close),
     };
 };
 
@@ -296,7 +278,7 @@ const freshFrame = (state: BrokerState, ref: string, ask: SnapshotAsk): { readon
     return undefined;
 };
 
-const snapshot = async (state: BrokerState, ref: string, ask: SnapshotAsk, by: CameraReaderBy): Promise<CameraSnapshot> => {
+const snapshot = async (state: BrokerState, ref: string, ask: SnapshotAsk, by: ReaderBy): Promise<CameraSnapshot> => {
     formatOf(ask);
     const parsed = await refusalOf(state, ref);
     const running = freshFrame(state, ref, ask);
@@ -330,7 +312,7 @@ const controls = async (state: BrokerState, ref: string): Promise<DeviceCameraCo
     });
 };
 
-const setControls = async (state: BrokerState, ref: string, set: DeviceCameraControlsSet["set"], by: CameraReaderBy): Promise<DeviceCameraControl[]> => {
+const setControls = async (state: BrokerState, ref: string, set: DeviceCameraControlsSet["set"], by: ReaderBy): Promise<DeviceCameraControl[]> => {
     if (Object.keys(set).length === 0) {
         throw new CameraRefused(400, "name at least one control to set");
     }
@@ -349,7 +331,7 @@ const setControls = async (state: BrokerState, ref: string, set: DeviceCameraCon
 };
 
 export const createCameraBroker = (deps: CameraBrokerDeps): CameraBroker => {
-    const state: BrokerState = { deps, now: deps.now ?? Date.now, wait: deps.wait ?? realWait, streams: new Map(), listeners: new Set() };
+    const state: BrokerState = { deps, now: deps.now ?? Date.now, wait: deps.wait ?? waitOrAbort, streams: new Map(), listeners: new Set() };
     return {
         cameras: () => cameras(state),
         open: (ref, options = {}) => open(state, ref, options),

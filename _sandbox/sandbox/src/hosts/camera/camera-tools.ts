@@ -12,7 +12,7 @@ import { z } from "zod";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
 import { type CameraBroker, CameraRefused } from "./camera-broker.js";
-import type { CameraReaderBy } from "./camera-stream.js";
+import type { ReaderBy } from "../remote/sensor-stream.js";
 import type { WatchBy, WatchingSessions } from "./watching.js";
 import type { SnapshotFiles } from "./watching-store.js";
 
@@ -126,7 +126,7 @@ const outOfReach = (deps: CameraToolDeps, ref: string): string | undefined => {
     return device === undefined || deps.devices.includes(device) ? undefined : `"${device}" is not among the computers this conversation may see through (${deps.devices.join(", ")}).`;
 };
 
-const byOf = (conversationId: string | undefined): CameraReaderBy =>
+const byOf = (conversationId: string | undefined): ReaderBy =>
     conversationId === undefined ? { label: "an agent with no conversation" } : { conversationId, label: "the camera tools" };
 
 const watchByOf = (conversationId: string | undefined): WatchBy =>

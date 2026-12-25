@@ -2,8 +2,7 @@ import { COMMAND_CLASS_LABELS, matchCommand } from "@intentic/sandbox-contract/p
 import type { CommandClass, CommandLocus } from "@intentic/sandbox-contract/schemas/command-admission";
 import { type CommandJudgeMode, hardRuleClasses, type SafetyVerdict } from "@intentic/sandbox-contract/policy/safety-policy";
 import { DeviceScopesSchema } from "@intentic/sandbox-contract/schemas/capabilities";
-import type { ProgramKind, ProgramReading } from "@intentic/sandbox-contract/policy/device-programs";
-import { programInCall } from "@intentic/sandbox-contract/policy/devices/device-tools";
+import type { ProgramKind } from "@intentic/sandbox-contract/policy/device-programs";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import type { Services } from "../composition.js";
 import { commandRun } from "../guard/actions.js";
@@ -20,7 +19,6 @@ import { excerptProgram } from "../safety/safety-log.js";
 import { conversationTaintSource, conversationUnattended } from "../guard/turn-taint.js";
 import { guardrailSourceWords, judgeModeOf } from "../guardrails/guardrail-gates.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
-import type { DeviceToolCall } from "./host-restart-guard.js";
 import { ADMIN_SENTENCE, type AdminAsk, adminBarred, adminDescription } from "./admin/host-admin-ask.js";
 
 // Applies the owner's safety policy to a command headed for their own device, before it crosses the tunnel. The daemon
@@ -77,15 +75,6 @@ export const deviceScopesOf = async (services: Pick<Services, "capabilities" | "
 // administrator switch, the command, and the call as the device runs it where the gate was handed it.
 const askKey = (input: Pick<HostCommandInput, "machine" | "command" | "admin" | "exact">): string =>
     JSON.stringify([input.machine, input.admin !== undefined, input.command, input.exact ?? null]);
-
-/**
- * The program a device tool call carries, or undefined for a tool that carries none; a hostile or notification-shaped
- * payload is forwarded to the machine rather than gated, since there'd be nowhere to send a refusal (the bridge's schema
- * hands this only calls with an id). Text typed, pasted or set into a field is a program too: typing into a terminal IS
- * running a command, so it is judged the same way, by the same classifier: ordinary prose matches nothing and passes at
- * no cost, and `rm -rf ~` typed into a shell is asked about as if run_command had sent it.
- */
-export const programOf = (call: DeviceToolCall): ProgramReading | undefined => programInCall(call.params.name, call.params.arguments ?? {});
 
 // The judge's verdict and setting used, read live (no turn here to snapshot). The judge runs as the owner's guardrail for
 // `sandbox.commands` says, the same answer the sandbox gate snapshots per turn (guardrails/guardrail-gates.ts); off means

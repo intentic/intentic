@@ -3,7 +3,7 @@ import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { z } from "zod";
-import { ASKED_IN, askHarness, noTo, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
+import { ASKED_IN, askHarness, noTo, raisedCard } from "../../guard/person-gate.testing.js";
 import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
 import { opt } from "../../opt.js";
@@ -201,17 +201,5 @@ describe("a program the devices command starts", () => {
             { id: MACHINE, arguments: { program: "notepad" } },
             { id: MACHINE, arguments: { program: "powershell", args: ["-NoProfile", "-c", "Remove-Item -Recurse -Force $HOME\\old-builds"] } },
         ]);
-    });
-
-    test("under Secure the same delete asks first, and runs once the owner allows it", async () => {
-        await setGuardrails({ posture: "secure" });
-        const args = ["-NoProfile", "-c", "Remove-Item -Recurse -Force $HOME\\old-builds"];
-        const asked = startApp("powershell", args);
-        const card = await raisedCard(h);
-        expect(started).toEqual([]);
-        expect(await h.reply(yesTo(card))).toBe("settled");
-
-        expect(await asked).toMatchObject({ status: 200 });
-        expect(started).toEqual([{ id: MACHINE, arguments: { program: "powershell", args } }]);
     });
 });

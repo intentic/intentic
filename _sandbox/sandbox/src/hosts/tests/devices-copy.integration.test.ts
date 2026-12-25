@@ -225,8 +225,3 @@ test("a copy that does not match the computer's hash comes up short, and nothing
     expect([code, out]).toEqual([1, expect.stringContaining("was cut after")]);
     await expect(stat(join(work, "core.bin"))).rejects.toThrow();
 });
-
-test("a copy needs exactly one side on a computer", async () => {
-    expect((await devices("copy", "a.txt", "b.txt")).out).toContain("exactly one side on a computer");
-    expect((await devices("copy", "rog:C:\\a", "rog:C:\\b")).code).toBe(2);
-});

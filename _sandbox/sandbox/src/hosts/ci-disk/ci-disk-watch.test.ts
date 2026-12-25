@@ -1,6 +1,6 @@
 import { CI_DISK_STALE_MS, type CiDisk, type CiDiskReport } from "@intentic/sandbox-contract/schemas/ci-disk";
 import { hostConnectionKey } from "@intentic/sandbox-contract/schemas/hosts";
-import { type CiDiskBeat, ciDiskBeats, type CiDiskNotice, ciDiskOnRoster, type CiDiskRecord, createCiDiskWatch, troubleIn } from "./ci-disk-watch.js";
+import { type CiDiskBeat, ciDiskBeats, type CiDiskNotice, type CiDiskRecord, createCiDiskWatch, troubleIn } from "./ci-disk-watch.js";
 
 /* What the owner is told of a computer whose CI disk is not kept. The computer's clock is five hours ahead of the
    sandbox's throughout: everything is judged by how long ago the computer says it was. */
@@ -68,11 +68,8 @@ const watching = (kept: Record<string, CiDiskRecord> = {}) => {
 };
 
 describe("troubleIn", () => {
-    it("is nothing while the disk is kept and has room", () => {
-        expect(troubleIn(disk({}, 10 * MIN))).toBeUndefined();
-    });
-
     it("names what is wrong and for how long, by the computer's own clock", () => {
+        expect(troubleIn(disk({}, 10 * MIN))).toBeUndefined();
         expect(troubleIn(disk())).toEqual({ kind: "unkept", forMs: 0 });
         expect(troubleIn(disk({}, CI_DISK_STALE_MS + MIN))).toEqual({ kind: "stopped", forMs: CI_DISK_STALE_MS + MIN });
         expect(troubleIn(disk({ shortSince: iso(30) }, 5 * MIN))).toEqual({ kind: "short", forMs: 35 * MIN });
@@ -186,11 +183,4 @@ test("only a computer's own side is read, and a heartbeat from before the field 
     expect(beats.find((beat) => beat.id === "omen")?.disk).toEqual(disk());
     expect(beats.find((beat) => beat.id === "rog")?.disk).toBeUndefined();
     expect(beats).toHaveLength(2);
-});
-
-test("the roster carries what the owner was told", () => {
-    // SAFETY: the roster's decoration reads only the id.
-    const roster = ciDiskOnRoster([{ id: "omen" }, { id: "rog" }] as never, { trouble: (id) => (id === "omen" ? { kind: "held", since: 1, drive: "C:", freeBytes: 1, totalBytes: 2 } : undefined) });
-    expect(roster[0]?.ciDisk?.kind).toBe("held");
-    expect(roster[1] !== undefined && "ciDisk" in roster[1]).toBe(false);
 });

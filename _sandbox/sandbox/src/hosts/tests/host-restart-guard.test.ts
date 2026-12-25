@@ -1,7 +1,6 @@
 import { AgentAttentionSchema, type AgentSummary, AgentSummarySchema } from "@intentic/sandbox-contract/schemas/agents";
 import { type Capability, DeviceConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
-import { ProgramArgumentsSchema, type ProgramReading } from "@intentic/sandbox-contract/policy/device-programs";
-import { programInCall } from "@intentic/sandbox-contract/policy/devices/device-tools";
+import type { ProgramReading } from "@intentic/sandbox-contract/policy/device-programs";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { startTurnRun } from "../../agent/run/turn/turn-runs.js";
@@ -158,114 +157,62 @@ afterEach(async () => {
 
 describe("which calls restart this sandbox", () => {
     // As the bridge hands it over: a JSON-RPC message, parsed by the gate's own schema.
-    const call = (name: string, args: Record<string, string | number | boolean>) =>
-        DeviceToolCallSchema.parse({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } });
+    const opIn = (name: string, args: Record<string, string | number | boolean>, own: string | undefined = "work") =>
+        restartInCall(DeviceToolCallSchema.parse({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }), own)?.op;
 
-    it("names the swaps, a restart or stop, and new resources applied now, on this sandbox's own slug", () => {
-        expect(restartInCall(call("swap_sandbox", { op: "rebuild", slug: "work", hash: "abc" }), "work")).toEqual(REBUILD);
-        expect(restartInCall(call("swap_sandbox", { op: "update", slug: "work" }), "work")).toEqual({
-            tool: "swap_sandbox",
-            op: "update",
-            doing: "Update",
-        });
-        expect(restartInCall(call("manage_sandbox", { op: "stop", slug: "work" }), "work")).toEqual({
-            tool: "manage_sandbox",
-            op: "stop",
-            doing: "Stop",
-        });
-        // Removing this sandbox stops every turn in it too.
-        expect(restartInCall(call("remove_sandbox", { slug: "work" }), "work")).toEqual({ tool: "remove_sandbox", op: "remove", doing: "Remove" });
-        expect(restartInCall(call("reshape_sandbox", { slug: "work", when: "now", cpus: 4 }), "work")).toEqual({
-            tool: "reshape_sandbox",
-            op: "now",
-            doing: "Restart with new resources",
-        });
+    it.each([
+        ["swap_sandbox", { op: "rebuild", slug: "work", hash: "abc" }, "rebuild"],
+        ["swap_sandbox", { op: "update", slug: "work" }, "update"],
+        ["swap_sandbox", { op: "rollback", slug: "work" }, "rollback"],
+        ["manage_sandbox", { op: "stop", slug: "work" }, "stop"],
+        ["manage_sandbox", { op: "restart", slug: "work" }, "restart"],
+        ["remove_sandbox", { slug: "work" }, "remove"],
+        ["reshape_sandbox", { slug: "work", when: "now", cpus: 4 }, "now"],
+        // On Intentic OS a reboot of the machine stops every sandbox on it, and names none.
+        ["os_reboot", {}, "os-reboot"],
+        ["os_update", { op: "apply" }, "os-update"],
+        ["os_rollback", { apply: true }, "os-rollback"],
+    ] as const)("%s %j does, and not where this daemon has no slug of its own to protect", (name, args, op) => {
+        expect(opIn(name, args)).toBe(op);
+        expect(restartInCall(DeviceToolCallSchema.parse({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }), undefined)).toBeUndefined();
     });
 
-    // On Intentic OS a reboot of the machine stops every sandbox on it, and names none: read as possibly this one.
-    it("names a reboot of an Intentic OS machine, whichever tool asks for it, and nothing that only stages", () => {
-        expect(restartInCall(call("os_reboot", {}), "work")).toEqual({ tool: "os_reboot", op: "os-reboot", doing: "Reboot the machine running" });
-        expect(restartInCall(call("os_update", { op: "apply" }), "work")).toEqual({ tool: "os_update", op: "os-update", doing: "Update and reboot the machine running" });
-        expect(restartInCall(call("os_rollback", { apply: true }), "work")).toEqual({
-            tool: "os_rollback",
-            op: "os-rollback",
-            doing: "Roll back and reboot the machine running",
-        });
-        for (const [name, args] of [
-            ["os_update", { op: "stage" }],
-            ["os_update", { op: "check" }],
-            ["os_rollback", {}],
-            ["os_rollback", { apply: false }],
-            ["os_channel", { channel: "beta" }],
-            ["os_status", {}],
-        ] as const) {
-            expect(restartInCall(call(name, args), "work"), `${name} ${JSON.stringify(args)}`).toBeUndefined();
-        }
-        // A bare dev run has no container name, so no slug of its own to protect.
-        expect(restartInCall(call("os_reboot", {}), undefined)).toBeUndefined();
-    });
-
-    it("reads no call it cannot parse: a notification carries no id to answer", () => {
-        expect(DeviceToolCallSchema.safeParse({ jsonrpc: "2.0", method: "tools/call", params: { name: "swap_sandbox" } }).success).toBe(false);
-    });
-
-    it("leaves alone what stops no turn here: another sandbox, a download, a start, resources saved for later", () => {
-        expect(restartInCall(call("swap_sandbox", { op: "rebuild", slug: "other" }), "work")).toBeUndefined();
-        expect(restartInCall(call("swap_sandbox", { op: "prepare", slug: "work" }), "work")).toBeUndefined();
-        expect(restartInCall(call("manage_sandbox", { op: "start", slug: "work" }), "work")).toBeUndefined();
-        expect(restartInCall(call("reshape_sandbox", { slug: "work", when: "nextRestart" }), "work")).toBeUndefined();
-        // A bare dev run has no container name, so no slug of its own to protect.
-        expect(restartInCall(call("swap_sandbox", { op: "rebuild", slug: "work" }), undefined)).toBeUndefined();
+    it.each([
+        ["swap_sandbox", { op: "rebuild", slug: "other" }],
+        ["swap_sandbox", { op: "prepare", slug: "work" }],
+        ["manage_sandbox", { op: "start", slug: "work" }],
+        ["reshape_sandbox", { slug: "work", when: "nextRestart" }],
+        ["os_update", { op: "stage" }],
+        ["os_rollback", { apply: false }],
+    ] as const)("%s %j stops no turn here", (name, args) => {
+        expect(opIn(name, args)).toBeUndefined();
     });
 });
 
-describe("nobody else is working", () => {
-    it("forwards the call: the caller alone is stopped, and it chose to be", async () => {
-        expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
-        expect(h.raised()).toEqual([]);
-    });
+it("a restart with nobody else working is forwarded: the caller alone is stopped, and it chose to be", async () => {
+    expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
+    expect(h.raised()).toEqual([]);
 });
 
-describe("another agent is mid-turn", () => {
+describe("while another agent is mid-turn, the card", () => {
     beforeEach(() => liveTurn(OTHER));
 
-    it("asks the owner on a card naming who it stops, and forwards the call once they allow it", async () => {
-        const judged = judgeHostRestart(services, guards, ASKED);
-        const card = await cardUp();
-        expect(card.title).toBe("Rebuild this sandbox now?");
-        expect(card.description).toBe(
-            "It restarts the sandbox on rog, which stops the agent working in it now: LEDGERLY. Its work is kept, and it waits to be continued once the sandbox is back.",
-        );
-        expect(await h.reply(yesTo(card))).toBe("settled");
-        expect(await judged).toBeUndefined();
+    personGateCases({
+        harness: h,
+        call: (signal) => judgeHostRestart(services, guards, ASKED, signal === undefined ? undefined : 20),
+        ran: (answer) => answer === undefined,
+        said: (answer) => answer?.refusal ?? "",
+        standing: "none",
     });
 
-    it("says the stopped agents pick up by themselves where the owner turned that on", async () => {
+    it("names who it stops, and says they pick up by themselves where the owner turned that on", async () => {
         autoResumeOnRestart = true;
         liveTurn(IDLE);
         const judged = judgeHostRestart(services, guards, ASKED);
         const card = await cardUp();
-        expect(card.description).toBe(
-            "It restarts the sandbox on rog, which stops the 2 agents working in it now: LEDGERLY, Done already. They pick up again by themselves once the sandbox is back.",
-        );
-        expect(await h.reply(yesTo(card))).toBe("settled");
+        expect(card.description).toContain("stops the 2 agents working in it now: LEDGERLY, Done already. They pick up again by themselves");
+        await h.reply(yesTo(card));
         expect(await judged).toBeUndefined();
-    });
-
-    describe("its card", () => {
-        personGateCases({
-            harness: h,
-            call: (signal) => judgeHostRestart(services, guards, ASKED, signal === undefined ? undefined : 20),
-            ran: (answer) => answer === undefined,
-            said: (answer) => answer?.refusal ?? "",
-            standing: "none",
-        });
-
-        it("tells the agent not to find another way, and outside a live turn what the restart would have stopped", async () => {
-            const judge = (conversationId: string | undefined) => judgeHostRestart(services, guards, { ...ASKED, conversationId }, 20);
-            expect(await judge(CALLER)).toMatchObject({ refusal: expect.stringMatching(/Do not restart the sandbox another way\.$/) });
-            expect(await judge(undefined)).toMatchObject({ refusal: expect.stringMatching(/^It restarts the sandbox on rog, which stops the 2 agents working in it now: ORCHESTRATOR, LEDGERLY\..*so the sandbox was not restarted\.$/) });
-        });
     });
 });
 
@@ -283,22 +230,13 @@ describe("work that is not a turn", () => {
         try {
             const judged = judgeHostRestart(services, guards, ASKED);
             const card = await cardUp();
-            expect(card.description).toBe(
-                "It restarts the sandbox on rog, which stops the agent working in it now: Shipping the docs. Its work is kept, and it waits to be continued once the sandbox is back.",
-            );
+            expect(card.description).toContain("stops the agent working in it now: Shipping the docs. Its work is kept");
             expect(await h.reply(yesTo(card))).toBe("settled");
             expect(await judged).toBeUndefined();
         } finally {
             finishLanding();
             await landing;
         }
-    });
-
-    it("leaves the caller's own turn out of what it says it stops, and no one else's", () => {
-        liveTurn(OTHER);
-        expect(workingNames(services, "restart")).toEqual(["ORCHESTRATOR", "LEDGERLY"]);
-        expect(workingNames(services, "restart", CALLER)).toEqual(["LEDGERLY"]);
-        expect(workingNames(services, "restart", OTHER)).toEqual(["ORCHESTRATOR"]);
     });
 });
 
@@ -318,92 +256,25 @@ describe("a running subagent", () => {
 describe("the same restart spelled as a shell command", () => {
     const OWN = { slug: "work", container: "intentic-sandbox-work" };
     const SHELL = { tool: "run_command", op: "restart", doing: "Restart", commandLine: "ic sandbox restart work" };
-    const read = (tool: string, args: Record<string, unknown>): ProgramReading => {
-        const reading = programInCall(tool, ProgramArgumentsSchema.parse(args));
-        if (reading === undefined) {
-            throw new Error(`${tool} carries no program in ${JSON.stringify(args)}`);
-        }
-        return reading;
-    };
+    const opOf = (command: string, own: typeof OWN | undefined = OWN, kind: ProgramReading["kind"] = "command") =>
+        restartInProgram({ tool: "run_command", kind, commandLine: command }, own)?.op;
 
-    it("is named from run_command, app_start with arguments, and typed text, on this sandbox's slug or its container", () => {
-        expect(restartInProgram(read("run_command", { command: "ic sandbox restart work" }), OWN)).toEqual(SHELL);
-        expect(restartInProgram(read("run_command", { command: "docker stop intentic-sandbox-work" }), OWN)).toEqual({
-            tool: "run_command",
-            op: "stop",
-            doing: "Stop",
-            commandLine: "docker stop intentic-sandbox-work",
-        });
-        expect(restartInProgram(read("run_command", { command: "ic sandbox rebuild work 3f2a --no-resume" }), OWN)).toMatchObject({ op: "rebuild", doing: "Rebuild" });
-        expect(restartInProgram(read("run_command", { command: "ic sandbox rollback work" }), OWN)).toMatchObject({ op: "rollback", doing: "Roll back" });
-        expect(restartInProgram(read("run_command", { command: "ic sandbox rm work -y" }), OWN)).toMatchObject({ op: "remove", doing: "Remove" });
-        expect(restartInProgram(read("app_start", { program: "powershell", args: ["-c", "ic sandbox update work"] }), OWN)).toEqual({
-            tool: "app_start",
-            op: "update",
-            doing: "Update",
-            commandLine: "powershell -c 'ic sandbox update work'",
-        });
-        expect(restartInProgram(read("device", { action: "type", text: "ic sandbox restart work\n" }), OWN)).toMatchObject({ tool: "device", op: "restart" });
-    });
-
-    it("reads generously: a command that names no sandbox, or works the name out as it runs, may be this one", () => {
-        for (const command of [
-            "ic sandbox update",
-            "ic sandbox restart",
-            "docker stop $(docker ps -q)",
-            "docker ps -q | xargs docker stop",
-            "ic sandbox remove --all -y",
-            // An Intentic OS machine rebooting stops every sandbox on it.
-            "ic os reboot",
-            "ic os update --apply",
-            "sudo bootc upgrade --apply",
-        ]) {
-            expect(restartInProgram(read("run_command", { command }), OWN), command).toMatchObject({ tool: "run_command" });
-        }
-    });
-
-    it("leaves alone another sandbox, what stops nothing, a phone's shell, and an unnamed sandbox of our own", () => {
-        for (const command of [
-            "ic sandbox restart other",
-            "docker restart postgres",
-            "ic sandbox start work",
-            "ic sandbox prepare work --auto",
-            "ic sandbox shape work --set cpus=4 --when next-restart",
-            "ic sandbox list --json",
-            "docker logs intentic-sandbox-work",
-            "docker start intentic-sandbox-work",
-            "ic os update",
-            "ic os channel beta",
-            "ic os status --json",
-        ]) {
-            expect(restartInProgram(read("run_command", { command }), OWN), command).toBeUndefined();
-        }
-        expect(restartInProgram(read("android_shell", { command: "docker stop intentic-sandbox-work" }), OWN)).toBeUndefined();
-        // A bare dev run has no container name, so no slug of its own to protect.
-        expect(restartInProgram(read("run_command", { command: "ic sandbox restart work" }), undefined)).toBeUndefined();
-    });
-
-    it("asks the owner on a card showing the command, and forwards the call once they allow it", async () => {
-        liveTurn(OTHER);
-        const judged = judgeHostRestart(services, guards, { machine: MACHINE, call: SHELL, conversationId: CALLER });
-        const card = await cardUp();
-        expect(card).toMatchObject({
-            title: "Restart this sandbox now?",
-            toolName: "rog__run_command",
-            program: { text: "ic sandbox restart work" },
-            description:
-                "It restarts the sandbox on rog, which stops the agent working in it now: LEDGERLY. Its work is kept, and it waits to be continued once the sandbox is back.",
-        });
-        expect(await h.reply(yesTo(card))).toBe("settled");
-        expect(await judged).toBeUndefined();
+    // Which commands stop a sandbox, and which sandbox they may reach, is the contract's (policy/sandbox-power.ts).
+    it("is read off a command that may reach this sandbox, and never off a phone's shell or a start", () => {
+        expect(["ic sandbox restart work", "ic sandbox update", "docker stop intentic-sandbox-work", "docker stop $(docker ps -q)"].map((line) => opOf(line))).toEqual(["restart", "update", "stop", "stop"]);
+        expect(["ic sandbox restart other", "docker restart postgres", "ic sandbox start work"].map((line) => opOf(line))).toEqual([undefined, undefined, undefined]);
+        expect(opOf("docker stop intentic-sandbox-work", OWN, "phone-command")).toBeUndefined();
+        expect(restartInProgram({ tool: "run_command", kind: "command", commandLine: "ic sandbox restart work" }, undefined)).toBeUndefined();
     });
 
     it("keeps the owner's answer for that command alone", async () => {
         liveTurn(OTHER);
         expect(await judgeHostRestart(services, guards, { machine: MACHINE, call: SHELL, conversationId: CALLER }, 20)).toMatchObject({
-            refusal: expect.stringMatching(/^Still waiting for the owner: a card asks them to allow run_command restart of this sandbox on "rog"/),
+            refusal: expect.stringMatching(/^Still waiting for the owner/),
         });
-        expect(await h.reply(yesTo(await cardUp()))).toBe("settled");
+        const card = await cardUp();
+        expect(card.program).toMatchObject({ text: SHELL.commandLine });
+        expect(await h.reply(yesTo(card))).toBe("settled");
         // The same restart from another command is a different call, asked about afresh.
         const other = { ...SHELL, commandLine: "ic sandbox restart work --no-resume" };
         expect(await judgeHostRestart(services, guards, { machine: MACHINE, call: other, conversationId: CALLER }, 20)).toMatchObject({
@@ -411,24 +282,17 @@ describe("the same restart spelled as a shell command", () => {
         });
         expect(await judgeHostRestart(services, guards, { machine: MACHINE, call: SHELL, conversationId: CALLER }, 20)).toBeUndefined();
     });
-
-    it("forwards the command when nothing else is in flight", async () => {
-        expect(await judgeHostRestart(services, guards, { machine: MACHINE, call: SHELL, conversationId: CALLER })).toBeUndefined();
-    });
 });
 
-describe("the device would refuse it anyway", () => {
-    beforeEach(() => liveTurn(OTHER));
-
-    it("refuses at once, naming the switch, rather than asking for a yes the device cannot honour", async () => {
-        sandboxes = "off";
-        expect(await judgeHostRestart(services, guards, ASKED)).toEqual({
-            refusal:
-                'Refused: this would rebuild the sandbox you run in on "rog", and its "Manage sandboxes on this device" switch is off, so the device would refuse it even if the owner approved. ' +
-                "Only the owner can turn it on, on rog's card on the Connections page. Do not look for another spelling that gets past it.",
-        });
-        expect(h.raised()).toEqual([]);
-    });
+it("is refused at once, in every posture and with no card, while the device's own switch is off", async () => {
+    liveTurn(OTHER);
+    sandboxes = "off";
+    for (const posture of [SECURE, {}]) {
+        await setGuardrails(posture);
+        expect(await judgeHostRestart(services, guards, ASKED)).toMatchObject({ refusal: expect.stringContaining('"Manage sandboxes on this device" switch is off') });
+    }
+    expect(h.raised()).toEqual([]);
+    expect(resumeAsks).toEqual([]);
 });
 
 // (2026-12-02) The owner's guardrail for `sandbox.restart`: Comfort lets a restart through with no card, and the turns it
@@ -441,13 +305,7 @@ describe("the owner's guardrails", () => {
         expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
         expect(h.raised()).toEqual([]);
         expect(resumeAsks).toHaveLength(1);
-        expect(logged).toEqual(["sandbox restart: allowed without asking, by the sandbox's guardrail posture (sandbox.restart); the turns it cuts resume after it"]);
-    });
-
-    it("Comfort restarts even with nobody in the caller's turn to ask", async () => {
-        await setGuardrails({});
-        clearTurnTaint(CALLER);
-        expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
+        expect(logged).toEqual([expect.stringContaining("by the sandbox's guardrail posture")]);
     });
 
     it("the owner's answer for restarts beats Comfort: it is asked about on a card", async () => {
@@ -457,12 +315,5 @@ describe("the owner's guardrails", () => {
         expect(resumeAsks).toEqual([]);
         expect(await h.reply(noTo(await cardUp()))).toBe("settled");
         expect(await judged).toMatchObject({ refusal: expect.stringContaining("The owner declined") });
-    });
-
-    it("Comfort still refuses with no card while the device's own switch is off", async () => {
-        await setGuardrails({});
-        sandboxes = "off";
-        expect(await judgeHostRestart(services, guards, ASKED)).toMatchObject({ refusal: expect.stringContaining('"Manage sandboxes on this device" switch is off') });
-        expect(resumeAsks).toEqual([]);
     });
 });

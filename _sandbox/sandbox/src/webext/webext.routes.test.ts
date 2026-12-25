@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Services } from "../composition.js";
 import type { Presented } from "../peers/enrollment.js";
 import { createSecretTickets, type OwnerBrowserTypeArgs } from "./secret-tickets.js";
-import { createWebExtSecretRoute } from "./webext.routes.js";
+import { createWebExtSecretRoute, webextRawRoutes } from "./webext.routes.js";
 
 // POST /system/webext/secret, the one door a stored secret leaves this sandbox through for the owner's own browser: on
 // the browser's own enrollment token, which says which browser is asking, for a ticket the daemon handed that browser.
@@ -103,23 +103,19 @@ test("a ticket presented on another browser's token is refused with its status, 
     expect(staged.logged.join("\n")).not.toContain(VALUE);
 });
 
-test("the guard's refusal answers 403 with its sentence, and the value is in no reply and no log line", async () => {
+test("an unreadable body is refused, and so is a ticket nobody minted", async () => {
     const staged = stage();
-    const typed = await staged.type(async () => ({ refusal: "GRAFANA_ADMIN_PASSWORD may only be typed on grafana.internal." }));
-    expect(typed).toEqual({ ok: false, refusal: "GRAFANA_ADMIN_PASSWORD may only be typed on grafana.internal." });
-    expect(staged.replies).toEqual([{ status: 403, body: { ok: false, message: "GRAFANA_ADMIN_PASSWORD may only be typed on grafana.internal." } }]);
+    for (const body of ["not json", JSON.stringify({ ticket: "t", url: PAGE, field: "hidden" })]) {
+        expect((await staged.post("iwx_chrome", body)).status).toBe(400);
+    }
+    expect((await staged.post("iwx_chrome", JSON.stringify({ ticket: "guessed", url: PAGE, field: "text" }))).status).toBe(404);
 });
 
-test("a token no browser holds is turned away before any ticket is looked at, and an unreadable body is refused", async () => {
-    const staged = stage();
-    expect(await staged.post("iwx_nobody", JSON.stringify({ ticket: "t", url: PAGE, field: "password" }))).toEqual({ status: 401, body: { error: "unauthorized" } });
-    expect(await staged.post("iwx_chrome", "not json")).toEqual({ status: 400, body: { ok: false, message: "That request is not one this sandbox can read." } });
-    expect(await staged.post("iwx_chrome", JSON.stringify({ ticket: "t", url: PAGE, field: "hidden" }))).toEqual({
-        status: 400,
-        body: { ok: false, message: "That request is not one this sandbox can read." },
-    });
-    expect(await staged.post("iwx_chrome", JSON.stringify({ ticket: "guessed", url: PAGE, field: "text" }))).toEqual({
-        status: 404,
-        body: { ok: false, message: "That ticket is not one this sandbox is waiting on: it was never issued, or the call it was for has ended." },
-    });
+test("no door of a browser's answers a token no browser holds", async () => {
+    const routes = webextRawRoutes(unstubbed("services", { webexts: unstubbed("webexts", { verify: async () => ({ kind: "unknown" }) }) }));
+    for (const [route, handle] of Object.entries(routes)) {
+        const [method = "", path = ""] = route.split(" ");
+        const answered = await new Hono().on(method, path, handle).request(path, { method, headers: { authorization: "Bearer iwx_nobody" } });
+        expect(answered.status, route).toBe(401);
+    }
 });

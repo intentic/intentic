@@ -22,7 +22,7 @@ import { type NixStoreVolume, readNixStoreVolume } from "../../environment/nix/n
 export const LAST_IC_WITHOUT_NIX_VOLUME = "1.444.0";
 
 /** Whether an ic of `version` mounts the volume: a release after the last that did not, or a working-tree build. Pure. */
-export const icMountsNixVolume = (version: string): boolean => version === DEV_VERSION || isNewer(version, LAST_IC_WITHOUT_NIX_VOLUME);
+const icMountsNixVolume = (version: string): boolean => version === DEV_VERSION || isNewer(version, LAST_IC_WITHOUT_NIX_VOLUME);
 
 /**
  * Whether `flow` ends with the device's ic making the sandbox's container anew (_hosts/ic sandbox/recreate.rs and its
@@ -31,7 +31,7 @@ export const icMountsNixVolume = (version: string): boolean => version === DEV_V
  * what the device last reported; a reconnect makes it again (connect.rs), and a move makes it on the computer it goes
  * to. A live apply, a stop, a prepare and a shape saved for later recreate nothing. Pure.
  */
-export const recreatesContainer = (flow: DeviceSandboxFlow, savedForRestart: boolean | undefined): boolean => {
+const recreatesContainer = (flow: DeviceSandboxFlow, savedForRestart: boolean | undefined): boolean => {
     switch (flow.op) {
         case "update":
         case "rebuild":

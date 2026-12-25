@@ -18,15 +18,12 @@ test("names the connected device whose docker reports this sandbox", () => {
     const devices = [device({ hostId: "ada-laptop", online: true, sandboxes: holding(["work-abc", "other"]) })];
     expect(hostRunningSandbox(devices, "work-abc")).toBe("ada-laptop");
     expect(hostRunningSandbox(devices, "other")).toBe("ada-laptop");
-    expect(hostRunningSandbox(devices, "not-here")).toBeUndefined();
-});
-
-// The card setup writes for a new sandbox: it may manage this machine's sandboxes and nothing else, so the machine
-// lists its containers and refuses to describe itself. Judging it on the report is what printed a terminal command
-// for the one rebuild a fresh sandbox always needs.
-test("names a machine that listed its containers while refusing to describe itself", () => {
-    const devices = [device({ hostId: "ada-laptop", online: true, gap: "scope-off", sandboxes: holding(["work-abc"]) })];
-    expect(hostRunningSandbox(devices, "work-abc")).toBe("ada-laptop");
+    // A caller with no slug gets no answer rather than the first plausible machine.
+    for (const unknown of ["not-here", "", undefined]) {
+        expect(hostRunningSandbox(devices, unknown)).toBeUndefined();
+    }
+    // The card setup writes for a new sandbox may manage sandboxes only, so its machine lists them and refuses to describe itself.
+    expect(hostRunningSandbox([device({ hostId: "ada-laptop", online: true, gap: "scope-off", sandboxes: holding(["work-abc"]) })], "work-abc")).toBe("ada-laptop");
 });
 
 // Each of these is a machine we cannot send a command to, and each looks like a working device in every other way.
@@ -41,14 +38,6 @@ test("stays silent for a device that cannot be sent a command", () => {
     // Connected and up, but its docker was never read: no `sandboxes` permission, no docker, or nothing asked yet.
     expect(hostRunningSandbox([device({ hostId: "ada-laptop", online: true })], "work-abc")).toBeUndefined();
     expect(hostRunningSandbox([device({ hostId: "ada-laptop", online: true, gap: "offline" })], "work-abc")).toBeUndefined();
-});
-
-// A caller with no slug must get no answer rather than the first plausible machine: the empty string is what a
-// container name with nothing after its prefix leaves behind.
-test("refuses to guess a machine for a sandbox it cannot name", () => {
-    const devices = [device({ hostId: "ada-laptop", online: true, sandboxes: holding(["work-abc"]) })];
-    expect(hostRunningSandbox(devices, undefined)).toBeUndefined();
-    expect(hostRunningSandbox(devices, "")).toBeUndefined();
 });
 
 // A MACHINE IS ITS CARD; ITS OS INSTALLS ARE ENVIRONMENTS OF IT. What a turn needs told is not a second device but
@@ -124,26 +113,16 @@ test("tells two distros of one PC apart by the home the checkout sits under", ()
 // `run_command` takes the crossing as an argument, so the door still reaches it — the owner connected the computer,
 // not one of its shells.
 test("crosses from the Windows door into the distro that holds the checkout", () => {
-    const listing = { ...WINDOWS, hostname: "rog", wslDistros: ["archlinux", "docker-desktop"] };
+    const listing = { ...WINDOWS, hostname: "rog", wslDistros: ["archlinux", "docker-desktop", "intentic-engine"] };
     const windowsOnly = device({ key: "rog", hostId: "rog", platform: "windows", facts: listing, ...runsWorkAbc });
     expect(hostHoldingPath([windowsOnly], "work-abc", "/home/radarsu/intentic")).toBe("rog");
     expect(pathReach("windows", listing, "/home/radarsu/intentic")).toEqual({ kind: "wsl", distro: "archlinux" });
-    // Docker Desktop's own distros are listed by wsl like any other and hold nobody's checkout; counting them would
-    // make every Docker Desktop PC look ambiguous.
+    // Docker Desktop's and Intentic's own engine distros are listed by wsl like any other and hold nobody's checkout;
+    // counted, they made a one-distro PC read as two and its Windows door refuse to cross (2026-11-07).
     expect(pathReach("windows", { ...WINDOWS, wslDistros: ["docker-desktop", "docker-desktop-data"] }, "/home/ada/x")).toEqual({
         kind: "none",
         distros: [],
     });
-});
-
-// Intentic's own engine distro is listed by wsl like Docker Desktop's and holds nobody's checkout either. Counted, it
-// made rog (archlinux plus intentic-engine) read as two distros, so its Windows door refused to cross and the Rebuild
-// card fell back to its copyable command whenever the distro's own door was slow to answer (2026-11-07).
-test("crosses past Intentic's own engine distro as it does past Docker Desktop's", () => {
-    const listing = { ...WINDOWS, hostname: "rog", wslDistros: ["archlinux", "intentic-engine"] };
-    const windowsOnly = device({ key: "rog", hostId: "rog", platform: "windows", facts: listing, ...runsWorkAbc });
-    expect(pathReach("windows", listing, "/home/radarsu/intentic")).toEqual({ kind: "wsl", distro: "archlinux" });
-    expect(hostHoldingPath([windowsOnly], "work-abc", "/home/radarsu/intentic")).toBe("rog");
 });
 
 // A door that runs the line itself is one hop fewer and needs no distro guessed at.

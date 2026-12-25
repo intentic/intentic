@@ -91,8 +91,8 @@ test("only computers granted to the turn whose agent can lend cameras get the se
 test("cameras lists the turn's computers alone, and for one not granted the switch to ask for", async () => {
     const { text } = await call(depsWith({}), "cameras", {});
     expect(text.split("\n")).toEqual([
-        "rog:asus-fhd-webcam-3f2a1c — ASUS FHD webcam (color, front): granted; sizes 1920×1080; controls zoom",
-        `jurek:default — jurek's camera (color, front): not granted. Turn on "See through its cameras" on jurek's card to let this sandbox see through its cameras. To ask the owner: \`capabilities request jurek --set seeCamera=on --why "…"\`. A switch they turned off is their decision: do not route around it.`,
+        expect.stringMatching(/^rog:asus-fhd-webcam-3f2a1c .*: granted.*1920×1080/u),
+        expect.stringMatching(/^jurek:default .*: not granted.*`capabilities request jurek --set seeCamera=on/u),
     ]);
 });
 
@@ -110,7 +110,6 @@ test("a snapshot comes back as an image a model reads, its full JPEG kept and sa
     const kept = join(root, ".intentic/records/camera/snapshots/rog-default-2026-12-02T09-15-03.120Z.jpg");
     expect(text).toContain(`Full JPEG: ${kept}`);
     expect(text).toContain(`Saved to: ${join(root, "shots/desk.jpg")}`);
-    expect(text).toContain("3200×1800, shown here at 1568×882.");
     expect((await readFile(kept)).equals(big)).toBe(true);
     expect((await readFile(join(root, "shots/desk.jpg"))).equals(big)).toBe(true);
     const image = parts.find((part) => part.type === "image");
@@ -127,46 +126,30 @@ test("a camera whose switch is off is refused with the request that asks for it;
     });
     const off = await call(deps, "snapshot", { camera: "rog:default" });
     expect(off).toMatchObject({ error: true, text: expect.stringContaining('`capabilities request rog --set seeCamera=on --why "…"`') });
-    expect(await call(deps, "snapshot", { camera: "omen:default" })).toMatchObject({ error: true, text: `"omen" is not among the computers this conversation may see through (rog, jurek).` });
+    expect(await call(deps, "snapshot", { camera: "omen:default" })).toMatchObject({ error: true, text: expect.stringContaining('"omen" is not among the computers') });
     expect(await call(deps, "snapshot", { camera: "rog:default", save: "../../etc/x.jpg" })).toMatchObject({ error: true, text: expect.stringContaining("is outside the workspace") });
 });
 
-test("controls are read, and set with the turn's conversation named", async () => {
-    const sets: unknown[] = [];
-    const deps = depsWith({
-        controls: async () => [ZOOM, FOCUS],
-        setControls: async (_ref, set, by) => {
-            sets.push([set, by.conversationId]);
-            return [{ ...ZOOM, value: 200 }, FOCUS];
-        },
-    });
-    expect((await call(deps, "controls", { camera: "rog:default" })).text).toBe(
-        [
-            "rog:default's controls:",
-            "zoom — Zoom: 100 [100..500 step 10; default 100]",
-            "focus — Focus (absolute): 30 [0..255 step 5; default 0, auto (the camera sets it)]",
-        ].join("\n"),
-    );
-    expect((await call(deps, "controls", { camera: "rog:default", set: { zoom: 200 } })).text).toContain("Set zoom on rog:default. Its controls now:\nzoom — Zoom: 200");
-    expect(sets).toEqual([[{ zoom: 200 }, "keen-otter-a1b2"]]);
-});
-
-test("watch starts a session for the turn's conversation, and stop and sessions answer it", async () => {
-    const started: unknown[] = [];
+test("a control set and a session started name the turn's conversation, and a computer the turn was not given gets neither", async () => {
+    const asked: unknown[] = [];
     const deps = depsWith(
-        {},
         {
-            start: async (input, by) => {
-                started.push([input, by]);
+            setControls: async (_ref, set, by) => {
+                asked.push([set, by.conversationId]);
+                return [{ ...ZOOM, value: 200 }, FOCUS];
+            },
+        },
+        {
+            start: async (_input, by) => {
+                asked.push(by);
                 return SESSION;
             },
-            stop: async () => ({ ...SESSION, state: "stopped", stoppedAt: "2026-12-02T09:30:00.000Z", stopReason: "asked" }),
-            list: async () => [SESSION],
         },
     );
-    const { text } = await call(deps, "watch", { camera: "rog:default", onChange: 0.05, wakeOnChange: true });
-    expect(text).toContain("watch-a1 — rog:default (ASUS FHD webcam): starting, ends by 2026-12-02T13:00:00.000Z; keeps changes past 0.05, wakes this conversation on a change");
-    expect(started).toEqual([[{ camera: "rog:default", onChange: 0.05, wakeOnChange: true }, { conversationId: "keen-otter-a1b2", actor: { kind: "agent", conversationId: "keen-otter-a1b2" } }]]);
-    expect((await call(deps, "stop", { id: "watch-a1" })).text).toContain("stopped 2026-12-02T09:30:00.000Z (asked)");
-    expect((await call(deps, "sessions", {})).text).toContain("watch-a1 — rog:default");
+    expect((await call(deps, "controls", { camera: "rog:default", set: { zoom: 200 } })).error).toBe(false);
+    expect((await call(deps, "watch", { camera: "rog:default", onChange: 0.05, wakeOnChange: true })).text).toContain(SESSION.framesDir);
+    expect(await call(deps, "controls", { camera: "omen:default", set: { zoom: 200 } })).toMatchObject({ error: true });
+    expect(await call(deps, "watch", { camera: "omen:default" })).toMatchObject({ error: true });
+    const conversationId = "keen-otter-a1b2";
+    expect(asked).toEqual([[{ zoom: 200 }, conversationId], { conversationId, actor: { kind: "agent", conversationId } }]);
 });

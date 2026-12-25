@@ -1,13 +1,13 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import { type AudioSource, parseAudioSourceRef } from "@intentic/sandbox-contract/schemas/audio";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { DEVICE_AUDIO_SWITCH, type DeviceAudioSource, DeviceAudioSourceKindSchema } from "@intentic/sandbox-contract/schemas/device-audio";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
-import type { AudioHold, CardHears } from "../remote/remote-access.js";
-import { deviceListing, refusedWords, switchOffWords } from "./audio-listing.js";
-import { type AudioItem, type Decode, queuedReader, type ReaderFormat } from "./audio-reader.js";
-import { type AudioReaderBy, type DeviceStream, openDeviceStream, type StreamReader } from "./audio-stream.js";
+import type { CardHears, SensorHold } from "../remote/remote-access.js";
+import { type ReaderBy, REF_DEVICE, readerItems, type SensorStream, type StreamReader, waitOrAbort } from "../remote/sensor-stream.js";
+import { deviceListing, switchOffWords } from "./audio-listing.js";
+import { type AudioItem, type Decode, type QueuedReader, queuedReader, type ReaderFormat } from "./audio-reader.js";
+import { openAudioStream } from "./audio-stream.js";
 import type { RemotedAudio } from "./remoted-audio.js";
 
 /* THE SANDBOX'S EARS ON THE OWNER'S COMPUTERS (2026-12-01; schemas/audio.ts says what it offers). `sources()` lists every
@@ -31,7 +31,7 @@ export interface AudioOpenOptions {
     readonly mode?: "pcm" | "opus";
     readonly silence?: "fill" | "skip";
     readonly queueMs?: number;
-    readonly by?: AudioReaderBy;
+    readonly by?: ReaderBy;
 }
 
 export interface AudioReader extends AsyncIterable<AudioItem> {
@@ -84,7 +84,7 @@ export interface AudioBrokerDeps {
     readonly cardHears: (device: string) => Promise<CardHears>;
     // remoted's own listing, asked only while its uplink is up; undefined otherwise or for no answer.
     readonly listed: (device: string) => Promise<DeviceAudioSource[] | undefined>;
-    readonly hold: (device: string) => AudioHold;
+    readonly hold: (device: string) => SensorHold;
     readonly remoted: (uplinkId: string) => RemotedAudio;
     readonly decoder: (rate: number, channels: 1 | 2) => Decode;
     readonly audit: (event: AuditEvent) => void;
@@ -92,14 +92,6 @@ export interface AudioBrokerDeps {
     readonly now?: () => number;
     readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
-
-// A device name a ref can carry: a native connection's (a card id), never a distro's `rog::wsl:…`.
-const REF_DEVICE = /^[A-Za-z0-9_-]{1,64}$/u;
-
-const realWait = async (ms: number, signal: AbortSignal): Promise<void> => {
-    // allow(silent-catch): an abort is the stream closing mid-wait, which ends the wait as it should; nothing else rejects
-    await sleep(ms, undefined, { signal }).catch(() => undefined);
-};
 
 /** A reader's format from what it asked; throws AudioRefused (400) for one no decoder serves. Pure. */
 const formatOf = (options: AudioOpenOptions): ReaderFormat => {
@@ -120,7 +112,7 @@ interface BrokerState {
     readonly deps: AudioBrokerDeps;
     readonly now: () => number;
     readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
-    readonly streams: Map<string, DeviceStream>;
+    readonly streams: Map<string, SensorStream<QueuedReader>>;
     readonly listeners: Set<(change: AudioChange) => void>;
     pulseSource: ((ref: string) => string | undefined) | undefined;
 }
@@ -179,19 +171,18 @@ const refusalOf = async (state: BrokerState, ref: string): Promise<{ readonly de
     return parsed;
 };
 
-const streamFor = (state: BrokerState, ref: string, parsed: { readonly device: string; readonly source: string }, channels: 1 | 2): DeviceStream => {
+const streamFor = (state: BrokerState, ref: string, parsed: { readonly device: string; readonly source: string }, channels: 1 | 2): SensorStream<QueuedReader> => {
     const open = state.streams.get(ref);
     if (open !== undefined) {
         return open;
     }
-    const stream = openDeviceStream({ ref, ...parsed }, channels, {
+    const stream = openAudioStream({ ref, ...parsed }, channels, {
         hold: state.deps.hold(parsed.device),
         remoted: state.deps.remoted,
         wait: state.wait,
         now: state.now,
         audit: state.deps.audit,
         logger: state.deps.logger,
-        refusedWords,
         changed: () => notify(state, ref),
         closed: () => {
             if (state.streams.get(ref) === stream) {
@@ -207,7 +198,7 @@ const open = async (state: BrokerState, ref: string, options: AudioOpenOptions):
     const format = formatOf(options);
     const parsed = await refusalOf(state, ref);
     const queued = queuedReader(format, state.deps.decoder);
-    const member: StreamReader = { queued, by: options.by ?? { label: "the sandbox" } };
+    const member: StreamReader<QueuedReader> = { sink: queued, by: options.by ?? { label: "the sandbox" } };
     const stream = streamFor(state, ref, parsed, format.channels);
     stream.add(member);
     const close = (): void => stream.remove(member);
@@ -215,21 +206,12 @@ const open = async (state: BrokerState, ref: string, options: AudioOpenOptions):
         ref,
         next: queued.next,
         close,
-        [Symbol.asyncIterator]: () => ({
-            next: async () => {
-                const item = await queued.next();
-                return item === undefined ? { done: true, value: undefined } : { done: false, value: item };
-            },
-            return: async () => {
-                close();
-                return { done: true, value: undefined };
-            },
-        }),
+        [Symbol.asyncIterator]: () => readerItems(queued.next, close),
     };
 };
 
 export const createAudioBroker = (deps: AudioBrokerDeps): AudioBroker => {
-    const state: BrokerState = { deps, now: deps.now ?? Date.now, wait: deps.wait ?? realWait, streams: new Map(), listeners: new Set(), pulseSource: undefined };
+    const state: BrokerState = { deps, now: deps.now ?? Date.now, wait: deps.wait ?? waitOrAbort, streams: new Map(), listeners: new Set(), pulseSource: undefined };
     return {
         sources: () => sources(state),
         open: (ref, options = {}) => open(state, ref, options),

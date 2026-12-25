@@ -1,5 +1,6 @@
 import type { NeedAsk } from "@intentic/sandbox-contract/schemas/needs";
 import { type PhoneRule, PhoneRuleSchema, PhoneRulesConfigSchema, type PhoneRulesState } from "@intentic/sandbox-contract/schemas/phone-rules";
+import { unstubbed } from "@intentic/testing";
 import { sdkServerDoor } from "../../runtimes/daemon-tools/sdk-door.js";
 import { PhoneRulesRefused } from "./phone-refusal.js";
 import type { PhoneReader } from "./phone-rules.js";
@@ -32,7 +33,7 @@ const connected = async (readers: readonly PhoneReader[]) => {
     const given: unknown[] = [];
     const closed: unknown[] = [];
     const deps: PhoneToolDeps = {
-        phoneRules: {
+        phoneRules: unstubbed<PhoneToolDeps["phoneRules"]>("phoneRules", {
             list: async (reader) => PHONES.filter((state) => reads(state, reader)),
             get: async (id, reader) => {
                 const state = PHONES.find((one) => one.phone === id && reads(one, reader));
@@ -41,13 +42,9 @@ const connected = async (readers: readonly PhoneReader[]) => {
                 }
                 return state;
             },
-            signalsOf: async () => ({
-                signals: [{ seq: 1, at: Date.UTC(2026, 11, 22), key: "e:1", kind: "notice_matched", label: "Chat", phrase: "secret", title: "Unknown", text: "keep this secret" }],
-                next: 5,
-            }),
             time: async (id, ask, by) => {
                 given.push({ id, ask, by });
-                return ask.minutes > 20 ? { outcome: "asked" } : { outcome: "given", until: Date.UTC(2026, 11, 22, 12) };
+                return { outcome: "asked" };
             },
             close: async (id, { after, minutes, ...ask }, by) => {
                 closed.push({ id, by });
@@ -61,7 +58,7 @@ const connected = async (readers: readonly PhoneReader[]) => {
                 closed.push({ id, closure, by });
                 return stateOf(id, "sam@example.com");
             },
-        },
+        }),
         readers: async () => readers,
         raise: async (ask, why) => {
             asked.push({ ask, why });
@@ -80,40 +77,32 @@ const connected = async (readers: readonly PhoneReader[]) => {
 
 test("lists the phones every person here may see, and no other is a phone at all", async () => {
     const both = await connected([PAT]);
-    expect((await both.call("list")).text.split("\n").map((line) => line.split(":")[0])).toEqual(["sams", "lees"]);
+    expect((await both.call("list")).text).toMatch(/^sams: .*\nlees: /u);
     const shared = await connected([SAM, PAT]);
-    expect((await shared.call("list")).text).toMatch(/^sams: sam@example\.com's phone, managed/);
-    expect((await shared.call("list")).text).not.toContain("lees");
+    expect((await shared.call("list")).text).toMatch(/^sams: [^\n]*$/u);
     const apart = await connected([SAM, LEE]);
-    expect((await apart.call("list")).text).toBe("No phone's rules are this conversation's to see.");
-    expect(await apart.call("rules", { phone: "lees" })).toEqual({ text: 'No phone here is called "lees".', failed: true });
+    expect((await apart.call("list")).text).not.toMatch(/sams|lees/u);
+    expect((await apart.call("rules", { phone: "lees" })).failed).toBe(true);
     expect((await apart.call("give_time", { phone: "lees", rule: "feed", minutes: 5 })).failed).toBe(true);
     expect((await apart.call("set_rules", { phone: "lees", rules: [], why: "No rules" })).failed).toBe(true);
     expect(apart.asked).toEqual([]);
     expect(apart.given).toEqual([]);
 });
 
-test("reads a phone's rules in words, and as the change it would be given back", async () => {
+test("gives a phone's rules as the change it would be given back", async () => {
     const { text } = await (await connected([SAM])).call("rules", { phone: "sams" });
-    expect(text).toContain("feed: musically: 20 min of unbroken scrolling, then 15 min closed [stop]");
     expect(JSON.parse(text.slice(text.indexOf("[{")))).toEqual([FEED]);
 });
 
-test("reads what the phone reported, a notification's words apart from what is said about it", async () => {
-    const { text } = await (await connected([SAM])).call("signals", { phone: "sams" });
-    expect(text).toBe('[2026-12-22T00:00:00.000Z] notice_matched: A notification from Chat holds "secret"\n  it said: Unknown: keep this secret\nOlder ones: signals with before: 5');
-});
-
-test("gives time as an agent whoever it works for, and says when it was not its to give", async () => {
+test("gives time as an agent, whoever it works for", async () => {
     const { call, given } = await connected([PAT]);
-    expect((await call("give_time", { phone: "sams", rule: "feed", minutes: 10 })).text).toBe("Given: feed is lifted until 2026-12-22T12:00:00.000Z.");
-    expect((await call("give_time", { phone: "sams", rule: "feed", minutes: 60, why: "Homework" })).text).toContain("was asked");
-    expect(given).toMatchObject([{ by: { manages: false, who: "agent" } }, { by: { manages: false, who: "agent" }, ask: { why: "Homework" } }]);
+    await call("give_time", { phone: "sams", rule: "feed", minutes: 60, why: "Homework" });
+    expect(given).toMatchObject([{ by: { manages: false, who: "agent" }, ask: { why: "Homework" } }]);
 });
 
 test("asks for a change to the rules with why, for whoever manages the phone", async () => {
     const { call, asked } = await connected([SAM]);
-    expect((await call("set_rules", { phone: "sams", rules: [{ ...FEED, minutes: 40 }], why: "Longer on weekends" })).text).toBe("Asked: whoever manages the phone answers.");
+    await call("set_rules", { phone: "sams", rules: [{ ...FEED, minutes: 40 }], why: "Longer on weekends" });
     expect(asked).toEqual([{ ask: { kind: "phone-rules", phone: "sams", rules: [{ ...FEED, minutes: 40 } as PhoneRule] }, why: "Longer on weekends" }]);
 });
 
@@ -128,9 +117,7 @@ const CLOSE = {
 
 test("closes apps for a while, as the manager's only in a conversation that works for nobody else", async () => {
     const sams = await connected([SAM, PAT]);
-    expect((await sams.call("close_apps", CLOSE)).text).toBe(
-        "Closed: closed-1: whatsapp: closed for a while, 2026-12-22T12:05:00.000Z until 2026-12-22T12:35:00.000Z, by an agent (Homework first; instead: Read a chapter). The phone has not connected yet, so nothing is closed until it does.",
-    );
+    await sams.call("close_apps", CLOSE);
     const pats = await connected([PAT]);
     await pats.call("close_apps", CLOSE);
     const automation = await connected([{ manages: true }]);

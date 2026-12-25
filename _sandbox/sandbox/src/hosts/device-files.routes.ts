@@ -10,14 +10,14 @@ import {
     FILE_COPY_MAX_BYTES,
     FILE_COPY_TAR_TIMEOUT_MS,
 } from "@intentic/sandbox-contract/schemas/device-files";
-import { DEVICE_FEATURE_FILE_COPY, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
+import { DEVICE_FEATURE_FILE_COPY } from "@intentic/sandbox-contract/schemas/hosts";
 import { ORPCError } from "@orpc/server";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../app-env.js";
 import { DEVICE_ANSWER_MARGIN_MS, QUICK_CALL_MS } from "../peers/device-call-deadline.js";
 import { chunksOf } from "./device-artifacts.routes.js";
-import { type DoorServices, refusalFor } from "./device-door.routes.js";
+import { type DoorServices, reachedClient } from "./device-door.routes.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
 // THE `devices copy` DOOR (schemas/device-files.ts): a file or a folder carried between the agent's shell and a path on
@@ -69,22 +69,6 @@ const asked = async <T>(call: Promise<T>): Promise<Asked<T>> => {
     }
 };
 
-// The caller may act on the computer, it is connected, and its agent can copy: its client, or the refusal to answer.
-const clientFor = (services: DoorServices, c: Context<AppEnv>, device: string): { client: Client } | { refused: Response } => {
-    const refused = refusalFor(services, c, device);
-    if (refused !== undefined) {
-        return { refused: refuse(c, refused.status, refused.error) };
-    }
-    const client = services.hostHub.client(device);
-    if (client === undefined || !services.hostHub.online(device)) {
-        return { refused: refuse(c, 409, `"${device}" is not connected right now: the computer is asleep, offline, or its agent isn't running`) };
-    }
-    if (!deviceSupports(services.hostHub.state(device).facts, DEVICE_FEATURE_FILE_COPY)) {
-        return { refused: refuse(c, 409, `the agent on "${device}" is too old to copy files: update it there (\`intentic-machine upgrade\`) and copy again`) };
-    }
-    return { client };
-};
-
 // A call's options: the deadline it is waited on for.
 interface CallOptions {
     readonly signal: AbortSignal;
@@ -132,9 +116,9 @@ const put = (services: DoorServices) => async (c: Context<AppEnv>): Promise<Resp
     if (!query.success) {
         return refuse(c, 400, `bad copy: ${query.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
     }
-    const found = clientFor(services, c, device);
-    if ("refused" in found) {
-        return found.refused;
+    const found = reachedClient(services, c, device, DEVICE_FEATURE_FILE_COPY, { take: "copy files", again: "copy" });
+    if ("error" in found) {
+        return refuse(c, found.status, found.error);
     }
     const { client } = found;
     const copy = randomBytes(16).toString("hex");
@@ -199,9 +183,9 @@ const get = (services: DoorServices) => async (c: Context<AppEnv>): Promise<Resp
     if (!query.success) {
         return refuse(c, 400, "bad copy: `path` names what to copy from the computer");
     }
-    const found = clientFor(services, c, device);
-    if ("refused" in found) {
-        return found.refused;
+    const found = reachedClient(services, c, device, DEVICE_FEATURE_FILE_COPY, { take: "copy files", again: "copy" });
+    if ("error" in found) {
+        return refuse(c, found.status, found.error);
     }
     const { client } = found;
     const copy = randomBytes(16).toString("hex");

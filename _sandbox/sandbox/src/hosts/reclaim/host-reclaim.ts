@@ -40,7 +40,7 @@ const CGROUP_RECLAIM = "/sys/fs/cgroup/memory.reclaim";
 export const RECLAIM_COOLDOWN_MS = 2 * HOST_HEARTBEAT_MS;
 
 // How long the wait between reclaims can grow after reclaims the host did not feel (nextReclaimCooldown).
-export const MAX_RECLAIM_COOLDOWN_MS = 10 * 60_000;
+const MAX_RECLAIM_COOLDOWN_MS = 10 * 60_000;
 
 // Memory pressure (PSI full avg10) above which reclaim is skipped: an active turn is stalling and reclaiming would
 // make it worse.
@@ -73,24 +73,14 @@ export interface ReclaimReading {
 
 // Pure: how many bytes this sandbox should reclaim given the host shortfall, the sandbox's cgroup size, and whether
 // it has active turns. Returns 0 when reclaim should not run.
-export const reclaimTarget = (
-    host: HostRoom,
-    cgroup: ReclaimReading,
-    activeTurns: number,
-): number => {
-    if (cgroup.memoryBytes === undefined || cgroup.memoryBytes < MIN_RECLAIM_SANDBOX_BYTES) {
+export const reclaimTarget = (host: HostRoom, cgroup: ReclaimReading, activeTurns: number): number => {
+    if (cgroup.memoryBytes === undefined || pressRefusal(cgroup) !== undefined) {
         return 0;
     }
     // The host's shortfall: how far it is below the low line.
     const lowLine = hostMemoryLowBytes(host.totalBytes);
     const shortfall = lowLine - host.availableBytes;
     if (shortfall <= 0) {
-        return 0;
-    }
-
-    // Memory pressure too high: an active turn is grinding, do not make it worse.
-    const memoryPressure = cgroup.pressure.memory;
-    if (memoryPressure !== undefined && memoryPressure.full >= PRESSURE_CEILING_PERCENT) {
         return 0;
     }
 
@@ -111,7 +101,7 @@ export const reclaimTarget = (
 // Pure: the wait before the next reclaim, after one that gave back `givenBytes` and saw the host's available memory move
 // by `gainedBytes` a RECLAIM_COOLDOWN_MS later. The host gaining at least half of it brings the base pace back; less
 // doubles the wait, up to MAX_RECLAIM_COOLDOWN_MS.
-export const nextReclaimCooldown = (cooldownMs: number, givenBytes: number, gainedBytes: number): number =>
+const nextReclaimCooldown = (cooldownMs: number, givenBytes: number, gainedBytes: number): number =>
     givenBytes > 0 && gainedBytes >= givenBytes / 2 ? RECLAIM_COOLDOWN_MS : Math.min(MAX_RECLAIM_COOLDOWN_MS, cooldownMs * 2);
 
 /* A PERSON'S PRESS (2026-11-26, POST /system/memory/reclaim). The composer offers "Free memory" while the computer under
@@ -123,8 +113,8 @@ export const nextReclaimCooldown = (cooldownMs: number, givenBytes: number, gain
 const PRESS_MIN_BYTES = 512 * MIB;
 const CALM_ABOVE_RESERVE_BYTES = PERSON_RESERVE_BYTES + 2 * COST_BYTES.agentRuntime;
 
-// Pure: why a press cannot reclaim from this cgroup now, or undefined when it can.
-export const pressRefusal = (cgroup: ReclaimReading): MemoryReclaimRefusal | undefined => {
+// Pure: why nothing can be reclaimed from this cgroup now, by a press or a background pass; undefined when it can.
+const pressRefusal = (cgroup: ReclaimReading): MemoryReclaimRefusal | undefined => {
     if (cgroup.memoryBytes === undefined || cgroup.memoryBytes < MIN_RECLAIM_SANDBOX_BYTES) {
         return "small";
     }
@@ -143,40 +133,25 @@ export const pressTarget = (host: HostRoom, cgroup: ReclaimReading): number => {
 // two seconds, and the machine agent waits as long after a drop (wsl-cache-drop.ts SETTLE_MS).
 const PRESS_SETTLE_MS = 5_000;
 
-// Whether the kernel's memory.reclaim accepts a `swappiness=` key. Tested once; cached.
-let swappinessSupported: boolean | undefined;
-const probeSwappiness = async (
-    write: (path: string, data: string) => Promise<void> = (path, data) => writeFile(path, data),
-): Promise<boolean> => {
-    if (swappinessSupported !== undefined) {
-        return swappinessSupported;
-    }
-    try {
-        // A zero-byte reclaim with swappiness: if the kernel accepts the key, it succeeds (or reclaims nothing);
-        // if it does not understand the key, it fails with EINVAL.
-        await write(CGROUP_RECLAIM, "0 swappiness=0");
-        swappinessSupported = true;
-    } catch {
-        // allow(silent-catch): EINVAL or ENOSYS means the key is not supported; other failures (EACCES) are treated
-        // the same way since we cannot distinguish them cheaply
-        swappinessSupported = false;
-    }
-    return swappinessSupported;
-};
+// Writes to this cgroup's files, and whether the kernel's memory.reclaim accepts a `swappiness=` key: asked once with a
+// zero-byte reclaim, which an older kernel refuses with EINVAL.
+interface Kernel {
+    readonly write: (path: string, data: string) => Promise<void>;
+    readonly acceptsSwappiness: () => Promise<boolean>;
+}
 
-// Reset for tests.
-export const resetSwappinessProbe = (): void => {
-    swappinessSupported = undefined;
-};
-
-// Write the reclaim request to the cgroup.
-const writeReclaim = async (
-    bytes: number,
-    swappiness: number | undefined,
-    write: (path: string, data: string) => Promise<void> = (path, data) => writeFile(path, data),
-): Promise<void> => {
-    const payload = swappiness !== undefined ? `${bytes} swappiness=${swappiness}` : `${bytes}`;
-    await write(CGROUP_RECLAIM, payload);
+const kernelOver = (write: Kernel["write"]): Kernel => {
+    let accepts: Promise<boolean> | undefined;
+    return {
+        write,
+        acceptsSwappiness: () => {
+            accepts ??= write(CGROUP_RECLAIM, "0 swappiness=0").then(
+                () => true,
+                () => false,
+            );
+            return accepts;
+        },
+    };
 };
 
 // memory.reclaim answers EAGAIN when it took less than asked, measured 2026-11-26 on an empty cgroup: the pass still ran,
@@ -190,10 +165,10 @@ const reclaimWrite = async (
     logger: Pick<Logger, "warn">,
     target: number,
     swappiness: number | undefined,
-    write: (path: string, data: string) => Promise<void>,
+    write: Kernel["write"],
 ): Promise<WriteOutcome> => {
     try {
-        await writeReclaim(target, swappiness, write);
+        await write(CGROUP_RECLAIM, swappiness === undefined ? `${target}` : `${target} swappiness=${swappiness}`);
         return "full";
     } catch (error) {
         const code = errnoCode(error);
@@ -274,11 +249,11 @@ const reclaimOnce = async (
     logger: Pick<Logger, "info" | "warn">,
     { host, cgroup, turns, target }: Asked,
     readCgroup: () => Promise<ReclaimReading>,
-    write: (path: string, data: string) => Promise<void>,
+    kernel: Kernel,
 ): Promise<{ readonly outcome: WriteOutcome; readonly bytes: number }> => {
     // Prefer cold file cache when active (swappiness=0); let cold anon into zram when idle (swappiness=200).
-    const swappiness = (await probeSwappiness(write)) ? (turns > 0 ? 0 : 200) : undefined;
-    const outcome = await reclaimWrite(logger, target, swappiness, write);
+    const swappiness = (await kernel.acceptsSwappiness()) ? (turns > 0 ? 0 : 200) : undefined;
+    const outcome = await reclaimWrite(logger, target, swappiness, kernel.write);
     if (outcome === "failed" || outcome === "unwritable") {
         return { outcome, bytes: 0 };
     }
@@ -310,7 +285,7 @@ const refused = (why: MemoryReclaimRefusal): MemoryReclaimResult => ({ outcome: 
 const pressOnce = async (
     logger: Pick<Logger, "info" | "warn">,
     deps: HostReclaimDeps,
-    write: (path: string, data: string) => Promise<void>,
+    kernel: Kernel,
 ): Promise<{ readonly result: MemoryReclaimResult; readonly unwritable: boolean }> => {
     const host = await deps.hostSource({ fresh: true });
     if (host === undefined) {
@@ -322,7 +297,7 @@ const pressOnce = async (
         return { result: refused(why), unwritable: false };
     }
     const target = pressTarget(host, cgroup);
-    const { outcome, bytes } = await reclaimOnce(logger, { host, cgroup, turns: deps.activeTurns(), target }, deps.readCgroup, write);
+    const { outcome, bytes } = await reclaimOnce(logger, { host, cgroup, turns: deps.activeTurns(), target }, deps.readCgroup, kernel);
     if (outcome === "unwritable") {
         return { result: refused("unsupported"), unwritable: true };
     }
@@ -345,12 +320,9 @@ const pressOnce = async (
     };
 };
 
-export const startHostReclaim = (
-    logger: Pick<Logger, "info" | "warn">,
-    deps: HostReclaimDeps,
-): HostReclaim => {
+export const startHostReclaim = (logger: Pick<Logger, "info" | "warn">, deps: HostReclaimDeps): HostReclaim => {
     const now = deps.now ?? Date.now;
-    const writeFn = deps.write ?? ((path: string, data: string) => writeFile(path, data));
+    const kernel = kernelOver(deps.write ?? ((path, data) => writeFile(path, data)));
     let lastReclaimAt = Number.NEGATIVE_INFINITY;
     let cooldownMs = RECLAIM_COOLDOWN_MS;
     let given: Given | undefined;
@@ -387,7 +359,7 @@ export const startHostReclaim = (
             return;
         }
         lastReclaimAt = now();
-        const { outcome, bytes } = await reclaimOnce(logger, { host, cgroup, turns, target }, deps.readCgroup, writeFn);
+        const { outcome, bytes } = await reclaimOnce(logger, { host, cgroup, turns, target }, deps.readCgroup, kernel);
         off = outcome === "unwritable";
         if (outcome === "full" || outcome === "partial") {
             given = { at: lastReclaimAt, hostBefore: host.availableBytes, bytes };
@@ -413,7 +385,7 @@ export const startHostReclaim = (
         }
         lastReclaimAt = now();
         given = undefined;
-        const { result, unwritable } = await pressOnce(logger, deps, writeFn);
+        const { result, unwritable } = await pressOnce(logger, deps, kernel);
         off ||= unwritable;
         return result;
     };

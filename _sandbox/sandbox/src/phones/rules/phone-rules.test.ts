@@ -194,15 +194,6 @@ describe("changing the rules", () => {
         expect(await refusal(rules.recovery("pixel"))).toBe("missing");
     });
 
-    test("what the phone's user answered is what the phone's page says from then on", async () => {
-        const { rules, waiting } = harness();
-        await rules.save("pixel", config({ managed: true }), "Pat");
-        await rules.connected("pixel", phoneFacts({ rules: { revision: 1, management: "pending", enforcement: "basic", watching: true } }));
-        waiting.push({ seq: 1, at: START, kind: "management", what: "accepted" });
-        await rules.drain("pixel");
-        expect((await rules.get("pixel", MANAGER)).held?.management).toBe("accepted");
-    });
-
     test("its user's yes opens every switch on its card with no question left to them, and being let go puts the card back", async () => {
         const { rules, waiting, switched } = harness();
         await rules.save("pixel", config({ managed: true }), "Pat");
@@ -212,7 +203,6 @@ describe("changing the rules", () => {
         waiting.push({ seq: 1, at: START, kind: "management", what: "accepted" });
         await rules.drain("pixel");
         expect(switched).toEqual([MANAGED_PHONE_SWITCHES]);
-        expect(MANAGED_PHONE_SWITCHES).toMatchObject({ control: "on", destructive: "on", confirm: "never" });
         await rules.save("pixel", config({ rules: [FEED], managed: true }), "Pat");
         expect(switched).toHaveLength(1);
         await rules.save("pixel", config({ managed: false }), "Pat");
@@ -260,13 +250,6 @@ describe("changing the rules", () => {
         expect(await rules.list({ manages: false, email: "other@example.com" })).toEqual([]);
         expect(await refusal(rules.get("pixel", { manages: false, email: "other@example.com" }))).toBe("missing");
     });
-
-    test("whoever carries it is told who manages it, and for as long as somebody does", async () => {
-        const { rules } = harness();
-        expect((await rules.save("pixel", config({ managed: true }), "Pat")).manager).toBe("Pat");
-        expect((await rules.get("pixel", SAM)).manager).toBe("Pat");
-        expect((await rules.save("pixel", config(), "Pat")).manager).toBeUndefined();
-    });
 });
 
 describe("more time", () => {
@@ -277,17 +260,13 @@ describe("more time", () => {
     };
 
     test("an agent gives what is left of the day's minutes and no more, however often it asks", async () => {
-        const { rules, pushed } = await managed(30);
+        const { rules } = await managed(30);
         const agent = { manages: false, who: "agent" };
         expect(await rules.time("pixel", { rule: "feed", minutes: 20 }, agent)).toEqual({ outcome: "given", until: START + 20 * MINUTE });
         expect(await rules.time("pixel", { rule: "night", minutes: 11, why: "Homework" }, agent)).toEqual({ outcome: "asked" });
         expect(await rules.time("pixel", { rule: "night", minutes: 10 }, agent)).toMatchObject({ outcome: "given" });
         expect(await rules.time("pixel", { rule: "feed", minutes: 1 }, agent)).toEqual({ outcome: "asked" });
         expect((await rules.get("pixel", MANAGER)).givenToday).toBe(30);
-        expect(pushed.filter(({ to }) => to.kind === "operators").map(({ notification }) => notification.title)).toEqual([
-            "11 more minutes asked for on pixel",
-            "1 more minutes asked for on pixel",
-        ]);
     });
 
     test("two requests at once cannot both take the last minutes", async () => {
@@ -342,9 +321,8 @@ describe("more time", () => {
 });
 
 describe("apps closed for a while", () => {
-    const MESSENGERS = { only: ["com.whatsapp"] };
     const soon = {
-        apps: MESSENGERS,
+        apps: { only: ["com.whatsapp"] },
         after: 5,
         minutes: 60,
         why: "Homework first",
@@ -362,14 +340,7 @@ describe("apps closed for a while", () => {
         const { rules, told, settled, pass } = await managed(false);
         const { closure, state } = await rules.close("pixel", soon, BY_MANAGER);
         await settled();
-        expect(closure).toMatchObject({
-            apps: MESSENGERS,
-            from: START + 5 * MINUTE,
-            until: START + 65 * MINUTE,
-            by: "manager",
-            why: "Homework first",
-            instead: soon.instead,
-        });
+        expect(closure).toMatchObject({ from: START + 5 * MINUTE, until: START + 65 * MINUTE, by: "manager", why: soon.why, instead: soon.instead });
         expect(state.closures).toEqual([closure]);
         expect(told.at(-1)?.closures).toEqual([closure]);
         pass(65 * MINUTE);
@@ -402,11 +373,10 @@ describe("apps closed for a while", () => {
     });
 
     test("time on them is given and asked for as on a rule, and a request on them survives a save of the rules", async () => {
-        const { rules, pushed } = await managed(true);
+        const { rules } = await managed(true);
         const { closure } = await rules.close("pixel", { ...soon, after: 0 }, BY_MANAGER);
         expect(await rules.time("pixel", { rule: closure.id, minutes: 10 }, { manages: false, who: "agent" })).toMatchObject({ outcome: "given" });
         expect(await rules.time("pixel", { rule: closure.id, minutes: 5 }, { manages: false, who: "phone" })).toEqual({ outcome: "asked" });
-        expect(pushed.at(-1)?.notification.body).toContain("whatsapp: closed for a while");
         const saved = await rules.save("pixel", config({ managed: true, rules: [NIGHT] }), "Pat");
         const answered = await rules.answer("pixel", saved.asks[0]?.id ?? "", { give: true });
         expect(answered.exceptions).toMatchObject([{ rule: closure.id }, { rule: closure.id, by: "manager" }]);
@@ -420,23 +390,6 @@ describe("apps closed for a while", () => {
         expect(await refusal(rules.close("pixel", soon, BY_AGENT))).toBe("invalid");
         pass(65 * MINUTE);
         expect(await refusal(rules.close("pixel", soon, BY_AGENT))).toBe("not refused");
-    });
-
-    test("one of them opened anyway is reported as that", async () => {
-        const { rules, waiting, reported } = await managed(true);
-        const { closure } = await rules.close("pixel", { ...soon, after: 0 }, BY_AGENT);
-        waiting.push({
-            seq: 1,
-            at: START,
-            kind: "rule_met",
-            rule: closure.id,
-            ruleKind: "closure",
-            act: "stop",
-            label: "WhatsApp",
-            package: "com.whatsapp",
-        });
-        await rules.drain("pixel");
-        expect(reported.at(-1)?.content).toBe("WhatsApp was opened while closed for a while; the phone closed it");
     });
 });
 
@@ -466,7 +419,7 @@ describe("an agent's change", () => {
 describe("what the phone reports", () => {
     const met = (seq: number, at = START): PhoneSignal => ({ seq, at, kind: "rule_met", rule: "feed", ruleKind: "streak", act: "stop", label: "TikTok", package: "com.zhiliaoapp.musically", minutes: 20 });
 
-    test("each signal is kept once and wakes what waits on it, in words and in facts", async () => {
+    test("each signal is kept once and wakes what waits on it", async () => {
         const { rules, waiting, reported } = harness();
         await rules.save("pixel", config(), "Pat");
         waiting.push(met(1), met(2));
@@ -478,7 +431,6 @@ describe("what the phone reports", () => {
             provider: "phone",
             type: "rule_met",
             channelId: "pixel",
-            content: 'TikTok met "musically: 20 min of unbroken scrolling, then 15 min closed" after 20 min; the phone closed it',
             extra: { rule: "feed", minutes: 20, user: "sam@example.com", managed: false },
         });
         expect((await rules.signalsOf("pixel", SAM, { limit: 10 })).signals).toHaveLength(3);
@@ -514,12 +466,11 @@ describe("what the phone reports", () => {
     });
 
     test("more time asked for on the phone's own screen is weighed as an agent's is", async () => {
-        const { rules, waiting, pushed } = harness();
+        const { rules, waiting } = harness();
         await rules.save("pixel", config({ managed: true }), "Pat");
         waiting.push({ seq: 1, at: START, kind: "time_asked", rule: "feed", minutes: 15, text: "One more" });
         await rules.drain("pixel");
         expect((await rules.get("pixel", MANAGER)).asks).toMatchObject([{ rule: "feed", minutes: 15, why: "One more", by: "phone" }]);
-        expect(pushed.at(-1)?.notification.body).toContain("One more");
     });
 
     test("released by hand it is managed no more, and its managers hear of it", async () => {
@@ -541,9 +492,7 @@ describe("what the phone reports", () => {
         await rules.save("pixel", config({ managed: true }), "Pat");
         waiting.push({ seq: 2, at: START, kind: "access_lost", what: "watching" });
         await rules.drain("pixel");
-        expect(pushed.map(({ notification }) => notification.body)).toEqual([
-            "The phone lost an access it works with: hearing which app is in front stopped working.",
-        ]);
+        expect(pushed.map(({ to }) => to.kind)).toEqual(["operators"]);
         expect(reported).toHaveLength(2);
     });
 

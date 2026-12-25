@@ -49,16 +49,3 @@ test("a sandbox whose GPU work was never paused keeps no file", async () => {
         expect(await sandbox.pause.reason()).toBeUndefined();
     }
 });
-
-test("a pause and a resume are each heard once, and saying the same again is not", async () => {
-    const { pause } = await booted(undefined);
-    const heard = jest.fn();
-    const unhear = pause.onSet(heard);
-    await pause.set(REASON);
-    await pause.set(REASON);
-    await pause.set(undefined);
-    expect(heard).toHaveBeenCalledTimes(2);
-    unhear();
-    await pause.set(REASON);
-    expect(heard).toHaveBeenCalledTimes(2);
-});

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { errorMessage } from "@intentic/base/errors";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { WebExtCookie } from "@intentic/sandbox-contract/schemas/webext";
+import { type ChromiumCookie, SESSION_COOKIE } from "./session-import.js";
 import { acquireProfileLock, isProfileOpen, launchSessionDir, profileOwner, releaseProfileLock } from "../browser/sessions/session-store.js";
 
 // Where a session crosses from the sandbox's browser to the person's (mirrors session-import.ts): some sites (passkeys,
@@ -12,19 +13,6 @@ import { acquireProfileLock, isProfileOpen, launchSessionDir, profileOwner, rele
 // `domain` scopes the read to one origin, never the whole profile, so lending one site's session cannot also lend every
 // other account the profile holds.
 
-// Playwright's own cookie shape, declared rather than imported, so this module doesn't pull in a package it loads
-// dynamically (and may be absent on a core image).
-interface ChromiumCookie {
-    name: string;
-    value: string;
-    domain: string;
-    path: string;
-    expires: number;
-    httpOnly: boolean;
-    secure: boolean;
-    sameSite: "Strict" | "Lax" | "None";
-}
-
 export interface SessionExportResult {
     readonly ok: boolean;
     // Shown to the owner and read by the agent; never carries a cookie name or value.
@@ -33,8 +21,6 @@ export interface SessionExportResult {
     readonly cookies?: readonly WebExtCookie[];
 }
 
-// Chromium's "session cookie" sentinel, the same one the import writes: no expiry, dies with the browser.
-const SESSION_COOKIE = -1;
 // A ceiling matching the import's, so a jar that would be refused on the way in is not produced on the way out.
 const MAX_COOKIES = 300;
 
@@ -77,9 +63,9 @@ export const exportBrowserSession = async (
         // OS-keyring key and would reimplement Chromium's storage format. Headless is used only here: nothing is
         // browsed, no site sees this window.
         const browser = await chromium.launchPersistentContext(dir, { headless: true, executablePath: chromium.executablePath() });
-        let jar: ChromiumCookie[];
+        let jar: readonly ChromiumCookie[];
         try {
-            jar = (await browser.cookies()) as ChromiumCookie[];
+            jar = await browser.cookies();
         } finally {
             await browser.close();
         }
@@ -87,23 +73,19 @@ export const exportBrowserSession = async (
         if (matched.length === 0) {
             return { ok: false, message: `"${request.account}" is not signed in to ${request.domain}: there is no session there to lend.` };
         }
-        const cookies: WebExtCookie[] = matched.map((cookie) => {
-            const carried: { -readonly [K in keyof WebExtCookie]: WebExtCookie[K] } = {
-                name: cookie.name,
-                value: cookie.value,
-                domain: cookie.domain,
-                path: cookie.path,
-                httpOnly: cookie.httpOnly,
-                secure: cookie.secure,
-                sameSite: cookie.sameSite,
-            };
-            // A session cookie has no expiry; `expires: undefined` isn't the same to a receiving Chrome as an absent
-            // key.
-            if (cookie.expires !== undefined && cookie.expires !== SESSION_COOKIE) {
-                carried.expires = Math.floor(cookie.expires);
-            }
-            return carried;
-        });
+        const cookies = matched.map(
+            ({ name, value, domain, path, expires, httpOnly, secure, sameSite }): WebExtCookie => ({
+                name,
+                value,
+                domain,
+                path,
+                httpOnly,
+                secure,
+                sameSite,
+                // A session cookie has none; `expires: undefined` is not the same to a receiving Chrome as an absent key.
+                ...(expires === SESSION_COOKIE ? {} : { expires: Math.floor(expires) }),
+            }),
+        );
         return {
             ok: true,
             message: `Lent the ${request.domain} session from "${request.account}" to this browser.`,

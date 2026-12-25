@@ -4,11 +4,8 @@ import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { errorCode } from "../../harness/route-client.testing.js";
-import { audioWatchFrames, createAudioRoutes } from "./audio-sessions.routes.js";
+import { createAudioRoutes } from "./audio-sessions.routes.js";
 import type { ListeningSessions } from "./listening.js";
-
-// `audio.watch` as the editor reads it: everything at once, again after each change, and nothing left subscribed once
-// the editor goes.
 
 const SESSION: ListeningSession = {
     id: "listen-a1",
@@ -21,32 +18,6 @@ const SESSION: ListeningSession = {
     segments: 0,
     endsAt: "2026-12-01T16:00:00.000Z",
 };
-
-test("the watch sends a frame as it starts and one per change, and lets go when the caller does", async () => {
-    const listeners = new Set<() => void>();
-    let sessions: ListeningSession[] = [];
-    const listening = {
-        list: async () => sessions,
-        live: () => (sessions.length === 0 ? [] : [{ ref: "rog:output", readers: 1 }]),
-        subscribe: (listener: () => void) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
-        },
-    };
-    const caller = new AbortController();
-    const frames = audioWatchFrames(listening, caller.signal);
-    expect((await frames.next()).value).toEqual({ sessions: [], live: [] });
-    const next = frames.next();
-    sessions = [SESSION];
-    for (const listener of listeners) {
-        listener();
-    }
-    expect((await next).value).toEqual({ sessions: [SESSION], live: [{ ref: "rog:output", readers: 1 }] });
-    const last = frames.next();
-    caller.abort();
-    expect(await last).toEqual({ done: true, value: undefined });
-    expect(listeners.size).toBe(0);
-});
 
 // `audio.transcript` as the editor reads it: through the sessions' own read, with the query's spelling already parsed,
 // and a session nobody started answered as not found.

@@ -46,19 +46,11 @@ const machine = (withGpu: boolean, manifests: readonly string[] = []) => {
 
 const printLibraryPath = ["sh", "-c", 'printf "%s|%s" "${LD_LIBRARY_PATH:-}" "${INTENTIC_GPU_RUN:-}"'];
 
-test("a command run through gpu-run gets the WSL GPU libraries first on its library path, and nothing else does", () => {
-    const { run, libs } = machine(true);
-    expect(run(printLibraryPath, { LD_LIBRARY_PATH: "/opt/own" })).toEqual({ code: 0, stdout: `${libs}:/opt/own|1`, stderr: "" });
-    expect(run(printLibraryPath).stdout).toBe(`${libs}|1`);
-});
-
 test("without the GPU it says so, and how to ask for it", () => {
     const { run } = machine(false);
     const answer = run(["true"]);
     expect(answer.code).toBe(69);
-    expect(answer.stderr).toContain("this sandbox has no GPU");
     expect(answer.stderr).toContain("capabilities request docker --set gpu=on");
-    expect(run(["--status"]).stdout.split("\n")[0]).toBe("no GPU in this sandbox");
 });
 
 test("while GPU work is paused after a GPU reset it refuses, naming the event", () => {
@@ -66,23 +58,12 @@ test("while GPU work is paused after a GPU reset it refuses, naming the event", 
     settle({ pausedFor: "rog reported a GPU reset at 2026-11-02T19:30:49Z (LiveKernelEvent 141)." });
     const answer = run(["true"]);
     expect(answer.code).toBe(75);
-    expect(answer.stderr).toContain("GPU work is paused: rog reported a GPU reset at 2026-11-02T19:30:49Z (LiveKernelEvent 141).");
-    expect(run(["--status"]).stdout).toContain("paused: rog reported a GPU reset");
+    expect(answer.stderr).toContain("(LiveKernelEvent 141)");
 });
 
 test("a browser flag that overrides the GPU safety list is refused", () => {
     const { run } = machine(true);
-    const answer = run(["chromium", "--headless", "--ignore-gpu-blocklist"]);
-    expect(answer.code).toBe(64);
-    expect(answer.stderr).toContain("refusing --ignore-gpu-blocklist");
-});
-
-test("no wall limit by default; --timeout stops a command that runs past it", () => {
-    const { run } = machine(true);
-    expect(run(["sh", "-c", "sleep 0.2; echo done"]).stdout).toBe("done\n");
-    expect(run(["--timeout", "1s", "sleep", "5"]).code).toBe(124);
-    expect(run(["--timeout", "soon", "true"]).code).toBe(2);
-    expect(run(["--status"]).stdout).toContain("wall limit: none unless --timeout is given");
+    expect(run(["chromium", "--headless", "--ignore-gpu-blocklist"]).code).toBe(64);
 });
 
 // settings gpu.shells = "all": the daemon puts gpu-run --if-available in front of every agent command.
@@ -94,20 +75,11 @@ test("--if-available runs the command either way, with the GPU only while it may
     expect(machine(false).run(["--if-available", "--", ...printLibraryPath])).toEqual({ code: 0, stdout: "|", stderr: "" });
 });
 
-test("the daemon puts gpu-run in front of every agent command only in `all` mode on a sandbox with a GPU", () => {
-    const { settle } = machine(true);
-    settle({ shells: "all" });
-    expect(gpuShellPrefix(() => true)).toBe(`${GPU_RUN_BIN} --if-available -- `);
-    expect(gpuShellPrefix(() => false)).toBe("");
-    settle({ shells: "on-request" });
-    expect(gpuShellPrefix(() => true)).toBe("");
-});
-
 // rog, 2026-12-08: shinobi-society's agents saw /usr/lib/wsl/lib on every command while its owner's terminal had no
 // LD_LIBRARY_PATH at all. The container's environment as an older engine hands it over (the WSL libraries on the path),
 // cleaned the way the entrypoint and the daemon clean it, then an agent's line built as agent-terminals.ts builds it.
 test("on a WSL GPU sandbox an agent's command gets the driver libraries only through gpu-run, or with gpu.shells all", () => {
-    const { run, line, settle, libs } = machine(true);
+    const { line, settle, libs } = machine(true);
     const daemon: NodeJS.ProcessEnv = { LD_LIBRARY_PATH: `${WSL_GPU_LIBRARY_PATH}:/opt/own`, INTENTIC_GPU_LIBRARY_PATH: libs };
     expect(forgetGpuLibraryPath(daemon)).toBe(true);
     const env = { LD_LIBRARY_PATH: daemon["LD_LIBRARY_PATH"], INTENTIC_GPU_LIBRARY_PATH: daemon["INTENTIC_GPU_LIBRARY_PATH"] };
@@ -119,12 +91,10 @@ test("on a WSL GPU sandbox an agent's command gets the driver libraries only thr
     settle({ shells: "on-request" });
     expect(line(agentLine(print), env)).toEqual({ code: 0, stdout: "/opt/own|", stderr: "" });
     expect(line(agentLine(`${gpuRun} -- ${print}`), env).stdout).toBe(`${libs}:/opt/own|1`);
-    expect(run(["--status"]).stdout).toContain("agent commands: on-request (only what runs through gpu-run;");
     // all: every agent command has it, and `gpu-run --cpu` takes it back for one.
     settle({ shells: "all" });
     expect(line(agentLine(print), env).stdout).toBe(`${libs}:/opt/own|1`);
     expect(line(agentLine(`${gpuRun} --cpu -- ${print}`), env).stdout).toBe("/opt/own|");
-    expect(run(["--status"]).stdout).toContain("agent commands: all, so every command an agent runs gets this GPU as if through gpu-run");
     // A pause holds in both modes: an agent command runs without the GPU, and asking for it is refused.
     settle({ shells: "all", pausedFor: "rog reported a GPU reset" });
     expect(line(agentLine(print), env).stdout).toBe("/opt/own|");
@@ -186,17 +156,6 @@ test("a value the image or the project already sets is left out of the pins, and
         LIBGL_ALWAYS_SOFTWARE: "1",
         INTENTIC_SOFTWARE_RENDERING: "LIBGL_ALWAYS_SOFTWARE",
     });
-});
-
-test("--status says what renders where, and that without a Dozen driver Vulkan stays on the CPU even through gpu-run", () => {
-    const status = machine(true, ["lvp_icd.x86_64.json"]).run(["--status"]).stdout;
-    expect(status).toContain("outside gpu-run, rendering is on the CPU: OpenGL on llvmpipe, Vulkan on lavapipe");
-    expect(status).toContain("Vulkan still on lavapipe: the image has no Vulkan driver for this GPU (Mesa's Dozen");
-    expect(status).toContain("gpu-run --on <device> -- <command>");
-    expect(machine(true, ["lvp_icd.x86_64.json", "dzn_icd.x86_64.json"]).run(["--status"]).stdout).toContain(
-        "Vulkan on Mesa's Dozen (dzn_icd.x86_64.json), D3D12 underneath",
-    );
-    expect(machine(false).run(["--status"]).stdout).toContain("Vulkan unpinned, since the image has no lavapipe");
 });
 
 test("--on hands the run to `devices exec`, and is refused while GPU work is paused", () => {

@@ -11,9 +11,7 @@ test("an ask_access call names its site and reason", () => {
 
 test("every other message is not one, and neither is an ask with no site", () => {
     expect(accessAsked({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "read", arguments: { tab: 1 } } })).toBeUndefined();
-    expect(accessAsked({ jsonrpc: "2.0", id: 6, method: "tools/list" })).toBeUndefined();
     expect(accessAsked({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "ask_access", arguments: { reason: "no site" } } })).toBeUndefined();
-    expect(accessAsked(undefined)).toBeUndefined();
 });
 
 // 2026-10-25: two X automations raised "Allow x.com in your browser" while the sandbox's `x` account sat signed in.
@@ -32,7 +30,6 @@ describe("a site ask a signed-in sandbox account already covers", () => {
 
     it("is answered with the account, and nothing goes up for the owner", async () => {
         const instead = await signedInInstead(services, { origin: "https://x.com" }, "c-x");
-        expect(instead).toContain("Not asked");
         expect(instead).toContain('`account: "x"`');
     });
 

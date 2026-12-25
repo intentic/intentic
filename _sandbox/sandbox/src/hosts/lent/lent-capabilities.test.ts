@@ -1,4 +1,3 @@
-import { HOST_CAPABILITIES } from "@intentic/sandbox-contract/schemas/host-capabilities";
 import { type LentDevice, lentCapabilities } from "./lent-capabilities.js";
 
 /* The listing of what the owner's computers lend this sandbox, from facts alone: a row per capability and computer, the
@@ -42,9 +41,4 @@ test("a computer offline is offline whatever its card says, and an agent without
     expect(rows.find((row) => row.device === "old-pc" && row.capability === "sound-output")).toMatchObject({ state: "unsupported" });
     // The screen needs no feature: every agent lends it.
     expect(rows.find((row) => row.device === "old-pc" && row.capability === "screen")).toMatchObject({ state: "lent" });
-});
-
-test("every capability in the registry is listed for every computer, the GPU once", async () => {
-    const rows = await list([rog, old]);
-    expect(rows.length).toBe(1 + (HOST_CAPABILITIES.length - 1) * 2);
 });

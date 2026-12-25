@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
+import { waitFor } from "@intentic/testing/bun";
 
 // THE `devices exec` COMMAND (bin/devices-exec.mjs) AGAINST A FAKE COMPUTER: a daemon that answers the device routes
 // from a folder standing in for the computer's disk, and starts what the command asks for there for real, so the
@@ -215,7 +216,7 @@ afterEach(async () => {
     }
 });
 
-const exec = (args: readonly string[], cwd = repo): Promise<{ code: number; out: string }> =>
+const exec = (args: readonly string[], cwd = repo, heard: (out: string) => unknown = () => undefined): Promise<{ code: number; out: string }> =>
     new Promise((done) => {
         const child = spawn(process.execPath, [CLI, "exec", "rog", ...args], {
             cwd,
@@ -229,8 +230,12 @@ const exec = (args: readonly string[], cwd = repo): Promise<{ code: number; out:
             },
         });
         let out = "";
-        child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
-        child.stderr.on("data", (chunk: Buffer) => (out += chunk.toString()));
+        const take = (chunk: Buffer): void => {
+            out += chunk.toString();
+            heard(out);
+        };
+        child.stdout.on("data", take);
+        child.stderr.on("data", take);
         child.on("close", (code) => done({ code: code ?? -1, out }));
     });
 
@@ -319,13 +324,15 @@ test("a program the command needs that the computer lacks is named, and nothing 
 }, SLOW_MS);
 
 test("runs on one computer go one at a time", async () => {
-    const first = exec(["--", "sleep 2"]);
-    await new Promise((done) => setTimeout(done, 400));
-    const second = await exec(["--", "true"]);
-    expect(second.out).toContain("waiting for rog");
+    const lock = join(state, "mirrors", "locks", "rog.lock");
+    // The first run ends once the second has been told to wait.
+    const first = exec(["--", "until [ -f \"$HOME/told\" ]; do sleep 0.05; done"]);
+    await waitFor(() => expect(existsSync(lock)).toBe(true));
+    const second = await exec(["--", "true"], repo, (out) => out.includes("waiting for rog") && writeFileSync(join(computer.disk, "home", "told"), ""));
+    expect([second.code, second.out]).toEqual([0, expect.stringContaining("waiting for rog")]);
     expect((await first).code).toBe(0);
     // A lock left by a shell that died is nobody's.
-    writeFileSync(join(state, "mirrors", "locks", "rog.lock"), JSON.stringify({ pid: 2_147_483_646, command: "cargo build" }));
+    writeFileSync(lock, JSON.stringify({ pid: 2_147_483_646, command: "cargo build" }));
     const after = await exec(["--", "true"]);
     expect([after.code, after.out]).toEqual([0, expect.not.stringContaining("waiting for rog")]);
 }, SLOW_MS);

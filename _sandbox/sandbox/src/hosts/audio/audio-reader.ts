@@ -1,5 +1,5 @@
 import { DEVICE_AUDIO_FRAME_MS, DEVICE_AUDIO_SAMPLE_RATE } from "@intentic/sandbox-contract/schemas/device-audio";
-import { opt } from "../../opt.js";
+import type { StreamEndReason } from "../remote/sensor-stream.js";
 
 /* ONE READER OF A DEVICE STREAM (audio-stream.ts fans each stream out to its readers). The stream hands every reader the
    same events, already in wall time at the computer (the hello's clock mapping); each reader queues them, bounded, and
@@ -12,26 +12,9 @@ import { opt } from "../../opt.js";
    a Pulse source runs in real time; with `skip` it gets only the sound, each chunk at its own wall time, and a `tick` as
    time passes. Time the stream was paused or reconnecting is never filled: it is a `paused`/`resumed` pair or a `gap`. */
 
-// What the stream hands each reader.
-export type StreamEvent =
-    | { readonly kind: "start"; readonly label: string; readonly channels: 1 | 2 }
-    // One Opus packet, its first sample at wallMs; `samples` per channel at 48 kHz.
-    | { readonly kind: "packet"; readonly packet: Uint8Array; readonly wallMs: number; readonly samples: number }
-    | { readonly kind: "tick"; readonly wallMs: number }
-    | { readonly kind: "gap"; readonly fromMs: number; readonly toMs: number; readonly reason: AudioGapReason }
-    | { readonly kind: "paused"; readonly wallMs: number }
-    | { readonly kind: "resumed"; readonly wallMs: number }
-    | { readonly kind: "reconnecting"; readonly wallMs: number; readonly reason: string }
-    | { readonly kind: "device-changed"; readonly label: string }
-    | { readonly kind: "end"; readonly reason: AudioEndReason; readonly message?: string };
-
 // Why nothing could be heard for a while: the stream dropped and came back, or sound was dropped to keep up (the
 // computer's, or this reader's own queue). The contract's TranscriptEvent `gap` reasons, less `paused`, which is a pair.
 export type AudioGapReason = "reconnecting" | "overrun";
-
-// Why a reader ended: it closed itself, its source's switch went off mid-stream (`revoked`) or was off (`refused`), the
-// source went away for good (`lost`), or the stream failed in a way a reconnect would not fix (`error`).
-export type AudioEndReason = "closed" | "revoked" | "refused" | "lost" | "error";
 
 export type AudioItem =
     // First: what the device stream is. `channels` is the device's, not this reader's.
@@ -47,7 +30,7 @@ export type AudioItem =
     // The device stream dropped and is being opened again; a `gap` follows once it is back.
     | { readonly type: "reconnecting"; readonly wallMs: number; readonly reason: string }
     | { readonly type: "device-changed"; readonly label: string }
-    | { readonly type: "end"; readonly reason: AudioEndReason; readonly message?: string };
+    | { readonly type: "end"; readonly reason: StreamEndReason; readonly message?: string };
 
 export interface ReaderFormat {
     readonly mode: "pcm" | "opus";
@@ -58,6 +41,12 @@ export interface ReaderFormat {
     readonly queueMs: number;
 }
 
+// What the stream hands each reader: the same items, but for the sound itself, one Opus packet still to be decoded, its
+// first sample at wallMs, `samples` per channel at 48 kHz.
+export type StreamEvent =
+    | Exclude<AudioItem, { type: "pcm" | "opus" }>
+    | { readonly type: "packet"; readonly packet: Uint8Array; readonly wallMs: number; readonly samples: number };
+
 export type Decode = (packet: Uint8Array) => Int16Array;
 
 // A fill shorter than this is jitter in the computer's timestamps, not silence.
@@ -66,15 +55,14 @@ const FILL_AFTER_MS = 25;
 const FILL_MAX_MS = 10_000;
 const FILL_CHUNK_MS = 1_000;
 
-const isSound = (event: StreamEvent): boolean => event.kind === "packet" || event.kind === "tick";
+const isSound = (event: StreamEvent): boolean => event.type === "packet" || event.type === "tick";
 
 export interface QueuedReader {
     readonly push: (event: StreamEvent) => void;
     // The next item, undefined once the end was read; waits while there is nothing.
     readonly next: () => Promise<AudioItem | undefined>;
     // Ends the reader now: what is queued is dropped, and `next` answers the end.
-    readonly finish: (reason: AudioEndReason, message?: string) => void;
-    readonly ended: () => boolean;
+    readonly finish: (reason: "closed") => void;
 }
 
 interface ReaderState {
@@ -107,11 +95,11 @@ const signal = (state: ReaderState): void => {
 const dropOldest = (state: ReaderState): boolean => {
     const at = state.queue.findIndex(isSound);
     const [gone] = at === -1 ? [] : state.queue.splice(at, 1);
-    if (gone?.kind !== "packet" && gone?.kind !== "tick") {
+    if (gone?.type !== "packet" && gone?.type !== "tick") {
         return false;
     }
     state.sound -= 1;
-    const toMs = gone.kind === "packet" ? gone.wallMs + (gone.samples * 1000) / DEVICE_AUDIO_SAMPLE_RATE : gone.wallMs;
+    const toMs = gone.type === "packet" ? gone.wallMs + (gone.samples * 1000) / DEVICE_AUDIO_SAMPLE_RATE : gone.wallMs;
     state.dropped = { fromMs: state.dropped?.fromMs ?? gone.wallMs, toMs: Math.max(state.dropped?.toMs ?? toMs, toMs) };
     return true;
 };
@@ -132,7 +120,7 @@ const zeros = (state: ReaderState, untilMs: number): void => {
     state.nextMs = from;
 };
 
-const packet = (state: ReaderState, event: Extract<StreamEvent, { kind: "packet" }>): void => {
+const packet = (state: ReaderState, event: Extract<StreamEvent, { type: "packet" }>): void => {
     const { format } = state;
     if (format.mode === "opus") {
         state.out.push({ type: "opus", packet: event.packet, wallMs: event.wallMs, samples: event.samples });
@@ -160,28 +148,26 @@ const tick = (state: ReaderState, wallMs: number): void => {
 
 // A stream event, as the items this reader reads.
 const turn = (state: ReaderState, event: StreamEvent): void => {
-    if (event.kind === "packet") {
+    if (event.type === "packet") {
         packet(state, event);
         return;
     }
-    if (event.kind === "tick") {
+    if (event.type === "tick") {
         tick(state, event.wallMs);
         return;
     }
     // Nothing is filled across a gap, a pause or a reconnect.
-    if (event.kind === "gap" || event.kind === "paused" || event.kind === "reconnecting") {
+    if (event.type === "gap" || event.type === "paused" || event.type === "reconnecting") {
         state.nextMs = undefined;
     }
-    const { kind, ...rest } = event;
-    // SAFETY: every other event is its item under `type` instead of `kind`, field for field.
-    state.out.push({ type: kind, ...rest } as AudioItem);
+    state.out.push(event);
 };
 
 const push = (state: ReaderState, event: StreamEvent): void => {
     if (state.ended) {
         return;
     }
-    state.ended = event.kind === "end";
+    state.ended = event.type === "end";
     state.queue.push(event);
     if (isSound(event)) {
         state.sound += 1;
@@ -223,7 +209,7 @@ const next = async (state: ReaderState): Promise<AudioItem | undefined> => {
     }
 };
 
-const finish = (state: ReaderState, reason: AudioEndReason, message: string | undefined): void => {
+const finish = (state: ReaderState, reason: "closed"): void => {
     if (state.finished) {
         return;
     }
@@ -232,7 +218,7 @@ const finish = (state: ReaderState, reason: AudioEndReason, message: string | un
     state.sound = 0;
     state.dropped = undefined;
     state.ended = true;
-    state.queue.push({ kind: "end", reason, ...opt("message", message) });
+    state.queue.push({ type: "end", reason });
     signal(state);
 };
 
@@ -255,7 +241,6 @@ export const queuedReader = (format: ReaderFormat, decoder: (rate: number, chann
     return {
         push: (event) => push(state, event),
         next: () => next(state),
-        finish: (reason, message) => finish(state, reason, message),
-        ended: () => state.ended,
+        finish: (reason) => finish(state, reason),
     };
 };

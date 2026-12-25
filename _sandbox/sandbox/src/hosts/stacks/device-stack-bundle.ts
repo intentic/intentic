@@ -17,7 +17,7 @@ import { hasGitEntry, isValidRepoId, repoDirOf, ROOT_REPO } from "../../workspac
 // passed after `<commit>:`, so it can never read as an option).
 
 // The files compose itself looks for when told none, in its own order.
-export const COMPOSE_FILE_DEFAULTS: readonly string[] = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
+const COMPOSE_FILE_DEFAULTS: readonly string[] = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
 
 // The most a packed tree may weigh. A compose project's source is code and configuration, megabytes; one past this
 // holds datasets, media or build output that belong in a volume or a registry, and every byte of it crosses the device

@@ -32,20 +32,21 @@ export interface SessionImportResult {
     readonly message: string;
 }
 
-// A no-expiry cookie dies when the agent's browser next restarts; worth knowing, not worth failing over.
-const SESSION_COOKIE = -1;
+// Chromium's mark of a cookie with no expiry. It dies when the agent's browser next restarts; worth knowing, not worth
+// failing over.
+export const SESSION_COOKIE = -1;
 
 /** A site's cookies as the wire carries them, in the shape Chromium takes them. */
 export const chromiumCookies = (cookies: readonly WebExtCookie[]): ChromiumCookie[] =>
-    cookies.map((cookie) => ({
-        name: cookie.name,
-        value: cookie.value,
-        domain: cookie.domain,
-        path: cookie.path,
-        expires: cookie.expires ?? SESSION_COOKIE,
-        httpOnly: cookie.httpOnly,
-        secure: cookie.secure,
-        sameSite: cookie.sameSite,
+    cookies.map(({ name, value, domain, path, expires = SESSION_COOKIE, httpOnly, secure, sameSite }) => ({
+        name,
+        value,
+        domain,
+        path,
+        expires,
+        httpOnly,
+        secure,
+        sameSite,
     }));
 
 export const importBrowserSession = async (

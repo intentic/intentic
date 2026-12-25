@@ -26,16 +26,10 @@ const SWAPPING = read(DEV_REBUILD_WAITING_MARK, DEV_REBUILD_SWAP_MARK, "intentic
 const ENDED = read("intentic: done", `${DEV_REBUILD_EXIT_MARK} 0`);
 
 const restartResume: RestartResume = {
-    ask: async () => {
-        asks.push("ask");
-    },
-    withdraw: async () => {
-        asks.push("withdraw");
-    },
+    ask: async () => void asks.push("ask"),
+    withdraw: async () => void asks.push("withdraw"),
     take: async () => false,
-    announce: (intent) => {
-        asks.push(`announce ${intent.by} ${intent.action}`);
-    },
+    announce: (intent) => void asks.push(`announce ${intent.by} ${intent.action}`),
 };
 
 const answer = (command: DevSwapCommand): DeviceCommandResult => {

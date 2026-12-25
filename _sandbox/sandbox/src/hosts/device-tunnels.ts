@@ -228,6 +228,12 @@ export const createDeviceTunnels = (deps: { readonly hub: () => HostHub; readonl
                 throw new Error(refused);
             }
             const { server, port } = await listenLocal(localPort);
+            // Opened by another caller while this one bound its port: one tunnel serves both.
+            const raced = held.get(key);
+            if (raced !== undefined) {
+                server.close();
+                return raced.tunnel;
+            }
             const tunnel: DeviceTunnel = { device, ...opt("host", host), devicePort, localPort: port, url: `http://127.0.0.1:${port}`, openedAt: new Date().toISOString() };
             const entry: Held = { tunnel, server, sockets: new Set(), streams: 0 };
             server.on("connection", (socket) => accept(entry, socket));

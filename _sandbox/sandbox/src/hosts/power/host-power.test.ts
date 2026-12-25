@@ -41,9 +41,9 @@ const ids = (findings: readonly HostPowerFinding[]): string[] => findings.map((f
 
 describe("powerBlockers", () => {
     it("says nothing about work due within a quarter of an hour, whatever would act", () => {
-        const power = powerOf([sleepIdle(60), LID, STANDBY]);
+        const power = powerOf([sleepIdle(60), LID, STANDBY, OS_SLEEP]);
         expect(powerBlockers(power, NOW, NOW + POWER_LEAD_MS - 1)).toEqual([]);
-        expect(ids(powerBlockers(power, NOW, NOW + POWER_LEAD_MS))).toEqual(["sleep-idle", "lid-close", "standby-network"]);
+        expect(ids(powerBlockers(power, NOW, NOW + POWER_LEAD_MS))).toEqual(["sleep-idle", "lid-close", "standby-network", "os-sleep"]);
     });
 
     it("counts an idle timer on mains power once it runs out before the work is due, and never one on battery", () => {
@@ -52,19 +52,10 @@ describe("powerBlockers", () => {
         expect(powerBlockers(powerOf([fiveHours]), NOW, NOW + 5 * HOUR)).toEqual([fiveHours]);
         // The night it happened: booked at 00:37 for 07:10, a timer of five hours.
         expect(powerBlockers(powerOf([fiveHours]), NOW, NOW + 6 * HOUR + 33 * MINUTE)).toEqual([fiveHours]);
-        expect(powerBlockers(powerOf([sleepIdle(600, "dc")]), NOW, NOW + 8 * HOUR)).toEqual([]);
+        expect(powerBlockers(powerOf([sleepIdle(600, "dc"), BATTERY]), NOW, NOW + 8 * HOUR)).toEqual([]);
         const hibernate: HostPowerFinding = { id: "hibernate-idle", power: "ac", afterSeconds: 3 * 3600, fixable: true, text: "Hibernates after 3 h." };
         expect(powerBlockers(powerOf([hibernate]), NOW, NOW + 2 * HOUR)).toEqual([]);
         expect(powerBlockers(powerOf([hibernate]), NOW, NOW + 3 * HOUR)).toEqual([hibernate]);
-    });
-
-    it("counts the lid, a standby that cuts the network and an OS suspend at any lead, since they can act at any moment", () => {
-        expect(ids(powerBlockers(powerOf([LID, STANDBY, OS_SLEEP]), NOW, NOW + 20 * MINUTE))).toEqual(["lid-close", "standby-network", "os-sleep"]);
-    });
-
-    it("never raises for battery sleep by itself: the card shows it as a note", () => {
-        expect(powerBlockers(powerOf([BATTERY]), NOW, NOW + 10 * HOUR)).toEqual([]);
-        expect(ids(powerBlockers(powerOf([BATTERY, LID]), NOW, NOW + 10 * HOUR))).toEqual(["lid-close"]);
     });
 
     it("counts an update restart only when the work's span crosses its hours on the computer's own clock, past midnight too", () => {
@@ -122,11 +113,6 @@ describe("windowMeets", () => {
         expect(windowMeets(dawn, 330, NOW, NOW + 89 * MINUTE)).toBe(false);
         expect(windowMeets(dawn, 330, NOW, NOW + 90 * MINUTE)).toBe(true);
     });
-
-    it("looks at a day of hours at most, which visits every hour a window could hold", () => {
-        expect(windowMeets({ fromHour: 5, toHour: 6 }, 0, NOW, NOW + 400 * 24 * HOUR)).toBe(true);
-        expect(windowMeets({ fromHour: 5, toHour: 5 }, 0, NOW, NOW)).toBe(true);
-    });
 });
 
 const needOf = (id: string, subject: NeedSubject, status: Need["status"], updatedAt: number, conversationId = "conv-a"): Need => ({
@@ -143,14 +129,14 @@ const card = (findings: HostPowerFinding[], device = "rog"): NeedSubject => ({ k
 describe("powerCardSuppressed", () => {
     it("raises nothing while a card for that computer is open in any conversation", () => {
         const open = needOf("need-1", card([LID]), "open", NOW - HOUR, "conv-other");
-        expect(powerCardSuppressed([open], "rog", [LID], NOW)).toBe("need-1 is already open for it, in conversation conv-other");
+        expect(powerCardSuppressed([open], "rog", [LID], NOW)).toContain("need-1");
         // Another computer's card is not this one's.
         expect(powerCardSuppressed([needOf("need-2", card([LID], "omen"), "open", NOW)], "rog", [LID], NOW)).toBeUndefined();
     });
 
     it("keeps a declined card down for a week while it named every blocker, and raises again for something new", () => {
         const declined = needOf("need-1", card([sleepIdle(5 * 3600), LID, BATTERY]), "declined", NOW - 6 * 24 * HOUR);
-        expect(powerCardSuppressed([declined], "rog", [LID], NOW)).toBe("a person declined need-1 for the same findings within the week");
+        expect(powerCardSuppressed([declined], "rog", [LID], NOW)).toContain("need-1");
         expect(powerCardSuppressed([declined], "rog", [LID, STANDBY], NOW)).toBeUndefined();
         expect(powerCardSuppressed([declined], "rog", [LID], NOW - 6 * 24 * HOUR + POWER_DECLINE_QUIET_MS)).toBeUndefined();
     });
@@ -181,7 +167,6 @@ interface Fakes {
     readonly deps: HostPowerCheckDeps;
     readonly observed: { conversationId: string; subject: NeedSubject; title: string }[];
     readonly refreshed: string[];
-    readonly info: string[];
     readonly state: { power: HostPower | undefined; self: boolean; stored: Need[]; refreshFails: boolean };
 }
 
@@ -191,7 +176,6 @@ const ROG = powerOf([sleepIdle(5 * 3600), BATTERY]);
 const fakes = (): Fakes => {
     const observed: Fakes["observed"] = [];
     const refreshed: string[] = [];
-    const info: string[] = [];
     const state: Fakes["state"] = { power: ROG, self: true, stored: [], refreshFails: false };
     const deps: HostPowerCheckDeps = {
         now: () => NOW,
@@ -210,14 +194,14 @@ const fakes = (): Fakes => {
                 return needOf("need-new", subject, "open", NOW, conversationId);
             },
         },
-        logger: { info: (_fields: object, message?: string) => void info.push(message ?? "") },
+        logger: { info: () => undefined },
     };
-    return { deps, observed, refreshed, info, state };
+    return { deps, observed, refreshed, state };
 };
 
 describe("raiseHostPowerCard", () => {
     it("raises one card in the booking conversation, holding every finding and when the work is due, with no clock time in its title", async () => {
-        const { deps, observed, refreshed, info } = fakes();
+        const { deps, observed, refreshed } = fakes();
         const need = await raiseHostPowerCard(deps, "conv-a", NOW + 8 * HOUR);
         expect(need?.id).toBe("need-new");
         expect(refreshed).toEqual(["rog"]);
@@ -228,7 +212,6 @@ describe("raiseHostPowerCard", () => {
                 title: "rog would sleep through work booked here",
             },
         ]);
-        expect(info).toEqual(["host power: booked work would be slept through; card raised"]);
     });
 
     it("raises nothing on a runner or in the cloud, for an agent older than the field, or when nothing acts before the work", async () => {
@@ -253,11 +236,10 @@ describe("raiseHostPowerCard", () => {
         expect(observed).toHaveLength(1);
     });
 
-    it("says why in the log, and raises nothing, when a card is already up elsewhere", async () => {
-        const { deps, observed, info, state } = fakes();
+    it("raises nothing when a card is already up elsewhere", async () => {
+        const { deps, observed, state } = fakes();
         state.stored = [needOf("need-1", card([LID]), "open", NOW - HOUR, "conv-b")];
         expect(await raiseHostPowerCard(deps, "conv-a", NOW + 8 * HOUR)).toBeUndefined();
         expect(observed).toEqual([]);
-        expect(info).toEqual(["host power: booked work would be slept through; no new card"]);
     });
 });

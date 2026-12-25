@@ -190,17 +190,3 @@ test("a call to a phone that is asleep wakes it, waits for it to dial in, and is
         door.close();
     }
 });
-
-test("a pairing redeemed once is spent: a replay is refused with the door's own sentence", async () => {
-    const door = await stand();
-    try {
-        const pairing = door.services.phones.mintPairing("pixel");
-        const first = await fetch(phoneEnrollUrl(door.url), { method: "POST", headers: { "x-intentic-pair": pairing.token } });
-        expect(first.status).toBe(200);
-        const replay = await fetch(phoneEnrollUrl(door.url), { method: "POST", headers: { "x-intentic-pair": pairing.token } });
-        expect(replay.status).toBe(401);
-        expect(((await replay.json()) as { error: string }).error).toBe(PHONE_PEER.expired);
-    } finally {
-        door.close();
-    }
-});

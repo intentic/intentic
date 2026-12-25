@@ -7,7 +7,7 @@ import { turnClaimOf, unprovenTurnWords } from "../../seams/workload-stamp.js";
 import { AUDIO_RATES, AudioRefused, type AudioReader } from "./audio-broker.js";
 import { formatWriter, type FormatWriter } from "./audio-formats.js";
 import type { AudioItem } from "./audio-reader.js";
-import type { AudioReaderBy } from "./audio-stream.js";
+import type { ReaderBy } from "../remote/sensor-stream.js";
 
 /* THE `host-audio` DOOR (bin/host-audio): the owner's computers' sound, for a shell in the sandbox. `GET /audio/sources`
    lists every source granted or not (audio-listing.ts), `GET /audio/status` says what is being heard and whether the
@@ -30,7 +30,7 @@ const QuerySchema = z.object({
 export type AudioDoorServices = Pick<Services, "audio" | "audioPulse">;
 
 // Who a stream is for, or the refusal: a conversation named without its proof is refused.
-const readerBy = (c: Context<AppEnv>): AudioReaderBy | { readonly refused: string } => {
+const readerBy = (c: Context<AppEnv>): ReaderBy | { readonly refused: string } => {
     const claim = turnClaimOf((name) => c.req.header(name));
     if (claim.kind === "unproven") {
         return { refused: unprovenTurnWords(claim.named) };

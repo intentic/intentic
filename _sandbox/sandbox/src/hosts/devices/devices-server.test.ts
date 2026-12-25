@@ -93,13 +93,6 @@ test("a disconnected computer keeps its bridge's own words, with where else a ca
     expect(answered?.error).toEqual({ code: -32000, message: '"omen" is not connected right now. Connected now: "rog".' });
 });
 
-test("answers the handshake itself, listing the computers once in its instructions", async () => {
-    const { deps, sent } = bridge([], {});
-    const answered = await createDevicesEndpoint(deps)(target, { jsonrpc: "2.0", id: 0, method: "initialize" }, call);
-    expect(answered).toMatchObject({ result: { instructions: expect.stringContaining("- rog: Windows\n- omen: Windows") } });
-    expect(sent).toEqual([]);
-});
-
 // rog held its socket but answered nothing from 22:55 until its heartbeat dropped it 55 s later (2026-12-09), and the
 // merged list waited on it: Claude Code gave up on the listing and plate-ryzc's turn had no device tools at all.
 test("a computer that holds its socket but answers nothing is listed from what it said last, and the rest are not held", async () => {

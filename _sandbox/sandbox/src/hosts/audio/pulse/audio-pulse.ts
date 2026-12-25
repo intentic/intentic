@@ -209,7 +209,8 @@ const bringUp = async (state: PulseState): Promise<boolean> => {
     return true;
 };
 
-const bringDown = async (state: PulseState): Promise<void> => {
+// Everything held of a server that is going, or went away by itself.
+const forgetServer = (state: PulseState): void => {
     for (const ref of state.leases.keys()) {
         closeLease(state, ref);
     }
@@ -218,6 +219,10 @@ const bringDown = async (state: PulseState): Promise<void> => {
     state.running = false;
     runningServer = undefined;
     state.deps.broker.usePulse(undefined);
+};
+
+const bringDown = async (state: PulseState): Promise<void> => {
+    forgetServer(state);
     await state.deps.seams.stop();
     state.deps.logger.info("audio: no source is granted and no screen plays this sandbox's sound; the sandbox's audio server is down");
 };
@@ -241,6 +246,12 @@ const dropScreen = async (state: PulseState): Promise<void> => {
     }
 };
 
+const offerScreen = async (state: PulseState): Promise<void> => {
+    if (state.screen === undefined && state.screenPipe !== undefined) {
+        state.screen = await loadScreenSink(state.deps.seams.pactl, state.screenPipe, state.deps.logger);
+    }
+};
+
 const screenPass = async (state: PulseState): Promise<void> => {
     state.screenPipe = await state.deps.seams.screenPipe();
     if (state.screen !== undefined && state.screen.id !== state.screenPipe?.id) {
@@ -249,9 +260,7 @@ const screenPass = async (state: PulseState): Promise<void> => {
     if (!(await serveAsNeeded(state))) {
         return;
     }
-    if (state.screen === undefined && state.screenPipe !== undefined) {
-        state.screen = await loadScreenSink(state.deps.seams.pactl, state.screenPipe, state.deps.logger);
-    }
+    await offerScreen(state);
 };
 
 // The screen's pipe looked for on its folder's events alone, with no timer: the host makes the FIFO in that folder, and a
@@ -297,6 +306,7 @@ const withdraw = async (state: PulseState, ref: string): Promise<void> => {
     closeLease(state, ref);
     const offered = state.offered.get(ref);
     state.offered.delete(ref);
+    state.reopenAfter.delete(ref);
     if (offered !== undefined) {
         await state.deps.seams.pactl("unload-module", offered.module);
     }
@@ -319,6 +329,8 @@ const sourcesPass = async (state: PulseState): Promise<void> => {
         }
     }
     await refreshIndices(state);
+    // A server this pass had to start again has no screen sink yet.
+    await offerScreen(state);
 };
 
 // The reader's sound into the source's pipe until it ends; one that ended by itself is not reopened at once.
@@ -349,6 +361,12 @@ const take = async (state: PulseState, ref: string, offered: Offered): Promise<v
             silence: "fill",
             by: { label: `a program recording from the PulseAudio source ${offered.name}` },
         });
+        if (state.offered.get(ref) !== offered) {
+            // Withdrawn while the reader opened: nothing would ever let this one go, and the computer would stay heard.
+            reader.close();
+            pipe.close();
+            return;
+        }
         const lease: Lease = { reader, pipe, idleSince: undefined };
         state.leases.set(ref, lease);
         void pump(state, ref, lease);
@@ -449,6 +467,7 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
         start: () => {
             let following: (() => void) | undefined;
             let due: ReturnType<typeof setTimeout> | undefined;
+            let back: ReturnType<typeof setTimeout> | undefined;
             const recorders = serialized(async () => {
                 await recordersPass(state);
                 clearTimeout(due);
@@ -467,9 +486,12 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
                                 recorders();
                             }
                         },
-                        // The server went away under it: the next sources pass brings it back and follows it again.
+                        // The server went away under it: a sources pass brings it back and follows it again.
                         () => {
                             following = undefined;
+                            forgetServer(state);
+                            back = setTimeout(sources, SOURCES_PASS_MS);
+                            back.unref();
                         },
                     );
                     recorders();
@@ -505,6 +527,7 @@ export const createAudioPulse = (deps: AudioPulseDeps): AudioPulse => {
                 stopLooking();
                 stopScreen();
                 clearTimeout(due);
+                clearTimeout(back);
                 following?.();
                 following = undefined;
                 if (state.running) {

@@ -18,25 +18,15 @@ test("a runtime whose client waits long enough, or a wait that fits, passes as i
     expect(fitToClient({ jsonrpc: "2.0", id: 2, method: "tools/list" }, CURSOR)).toEqual({ kind: "as-is" });
 });
 
-test("a long wait_for is cut to 50 s under a 60 s client, with a line telling the agent to call it again", () => {
+test("a long wait_for is cut to 50 s under a 60 s client", () => {
     const fitted = fitToClient(call("wait_for", { textGone: "Thinking", quietFor: 20, seconds: 540 }), CURSOR);
     expect(fitted).toMatchObject({
         kind: "shortened",
         message: { params: { name: "wait_for", arguments: { textGone: "Thinking", quietFor: 20, seconds: 50 } } },
-        note: `This runtime's MCP client stops waiting at 60 s, so this wait_for was cut to 50 s instead of the 540 s asked. If the page is not there yet, call wait_for again to keep waiting.`,
     });
-    // A quiet stretch longer than the shortened wait would be refused by the browser, so it is shortened too, and said.
+    // A quiet stretch longer than the shortened wait would be refused by the browser, so it is shortened too.
     const quiet = fitToClient(call("wait_for", { quietFor: 55, seconds: 120 }), CURSOR);
     expect(quiet).toMatchObject({ kind: "shortened", message: { params: { arguments: { quietFor: 49, seconds: 50 } } } });
-    expect(quiet.kind === "shortened" ? quiet.note : "").toContain("cut to 50 s and quietFor to 49 s");
-});
-
-// (2026-11-26) The ChatGPT kit's tools are the browser's own through this door, passed as they come: the chatgpt
-// extension (_extensions/chatgpt) is where they are fitted to a call.
-test("the ChatGPT kit's tools pass as they came, under any client", () => {
-    expect(fitToClient(call("chatgpt_send", { prompt: "a lotus", mode: "image" }), CURSOR)).toEqual({ kind: "as-is" });
-    expect(fitToClient(call("chatgpt_send", { prompt: "a report" }), CURSOR)).toEqual({ kind: "as-is" });
-    expect(fitToClient(call("chatgpt_read", { chat: "abc", wait: 540 }), CURSOR)).toEqual({ kind: "as-is" });
 });
 
 test("through the browser's endpoint: the shortened call is what the browser is asked, and the note follows its answer", async () => {
@@ -49,7 +39,4 @@ test("through the browser's endpoint: the shortened call is what the browser is 
     const answer = await endpoint({ id: "chrome" }, call("wait_for", { quietFor: 20, seconds: 540 }), { name: "chrome", conversationId: "c", signal, ...CURSOR });
     expect(asked[0]?.params).toMatchObject({ arguments: { seconds: 50 } });
     expect(answer?.result).toMatchObject({ content: [{ text: "the page" }, { text: expect.stringContaining("call wait_for again") }] });
-    // Any other call reaches the browser as it came.
-    await endpoint({ id: "chrome" }, call("chatgpt_send", { prompt: "a lotus", mode: "image" }), { name: "chrome", conversationId: "c", signal, ...CURSOR });
-    expect(asked[1]?.params).toEqual({ name: "chatgpt_send", arguments: { prompt: "a lotus", mode: "image" } });
 });

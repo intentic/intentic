@@ -1,12 +1,11 @@
 import { cameraContract } from "@intentic/sandbox-contract/contracts/camera.contract";
-import type { CameraWatchFrame } from "@intentic/sandbox-contract/schemas/camera-sessions";
 import type { AuditActor } from "@intentic/sandbox-contract/schemas/audit";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { actorOfCaller } from "../../audit/audit-actor.js";
 import type { Services } from "../../composition.js";
+import { sessionWatchFrames } from "../sensor-sessions.js";
 import { CameraRefused } from "./camera-broker.js";
-import type { WatchingSessions } from "./watching.js";
 
 /* The editor's `camera.*` procedures (contracts/camera.contract.ts), over the broker (camera-broker.ts) and the
    watching sessions (watching.ts). Seeing which cameras there are and which are open, and stopping a session, are
@@ -45,48 +44,6 @@ const personOf = (services: CameraRoutesServices, context: OrpcContext, what: st
     return actorOfCaller(context.identity, context.principal);
 };
 
-/**
- * Every session and every camera open now: once as it starts, then again after each change, until `signal` ends it. A
- * burst of changes while a frame is being read is one frame.
- */
-export async function* cameraWatchFrames(watching: Pick<WatchingSessions, "list" | "live" | "subscribe">, signal: AbortSignal | undefined): AsyncGenerator<CameraWatchFrame> {
-    let dirty = true;
-    let wake: (() => void) | undefined;
-    const poke = (): void => {
-        const waiting = wake;
-        wake = undefined;
-        waiting?.();
-    };
-    const unsubscribe = watching.subscribe(() => {
-        dirty = true;
-        poke();
-    });
-    // Released on the abort too: a consumer that stopped reading leaves this suspended at `yield`, where `finally` waits.
-    const stop = (): void => {
-        unsubscribe();
-        poke();
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-    try {
-        for (;;) {
-            if (signal?.aborted === true) {
-                return;
-            }
-            if (dirty) {
-                dirty = false;
-                yield { sessions: await watching.list(), live: watching.live() };
-                continue;
-            }
-            await new Promise<void>((resolve) => {
-                wake = resolve;
-            });
-        }
-    } finally {
-        signal?.removeEventListener("abort", stop);
-        unsubscribe();
-    }
-}
-
 export const createCameraRoutes = (services: CameraRoutesServices) => {
     const i = implement(cameraContract).$context<OrpcContext>();
     return {
@@ -119,7 +76,7 @@ export const createCameraRoutes = (services: CameraRoutesServices) => {
             return session;
         }),
         watch: i.watch.handler(async function* ({ signal }) {
-            yield* cameraWatchFrames(services.watching, signal);
+            yield* sessionWatchFrames(services.watching, signal);
         }),
     };
 };

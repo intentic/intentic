@@ -61,7 +61,7 @@ const readsEngine = (message: RpcMessage): boolean => {
 const spokenList = (items: readonly string[]): string => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`);
 
 /** What the agent reads when the Windows side is down and its call did not name a side that is up. Exported for its test. */
-export const partlyConnectedRefusal = (card: string, awake: readonly string[], named: string | undefined): string => {
+const partlyConnectedRefusal = (card: string, awake: readonly string[], named: string | undefined): string => {
     const names = awake.map(environmentName);
     const crossings = awake.map((environment) => `in: "${environment}"`);
     const down =
@@ -110,7 +110,7 @@ const isWindowsCard = (facts: DeviceFacts | undefined, recordedDistros: number):
 const distroKey = (named: string): string => named.toLowerCase().replace(/^wsl:/u, "");
 
 /** What the agent reads when a ci_runner call to a Windows card cannot go to one distro. Exported for its test. */
-export const ciRunnerRefusal = (
+const ciRunnerRefusal = (
     card: string,
     tool: string,
     sides: { readonly connected: readonly string[]; readonly distros: readonly string[]; readonly named: string | undefined },

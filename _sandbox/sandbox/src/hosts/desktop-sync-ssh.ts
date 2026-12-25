@@ -42,7 +42,7 @@ let active = 0;
 // answers pings by itself (every WebSocket implementation pongs, the machine agent's included), so an idle Mutagen
 // session that is merely quiet is never dropped. Kept on this route rather than in sshd's `ClientAliveInterval`, which
 // would also need the image changed and would see the stream only through the socket this route holds open.
-export const STREAM_PING_MS = 30_000;
+const STREAM_PING_MS = 30_000;
 
 // Whether a stream is dead at its next ping: it has been pinged, and nothing (a frame or a pong) came after that ping.
 export const streamSilent = (heardAt: number, lastPingAt: number | undefined): boolean => lastPingAt !== undefined && heardAt < lastPingAt;

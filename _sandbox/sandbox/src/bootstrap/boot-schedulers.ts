@@ -40,8 +40,7 @@ import { clearDriftCache } from "../environment/drift.js";
 import { followLiveEnvironment } from "../environment/live/live-environment.js";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { BootPhase } from "./boot-phase.js";
-import { wakeConversation } from "../hosts/audio/listening-wake.js";
-import { wakeConversation as wakeForChange } from "../hosts/camera/watching-wake.js";
+import { wakeConversation } from "../hosts/sensor-sessions.js";
 import { startPeriodic } from "@intentic/base/async";
 import { inBackground } from "../system/background-git.js";
 import { publicAddressOf } from "../env.config.js";
@@ -319,11 +318,11 @@ const startAudio = (services: BootPhase["services"], shutdown: BootPhase["shutdo
         const entry = services.agents.entry(conversationId);
         return entry === undefined ? undefined : conversationProfile(entry);
     };
-    services.listening.useWake((ask) => wakeConversation({ profileOf, turns: services.turns }, ask));
+    services.listening.useWake((ask) => wakeConversation({ profileOf, turns: services.turns }, "listening", ask));
     void services.listening.recover().catch((error: Error) => services.logger.warn({ err: error }, "listening: sessions left running could not be marked stopped"));
     // Their cameras (hosts/camera/, 2026-12-02) the same way: a kept change waking its conversation, and any watching
     // session the last daemon left running marked stopped.
-    services.watching.useWake((ask) => wakeForChange({ profileOf, turns: services.turns }, ask));
+    services.watching.useWake((ask) => wakeConversation({ profileOf, turns: services.turns }, "watching", ask));
     void services.watching.recover().catch((error: Error) => services.logger.warn({ err: error }, "watching: sessions left running could not be marked stopped"));
 };
 

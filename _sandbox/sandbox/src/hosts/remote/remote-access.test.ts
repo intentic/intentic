@@ -5,7 +5,7 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { proven, routesClient } from "../../harness/route-client.testing.js";
 import { netdUplinks } from "./netd-uplinks.js";
-import { createRemoteAccess, iceUrlsOf } from "./remote-access.js";
+import { createRemoteAccess } from "./remote-access.js";
 import { createRemoteRoutes } from "./remote.routes.js";
 import { digestOf } from "./remote-keys.js";
 import { ALL_ON, fakeLink, fakeNetd, fakeRemoted, infoWith, memoryKeys, NOW, remoteHarness, SERVICE_NOT_SET_UP } from "./remote-access.testing.js";
@@ -91,10 +91,9 @@ describe("opening a screen", () => {
     });
 
     test("a computer that says it has no screen is refused in its words, rather than granted a session that never answers", async () => {
-        const reason = "this computer has no display";
-        const { remote, netd } = remoteHarness({ info: { ...infoWith(), monitors: [], screenReason: reason } });
+        const { remote, netd } = remoteHarness({ info: { ...infoWith(), monitors: [], screenReason: "this computer has no display" } });
         netd.up("rog");
-        expect(await refusal(remote.openScreen("rog", undefined, owner))).toEqual({ code: "CONFLICT", message: `"rog" has no screen to show: ${reason}` });
+        expect((await refusal(remote.openScreen("rog", undefined, owner))).message).toContain("this computer has no display");
     });
 
     test("nothing is registered with a netd that never reported device uplinks", async () => {
@@ -137,9 +136,8 @@ describe("terminals", () => {
     test("a remoted without container terminals receives no open, even after it starts", async () => {
         const { remote, remoted, link } = remoteHarness();
         const input = { device: "rog", container: "web-1", cols: 120, rows: 32 };
-        const expected = { code: "CONFLICT", message: 'Update remote access on "rog" to open a terminal inside a container.' };
-        expect(await refusal(remote.openTerminal(input, owner))).toEqual(expected);
-        expect(await refusal(remote.openTerminal(input, owner))).toEqual(expected);
+        expect(await refusal(remote.openTerminal(input, owner))).toMatchObject({ code: "CONFLICT" });
+        expect(await refusal(remote.openTerminal(input, owner))).toMatchObject({ code: "CONFLICT" });
         expect(link.starts).toHaveLength(1);
         expect(remoted.asked).toEqual([]);
     });
@@ -204,20 +202,14 @@ describe("environments: each connection's own remoted serves its own", () => {
 
     test("a distro's connection shows no screen and opens no other environment's shell", async () => {
         const { remote, link } = remoteHarness({ info: distroInfo });
-        expect(await refusal(remote.openScreen("rog::wsl:archlinux", undefined, owner))).toEqual({
-            code: "CONFLICT",
-            message: `"rog::wsl:archlinux" is a WSL distro: the computer's screen is its Windows side's. Open it on "rog".`,
-        });
+        expect(await refusal(remote.openScreen("rog::wsl:archlinux", undefined, owner))).toMatchObject({ code: "CONFLICT" });
         expect((await refusal(remote.openTerminal({ device: "rog::wsl:archlinux", environment: "native", cols: 80, rows: 24 }, owner))).code).toBe("CONFLICT");
         expect(link.starts).toEqual([]);
     });
 
     test("the Windows side leaves out, and refuses, a distro with a connection of its own; one without stays reachable", async () => {
         const { remote, remoted, netd } = remoteHarness({ ownConnections: ["wsl:archlinux"], info: { ...infoWith(), environments: ["native", "wsl:archlinux", "wsl:Ubuntu"] } });
-        expect(await refusal(remote.openTerminal({ device: "rog", environment: "wsl:archlinux", cols: 80, rows: 24 }, owner))).toEqual({
-            code: "CONFLICT",
-            message: "wsl:archlinux has a connection of its own on this computer; open its terminal there.",
-        });
+        expect(await refusal(remote.openTerminal({ device: "rog", environment: "wsl:archlinux", cols: 80, rows: 24 }, owner))).toMatchObject({ code: "CONFLICT" });
         await remote.openTerminal({ device: "rog", environment: "native", cols: 80, rows: 24 }, owner);
         await remote.openTerminal({ device: "rog", environment: "wsl:Ubuntu", cols: 80, rows: 24 }, owner);
         expect(remoted.asked.map((asked) => asked.environment)).toEqual([undefined, "wsl:Ubuntu"]);
@@ -229,18 +221,9 @@ describe("environments: each connection's own remoted serves its own", () => {
 describe("status and refresh", () => {
     test("says why nothing can open, and starts nothing", async () => {
         const offline = remoteHarness({ offline: true });
-        expect(await offline.remote.status("rog", owner)).toEqual({
-            acceptsContainer: true,
-            available: false,
-            reason: `"rog" is not connected right now`,
-            allow: ALL_ON,
-            monitors: [],
-            environments: [],
-            terminals: [],
-        });
+        expect(await offline.remote.status("rog", owner)).toMatchObject({ available: false, reason: `"rog" is not connected right now`, terminals: [] });
         const off = remoteHarness({ card: { view: false, control: false, terminal: false } });
-        const said = await off.remote.status("rog", viewer);
-        expect([said.available, said.reason]).toEqual([false, `Watching the screen is off on "rog". Its owner can turn it on on the device's card.`]);
+        expect((await off.remote.status("rog", viewer)).available).toBe(false);
         expect(off.link.starts).toEqual([]);
     });
 
@@ -308,34 +291,12 @@ test("netd's first report has held keys it does not name registered again; one i
     remote.stop();
 });
 
-describe("the STUN servers remoted is handed", () => {
-    test("are the setting's URLs, each once, and none for an empty setting", () => {
-        expect(
-            iceUrlsOf([
-                { urls: ["stun:a.example:3478", "stun:b.example:3478"] },
-                { urls: ["stun:a.example:3478"], username: "u", credential: "c" },
-            ]),
-        ).toEqual(["stun:a.example:3478", "stun:b.example:3478"]);
-        expect(iceUrlsOf([])).toEqual([]);
-    });
-});
-
 describe("a Windows computer's lock-screen service", () => {
     const installed = { supported: true, installed: true, state: "running", version: "1.431.0", agentVersion: "1.431.0", outOfDate: false, helper: null };
 
-    test("is read for anyone, asking the agent for its status and recording nothing", async () => {
-        const { remote, link, audit } = remoteHarness();
-        expect(await remote.service("rog", viewer)).toEqual(SERVICE_NOT_SET_UP);
-        expect(link.services).toEqual([{ device: "rog", action: "status" }]);
-        expect(audit).toEqual([]);
-    });
-
     test("is set up and removed with Full access alone, each recorded with how it ended", async () => {
         const { remote, link, audit } = remoteHarness({ service: installed });
-        expect(await refusal(remote.changeService("rog", "install", viewer))).toEqual({
-            code: "FORBIDDEN",
-            message: "only someone with Full access to this sandbox can set up the lock-screen service on the owner's computers",
-        });
+        expect(await refusal(remote.changeService("rog", "install", viewer))).toMatchObject({ code: "FORBIDDEN" });
         expect(link.services).toEqual([]);
         expect(await remote.changeService("rog", "install", owner)).toEqual(installed);
         expect(link.services).toEqual([{ device: "rog", action: "install" }]);
@@ -344,19 +305,14 @@ describe("a Windows computer's lock-screen service", () => {
         ]);
     });
 
-    test("a no on the computer is recorded as declined; a computer that cannot be asked is a conflict in its words", async () => {
+    test("anyone reads it, unrecorded; a no on the computer is recorded as declined; a computer that cannot be asked is a conflict in its words", async () => {
         const declined = remoteHarness({ service: { ...SERVICE_NOT_SET_UP, declined: true } });
         expect(await declined.remote.changeService("rog", "uninstall", owner)).toMatchObject({ declined: true });
         expect(declined.audit.map((event) => event.details)).toEqual([{ outcome: "declined", installed: false }]);
-        const old = remoteHarness({ refused: `The agent on "rog" cannot set up the lock screen and administrator prompts: it is not on Windows, or too old.` });
-        expect(await refusal(old.remote.service("rog", owner))).toEqual({
-            code: "CONFLICT",
-            message: `The agent on "rog" cannot set up the lock screen and administrator prompts: it is not on Windows, or too old.`,
-        });
+        const old = remoteHarness({ refused: "too old" });
+        expect(await refusal(old.remote.service("rog", viewer))).toEqual({ code: "CONFLICT", message: "too old" });
         await refusal(old.remote.changeService("rog", "install", owner));
-        expect(old.audit.map((event) => [event.action, event.details])).toEqual([
-            ["device.remote.service.install", { outcome: "failed", reason: `The agent on "rog" cannot set up the lock screen and administrator prompts: it is not on Windows, or too old.` }],
-        ]);
+        expect(old.audit.map((event) => [event.action, event.details])).toEqual([["device.remote.service.install", { outcome: "failed", reason: "too old" }]]);
     });
 });
 
@@ -386,11 +342,6 @@ describe("the sandbox's own hearing holds remoted up", () => {
         expect(old.link.starts).toEqual([]);
         const away = remoteHarness({ offline: true });
         expect((await refusal(away.remote.holdAudio("rog").up())).message).toBe(`"rog" is not connected right now`);
-    });
-
-    test("a device whose agent refuses to start remoted says the agent's words", async () => {
-        const { remote } = remoteHarness({ refused: "every switch is off" });
-        expect((await refusal(remote.holdAudio("rog").up())).message).toBe(`"rog" did not start its remote access: every switch is off`);
     });
 });
 

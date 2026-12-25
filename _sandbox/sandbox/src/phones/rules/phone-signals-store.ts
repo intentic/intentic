@@ -10,7 +10,7 @@ import { openDocument, openLedger } from "../../store/open-document.js";
 // What each phone reported, on the history volume: `phone-signals/<card>/signals.jsonl`,
 // one signal a line as it arrived, and `heard.json`, how far this sandbox has asked and what the phone last said of itself.
 
-export const PhoneHeardSchema = z.object({
+const PhoneHeardSchema = z.object({
     // The phone's own count this sandbox has read up to, in the epoch it named (a reinstall starts another).
     epoch: z.string().optional(),
     after: z.number().int().nonnegative(),

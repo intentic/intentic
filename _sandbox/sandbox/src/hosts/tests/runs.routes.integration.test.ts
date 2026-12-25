@@ -62,7 +62,8 @@ const runner = () => {
                 finish = done;
                 options.signal?.addEventListener("abort", () => {
                     aborted.push(session);
-                    fail(new Error("aborted"));
+                    // A terminal takes a moment to end, in which Run can be pressed again.
+                    setTimeout(() => fail(new Error("aborted")), 20);
                 });
             });
             return { code: 0, output: "" };
@@ -168,6 +169,9 @@ test("Run pressed again ends the terminal of the run before it, whose grant ends
     expect(ran).toHaveLength(2);
     expect(grants.allows(ran[0]?.grant ?? "", "rog")).toBe(false);
     expect(grants.allows(ran[1]?.grant ?? "", "rog")).toBe(true);
+    // Pressed twice at once, one run is left: a second one would hold a grant nothing ends.
+    await Promise.all([call(runs.start, input), call(runs.start, input)]);
+    expect(ran.map((run) => grants.allows(run.grant ?? "", "rog"))).toEqual([false, false, false, true]);
 });
 
 test("Stop ends the run's terminal and stops the target's program on the computer, by id or by the target's name", async () => {

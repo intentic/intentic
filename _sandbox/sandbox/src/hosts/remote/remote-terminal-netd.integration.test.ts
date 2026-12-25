@@ -28,7 +28,7 @@ import { remotedControl, socketOf } from "./remoted-control.js";
    /system/device-terminal/<device>/<session> with a castd-format token; typed into, resized, its token refreshed in band
    (a socket left without one is closed 4002), and the device withdrawn under it. Then the same through the daemon's own
    remote-access.ts, with a stand-in machine agent whose `remoteStart` writes remoted's config and waits for its uplink,
-   as device/remote/remote.ts does. It also measures keystroke-to-echo over the whole path.
+   as device/remote/remote.ts does.
 
    Both binaries are the checkout's builds by default; INTENTIC_NETD_BINARY and INTENTIC_REMOTED_BINARY name others,
    remoted's still an unstamped one: the 4002 check shortens its token grace through INTENTIC_REMOTED_TOKEN_GRACE_MS,
@@ -231,26 +231,6 @@ const runs = async (viewer: Viewer, ...others: readonly Viewer[]): Promise<void>
     }
 };
 
-// Keystroke to its echo, one key at a time, then the line cleared (Ctrl-U).
-const echoLatency = async (viewer: Viewer, keys: number): Promise<number[]> => {
-    const took: number[] = [];
-    for (let index = 0; index < keys; index++) {
-        const key = String.fromCodePoint(0x61 + (index % 26));
-        const mark = viewer.screen().length;
-        const sent = performance.now();
-        viewer.send({ type: "input", data: key });
-        await viewer.until(`the echo of ${key}`, () => viewer.screen().slice(mark).includes(key));
-        took.push(performance.now() - sent);
-    }
-    viewer.send({ type: "input", data: "\u0015" });
-    return took;
-};
-
-const quantile = (values: readonly number[], q: number): number => {
-    const sorted = values.toSorted((a, b) => a - b);
-    return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? Number.NaN;
-};
-
 // --- the sandbox's side ---------------------------------------------------------------------------------------------
 
 let runDir: string;
@@ -326,9 +306,7 @@ test.skipIf(!built.runs)(
         await waitFor("netd's registration of the device", () => registeredIn(device));
         const config = join(runDir, "remoted.json");
         await writeConfig(config, [{ id: "http://wire.test", url: base(), device, uplinkToken, mediaKey: key.toString("base64url"), allow: TERMINALS_ONLY, generation: 1 }]);
-        const dialled = performance.now();
         await waitFor("the device's uplink, as netd reports it", () => connectedIn(device));
-        const upMs = performance.now() - dialled;
 
         // The daemon's call, down the device's own socket as Node makes it.
         const control = remotedControl(socketOf(device, join(runDir, "devices")));
@@ -349,9 +327,6 @@ test.skipIf(!built.runs)(
         lapsed.send({ type: "token", token: token(false, Date.now() + 600_000) });
 
         await runs(person, kept);
-        const typed = performance.now();
-        await runs(person);
-        const commandMs = performance.now() - typed;
 
         person.send({ type: "resize", cols: 100, rows: 30 });
         await person.until("the grid at 100x30", () => person.said().some((message) => message.type === "grid" && message.cols === 100 && message.rows === 30));
@@ -359,21 +334,10 @@ test.skipIf(!built.runs)(
         person.send({ type: "input", data: "stty size\r" });
         await person.until("stty's 30 100", () => person.screen().slice(mark).includes("30 100"));
 
-        const keystrokes = await echoLatency(person, 20);
-
         // The lapsed watcher is closed for its token at remoted's next look; the refreshed one stays and still sees.
         expect(await lapsed.closed).toEqual({ code: 4002, reason: "token expired" });
         expect(kept.isClosed()).toBe(false);
         await runs(person, kept);
-
-        process.stderr.write(
-            `${JSON.stringify({
-                measured: "browser WebSocket → netd → yamux uplink → remoted → pty (bash) and back, on loopback",
-                uplinkUpMs: Math.round(upMs),
-                commandRoundTripMs: Math.round(commandMs),
-                keystrokeEchoMs: { median: +quantile(keystrokes, 0.5).toFixed(2), p90: +quantile(keystrokes, 0.9).toFixed(2), worst: +Math.max(...keystrokes).toFixed(2) },
-            })}\n`,
-        );
 
         // Withdrawn: netd closes the uplink (4003), every viewer's socket ends, the device's socket goes, remoted waits.
         link?.tell({ kind: "deviceWithdraw", device });

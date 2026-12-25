@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
     CAMERA_MAX_WATCH_MINUTES,
     parseCameraRef,
@@ -11,12 +10,14 @@ import { type CameraLive, WATCH_EVENTS_MAX, type WatchEventsInput, type WatchEve
 import type { AuditActor, AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
+import { iso, realTimer, sessionIdOf, type SessionTimer, settledWithin, type Wake, type WakeAsk } from "../sensor-sessions.js";
 import { type CameraBroker, type CameraReader, CameraRefused } from "./camera-broker.js";
 import { cardLabel } from "./camera-listing.js";
-import type { CameraEndReason, CameraFrameItem, CameraItem } from "./camera-reader.js";
+import type { StreamEndReason } from "../remote/sensor-stream.js";
+import type { CameraFrameItem, CameraItem } from "./camera-reader.js";
 import type { FrameCompare, FrameSignature } from "./watching-change.js";
 import { frameFileOf, type WatchingFiles } from "./watching-store.js";
-import { WAKE_EVERY_MS, type WakeAsk, wakePrompt } from "./watching-wake.js";
+import { WAKE_EVERY_MS, wakePrompt } from "./watching-wake.js";
 
 /* WATCHING SESSIONS (2026-12-02): a computer's camera, kept as frames an agent looks at later (schemas/camera.ts), the
    camera's counterpart of a listening session (hosts/audio/listening.ts). A session opens the camera through the broker
@@ -49,8 +50,6 @@ export interface WatchBy {
     readonly actor: AuditActor;
 }
 
-export type Wake = (ask: WakeAsk) => Promise<string>;
-
 export interface WatchingDeps {
     readonly broker: Pick<CameraBroker, "open" | "streams" | "subscribe">;
     readonly compare: FrameCompare;
@@ -58,8 +57,7 @@ export interface WatchingDeps {
     readonly audit: (event: AuditEvent) => void;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly now?: () => number;
-    // Runs `run` after `ms`, answering its cancel.
-    readonly timer?: (ms: number, run: () => void) => () => void;
+    readonly timer?: SessionTimer;
 }
 
 export interface WatchingSessions {
@@ -78,7 +76,7 @@ export interface WatchingSessions {
     readonly recover: () => Promise<string[]>;
     // The retention sweep: stopped sessions' folders from before `before`; answers their ids.
     readonly expire: (before: number) => Promise<string[]>;
-    // How a kept change continues a conversation (watching-wake.ts wakeConversation), answering what became of it; set
+    // How a kept change continues a conversation (sensor-sessions.ts wakeConversation), answering what became of it; set
     // at boot by a layer that may read conversations, which this one may not.
     readonly useWake: (wake: Wake) => void;
 }
@@ -103,7 +101,7 @@ interface Running {
 interface State {
     readonly deps: WatchingDeps;
     readonly now: () => number;
-    readonly timer: (ms: number, run: () => void) => () => void;
+    readonly timer: SessionTimer;
     readonly running: Map<string, Running>;
     readonly listeners: Set<() => void>;
     wake: Wake | undefined;
@@ -113,21 +111,11 @@ interface State {
 
 const SYSTEM: AuditActor = { kind: "system", reason: "watching session" };
 
-const realTimer = (ms: number, run: () => void): (() => void) => {
-    const handle = setTimeout(run, ms);
-    handle.unref();
-    return () => clearTimeout(handle);
-};
-
-const iso = (ms: number): string => new Date(ms).toISOString();
-
 const notify = (state: State): void => {
     for (const listener of state.listeners) {
         listener();
     }
 };
-
-const sessionIdOf = (now: number): string => `watch-${now.toString(36)}-${randomBytes(2).toString("hex")}`;
 
 // What a camera is called until its computer says.
 const labelOf = (ref: string): string => {
@@ -145,10 +133,11 @@ const persist = (state: State, id: string, work: Promise<unknown>): Promise<void
 const append = (state: State, running: Running, event: WatchEvent): Promise<void> => persist(state, running.session.id, state.deps.files.append(running.session.id, event));
 
 const update = (state: State, running: Running, changes: Partial<WatchingSession>): void => {
+    running.session = { ...running.session, ...changes };
+    // A frame that lands while the stop waits for it is counted; the stop writes the record.
     if (running.stopping !== undefined) {
         return;
     }
-    running.session = { ...running.session, ...changes };
     void persist(state, running.session.id, state.deps.files.writeSession(running.session));
     notify(state);
 };
@@ -159,7 +148,7 @@ const fpsOf = (everyMs: number | undefined, onChange: number | undefined): numbe
 
 const sessionOf = (state: State, input: WatchStartInput, by: WatchBy): WatchingSession => {
     const now = state.now();
-    const id = sessionIdOf(now);
+    const id = sessionIdOf("watch", now);
     const minutes = Math.min(input.maxMinutes ?? CAMERA_MAX_WATCH_MINUTES, CAMERA_MAX_WATCH_MINUTES);
     const everySeconds = input.everySeconds ?? (input.onChange === undefined ? DEFAULT_EVERY_MS / 1000 : undefined);
     return {
@@ -250,7 +239,7 @@ const STOP_OF_END = {
     refused: "revoked",
     lost: "lost",
     error: "error",
-} as const satisfies Record<CameraEndReason, WatchingStopReason | undefined>;
+} as const satisfies Record<StreamEndReason, WatchingStopReason | undefined>;
 
 // Back from a drop: the session is watching again.
 const seenAgain = (state: State, running: Running): void => {
@@ -393,21 +382,11 @@ const start = async (state: State, input: WatchStartInput, by: WatchBy): Promise
     }
 };
 
-// Resolves after `ms` at the latest.
-const bounded = (state: State, work: Promise<void>, ms: number): Promise<void> =>
-    new Promise<void>((resolve) => {
-        const cancel = state.timer(ms, resolve);
-        void work.finally(() => {
-            cancel();
-            resolve();
-        });
-    });
-
 const finish = async (state: State, running: Running, reason: WatchingStopReason, actor: AuditActor, message: string | undefined): Promise<WatchingSession> => {
     const { id } = running.session;
     running.cancelTimer();
     running.reader.close();
-    await bounded(state, running.pumping, SETTLE_MS);
+    await settledWithin(state.timer, running.pumping, SETTLE_MS);
     const at = iso(state.now());
     await append(state, running, { type: "stopped", at, reason, ...opt("message", message) });
     const session: WatchingSession = { ...running.session, state: "stopped", stoppedAt: at, stopReason: reason };

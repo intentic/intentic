@@ -4,7 +4,8 @@ import type { Listener, ListenerError, ListenedSegment } from "@intentic/speech/
 import { opt } from "../../opt.js";
 import type { AudioReader } from "./audio-broker.js";
 import { formatWriter } from "./audio-formats.js";
-import type { AudioEndReason, AudioItem } from "./audio-reader.js";
+import type { StreamEndReason } from "../remote/sensor-stream.js";
+import type { AudioItem } from "./audio-reader.js";
 
 /* ONE LISTENING SESSION WHILE IT RUNS (listening.ts starts and stops them). Its PCM reader of the source feeds the speech
    listener: sound at its wall time, and a tick as time passes with nothing played, so a phrase closes when the sound
@@ -31,7 +32,7 @@ const STOP_OF_END = {
     refused: "revoked",
     lost: "lost",
     error: "error",
-} as const satisfies Record<AudioEndReason, ListeningStopReason | undefined>;
+} as const satisfies Record<StreamEndReason, ListeningStopReason | undefined>;
 
 const FLOAT_OF_INT16 = 1 / 32_768;
 

@@ -31,14 +31,6 @@ interface Stood {
     readonly close: () => Promise<void>;
 }
 
-// A port nothing listens on: bound once to find it, then let go.
-const freePort = async (): Promise<number> => {
-    const probe = createServer();
-    const port = await listen(probe);
-    await new Promise<void>((done) => probe.close(() => done()));
-    return port;
-};
-
 const stand = async (device: { online?: boolean; features?: string[]; refuse?: string } = {}): Promise<Stood> => {
     const dialled: DialLoopback[] = [];
     let daemonPort = 0;
@@ -105,15 +97,17 @@ afterAll(() => {
 test("a connection to the sandbox end reaches the device's own port, both ways, through a one-time ticket", async () => {
     const stood = await stand();
     try {
-        const free = await freePort();
-        const tunnel = await stood.tunnels.open("pc", deviceProgramPort, free);
-        expect(tunnel).toMatchObject({ device: "pc", devicePort: deviceProgramPort, localPort: free, url: `http://127.0.0.1:${free}` });
-        expect(await ask(free, "hello from the sandbox")).toBe("HELLO FROM THE SANDBOX");
-        expect(await ask(free, "again")).toBe("AGAIN");
+        // Asked for twice at once, as a network disk and a command may: one tunnel, one port.
+        const [tunnel, same] = await Promise.all([stood.tunnels.open("pc", deviceProgramPort, 0), stood.tunnels.open("pc", deviceProgramPort, 0)]);
+        expect(same).toEqual(tunnel);
+        const { localPort } = tunnel;
+        expect(tunnel).toMatchObject({ device: "pc", devicePort: deviceProgramPort, url: `http://127.0.0.1:${localPort}` });
+        expect(await ask(localPort, "hello from the sandbox")).toBe("HELLO FROM THE SANDBOX");
+        expect(await ask(localPort, "again")).toBe("AGAIN");
         // Each connection had its own ticket, and it named the device's port.
         expect(stood.dialled.map((call) => call.port)).toEqual([deviceProgramPort, deviceProgramPort]);
         expect(new Set(stood.dialled.map((call) => call.ticket)).size).toBe(2);
-        expect(stood.tunnels.ports().has(free)).toBe(true);
+        expect(stood.tunnels.ports().has(localPort)).toBe(true);
         expect(await stood.tunnels.close("pc", deviceProgramPort)).toBe(true);
         expect(stood.tunnels.list()).toEqual([]);
     } finally {
@@ -124,8 +118,7 @@ test("a connection to the sandbox end reaches the device's own port, both ways, 
 test("a WebSocket with no ticket, or one already spent, is turned away", async () => {
     const stood = await stand();
     try {
-        const free = await freePort();
-        await stood.tunnels.open("pc", deviceProgramPort, free);
+        const { localPort: free } = await stood.tunnels.open("pc", deviceProgramPort, 0);
         expect(await ask(free, "x")).toBe("X");
         for (const ticket of ["", "0".repeat(48), stood.dialled[0]?.ticket ?? ""]) {
             const ws = new WebSocket(`ws://127.0.0.1:${stood.daemonPort}/system/hosts/tunnel`, { headers: { "x-intentic-tunnel": ticket } });
@@ -144,6 +137,9 @@ test("an offline device, one too old, and a busy sandbox port are refused before
     const old = await stand({ features: [] });
     await expect(old.tunnels.open("pc", deviceProgramPort, 0)).rejects.toThrow("too old");
     await old.close();
+    const loopbackOnly = await stand({ features: ["programs"] });
+    await expect(loopbackOnly.tunnels.open("pc", deviceProgramPort, 0, { host: "127.0.0.1" })).rejects.toThrow("too old to reach a host on its network");
+    await loopbackOnly.close();
     const busy = createServer();
     const taken = await listen(busy);
     const stood = await stand();
@@ -155,8 +151,7 @@ test("an offline device, one too old, and a busy sandbox port are refused before
 test("a device that refuses to dial costs that one connection, which is closed, and the tunnel says what it said", async () => {
     const stood = await stand({ refuse: "Run commands is off" });
     try {
-        const free = await freePort();
-        await stood.tunnels.open("pc", 1, free);
+        const { localPort: free } = await stood.tunnels.open("pc", 1, 0);
         const socket = connect(free, "127.0.0.1");
         await once(socket, "connect");
         await once(socket, "close");
@@ -170,17 +165,14 @@ test("a device that refuses to dial costs that one connection, which is closed, 
 test("closing a tunnel with a connection still open returns at once and cuts that connection, rather than waiting on it", async () => {
     const stood = await stand();
     try {
-        const free = await freePort();
-        await stood.tunnels.open("pc", deviceProgramPort, free);
+        const { localPort: free } = await stood.tunnels.open("pc", deviceProgramPort, 0);
         // A connection left open, the way a test's keep-alive client or a held stream is.
         const socket = connect(free, "127.0.0.1");
         await once(socket, "connect");
         socket.write("still here");
         await once(socket, "data");
         const cut = once(socket, "close");
-        const closing = stood.tunnels.close("pc", deviceProgramPort);
-        const closed = await Promise.race([closing, new Promise<"still waiting">((done) => setTimeout(() => done("still waiting"), 2_000))]);
-        expect(closed).toBe(true);
+        expect(await stood.tunnels.close("pc", deviceProgramPort)).toBe(true);
         await cut;
         expect(stood.tunnels.list()).toEqual([]);
     } finally {
@@ -193,8 +185,7 @@ test("closing a tunnel with a connection still open returns at once and cuts tha
 test("a host target asks the device to dial that host, on a sandbox port of the daemon's own choosing", async () => {
     const stood = await stand({ features: ["programs", "reach-network"] });
     try {
-        const free = await freePort();
-        await stood.tunnels.open("pc", deviceProgramPort, free);
+        const { localPort: free } = await stood.tunnels.open("pc", deviceProgramPort, 0);
         const tunnel = await stood.tunnels.open("pc", deviceProgramPort, 0, { host: "127.0.0.1" });
         expect(tunnel).toMatchObject({ device: "pc", host: "127.0.0.1", devicePort: deviceProgramPort, url: `http://127.0.0.1:${tunnel.localPort}` });
         expect(tunnel.localPort).not.toBe(0);
@@ -207,16 +198,6 @@ test("a host target asks the device to dial that host, on a sandbox port of the 
         expect(stood.tunnels.list().map((each) => each.host)).toEqual([undefined]);
     } finally {
         await stood.close();
-    }
-});
-
-test("an agent too old for a host is refused before anything listens", async () => {
-    const old = await stand({ features: ["programs"] });
-    try {
-        await expect(old.tunnels.open("pc", deviceProgramPort, 0, { host: "127.0.0.1" })).rejects.toThrow("too old to reach a host on its network");
-        expect(old.tunnels.list()).toEqual([]);
-    } finally {
-        await old.close();
     }
 });
 

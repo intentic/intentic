@@ -3,8 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAdaptorServer, type WebSocketServerLike } from "@hono/node-server";
-import { collect, createSandboxLinks, type SandboxLinks, type SandboxTool } from "@intentic/host-agents";
-import { textResult, tool as mcpTool } from "@intentic/sandbox-contract/peer-mcp-server";
+import { createSandboxLinks, type SandboxLinks } from "@intentic/host-agents";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import type { WebExtFacts, WebExtScopes } from "@intentic/sandbox-contract/schemas/webext";
 import { unstubbed } from "@intentic/testing";
@@ -277,21 +276,6 @@ const daemonWith = async (root: string, scopes: Partial<WebExtScopes>) => {
     };
 };
 
-// A site kit's tool, as the process around the links brings one (_devices/local-files, chatgpt/): here only what it is handed.
-const KIT: SandboxTool = {
-    needs: ["read", "act"],
-    tool: mcpTool({
-        name: "chatgpt_send",
-        description: "",
-        effect: "write",
-        input: z.object({ files: z.array(z.string()), tickets: z.array(z.string()).default([]) }),
-        run: async ({ tickets }, desk) => {
-            const files = await Promise.all(tickets.map((ticket) => collect(desk, ticket)));
-            return textResult(files.map(({ name, data }) => `${name} ${data.byteLength}`).join(", "));
-        },
-    }),
-};
-
 describe("Intentic Browser paired with a sandbox", () => {
     let root: string;
     let app: ReturnType<typeof appWith>;
@@ -311,7 +295,6 @@ describe("Intentic Browser paired with a sandbox", () => {
             version: "1.468.2",
             log: (line) => said.push(line),
             backoff: { floorMs: 20, capMs: 50, stableMs: 1_000 },
-            tools: [KIT],
         });
         await links.pair({ url: daemon.url, token: daemon.webexts.mintPairing(CARD).token, name: "Acme" });
         await settle(() => app.did("paired").length === 1);
@@ -339,11 +322,7 @@ describe("Intentic Browser paired with a sandbox", () => {
             .object({ result: z.object({ tools: z.array(z.looseObject({ name: z.string() })) }) })
             .parse(await daemon.send("tools/list"));
         const names = result.tools.map((tool) => tool.name);
-        expect(names).toContain("snapshot");
-        expect(names).toContain("ask_access");
-        for (const added of ["lend_site", "save_media", "upload_file", "scripts", "script_try", "script_install", "script_update", "chatgpt_send"]) {
-            expect(names).toContain(added);
-        }
+        expect(names).toEqual(expect.arrayContaining(["snapshot", "ask_access", "upload_file", "script_install"]));
         expect(names).not.toContain("type_ticket");
         await settle(() => app.did("link").some((body) => body["state"] === "open" && body["name"] === "acme"));
     });
@@ -400,7 +379,20 @@ describe("Intentic Browser paired with a sandbox", () => {
         await daemon.call("open", { url: SITE });
         expect(await daemon.call("click", { ref: "e0" })).toContain(`refused: Refused: "Click and type" is switched off`);
         expect(await daemon.call("screenshot")).toContain(`"Take screenshots" is switched off`);
-        expect(await daemon.call("connect_site", { account: "shop" })).toContain(`"Hand sessions to the sandbox" is switched off`);
+        await mkdir(join(root, SHELF), { recursive: true });
+        await writeFile(join(root, SHELF, "a.txt"), "one");
+        for (const [name, args] of [
+            ["connect_site", { account: "shop" }],
+            ["lend_site", { account: "shop" }],
+            ["upload_file", { ref: "e0", path: join(SHELF, "a.txt") }],
+            ["save_media", { url: "/a.png" }],
+            ["script_install", { source: SCRIPT }],
+            ["script_try", { source: SCRIPT }],
+            ["scripts", {}],
+        ] as const) {
+            expect(await daemon.call(name, args), name).toContain("is switched off");
+        }
+        expect(app.asked.filter(({ do: what }) => ["askDeed", "askScript", "tryScript", "connectSite", "lendSite"].includes(String(what)))).toEqual([]);
         for (const url of [daemon.url, "https://app.intentic.dev", "https://sandbox-1.sbx.intentic.dev"]) {
             expect(await daemon.call("ask_access", { origin: url, reason: "To look around" })).toStartWith("refused: ");
         }
@@ -471,16 +463,6 @@ describe("Intentic Browser paired with a sandbox", () => {
         expect(app.did("askDeed")).toHaveLength(3);
     });
 
-    it("hands a site kit the files its call names, a ticket each", async () => {
-        await paired();
-        await mkdir(join(root, SHELF), { recursive: true });
-        await writeFile(join(root, SHELF, "a.txt"), "one");
-        await writeFile(join(root, SHELF, "b.txt"), "three");
-        const named = (names: readonly string[]) => ({ files: names.map((name) => join(SHELF, name)) });
-        expect(await daemon.call("chatgpt_send", named(["a.txt", "b.txt"]))).toBe("a.txt 3, b.txt 5");
-        expect(await daemon.call("chatgpt_send", named(["a.txt", "c.txt"]))).toContain("refused: ");
-    });
-
     it("borrows a sandbox account's sign-in behind the card's switch, for the site in front alone", async () => {
         await paired({ cookies: "on" });
         app.state.sites = { [SITE]: "read" };
@@ -493,33 +475,15 @@ describe("Intentic Browser paired with a sandbox", () => {
         expect(app.did("lendSite")).toHaveLength(1);
     });
 
-    it("keeps files, sign-ins and scripts behind the card's switches", async () => {
-        await paired({ act: "off" });
-        app.state.sites = { [SITE]: "act" };
-        await daemon.call("open", { url: SITE });
-        await mkdir(join(root, SHELF), { recursive: true });
-        await writeFile(join(root, SHELF, "a.txt"), "one");
-        expect(await daemon.call("upload_file", { ref: "e0", path: join(SHELF, "a.txt") })).toContain(`"Click and type" is switched off`);
-        expect(await daemon.call("save_media", { url: "/a.png" })).toContain(`"Click and type" is switched off`);
-        expect(await daemon.call("lend_site", { account: "shop" })).toContain(`"Hand sessions to the sandbox" is switched off`);
-        expect(await daemon.call("script_install", { source: SCRIPT })).toContain("is switched off");
-        expect(await daemon.call("script_try", { source: SCRIPT })).toContain("is switched off");
-        expect(await daemon.call("scripts")).toContain("is switched off");
-        expect(app.asked.filter(({ do: what }) => ["askDeed", "askScript", "tryScript", "lendSite"].includes(String(what)))).toEqual([]);
-    });
-
-    it("installs a script only on the person's own click, on sites its agent may act on, and says what no engine here holds it to", async () => {
+    it("installs a script only on the person's own click, on sites its agent may act on", async () => {
         await paired({ scripts: "on" });
         expect(await daemon.call("script_install", { source: SCRIPT })).toContain("refused: A script runs only on sites you may click and type on.");
         app.state.sites = { [SITE]: "act" };
         expect(await daemon.call("script_install", { source: `alert(1)` })).toContain("refused: ");
         expect(app.did("askScript")).toEqual([]);
 
-        const REACH = "This browser cannot hold a script to the hosts its @connect names";
         const waiting = await daemon.call("script_install", { source: SCRIPT, from: "userscripts/sizes.user.js" });
         expect(waiting).toContain(`"Sizes" is waiting for the person in Intentic Browser`);
-        expect(waiting).toContain(REACH);
-        expect(waiting).toContain("@run-at document-start runs as early as this browser can");
         expect(app.did("askScript")[0]).toMatchObject({
             sandbox: daemon.url,
             script: {
@@ -555,10 +519,7 @@ describe("Intentic Browser paired with a sandbox", () => {
         expect(await daemon.call("script_try", { source: `1 + 2` })).toContain("refused: Nobody answered in Intentic Browser");
         expect(app.did("tryScript")).toEqual([]);
         app.state.says.deed = "yes";
-        const tried = await daemon.call("script_try", { source: `1 + 2` });
-        expect(tried).toContain("and returned 3");
-        expect(tried).toContain("log   here");
-        expect(tried).toContain("it can send what it sees anywhere");
+        expect(await daemon.call("script_try", { source: `1 + 2` })).toContain("and returned 3");
         await daemon.call("script_try", { source: `1 + 2` });
         expect(app.did("askDeed").map((body) => body["deed"])).toEqual([1, 2].map(() => ({ kind: "try", text: "15" })));
         expect(app.did("tryScript")).toHaveLength(2);

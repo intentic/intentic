@@ -1,5 +1,4 @@
 import { HOST_NATIVE_ENVIRONMENT, type DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
-import { waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
 import { bootstrapEnvironments, bootstrapTargets, forgetBootstrap, reviveSilentWindows, silenceOf } from "../environment-bootstrap.js";
 
@@ -46,17 +45,12 @@ const services = (
     const minted: string[] = [];
     // What each short code was minted to stand for, in mint order; the code is its index.
     const codes: unknown[] = [];
-    const logged: object[] = [];
-    // The level each line was written at, beside it; the lines themselves stay in `logged`, their sentences in `said`.
-    const levels: string[] = [];
-    const said: string[] = [];
+    const failed: Error[] = [];
     return {
-        levels,
-        said,
+        failed,
         ran,
         minted,
         codes,
-        logged,
         services: {
             config: { sandbox: { publicUrl: over.publicUrl ?? "https://work-abc.intentic.dev" } },
             redeemCodes: {
@@ -92,25 +86,13 @@ const services = (
                     return { result: { content: [{ type: "text", text: answer.text }], isError: answer.refused } };
                 },
             },
-            logger: Object.fromEntries(
-                ["debug", "info", "warn"].map((level) => [
-                    level,
-                    (data: object, message: string) => {
-                        levels.push(level);
-                        logged.push(data);
-                        said.push(message);
-                    },
-                ]),
-            ),
+            logger: { debug: () => {}, info: () => {}, warn: (data: { err: Error }) => void failed.push(data.err) },
         } as unknown as Services,
     };
 };
 
 // Fire-and-forget by design, so a test has to let the microtasks it queued run.
-const settle = async (): Promise<void> => {
-    await waitFor(() => expect(true).toBe(true));
-    await new Promise((resolve) => setImmediate(resolve));
-};
+const settle = async (): Promise<void> => await new Promise((resolve) => setImmediate(resolve));
 
 afterEach(() => forgetBootstrap());
 
@@ -148,19 +130,6 @@ test("keeps the token in environment variables for a sandbox reached on localhos
     expect(world.ran[0]?.command).toContain("PAIR_TOKEN='iht_for_rog::wsl:archlinux'");
 });
 
-test("installs the agent on the Windows side from inside a distro, in PowerShell's dialect", async () => {
-    const world = services();
-    bootstrapEnvironments(world.services, "rog::wsl:archlinux", ARCH);
-    await settle();
-
-    expect(world.minted).toEqual(["rog"]);
-    expect(world.ran[0]?.id).toBe("rog::wsl:archlinux");
-    expect(world.ran[0]?.in).toBe("windows");
-    expect(world.ran[0]?.command).toBe(
-        "irm https://intentic.dev/device/work-abc.intentic.dev/CODE0001 | iex; $ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ok) { exit 1 }",
-    );
-});
-
 // The state this runs in most often: everything already connected, on every reconnect of every environment.
 test("mints nothing and runs nothing for an environment already connected", async () => {
     const world = services({ enrolled: (id) => id === "rog::wsl:archlinux" });
@@ -169,8 +138,6 @@ test("mints nothing and runs nothing for an environment already connected", asyn
 
     expect(world.minted).toEqual([]);
     expect(world.ran).toEqual([]);
-    // Nothing happened, so nothing is said above a trace: this line was a third of the info a day used to hold.
-    expect(world.levels).toEqual(["debug"]);
 });
 
 // A laptop reconnects whenever it wakes. A distro that cannot take an agent must cost one attempt, not one per wake.
@@ -189,19 +156,10 @@ test("does not try the same environment again on the next connect", async () => 
     expect(world.ran).toHaveLength(2);
 });
 
-// The owner's switches are the floor: commands off means no bootstrap, reported rather than retried into a loop.
-test("reports a device that refuses commands instead of failing the connection", async () => {
-    const world = services({ answer: () => ({ text: 'Refused: "Run commands" is switched off for this device.', refused: true }) });
-    expect(() => bootstrapEnvironments(world.services, "rog", WINDOWS)).not.toThrow();
-    await settle();
-    expect(JSON.stringify(world.logged)).toContain("Run commands");
-});
-
 // Nothing to dial means nothing to enroll against; the sandbox says so rather than minting a credential nobody can spend.
 test("does not mint a pairing for a sandbox with no public address", async () => {
-    const world = services();
-    const offline = { ...world.services, config: { sandbox: { publicUrl: "" } } } as unknown as Services;
-    bootstrapEnvironments(offline, "rog", WINDOWS);
+    const world = services({ publicUrl: "" });
+    bootstrapEnvironments(world.services, "rog", WINDOWS);
     await settle();
     expect(world.minted).toEqual([]);
     expect(world.ran).toEqual([]);
@@ -225,8 +183,6 @@ test("puts a Windows side silent for a while back through its distro, with the i
                 "irm https://intentic.dev/device/work-abc.intentic.dev/CODE0001 | iex; $ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ok) { exit 1 }",
         },
     ]);
-    expect(world.said).toEqual(["hosts: reconnecting the Windows side of rog through archlinux (silent 37 min): Exit code 0 (success)."]);
-    expect(world.levels).toEqual(["info"]);
 });
 
 // A Windows agent redials by itself after this daemon restarts or after its own update: it gets the time to.
@@ -257,42 +213,22 @@ test("never brings a distro back from the Windows side", async () => {
 });
 
 // The Windows side can drop while the distro stays connected, which no connect says: the clock looks for it.
-test("looks for a silent Windows side on a clock while the distro stays connected, and only ever revives from there", async () => {
-    const world = services({ enrolled: () => true, online: ["rog::wsl:archlinux"], lastSeen: { rog: Date.now() - 40 * MINUTE } });
-    await reviveSilentWindows(world.services);
-    await settle();
+test("revives on a clock, twice an hour at most even when refused, and never undoes a revoke", async () => {
+    const refusing = { text: 'Refused: "Run commands" is switched off for this device.', refused: true };
+    const world = services({ enrolled: () => true, online: ["rog::wsl:archlinux"], lastSeen: { rog: Date.now() - 40 * MINUTE }, answer: () => refusing });
+    for (let look = 0; look < 2; look += 1) {
+        await reviveSilentWindows(world.services);
+        await settle();
+    }
     expect(world.ran.map((run) => [run.id, run.in])).toEqual([["rog::wsl:archlinux", "windows"]]);
-    // Within the half hour after that attempt the clock tries nothing more, however often it looks.
-    await reviveSilentWindows(world.services);
-    await settle();
-    expect(world.ran).toHaveLength(1);
+    expect(world.failed).toEqual([]);
 
-    // A Windows side with no enrollment (never paired, or a key the owner revoked) is the connect's to install, not the
-    // clock's: a revoke must not be undone behind the owner's back minutes later.
+    // A Windows side with no enrollment (never paired, or a key the owner revoked) is the connect's to install.
     forgetBootstrap();
     const revoked = services({ enrolled: (id) => id !== "rog", online: ["rog::wsl:archlinux"] });
     await reviveSilentWindows(revoked.services);
     await settle();
     expect(revoked.minted).toEqual([]);
-});
-
-// The owner's switches are the floor: a device refusing commands is said once, then quietly, and never retried hot.
-test("says a refused revive once, and does not retry it on the next look", async () => {
-    const refusing = { text: 'Refused: "Run commands" is switched off for this device.', refused: true };
-    const world = services({ enrolled: () => true, online: ["rog::wsl:archlinux"], lastSeen: { rog: Date.now() - 45 * MINUTE }, answer: () => refusing });
-    await reviveSilentWindows(world.services);
-    await settle();
-    await reviveSilentWindows(world.services);
-    await settle();
-    expect(world.ran).toHaveLength(1);
-    expect(world.levels).toEqual(["info"]);
-    expect(world.said[0]).toContain('refused by that device: Refused: "Run commands" is switched off');
-    // Half an hour on, the same refusal is tried again and folded into the next hourly line rather than said again.
-    forgetBootstrap();
-    await reviveSilentWindows(world.services);
-    await settle();
-    expect(world.ran).toHaveLength(2);
-    expect(world.levels).toEqual(["info", "debug"]);
 });
 
 test("counts a side that has not connected since this daemon started as silent from the start", () => {

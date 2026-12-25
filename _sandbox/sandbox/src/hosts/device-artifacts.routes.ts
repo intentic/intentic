@@ -6,12 +6,12 @@ import {
     ArtifactNameSchema,
     type PushedArtifact,
 } from "@intentic/sandbox-contract/schemas/device-artifacts";
-import { DEVICE_FEATURE_PROGRAMS, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
+import { DEVICE_FEATURE_PROGRAMS } from "@intentic/sandbox-contract/schemas/hosts";
 import { errorMessage } from "@intentic/base/errors";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../app-env.js";
-import { type DoorServices, refusalFor } from "./device-door.routes.js";
+import { type DoorServices, reachedClient } from "./device-door.routes.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { alreadyStaged, stageBundle, type StagedBundle } from "./runs/device-staging.js";
 
@@ -63,17 +63,11 @@ export const createDeviceArtifactRoutes = (services: DoorServices) => ({
             return refuse(c, 400, `bad push: ${query.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`);
         }
         const { name, kind, file, size, sha256, probe } = query.data;
-        const refused = refusalFor(services, c, device);
-        if (refused !== undefined) {
-            return refuse(c, refused.status, refused.error);
+        const found = reachedClient(services, c, device, DEVICE_FEATURE_PROGRAMS, { take: "receive programs", again: "push" });
+        if ("error" in found) {
+            return refuse(c, found.status, found.error);
         }
-        const client = services.hostHub.client(device);
-        if (client === undefined || !services.hostHub.online(device)) {
-            return refuse(c, 409, `"${device}" is not connected right now: the computer is asleep, offline, or its agent isn't running`);
-        }
-        if (!deviceSupports(services.hostHub.state(device).facts, DEVICE_FEATURE_PROGRAMS)) {
-            return refuse(c, 409, `the agent on "${device}" is too old to receive programs: update it there (\`intentic-machine upgrade\`) and push again`);
-        }
+        const { client } = found;
         const answered = (path: string, reused: boolean): Response => c.json({ device, path, size, sha256, reused } satisfies PushedArtifact);
         const bundle: StagedBundle = { name, kind, fileName: file, size, sha256 };
         try {

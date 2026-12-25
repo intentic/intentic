@@ -21,7 +21,7 @@ type RunDoorServices = DoorServices & Pick<Services, "deviceRuns" | "runBuilds" 
 // following it.
 const StopWhySchema = z.enum(["stop", "replace", "interrupt"]);
 
-export const stopperName = (caller: string, why: z.infer<typeof StopWhySchema>): string => {
+const stopperName = (caller: string, why: z.infer<typeof StopWhySchema>): string => {
     const fromView = caller === RUN_VIEW;
     switch (why) {
         case "replace":
@@ -110,50 +110,41 @@ const createBuildHoldRoutes = (services: RunDoorServices) => ({
     },
 });
 
-const createDeviceRunRoutes = (services: RunDoorServices) => ({
-    // POST /devices/{name}/apps/stop {id} | {name}: the device's app_stop, and the ports opened for the program closed.
-    stop: async (c: Context<AppEnv>): Promise<Response> => {
+// A door onto one computer's programs: its caller let through or answered why not, and the computer's own refusal said.
+const onDevice =
+    (services: RunDoorServices, act: (c: Context<AppEnv>, device: string) => Promise<Response>) =>
+    async (c: Context<AppEnv>): Promise<Response> => {
         const device = c.req.param("name") ?? "";
         const refused = refusalFor(services, c, device);
         if (refused !== undefined) {
             return c.json({ error: refused.error }, refused.status);
         }
+        try {
+            return await act(c, device);
+        } catch (error) {
+            return c.json({ error: errorMessage(error) }, 409);
+        }
+    };
+
+const createDeviceRunRoutes = (services: RunDoorServices) => ({
+    // POST /devices/{name}/apps/stop {id} | {name}: the device's app_stop, and the ports opened for the program closed.
+    stop: onDevice(services, async (c, device) => {
         const body = await bodyOf(c, StopSchema);
         if (!body.ok) {
             return c.json({ error: body.error }, 400);
         }
-        try {
-            const { id, name, force, why } = body.value;
-            const by = stopperName(callerName(c), why);
-            const stopped =
-                id === undefined
-                    ? await services.deviceRuns.stopNamed(device, name ?? "", by)
-                    : [{ id, text: await services.deviceRuns.stop(device, id, { force: force === true, by }) }];
-            return c.json({ device, stopped });
-        } catch (error) {
-            return c.json({ error: errorMessage(error) }, 409);
-        }
-    },
+        const { id, name, force, why } = body.value;
+        const by = stopperName(callerName(c), why);
+        const stopped =
+            id === undefined
+                ? await services.deviceRuns.stopNamed(device, name ?? "", by)
+                : [{ id, text: await services.deviceRuns.stop(device, id, { force: force === true, by }) }];
+        return c.json({ device, stopped });
+    }),
     // GET /devices/{name}/apps: what this sandbox started there, running and ended, as the device lists it.
-    list: async (c: Context<AppEnv>): Promise<Response> => {
-        const device = c.req.param("name") ?? "";
-        const refused = refusalFor(services, c, device);
-        if (refused !== undefined) {
-            return c.json({ error: refused.error }, refused.status);
-        }
-        try {
-            return c.json({ device, runs: await services.deviceRuns.list(device) });
-        } catch (error) {
-            return c.json({ error: errorMessage(error) }, 409);
-        }
-    },
+    list: onDevice(services, async (c, device) => c.json({ device, runs: await services.deviceRuns.list(device) })),
     // GET /devices/{name}/apps/{id}/output[?since=<total>&lines=]: a run's state and what it printed (after `since`).
-    output: async (c: Context<AppEnv>): Promise<Response> => {
-        const device = c.req.param("name") ?? "";
-        const refused = refusalFor(services, c, device);
-        if (refused !== undefined) {
-            return c.json({ error: refused.error }, refused.status);
-        }
+    output: onDevice(services, async (c, device) => {
         const query = OutputQuerySchema.safeParse(c.req.query());
         if (!query.success) {
             return c.json(
@@ -161,12 +152,8 @@ const createDeviceRunRoutes = (services: RunDoorServices) => ({
                 400,
             );
         }
-        try {
-            return c.json(await services.deviceRuns.output(device, c.req.param("id") ?? "", query.data));
-        } catch (error) {
-            return c.json({ error: errorMessage(error) }, 409);
-        }
-    },
+        return c.json(await services.deviceRuns.output(device, c.req.param("id") ?? "", query.data));
+    }),
     // GET /devices/runs: which computer holds each run this sandbox started since the daemon came up, for a
     // `devices stop <run-id>` that names no computer.
     where: (c: Context<AppEnv>): Response => {

@@ -5,13 +5,14 @@ import { CAMERA_MAX_WATCH_MINUTES, type WatchEvent, WatchEventSchema, type Watch
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { waitFor } from "@intentic/testing/bun";
 import sharp from "sharp";
-import { CameraRefused } from "./camera-broker.js";
+import { fakeBroker, sessionClock, settled } from "../sensor-sessions.testing.js";
+import type { WakeAsk } from "../sensor-sessions.js";
+import { type CameraOpenOptions, CameraRefused } from "./camera-broker.js";
 import type { CameraItem } from "./camera-reader.js";
-import { createWatchingSessions, type WatchingSessions } from "./watching.js";
+import { createWatchingSessions } from "./watching.js";
 import { sharpCompare } from "./watching-change.js";
 import { watchingFiles } from "./watching-store.js";
-import { fakeBroker } from "./watching.testing.js";
-import { type WakeAsk, WAKE_EVERY_MS } from "./watching-wake.js";
+import { WAKE_EVERY_MS } from "./watching-wake.js";
 
 /* Watching sessions over a fake broker, comparing real JPEGs with sharp and writing their real files into a temp
    workspace: interval frames and change frames kept and said in the events, the wake on a change and its minute's
@@ -21,12 +22,6 @@ import { type WakeAsk, WAKE_EVERY_MS } from "./watching-wake.js";
 const START_MS = Date.parse("2026-12-02T09:00:00.000Z");
 const CONVERSATION = "keen-otter-a1b2";
 const MEMBER = { kind: "member", email: "owner@example.com", role: "owner" } as const;
-
-interface Timer {
-    readonly at: number;
-    readonly run: () => void;
-    live: boolean;
-}
 
 let root: string;
 let red: Buffer;
@@ -46,46 +41,24 @@ afterEach(async () => {
 });
 
 const harness = () => {
-    const source = fakeBroker();
+    const source = fakeBroker<CameraItem, CameraOpenOptions | undefined>();
     const files = watchingFiles(root);
+    const { advance, ...clock } = sessionClock(START_MS);
     const audit: AuditEvent[] = [];
     const wakes: WakeAsk[] = [];
-    const timers: Timer[] = [];
-    let now = START_MS;
-    const sessions: WatchingSessions = createWatchingSessions({
+    const sessions = createWatchingSessions({
+        ...clock,
         broker: source.broker,
         compare: sharpCompare(),
         files,
         audit: (event) => audit.push(event),
         logger: { info: () => undefined, warn: () => undefined },
-        now: () => now,
-        timer: (ms, run) => {
-            const timer: Timer = { at: now + ms, run, live: true };
-            timers.push(timer);
-            return () => {
-                timer.live = false;
-            };
-        },
     });
     sessions.useWake(async (ask) => {
         wakes.push(ask);
         return "continued the conversation";
     });
-    return {
-        sessions,
-        source,
-        files,
-        audit,
-        wakes,
-        // Moves the clock, running every timer that falls due.
-        advance: (ms: number) => {
-            now += ms;
-            for (const timer of timers.filter((due) => due.live && due.at <= now)) {
-                timer.live = false;
-                timer.run();
-            }
-        },
-    };
+    return { sessions, source, files, audit, wakes, advance };
 };
 
 const START: CameraItem = { type: "start", label: "ASUS FHD webcam", width: 160, height: 120, fps: 30 };
@@ -97,26 +70,13 @@ const eventsOf = async (session: WatchingSession): Promise<WatchEvent[]> =>
         .filter((line) => line !== "")
         .map((line) => WatchEventSchema.parse(JSON.parse(line)));
 
-// Until the session's state is as wanted: its file and listing are written in the background of the reader's items.
-const settled = (sessions: WatchingSessions, id: string, wanted: (session: WatchingSession) => boolean): Promise<WatchingSession> =>
-    waitFor(
-        async () => {
-            const session = await sessions.get(id);
-            if (session === undefined || !wanted(session)) {
-                throw new Error(`session ${id} never settled: ${JSON.stringify(session)}`);
-            }
-            return session;
-        },
-        { timeout: 10_000, interval: 5 },
-    );
-
 test("a session keeps a frame each interval and each change, says why in its events, and wakes its conversation once a minute", async () => {
     const { sessions, source, wakes, audit, advance } = harness();
     const session = await sessions.start({ camera: "rog:default", everySeconds: 10, onChange: 0.2, wakeOnChange: true }, { conversationId: CONVERSATION, actor: { kind: "agent", conversationId: CONVERSATION } });
     expect(session).toMatchObject({ camera: "rog:default", label: "rog's camera", state: "starting", everySeconds: 10, onChange: 0.2, wakeOnChange: true, frames: 0 });
     expect(session.framesDir).toBe(join(root, ".intentic/records/camera/watching", session.id, "frames"));
     const [reader] = source.opened;
-    expect(reader?.options).toMatchObject({ fps: 5, by: { conversationId: CONVERSATION, label: "a watching session" } });
+    expect(reader?.options).toMatchObject({ fps: 5, by: { conversationId: CONVERSATION } });
     // The first frame starts the interval; the same picture a second later is nothing; blue is a change, and red back is
     // another, inside the minute, so it wakes nobody; 10.5 s after the first, the interval keeps one again.
     reader?.push(START, frame(1, 0, red), frame(2, 1_000, red), frame(3, 2_000, blue), frame(4, 3_000, red), frame(5, 10_500, red));
@@ -186,9 +146,18 @@ test("the switch going off stops it as revoked; a pause is a gap; the time limit
     expect(await settled(sessions, limited.id, (now) => now.state === "stopped")).toMatchObject({ stopReason: "time-limit" });
 });
 
+test("a frame that lands while a stop waits for it is counted in the session as stopped", async () => {
+    const { sessions, source } = harness();
+    const session = await sessions.start({ camera: "rog:default", everySeconds: 1 }, { actor: MEMBER });
+    source.opened[0]?.push(START, frame(1, 0, red), frame(2, 5_000, blue));
+    const stopped = await sessions.stop(session.id, "asked");
+    expect(stopped?.frames).toBe((await eventsOf(session)).filter((event) => event.type === "frame").length);
+    expect(stopped?.frames).toBe(2);
+});
+
 test("a refused start keeps nothing", async () => {
     const { sessions, source } = harness();
-    source.refuse("rog:default", new CameraRefused(403, "Turn it on."));
+    source.refuse(new CameraRefused(403, "Turn it on."));
     await expect(sessions.start({ camera: "rog:default" }, { actor: MEMBER })).rejects.toEqual(new CameraRefused(403, "Turn it on."));
     expect(await sessions.list()).toHaveLength(0);
 });

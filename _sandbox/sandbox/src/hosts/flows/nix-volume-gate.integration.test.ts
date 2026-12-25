@@ -9,7 +9,7 @@ import type { Services } from "../../composition.js";
 import { NIX_VOLUME_MARK, type NixStoreVolume } from "../../environment/nix/nix-store-volume.js";
 import { manageDeviceSandbox } from "../device-reports.js";
 import type { HostClient } from "../host-peer.js";
-import { icMountsNixVolume, type NixVolumeCase, nixVolumeRefusalOf, recreatesContainer } from "./nix-volume-gate.js";
+import { type NixVolumeCase, nixVolumeRefusalOf } from "./nix-volume-gate.js";
 
 // On rog (2026-12-09) a sandbox built from main asked its device for a rebuild; the device's released ic 1.444.0 made the
 // container again without the Nix volume, and every Nix tool was gone. A recreate of THIS sandbox is refused before it
@@ -39,55 +39,36 @@ const storeOf = (where: NixStoreVolume | undefined) => {
     };
 };
 
-test("the ops that make the container again are the ones gated, and a start or restart only with a shape saved", () => {
-    for (const op of ["update", "rebuild", "rollback", "reconnect", "move-prepare", "move-in"] as const) {
-        expect(recreatesContainer({ op, slug: "s" }, undefined)).toBe(true);
-    }
-    for (const op of ["apply", "stop", "sleep", "prepare", "prepare-background", "forget-shape", "logs", "remove", "set-egress", "move-out"] as const) {
-        expect(recreatesContainer({ op, slug: "s" }, true)).toBe(false);
-    }
-    expect(recreatesContainer({ op: "set-shape", slug: "s", when: "now" }, undefined)).toBe(true);
-    expect(recreatesContainer({ op: "set-shape", slug: "s", when: "nextRestart" }, undefined)).toBe(false);
-    expect(recreatesContainer({ op: "reshape", slug: "s" }, undefined)).toBe(true);
-    expect(recreatesContainer({ op: "reshape", slug: "s", later: true }, undefined)).toBe(false);
-    expect(recreatesContainer({ op: "restart", slug: "s" }, true)).toBe(true);
-    expect(recreatesContainer({ op: "start", slug: "s" }, false)).toBe(false);
-    // Not read: a plain restart keeps the container, mounts and all.
-    expect(recreatesContainer({ op: "restart", slug: "s" }, undefined)).toBe(false);
-});
-
-test("an ic mounts the volume from the release after 1.444.0, and a working-tree build does", () => {
-    expect(icMountsNixVolume("1.444.0")).toBe(false);
-    expect(icMountsNixVolume("1.443.12")).toBe(false);
-    expect(icMountsNixVolume("1.444.1")).toBe(true);
-    expect(icMountsNixVolume("1.445.0")).toBe(true);
-    expect(icMountsNixVolume("2.0.0")).toBe(true);
-    expect(icMountsNixVolume("0.0.0")).toBe(true);
-});
-
 test("a rebuild of this sandbox through an ic that drops the volume is refused, naming the device, its ic and the way out", async () => {
-    const mounted = await nixVolumeRefusalOf(nixCase({ op: "rebuild", hash: "h" }), storeOf("mounted").read);
-    expect(mounted).toEqual({ refusal: expect.stringContaining('the ic on "rog" (1.444.0) starts a sandbox without that volume') });
-    const said = mounted !== undefined && "refusal" in mounted ? mounted.refusal : "";
-    expect(said).toContain("intentic-nix-sandbox-abc");
-    expect(said).toContain('Nothing was changed. Update the Intentic agent on "rog" to a release newer than 1.444.0 (it brings its own ic), then rebuild.');
-    // Already detached: the next container would lack it too, and the newer ic is what brings it back.
-    const detached = await nixVolumeRefusalOf(nixCase({ op: "update" }), storeOf("detached").read);
-    const again = detached !== undefined && "refusal" in detached ? detached.refusal : "";
-    expect(again).toContain("which this container was already started without");
-    expect(again).toContain("then update: that brings the store back");
-    const restart = await nixVolumeRefusalOf(nixCase({ op: "restart" }, { savedForRestart: true }), storeOf("mounted").read);
-    expect(restart !== undefined && "refusal" in restart ? restart.refusal : "").toContain("then restart it.");
+    const recreating: NixVolumeCase[] = [
+        ...(["update", "rebuild", "rollback", "reconnect", "move-prepare", "move-in", "reshape"] as const).map((op) => nixCase({ op })),
+        nixCase({ op: "set-shape", when: "now" }),
+        nixCase({ op: "restart" }, { savedForRestart: true }),
+        nixCase({ op: "start" }, { savedForRestart: true }),
+        nixCase({ op: "rebuild" }, { ic: { ...OLD_IC, version: "1.443.12" } }),
+    ];
+    for (const given of recreating) {
+        for (const where of ["mounted", "detached"] as const) {
+            const verdict = await nixVolumeRefusalOf(given, storeOf(where).read);
+            const said = verdict !== undefined && "refusal" in verdict ? verdict.refusal : "";
+            expect(said).toContain('the Intentic agent on "rog" to a release newer than 1.444.0');
+        }
+    }
 });
 
 test("everything else goes, and the store is read only when an old ic would recreate this sandbox", async () => {
     const cases: [NixVolumeCase, NixStoreVolume | undefined][] = [
         [nixCase({ op: "rebuild" }, { ic: NEW_IC }), "mounted"],
+        [nixCase({ op: "rebuild" }, { ic: { ...OLD_IC, version: "1.444.1" } }), "mounted"],
+        // A working-tree build.
         [nixCase({ op: "rebuild" }, { ic: { ...OLD_IC, version: "0.0.0" } }), "mounted"],
         [nixCase({ op: "rebuild", slug: "another-sandbox" }), "mounted"],
         [nixCase({ op: "rebuild" }, { ownSlug: undefined }), "mounted"],
         [nixCase({ op: "apply", hash: "h" }), "mounted"],
+        [nixCase({ op: "stop" }, { savedForRestart: true }), "mounted"],
         [nixCase({ op: "restart" }, { savedForRestart: false }), "mounted"],
+        [nixCase({ op: "restart" }), "mounted"],
+        [nixCase({ op: "reshape", later: true }), "mounted"],
         [nixCase({ op: "set-shape", when: "nextRestart" }), "mounted"],
     ];
     for (const [given, where] of cases) {

@@ -1,24 +1,14 @@
 import { AudioRefused } from "./audio-broker.js";
 import { pulseSourceName } from "./audio-listing.js";
 import type { AudioItem } from "./audio-reader.js";
-import { BACKOFF_MS, FIRST_TRIES } from "./audio-stream.js";
-import { brokerHarness, helloOf, packetAt, readUntil, tickAt } from "./audio-broker.testing.js";
-import { VECTOR_WALL_MS } from "./device-audio-frames.testing.js";
+import { VECTOR_WALL_MS } from "../remote/device-frames.testing.js";
+import { BACKOFF_MS, FIRST_TRIES } from "../remote/sensor-stream.js";
+import { readUntil } from "../remote/sensor-stream.testing.js";
+import { brokerHarness, helloOf, packetAt, tickAt } from "./audio-broker.testing.js";
 
 // The broker over a scripted remoted: one device stream per source shared by its readers, each reader's own bounded
-// queue and format, silence filled in real time, reconnects with a gap, and the switch's word ending everything.
-
-const refusalOf = async (promise: Promise<unknown>): Promise<{ readonly status: number; readonly message: string }> => {
-    try {
-        await promise;
-    } catch (error) {
-        if (error instanceof AudioRefused) {
-            return { status: error.status, message: error.message };
-        }
-        throw error;
-    }
-    throw new Error("expected a refusal");
-};
+// queue and format, silence filled in real time, reconnects with a gap, and the switch's word ending everything. The
+// stream's life here is the camera's too (remote/sensor-stream.ts).
 
 const pcmOf = (items: readonly AudioItem[]): { readonly wallMs: number; readonly length: number; readonly first: number }[] =>
     items.flatMap((item) => (item.type === "pcm" ? [{ wallMs: item.wallMs, length: item.pcm.length, first: item.pcm[0] ?? -1 }] : []));
@@ -168,101 +158,75 @@ describe("a device stream's life", () => {
     });
 });
 
-describe("opening is refused at once, in the owner's words", () => {
-    test("a name that is not a source, a computer not connected, one offline or too old, and a switch that is off", async () => {
-        const { broker } = brokerHarness({ devices: ["rog", "omen"], refusal: (device) => (device === "omen" ? `"omen" is asleep` : undefined), hears: { hearOutput: false, hearMic: true } });
-        expect(await refusalOf(broker.open("rog"))).toEqual({
-            status: 400,
-            message: `"rog" is not a source: name one as <device>:output, <device>:mic, <device>:output:<endpoint>, <device>:mic:<endpoint> or <device>:app:<pid> (host-audio sources lists them)`,
-        });
-        expect(await refusalOf(broker.open("z440:output"))).toEqual({ status: 404, message: `no computer called "z440" is connected to this sandbox` });
-        expect(await refusalOf(broker.open("omen:mic"))).toEqual({ status: 409, message: `"omen" is asleep` });
-        expect(await refusalOf(broker.open("rog:app:4120"))).toEqual({ status: 403, message: `Turn on "Hear what this computer plays" on rog's card to let this sandbox hear it.` });
-        expect(await refusalOf(broker.open("rog:output:headphones-realtek-r-audio-6ec75a"))).toEqual({
-            status: 403,
-            message: `Turn on "Hear what this computer plays" on rog's card to let this sandbox hear it.`,
-        });
-        expect((await refusalOf(broker.open("rog:mic:Microphone"))).status).toBe(400);
-        expect(await refusalOf(broker.open("rog:mic", { rate: 44_100 }))).toEqual({ status: 400, message: "a rate of 44100 Hz cannot be decoded: ask for 8000, 12000, 16000, 24000, 48000" });
+describe("opening is refused at once, before anything is asked of the computer", () => {
+    const { broker, remoted, holds } = brokerHarness({
+        devices: ["rog", "omen"],
+        refusal: (device) => (device === "omen" ? `"omen" is asleep` : undefined),
+        hears: { hearOutput: false, hearMic: true },
+    });
+    const outputOff = `Turn on "Hear what this computer plays" on rog's card to let this sandbox hear it.`;
+
+    test.each([
+        ["a name that is not a source", "rog", 400, "is not a source"],
+        ["an endpoint that is not one", "rog:mic:Microphone", 400, "is not a source"],
+        ["a computer not connected", "z440:output", 404, `"z440"`],
+        ["one asleep", "omen:mic", 409, `"omen" is asleep`],
+        ["the output's switch off", "rog:output", 403, outputOff],
+        ["a program, under the output's switch", "rog:app:4120", 403, outputOff],
+        ["one output, under the same switch", "rog:output:headphones-realtek-r-audio-6ec75a", 403, outputOff],
+    ])("%s", async (_what, ref, status, message) => {
+        const refused = await broker.open(ref).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(AudioRefused);
+        expect(refused).toMatchObject({ status, message: expect.stringContaining(message) });
+        expect([remoted.opened.length, holds.length]).toEqual([0, 0]);
+    });
+
+    test("a rate no decoder serves", async () => {
+        await expect(broker.open("rog:mic", { rate: 44_100 })).rejects.toMatchObject({ status: 400 });
     });
 });
 
-describe("one output or microphone by its endpoint", () => {
-    const ARRAY = "mic:microphone-array-realtek-r-audio-3f2a1c";
-    const HEADPHONES = "output:headphones-realtek-r-audio-6ec75a";
-
-    test("each endpoint is listed with the default marked and offered as its own Pulse source, under its kind's switch", async () => {
-        const { broker, remoted } = brokerHarness({ devices: ["rog"], hears: { hearOutput: true, hearMic: false } });
-        remoted.list([
-            { id: "mic", kind: "mic", label: "Microphone (Realtek(R) Audio)", available: true, granted: false, listeners: 0 },
-            { id: HEADPHONES, kind: "output", label: "Headphones (Realtek(R) Audio)", endpoint: "headphones-realtek-r-audio-6ec75a", isDefault: false, available: true, granted: true, listeners: 0 },
-            { id: ARRAY, kind: "mic", label: "Microphone Array (Realtek(R) Audio)", endpoint: "microphone-array-realtek-r-audio-3f2a1c", isDefault: true, available: true, granted: false, listeners: 0 },
-        ]);
-        broker.usePulse((ref) => pulseSourceName(ref));
-        const listed = await broker.sources();
-        expect(listed.map(({ ref, endpoint, isDefault, granted, pulseSource }) => ({ ref, endpoint, isDefault, granted, pulseSource }))).toEqual([
-            { ref: "rog:mic", endpoint: undefined, isDefault: undefined, granted: false, pulseSource: undefined },
-            { ref: `rog:${HEADPHONES}`, endpoint: "headphones-realtek-r-audio-6ec75a", isDefault: false, granted: true, pulseSource: "rog.output.headphones-realtek-r-audio-6ec75a" },
-            { ref: `rog:${ARRAY}`, endpoint: "microphone-array-realtek-r-audio-3f2a1c", isDefault: true, granted: false, pulseSource: undefined },
-        ]);
-        expect(listed[2]?.reason).toBe(`Turn on "Hear its microphone" on rog's card to let this sandbox hear it.`);
-        expect((await refusalOf(broker.open(`rog:${ARRAY}`))).status).toBe(403);
-    });
-
-    test("a stream of one endpoint asks the computer for that endpoint alone, and ends lost when it is removed", async () => {
-        const { broker, remoted } = brokerHarness({ hears: { hearOutput: false, hearMic: true } });
-        const reader = await broker.open(`rog:${ARRAY}`);
-        const stream = await remoted.openedCount(1);
-        expect(stream.ask.source).toBe(ARRAY);
-        stream.push(helloOf({ source: ARRAY, label: "Microphone Array (Realtek(R) Audio)" }), packetAt(1, 0));
-        await readUntil(reader.next, (item) => item.type === "pcm");
-        stream.push({ type: "end", reason: "lost", message: "the device was removed" });
-        expect((await readUntil(reader.next, (item) => item.type === "end")).at(-1)).toEqual({ type: "end", reason: "lost", message: "the device was removed" });
-        expect(broker.streams()).toEqual([]);
-    });
+test("a stream of one endpoint asks the computer for that endpoint alone, and ends lost when it is removed", async () => {
+    const { broker, remoted } = brokerHarness();
+    const reader = await broker.open("rog:mic:microphone-array-3f2a1c");
+    const stream = await remoted.openedCount(1);
+    expect(stream.ask.source).toBe("mic:microphone-array-3f2a1c");
+    stream.push(helloOf(), { type: "end", reason: "lost", message: "the device was removed" });
+    expect((await readUntil(reader.next, (item) => item.type === "end")).at(-1)).toEqual({ type: "end", reason: "lost", message: "the device was removed" });
+    expect(broker.streams()).toEqual([]);
 });
 
-describe("the listing", () => {
-    test("names every device's sources, granted or not, from remoted where it answers and from the card where not", async () => {
-        const { broker, remoted } = brokerHarness({
-            devices: ["rog", "omen", "rog::wsl:archlinux"],
-            refusal: (device) => (device === "omen" ? `"omen" is not connected right now` : undefined),
-            hears: { hearOutput: true, hearMic: false },
-        });
-        remoted.list([
-            { id: "output", kind: "output", label: "Speakers", available: true, granted: true, listeners: 0 },
-            { id: "mic", kind: "mic", label: "Microphone", available: true, granted: false, listeners: 0 },
-            { id: "app:4120", kind: "app", label: "Teams", pid: 4120, process: "Teams.exe", available: true, granted: true, listeners: 0 },
-        ]);
-        broker.usePulse((ref) => pulseSourceName(ref));
-        const reader = await broker.open("rog:app:4120");
-        (await remoted.openedCount(1)).push(helloOf({ source: "app:4120" }));
-        await readUntil(reader.next, (item) => item.type === "start");
-        const off = `Turn on "Hear its microphone" on rog's card to let this sandbox hear it.`;
-        expect(await broker.sources()).toEqual([
-            { ref: "omen:output", device: "omen", source: "output", kind: "output", label: "What omen plays", available: false, granted: false, reason: `"omen" is not connected right now`, live: false, readers: 0 },
-            { ref: "omen:mic", device: "omen", source: "mic", kind: "mic", label: "omen's microphone", available: false, granted: false, reason: `"omen" is not connected right now`, live: false, readers: 0 },
-            { ref: "rog:output", device: "rog", source: "output", kind: "output", label: "Speakers", available: true, granted: true, live: false, readers: 0, pulseSource: "rog.output" },
-            { ref: "rog:mic", device: "rog", source: "mic", kind: "mic", label: "Microphone", available: true, granted: false, reason: off, live: false, readers: 0 },
-            {
-                ref: "rog:app:4120",
-                device: "rog",
-                source: "app:4120",
-                kind: "app",
-                label: "Teams",
-                pid: 4120,
-                process: "Teams.exe",
-                available: true,
-                granted: true,
-                live: true,
-                readers: 1,
-                pulseSource: "rog.app-4120",
-            },
-        ]);
-        remoted.list(undefined);
-        expect((await broker.sources()).filter((source) => source.device === "rog").map(({ ref, granted, reason }) => ({ ref, granted, reason }))).toEqual([
-            { ref: "rog:output", granted: true, reason: undefined },
-            { ref: "rog:mic", granted: false, reason: off },
-        ]);
+test("the listing names every device's sources, granted or not, from remoted where it answers and from the card where not", async () => {
+    const { broker, remoted } = brokerHarness({
+        devices: ["rog", "omen", "rog::wsl:archlinux"],
+        refusal: (device) => (device === "omen" ? `"omen" is not connected right now` : undefined),
+        hears: { hearOutput: true, hearMic: false },
     });
+    const micOff = `Turn on "Hear its microphone" on rog's card to let this sandbox hear it.`;
+    const array = "microphone-array-realtek-r-audio-3f2a1c";
+    remoted.list([
+        { id: "output", kind: "output", label: "Speakers", available: true, granted: true, listeners: 0 },
+        { id: "mic", kind: "mic", label: "Microphone", available: true, granted: false, listeners: 0 },
+        { id: `mic:${array}`, kind: "mic", label: "Microphone Array", endpoint: array, isDefault: true, available: true, granted: false, listeners: 0 },
+        { id: "app:4120", kind: "app", label: "Teams", pid: 4120, process: "Teams.exe", available: true, granted: true, listeners: 0 },
+    ]);
+    broker.usePulse(pulseSourceName);
+    const reader = await broker.open("rog:app:4120");
+    (await remoted.openedCount(1)).push(helloOf({ source: "app:4120" }));
+    await readUntil(reader.next, (item) => item.type === "start");
+    const listed = await broker.sources();
+    expect(listed.map(({ ref, granted, reason, pulseSource, live, readers }) => [ref, granted, reason, pulseSource, live, readers])).toEqual([
+        ["omen:output", false, `"omen" is not connected right now`, undefined, false, 0],
+        ["omen:mic", false, `"omen" is not connected right now`, undefined, false, 0],
+        ["rog:output", true, undefined, "rog.output", false, 0],
+        ["rog:mic", false, micOff, undefined, false, 0],
+        [`rog:mic:${array}`, false, micOff, undefined, false, 0],
+        ["rog:app:4120", true, undefined, "rog.app-4120", true, 1],
+    ]);
+    expect(listed.at(-1)).toMatchObject({ kind: "app", pid: 4120, process: "Teams.exe" });
+    remoted.list(undefined);
+    expect((await broker.sources()).filter((source) => source.device === "rog").map(({ ref, granted, reason }) => [ref, granted, reason])).toEqual([
+        ["rog:output", true, undefined],
+        ["rog:mic", false, micOff],
+    ]);
 });

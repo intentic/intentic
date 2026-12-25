@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
     AUDIO_MAX_LISTEN_MINUTES,
     type AudioSettings,
@@ -16,11 +15,12 @@ import { speechEngineFor } from "@intentic/sandbox-contract/schemas/speech";
 import type { Listener, ListenerOptions } from "@intentic/speech/listen";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
+import { iso, realTimer, sessionIdOf, type SessionTimer, settledWithin, type Wake, type WakeAsk } from "../sensor-sessions.js";
 import { type AudioBroker, type AudioReader, AudioRefused } from "./audio-broker.js";
 import { cardLabel } from "./audio-listing.js";
 import { listenerHooks, pumpSource, recordSource, type RunHooks, runningSession } from "./listening-run.js";
 import type { ListeningFiles } from "./listening-store.js";
-import { phraseMatcher, WAKE_CONTEXT, WAKE_EVERY_MS, type WakeAsk, wakePrompt } from "./listening-wake.js";
+import { phraseMatcher, WAKE_CONTEXT, WAKE_EVERY_MS, wakePrompt } from "./listening-wake.js";
 
 /* LISTENING SESSIONS (2026-12-01): a computer's sound, transcribed into a file an agent reads (schemas/audio.ts). A
    session opens the source through the broker at 16 kHz mono (which shows "listening" on that computer for as long as
@@ -56,8 +56,7 @@ export interface ListeningDeps {
     readonly audit: (event: AuditEvent) => void;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly now?: () => number;
-    // Runs `run` after `ms`, answering its cancel.
-    readonly timer?: (ms: number, run: () => void) => () => void;
+    readonly timer?: SessionTimer;
     readonly flushMs?: number;
 }
 
@@ -77,12 +76,10 @@ export interface ListeningSessions {
     readonly recover: () => Promise<string[]>;
     // The retention sweep: stopped sessions' transcripts (whole folders) or recordings from before `before`.
     readonly expire: (what: "transcripts" | "recordings", before: number) => Promise<string[]>;
-    // How a heard `wakeOn` continues a conversation (listening-wake.ts wakeConversation), answering what became of it;
+    // How a heard `wakeOn` continues a conversation (sensor-sessions.ts wakeConversation), answering what became of it;
     // set at boot by a layer that may read conversations, which this one may not.
     readonly useWake: (wake: Wake) => void;
 }
-
-export type Wake = (ask: WakeAsk) => Promise<string>;
 
 type Change = "final" | "partial" | "state";
 
@@ -104,7 +101,7 @@ interface Running {
 interface State {
     readonly deps: ListeningDeps;
     readonly now: () => number;
-    readonly timer: (ms: number, run: () => void) => () => void;
+    readonly timer: SessionTimer;
     readonly running: Map<string, Running>;
     wake: Wake | undefined;
     // Sources a start is opening now, held against a second start of the same one meanwhile.
@@ -113,14 +110,6 @@ interface State {
 }
 
 const SYSTEM: AuditActor = { kind: "system", reason: "listening session" };
-
-const realTimer = (ms: number, run: () => void): (() => void) => {
-    const handle = setTimeout(run, ms);
-    handle.unref();
-    return () => clearTimeout(handle);
-};
-
-const iso = (ms: number): string => new Date(ms).toISOString();
 
 const notify = (state: State): void => {
     for (const listener of state.listeners) {
@@ -133,8 +122,6 @@ const changed = (running: Running, change: Change): void => {
         waiter(change);
     }
 };
-
-const sessionIdOf = (now: number): string => `listen-${now.toString(36)}-${randomBytes(2).toString("hex")}`;
 
 // What a source is called until its computer says: the card's words, or the program's id.
 const labelOf = (ref: string): string => {
@@ -188,7 +175,7 @@ const openReaders = async (state: State, input: ListenStartInput, by: ListenBy):
 
 const sessionOf = (state: State, input: ListenStartInput, by: ListenBy, settings: AudioSettings): ListeningSession => {
     const now = state.now();
-    const id = sessionIdOf(now);
+    const id = sessionIdOf("listen", now);
     const language = input.language ?? settings.language;
     const minutes = Math.min(input.maxMinutes ?? AUDIO_MAX_LISTEN_MINUTES, AUDIO_MAX_LISTEN_MINUTES);
     return {
@@ -344,23 +331,13 @@ const begin = async (state: State, input: ListenStartInput, by: ListenBy): Promi
     return session;
 };
 
-// Resolves after `ms` at the latest.
-const bounded = (state: State, work: Promise<void>, ms: number): Promise<void> =>
-    new Promise<void>((resolve) => {
-        const cancel = state.timer(ms, resolve);
-        void work.finally(() => {
-            cancel();
-            resolve();
-        });
-    });
-
 const finish = async (state: State, running: Running, reason: ListeningStopReason, actor: AuditActor, message: string | undefined): Promise<ListeningSession> => {
     const { id } = running.session;
     running.cancelTimer();
     running.reader.close();
     running.recorder?.close();
     if (running.listener !== undefined) {
-        await bounded(state, running.listener.flush(), state.deps.flushMs ?? FLUSH_MS);
+        await settledWithin(state.timer, running.listener.flush(), state.deps.flushMs ?? FLUSH_MS);
         running.listener.close();
     }
     await running.recording;

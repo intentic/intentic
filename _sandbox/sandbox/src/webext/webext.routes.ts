@@ -7,7 +7,6 @@ import {
     type WebExtFileRefusal,
     WebExtFileRequestSchema,
     type WebExtMediaAnswer,
-    type WebExtPageAnswer,
     WebExtPageSchema,
     type WebExtPresentation,
     type WebExtSecretAnswer,
@@ -16,6 +15,7 @@ import {
     WebExtSessionImportSchema,
 } from "@intentic/sandbox-contract/schemas/webext";
 import type { Context } from "hono";
+import type { z } from "zod";
 import { openOwnBrowser } from "../browser/sessions/own-browser.js";
 import type { Services } from "../composition.js";
 import { bearerPeer } from "../peers/peer-store.js";
@@ -37,103 +37,99 @@ import { readBoundedBytes } from "../http/bounded-body.js";
 // here; the payload is never logged and the answer never quotes it.
 export type WebExtRoutesDeps = Pick<Services, "webexts" | "workspace" | "capabilities" | "logger" | "webextHub" | "needs">;
 
+// One door: whose browser is asking comes off its bearer, and a stranger is turned away before anything is read.
+const browserDoor =
+    (webexts: Services["webexts"], handle: (c: Context, browser: string) => Promise<Response>) =>
+    async (c: Context): Promise<Response> => {
+        const browser = await bearerPeer(webexts, c);
+        return browser instanceof Response ? browser : await handle(c, browser);
+    };
+
+// A posted body as its schema reads it; undefined for one that is not JSON or not that shape.
+const bodyOf = async <S extends z.ZodType>(c: Context, schema: S): Promise<z.output<S> | undefined> =>
+    schema.safeParse(await c.req.json().catch(() => undefined)).data;
+
+const unreadable = (c: Context, message = "That request is not one this sandbox can read."): Response => c.json({ ok: false, message }, 400);
+
 const createWebExtSessionRoute =
     (services: WebExtRoutesDeps) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (typeof id !== "string") {
-            return id;
+    browserDoor(services.webexts, async (c, id) => {
+        const asked = await bodyOf(c, WebExtSessionImportSchema);
+        if (asked === undefined) {
+            return unreadable(c, "That session payload is not one this sandbox can read.");
         }
-        const parsed = WebExtSessionImportSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: "That session payload is not one this sandbox can read." }, 400);
-        }
-        const result = await importBrowserSession(parsed.data, {
+        const result = await importBrowserSession(asked, {
             workspaceRoot: services.workspace.root,
             capabilities: await services.capabilities.list(),
         });
-        services.logger.info({ browser: id, account: parsed.data.account, ok: result.ok }, "webext: session handed over");
+        services.logger.info({ browser: id, account: asked.account, ok: result.ok }, "webext: session handed over");
         return c.json(result, result.ok ? 200 : 409);
-    };
+    });
 
 // Answers with the cookies on this response rather than over the socket, since an MCP result is something the model
 // reads; the log line names the account and site, never the jar.
 const createWebExtLendRoute =
     (services: WebExtRoutesDeps) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (typeof id !== "string") {
-            return id;
+    browserDoor(services.webexts, async (c, id) => {
+        const asked = await bodyOf(c, WebExtSessionExportSchema);
+        if (asked === undefined) {
+            return unreadable(c);
         }
-        const parsed = WebExtSessionExportSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: "That request is not one this sandbox can read." }, 400);
-        }
-        const result = await exportBrowserSession(parsed.data, {
+        const result = await exportBrowserSession(asked, {
             workspaceRoot: services.workspace.root,
             capabilities: await services.capabilities.list(),
         });
         services.logger.info(
-            { browser: id, account: parsed.data.account, domain: parsed.data.domain, ok: result.ok, cookies: result.cookies?.length ?? 0 },
+            { browser: id, account: asked.account, domain: asked.domain, ok: result.ok, cookies: result.cookies?.length ?? 0 },
             "webext: session lent to the owner's browser",
         );
         return c.json(result, result.ok ? 200 : 409);
-    };
+    });
 
 // A page the person opens here from Intentic Browser on their computer (page-open.ts). The log line says whether a sign-in
 // came with it and for which host, never the address's rest or the jar.
 export const createWebExtPageRoute =
     (services: Pick<Services, "webexts" | "workspace" | "logger">, open: typeof openOwnBrowser = openOwnBrowser) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (id instanceof Response) {
-            return id;
-        }
-        // allow(silent-catch): a body that is not JSON is refused just below as a request this door cannot read
-        const parsed = WebExtPageSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: "That request is not one this sandbox can read." } satisfies WebExtPageAnswer, 400);
+    browserDoor(services.webexts, async (c, id) => {
+        const asked = await bodyOf(c, WebExtPageSchema);
+        if (asked === undefined) {
+            return unreadable(c);
         }
         const deps = {
             root: services.workspace.root,
             warn: (fields: Record<string, unknown>, message: string) => services.logger.warn(fields, message),
             info: (fields: Record<string, unknown>, message: string) => services.logger.info(fields, message),
         };
-        const { status, answer } = await openSentPage(parsed.data, (url, signIn) => open(deps, url, signIn));
+        const { status, answer } = await openSentPage(asked, (url, signIn) => open(deps, url, signIn));
         services.logger.info(
             {
                 browser: id,
-                host: URL.canParse(parsed.data.url) ? new URL(parsed.data.url).host : undefined,
-                signedIn: (parsed.data.cookies?.length ?? 0) > 0,
+                host: URL.canParse(asked.url) ? new URL(asked.url).host : undefined,
+                signedIn: (asked.cookies?.length ?? 0) > 0,
                 ok: answer.ok,
             },
             "webext: a page sent from the owner's browser",
         );
         return c.json(answer, status);
-    };
+    });
 
 // The value crosses here and nowhere else: on this answer, to the browser the ticket was minted for, once the caller's
 // guard has judged the page the browser named. The bearer says which browser is asking, never the body. Neither the log
 // line nor any refusal carries the value; the ticket appears only as its tag.
 export const createWebExtSecretRoute =
     (services: Pick<Services, "webexts" | "secretTickets" | "logger">) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (id instanceof Response) {
-            return id;
+    browserDoor(services.webexts, async (c, id) => {
+        const asked = await bodyOf(c, WebExtSecretRequestSchema);
+        if (asked === undefined) {
+            return unreadable(c);
         }
-        // allow(silent-catch): a body that is not JSON is refused just below as a request this door cannot read
-        const parsed = WebExtSecretRequestSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: "That request is not one this sandbox can read." } satisfies WebExtSecretAnswer, 400);
-        }
-        const redeemed = await services.secretTickets.redeem(id, parsed.data, c.req.raw.signal);
+        const redeemed = await services.secretTickets.redeem(id, asked, c.req.raw.signal);
         services.logger.info(
             {
                 browser: id,
-                ticket: ticketTag(parsed.data.ticket),
+                ticket: ticketTag(asked.ticket),
                 secret: redeemed.secret,
-                field: parsed.data.field,
+                field: asked.field,
                 ok: redeemed.ok,
                 ...(redeemed.ok ? { host: redeemed.page.host } : { status: redeemed.status }),
             },
@@ -142,7 +138,7 @@ export const createWebExtSecretRoute =
         return redeemed.ok
             ? c.json({ ok: true, value: redeemed.value } satisfies WebExtSecretAnswer, 200)
             : c.json({ ok: false, message: redeemed.refusal } satisfies WebExtSecretAnswer, redeemed.status);
-    };
+    });
 
 // A media type as the extension said it, its parameters dropped; anything not shaped like one is refused below.
 const mediaTypeOf = (header: string | undefined): string | undefined => {
@@ -166,11 +162,7 @@ const decodedName = (header: string | undefined): string => {
 // cap; this door holds the same cap on its own, since the token, not the extension's build, is what it can trust.
 export const createWebExtMediaRoute =
     (services: Pick<Services, "webexts" | "workspace" | "logger">) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (id instanceof Response) {
-            return id;
-        }
+    browserDoor(services.webexts, async (c, id) => {
         const refuse = (status: 400 | 413, message: string): Response => c.json({ ok: false, message } satisfies WebExtMediaAnswer, status);
         const mimeType = mediaTypeOf(c.req.header("content-type"));
         if (mimeType === undefined) {
@@ -191,26 +183,21 @@ export const createWebExtMediaRoute =
             "webext: media saved from the owner's browser",
         );
         return c.json({ ok: true, path: stored.path, bytes: stored.bytes, mimeType: stored.mimeType } satisfies WebExtMediaAnswer, 200);
-    };
+    });
 
 // One shelf file handed to the browser for a page's file input, for the ticket the daemon added to the agent's
 // `upload_file` call (file-tickets.ts), on that browser's own token. The bytes are the answer's body; the log line names
 // the file and the browser, the ticket only by its tag.
 export const createWebExtFileRoute =
     (services: Pick<Services, "webexts" | "logger" | "fileTickets">) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (id instanceof Response) {
-            return id;
+    browserDoor(services.webexts, async (c, id) => {
+        const asked = await bodyOf(c, WebExtFileRequestSchema);
+        if (asked === undefined) {
+            return unreadable(c);
         }
-        // allow(silent-catch): a body that is not JSON is refused just below as a request this door cannot read
-        const parsed = WebExtFileRequestSchema.safeParse(await c.req.json().catch(() => undefined));
-        if (!parsed.success) {
-            return c.json({ ok: false, message: "That request is not one this sandbox can read." } satisfies WebExtFileRefusal, 400);
-        }
-        const redeemed = await services.fileTickets.redeem(id, parsed.data.ticket);
+        const redeemed = await services.fileTickets.redeem(id, asked.ticket);
         services.logger.info(
-            { browser: id, ticket: ticketTag(parsed.data.ticket), ok: redeemed.ok, ...(redeemed.ok ? { path: redeemed.path, bytes: redeemed.bytes } : { status: redeemed.status }) },
+            { browser: id, ticket: ticketTag(asked.ticket), ok: redeemed.ok, ...(redeemed.ok ? { path: redeemed.path, bytes: redeemed.bytes } : { status: redeemed.status }) },
             redeemed.ok ? "webext: a shelf file handed to the owner's browser to upload" : "webext: a file ticket refused",
         );
         if (!redeemed.ok) {
@@ -225,35 +212,27 @@ export const createWebExtFileRoute =
                 [WEBEXT_MEDIA_NAME_HEADER]: encodeURIComponent(redeemed.name),
             },
         });
-    };
+    });
 
 // A site allowed in this browser (its popup or the browser's own site-access menu, 2026-10-20): read its facts now and
 // check open needs, so an `ask_access` the person just answered goes on at once rather than on the needs fallback timer.
 const createWebExtGrantsChangedRoute =
     (services: Pick<WebExtRoutesDeps, "webexts" | "webextHub" | "needs" | "logger">) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (typeof id !== "string") {
-            return id;
-        }
+    browserDoor(services.webexts, async (c, id) => {
         await services.webextHub.refresh(id, DESCRIBE_TIMEOUT_MS);
         void services.needs.recheck().catch((error: Error) => services.logger.warn({ err: error, browser: id }, "needs: the check after a browser's sites moved failed"));
         return c.json({ ok: true });
-    };
+    });
 
 // The sandbox's name and logo, for the browser's popup to draw it by (2026-12-15), from the copy the daemon keeps
 // (system/presentation/): the paired browser holds no member session, so GET /system/presentation is not its to read.
 // Both null until the sandbox has heard them from the platform once.
-export const createWebExtPresentationRoute =
+const createWebExtPresentationRoute =
     (services: Pick<Services, "webexts" | "presentation">) =>
-    async (c: Context): Promise<Response> => {
-        const id = await bearerPeer(services.webexts, c);
-        if (id instanceof Response) {
-            return id;
-        }
+    browserDoor(services.webexts, async (c, id) => {
         const held = await services.presentation.held();
         return c.json({ name: held?.name ?? null, image: held?.image ?? null } satisfies WebExtPresentation, 200);
-    };
+    });
 
 // A browser's credential doors: `session` moves a site sign-in in, `lend` moves one back out, `secret` hands it one stored
 // secret to type for a ticket the daemon gave it (secret-tickets.ts); `page` opens one the person sent here; `media` stores what it saved from a page and `file`

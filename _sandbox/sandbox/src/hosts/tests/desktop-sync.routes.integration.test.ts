@@ -56,14 +56,9 @@ test("a device its card still grants keeps its enrollment: that grant is the car
 
     expect((await revoke(built, "laptop")).status).toBe(404);
     expect((await revoke(built, "laptop::wsl:archlinux")).status).toBe(404);
+    expect((await revoke(built, "typo")).status).toBe(404);
     expect(await built.enrolled()).toEqual(["laptop", "laptop::wsl:archlinux"]);
     expect(built.cut).toEqual([]);
-});
-
-test("a name at neither door is still a 404, so a mistyped machine reads as one", async () => {
-    const built = await app(["ghost"], []);
-
-    expect((await revoke(built, "typo")).status).toBe(404);
 });
 
 // Enrollment hands the machine the key this sandbox's sshd presents, so the machine pins it in known_hosts rather than
@@ -80,38 +75,20 @@ const enrolling = (historyRoot: string) => {
         });
 };
 
-test("an enrollment answers with the sshd host key off the history volume, its comment dropped", async () => {
-    const historyRoot = mkdtempSync(join(tmpdir(), "sync-enroll-history-"));
+test.each([
     // As docker-entrypoint.sh's ssh-keygen writes it: type, body, comment, newline.
-    mkdirSync(dirname(sshdHostKeyPath(historyRoot)), { recursive: true });
-    writeFileSync(sshdHostKeyPath(historyRoot), "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISandboxHostKeyBody intentic-sandbox\n");
-
-    const response = await enrolling(historyRoot)();
-
-    expect(response.status).toBe(200);
-    expect(SyncEnrollmentAnswerSchema.parse(await response.json())).toStrictEqual({
-        ok: true,
-        syncToken: expect.any(String),
-        mode: "sync",
-        hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISandboxHostKeyBody",
-    });
-});
-
-test("a sandbox with no sshd host key still enrolls, and hands over no key for the machine to pin", async () => {
-    const response = await enrolling(mkdtempSync(join(tmpdir(), "sync-enroll-history-")))();
-
-    expect(response.status).toBe(200);
-    expect(SyncEnrollmentAnswerSchema.parse(await response.json())).toStrictEqual({ ok: true, syncToken: expect.any(String), mode: "sync" });
-});
-
-test("a host key file that holds no key line is not handed over", async () => {
+    ["the sshd host key off the history volume, its comment dropped", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISandboxHostKeyBody intentic-sandbox\n", { hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISandboxHostKeyBody" }],
+    ["no key to pin where the sandbox has none", undefined, {}],
+    ["no key to pin where the file holds no key line", "-----BEGIN OPENSSH PRIVATE KEY-----\n", {}],
+])("an enrollment answers with %s", async (_, stored, pinned) => {
     const historyRoot = mkdtempSync(join(tmpdir(), "sync-enroll-history-"));
-    mkdirSync(dirname(sshdHostKeyPath(historyRoot)), { recursive: true });
-    writeFileSync(sshdHostKeyPath(historyRoot), "-----BEGIN OPENSSH PRIVATE KEY-----\n");
-
+    if (stored !== undefined) {
+        mkdirSync(dirname(sshdHostKeyPath(historyRoot)), { recursive: true });
+        writeFileSync(sshdHostKeyPath(historyRoot), stored);
+    }
     const response = await enrolling(historyRoot)();
-
-    expect(SyncEnrollmentAnswerSchema.parse(await response.json())).toStrictEqual({ ok: true, syncToken: expect.any(String), mode: "sync" });
+    expect(response.status).toBe(200);
+    expect(SyncEnrollmentAnswerSchema.parse(await response.json())).toStrictEqual({ ok: true, syncToken: expect.any(String), mode: "sync", ...pinned });
 });
 
 // A machine's setup goes on past its enrollment (the folder, the sync engine, the SSH probe) and can fail there; its
@@ -138,7 +115,7 @@ describe("a pairing redeemed once", () => {
         return { svc, pair, enroll, served };
     };
 
-    it("enrolls the same machine key again, under the mode the pairing granted", async () => {
+    it("enrolls the same machine key again, under the mode the pairing granted, and no other key", async () => {
         const { enroll } = door();
         expect((await enroll(LAPTOP)).status).toBe(200);
 
@@ -146,6 +123,7 @@ describe("a pairing redeemed once", () => {
 
         expect(again.status).toBe(200);
         expect(SyncEnrollmentAnswerSchema.parse(await again.json())).toMatchObject({ ok: true, mode: "mirror" });
+        expect((await enroll(STRANGER)).status).toBe(403);
     });
 
     // Revoked minutes after enrolling: the retry window must not let the machine walk back in with the same pairing.
@@ -156,13 +134,6 @@ describe("a pairing redeemed once", () => {
         expect(revoked.status).toBe(200);
 
         expect((await enroll(LAPTOP)).status).toBe(403);
-    });
-
-    it("is spent for any other key", async () => {
-        const { enroll } = door();
-        expect((await enroll(LAPTOP)).status).toBe(200);
-
-        expect((await enroll(STRANGER)).status).toBe(403);
     });
 
     it("is spent for the same key too once the pairing's lifetime has passed", async () => {

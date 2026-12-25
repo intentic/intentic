@@ -3,15 +3,15 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AUDIO_MAX_LISTEN_MINUTES, AudioSettingsSchema, type ListeningSession, type TranscriptEvent, TranscriptEventSchema } from "@intentic/sandbox-contract/schemas/audio";
-import { profileOf } from "@intentic/sandbox-contract/schemas/agent";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
-import { waitFor } from "@intentic/testing/bun";
-import { AudioRefused } from "./audio-broker.js";
-import { createListeningSessions, type ListeningSessions } from "./listening.js";
+import { type AudioOpenOptions, AudioRefused } from "./audio-broker.js";
+import type { AudioItem } from "./audio-reader.js";
+import { createListeningSessions } from "./listening.js";
 import { listeningFiles } from "./listening-store.js";
-import { fakeBroker, fakeListeners } from "./listening.testing.js";
-import { fakeTurns } from "../../seams/turn-starter.testing.js";
-import { phraseMatcher, WAKE_EVERY_MS, type WakeAsk, wakeConversation } from "./listening-wake.js";
+import { fakeListeners } from "./listening.testing.js";
+import type { WakeAsk } from "../sensor-sessions.js";
+import { fakeBroker, sessionClock, settled } from "../sensor-sessions.testing.js";
+import { phraseMatcher, WAKE_EVERY_MS } from "./listening-wake.js";
 
 /* Listening sessions over a fake broker and a fake speech listener, writing their real files into a temp workspace: the
    transcript as it is heard, a reconnect's gap, the switch going off, the time limit, a session a crash left running,
@@ -20,12 +20,6 @@ import { phraseMatcher, WAKE_EVERY_MS, type WakeAsk, wakeConversation } from "./
 const START_MS = Date.parse("2026-12-01T12:00:00.000Z");
 const CONVERSATION = "keen-otter-a1b2";
 const MEMBER = { kind: "member", email: "owner@example.com", role: "owner" } as const;
-
-interface Timer {
-    readonly at: number;
-    readonly run: () => void;
-    live: boolean;
-}
 
 let root: string;
 
@@ -38,49 +32,25 @@ afterEach(async () => {
 });
 
 const harness = () => {
-    const source = fakeBroker();
+    const source = fakeBroker<AudioItem, AudioOpenOptions | undefined>();
     const listeners = fakeListeners();
-    const files = listeningFiles(root);
+    const { advance, ...clock } = sessionClock(START_MS);
     const audit: AuditEvent[] = [];
     const wakes: WakeAsk[] = [];
-    const timers: Timer[] = [];
-    let now = START_MS;
-    const sessions: ListeningSessions = createListeningSessions({
+    const sessions = createListeningSessions({
+        ...clock,
         broker: source.broker,
         listener: listeners.make,
         settings: async () => AudioSettingsSchema.parse({}),
-        files,
+        files: listeningFiles(root),
         audit: (event) => audit.push(event),
         logger: { info: () => undefined, warn: () => undefined },
-        now: () => now,
-        timer: (ms, run) => {
-            const timer: Timer = { at: now + ms, run, live: true };
-            timers.push(timer);
-            return () => {
-                timer.live = false;
-            };
-        },
     });
     sessions.useWake(async (ask) => {
         wakes.push(ask);
         return "continued the conversation";
     });
-    return {
-        sessions,
-        source,
-        listeners,
-        files,
-        audit,
-        wakes,
-        // Moves the clock, running every timer that falls due.
-        advance: (ms: number) => {
-            now += ms;
-            for (const timer of timers.filter((due) => due.live && due.at <= now)) {
-                timer.live = false;
-                timer.run();
-            }
-        },
-    };
+    return { sessions, source, listeners, audit, wakes, advance };
 };
 
 const transcript = async (session: ListeningSession): Promise<TranscriptEvent[]> =>
@@ -97,20 +67,6 @@ const segment = (id: number, text: string, final = true) => ({
     text,
 });
 
-// Until the session's state is as wanted: its file and listing are written in the background of the reader's items.
-const settled = (sessions: ListeningSessions, id: string, wanted: (session: ListeningSession) => boolean): Promise<ListeningSession> =>
-    waitFor(
-        async () => {
-            const session = await sessions.get(id);
-            if (session === undefined || !wanted(session)) {
-                throw new Error(`session ${id} never settled: ${JSON.stringify(session)}`);
-            }
-            return session;
-        },
-        // A hang bound, far above the few file writes a change takes.
-        { timeout: 10_000, interval: 5 },
-    );
-
 describe("a session transcribes a source into its file", () => {
     test("sound and ticks reach the listener; finals are written, partials only answered", async () => {
         const { sessions, source, listeners, audit } = harness();
@@ -118,7 +74,7 @@ describe("a session transcribes a source into its file", () => {
         expect(session).toMatchObject({ source: "rog:output", label: "What rog plays", state: "starting", conversationId: CONVERSATION, engine: "parakeet", segments: 0 });
         expect(session.transcriptPath).toBe(join(root, ".intentic/records/listening", session.id, "transcript.jsonl"));
         const [reader] = source.opened;
-        expect(reader?.options).toMatchObject({ rate: 16_000, channels: 1, silence: "skip", by: { conversationId: CONVERSATION, label: "a listening session" } });
+        expect(reader?.options).toMatchObject({ rate: 16_000, channels: 1, silence: "skip", by: { conversationId: CONVERSATION } });
         reader?.push({ type: "start", label: "Speakers (Realtek)", channels: 2 }, { type: "pcm", pcm: Int16Array.from([16_384, -32_768]), wallMs: START_MS }, { type: "tick", wallMs: START_MS + 1_000 });
         expect(await settled(sessions, session.id, (now) => now.state === "listening")).toMatchObject({ label: "Speakers (Realtek)" });
         const [listener] = listeners.made;
@@ -142,13 +98,12 @@ describe("a session transcribes a source into its file", () => {
             ["audio.listen.start", "member", false],
             ["audio.listen.stop", "member", false],
         ]);
-        expect(await sessions.list()).toEqual(stopped === undefined ? [] : [stopped]);
-        expect(stopped?.id).toBe(session.id);
+        expect(await sessions.list()).toEqual([expect.objectContaining({ id: session.id, state: "stopped" })]);
     });
 
     test("a refused source starts nothing and writes nothing", async () => {
         const { sessions, source, audit } = harness();
-        source.refuse("rog:mic", new AudioRefused(403, 'Turn on "Hear its microphone" on rog\'s card to let this sandbox hear it.'));
+        source.refuse(new AudioRefused(403, 'Turn on "Hear its microphone" on rog\'s card to let this sandbox hear it.'));
         await expect(sessions.start({ source: "rog:mic" }, { actor: MEMBER })).rejects.toThrow("Hear its microphone");
         expect(await sessions.list()).toEqual([]);
         expect(audit).toEqual([]);
@@ -297,24 +252,5 @@ describe("a recording is kept for a week", () => {
         expect(existsSync(session.transcriptPath)).toBe(true);
         expect(await sessions.expire("transcripts", START_MS + 1)).toEqual([session.id]);
         expect(existsSync(session.transcriptPath)).toBe(false);
-    });
-});
-
-describe("a wake goes through the door every sandbox-spoken wake takes", () => {
-    const ask = { conversationId: CONVERSATION, prompt: "heard it", outside: "audio:rog:mic", messageId: "listen-a-wake-3" };
-    const PROFILE = profileOf({ agent: "claude", model: "claude-opus-5-5" });
-
-    test("it continues the conversation as outside content, under its message id", async () => {
-        const doors = fakeTurns();
-        const said = await wakeConversation({ profileOf: () => PROFILE, turns: doors.turns }, ask);
-        expect(said).toBe(`continued the conversation ${CONVERSATION} (started).`);
-        expect(doors.started).toMatchObject([{ conversationId: CONVERSATION, prompt: "heard it", messageId: "listen-a-wake-3", outsideWake: "audio:rog:mic" }]);
-    });
-
-    test("an archived or vanished conversation is not woken, and the note says why", async () => {
-        const archived = fakeTurns({ archived: true });
-        expect(await wakeConversation({ profileOf: () => PROFILE, turns: archived.turns }, ask)).toContain("took nothing");
-        expect(await wakeConversation({ profileOf: () => undefined, turns: archived.turns }, ask)).toContain("no longer exists");
-        expect(archived.started).toEqual([]);
     });
 });

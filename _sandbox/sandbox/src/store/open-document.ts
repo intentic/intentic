@@ -24,7 +24,7 @@ type Parse<T> = JsonFileOptions<T>["parse"];
 type Report = Parameters<Parse<never>>[1];
 
 // Any document, whatever its schema, history or layout.
-type AnyDocument<Layout extends Granularity = Granularity, Directory extends boolean = boolean> = DocumentSpec<
+export type AnyDocument<Layout extends Granularity = Granularity, Directory extends boolean = boolean> = DocumentSpec<
     z.ZodType,
     readonly Conversion[],
     readonly string[],

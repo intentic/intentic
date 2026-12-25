@@ -1,12 +1,11 @@
 import { audioContract } from "@intentic/sandbox-contract/contracts/audio.contract";
-import type { AudioWatchFrame } from "@intentic/sandbox-contract/schemas/audio-sessions";
 import type { AuditActor } from "@intentic/sandbox-contract/schemas/audit";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { actorOfCaller } from "../../audit/audit-actor.js";
 import type { Services } from "../../composition.js";
+import { sessionWatchFrames } from "../sensor-sessions.js";
 import { AudioRefused } from "./audio-broker.js";
-import type { ListeningSessions } from "./listening.js";
 
 /* The editor's `audio.*` procedures (contracts/audio.contract.ts), over the broker's listing (audio-broker.ts) and the
    listening sessions (listening.ts). Seeing what is heard and stopping it are anyone's who sees the sandbox; starting a
@@ -36,48 +35,6 @@ const personOf = (services: AudioRoutesServices, context: OrpcContext): AuditAct
     return actorOfCaller(context.identity, context.principal);
 };
 
-/**
- * Every session and every source heard now: once as it starts, then again after each change, until `signal` ends it. A
- * burst of changes while a frame is being read is one frame.
- */
-export async function* audioWatchFrames(listening: Pick<ListeningSessions, "list" | "live" | "subscribe">, signal: AbortSignal | undefined): AsyncGenerator<AudioWatchFrame> {
-    let dirty = true;
-    let wake: (() => void) | undefined;
-    const poke = (): void => {
-        const waiting = wake;
-        wake = undefined;
-        waiting?.();
-    };
-    const unsubscribe = listening.subscribe(() => {
-        dirty = true;
-        poke();
-    });
-    // Released on the abort too: a consumer that stopped reading leaves this suspended at `yield`, where `finally` waits.
-    const stop = (): void => {
-        unsubscribe();
-        poke();
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-    try {
-        for (;;) {
-            if (signal?.aborted === true) {
-                return;
-            }
-            if (dirty) {
-                dirty = false;
-                yield { sessions: await listening.list(), live: listening.live() };
-                continue;
-            }
-            await new Promise<void>((resolve) => {
-                wake = resolve;
-            });
-        }
-    } finally {
-        signal?.removeEventListener("abort", stop);
-        unsubscribe();
-    }
-}
-
 export const createAudioRoutes = (services: AudioRoutesServices) => {
     const i = implement(audioContract).$context<OrpcContext>();
     return {
@@ -101,7 +58,7 @@ export const createAudioRoutes = (services: AudioRoutesServices) => {
             return session;
         }),
         watch: i.watch.handler(async function* ({ signal }) {
-            yield* audioWatchFrames(services.listening, signal);
+            yield* sessionWatchFrames(services.listening, signal);
         }),
     };
 };

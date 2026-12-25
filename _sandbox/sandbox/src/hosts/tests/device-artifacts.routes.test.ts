@@ -47,12 +47,8 @@ const fake = (over: { reaches?: boolean; online?: boolean; features?: readonly s
 const bytes = Buffer.alloc(ARTIFACT_CHUNK_BYTES * 2 + 17, 7);
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 const query = (extra = "") => `?name=intentic-desktop&kind=file&file=intentic-desktop.exe&size=${bytes.byteLength}&sha256=${sha256}${extra}`;
-const push = (app: Hono<AppEnv>, device = "rog", extra = "", body: Buffer | undefined = bytes) =>
-    app.request(`/devices/${device}/artifacts${query(extra)}`, {
-        method: "POST",
-        headers: provenTurnHeaders("conv-a"),
-        ...(body === undefined ? {} : { body: new Uint8Array(body) }),
-    });
+const push = (app: Hono<AppEnv>, extra = "") =>
+    app.request(`/devices/rog/artifacts${query(extra)}`, { method: "POST", headers: provenTurnHeaders("conv-a"), body: new Uint8Array(bytes) });
 
 test("the bytes reach the computer in order, in the contract's chunk size, then one commit naming where they landed", async () => {
     const { calls, app } = fake();
@@ -71,16 +67,12 @@ test("the bytes reach the computer in order, in the contract's chunk size, then 
     expect(calls.at(-1)?.op).toBe("commit");
 });
 
-test("a build the computer already has is answered from there, and nothing is sent", async () => {
-    const { calls, app } = fake({ have: "C:\\runs\\x" });
-    expect(await (await push(app)).json()).toMatchObject({ path: "C:\\runs\\x", reused: true });
-    expect(calls.map((call) => call.op)).toEqual(["have"]);
-});
-
-test("a probe asks and sends nothing", async () => {
-    const { calls, app } = fake();
-    expect(await (await push(app, "rog", "&probe=1", undefined)).json()).toEqual({ device: "rog", size: bytes.byteLength, sha256, reused: false });
-    expect(calls.map((call) => call.op)).toEqual(["have"]);
+test("a build the computer already has is not sent again, and a probe only asks", async () => {
+    const had = fake({ have: "C:\\runs\\x" });
+    expect(await (await push(had.app)).json()).toMatchObject({ path: "C:\\runs\\x", reused: true });
+    const probed = fake();
+    expect(await (await push(probed.app, "&probe=1")).json()).toEqual({ device: "rog", size: bytes.byteLength, sha256, reused: false });
+    expect([...had.calls, ...probed.calls].map((call) => call.op)).toEqual(["have", "have"]);
 });
 
 test("a computer the turn does not reach, one offline, and one too old are refused before anything is sent", async () => {

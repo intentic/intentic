@@ -35,11 +35,9 @@ export class PhoneCallError extends Error {
 const textOf = (data: unknown): string =>
     typeof data === "string"
         ? data
-        : data instanceof ArrayBuffer
+        : data instanceof ArrayBuffer || ArrayBuffer.isView(data)
           ? new TextDecoder().decode(data)
-          : ArrayBuffer.isView(data)
-            ? new TextDecoder().decode(data)
-            : String(data);
+          : String(data);
 
 export class PhoneJsonRpcLink<Context extends ClientContext = ClientContext> implements ClientLink<Context> {
     private nextId = 0;

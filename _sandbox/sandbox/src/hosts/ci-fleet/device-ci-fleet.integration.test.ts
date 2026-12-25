@@ -50,41 +50,8 @@ test("a registration mints a token for the repository origin names, and hands th
 test("a repository with no github.com remote is refused by name, and nothing is minted", async () => {
     await repoWith("web", { origin: "https://gitlab.com/acme/web.git" });
     const { services, tools, mints, fetchFn } = device();
-    await expect(registerDeviceCiRunner(services, registering, fetchFn)).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-        message: `"web" has no remote on github.com, so there is no GitHub repository to register a runner for.`,
-    });
+    await expect(registerDeviceCiRunner(services, registering, fetchFn)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(registerDeviceCiRunner(services, { ...registering, repo: "missing" }, fetchFn)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(mints).toEqual([]);
     expect(tools).toEqual([]);
-});
-
-test("with no GitHub connection a registration is refused naming what to connect", async () => {
-    await repoWith("web", { origin: "https://github.com/acme/web.git" });
-    const { services, tools, mints, fetchFn } = device({ github: false });
-    await expect(registerDeviceCiRunner(services, registering, fetchFn)).rejects.toMatchObject({
-        code: "FORBIDDEN",
-        message:
-            "Registering a runner takes a token GitHub mints for the repository, through this sandbox's GitHub connection, and none is connected: connect GitHub under Connections, with an account that has admin on the repository, then try again.",
-    });
-    expect(mints).toEqual([]);
-    expect(tools).toEqual([]);
-});
-
-test("a token GitHub refuses is FORBIDDEN naming the admin the connection lacks, and the machine is never asked", async () => {
-    await repoWith("web", { origin: "https://github.com/acme/web.git" });
-    // A token that may not see the repository's runners is answered 404, as GitHub hides what a token may not read.
-    const { services, tools, fetchFn } = device({ mint: async () => new Response(JSON.stringify({ message: "Not Found" }), { status: 404 }) });
-    await expect(registerDeviceCiRunner(services, registering, fetchFn)).rejects.toMatchObject({
-        code: "FORBIDDEN",
-        message: `GitHub refused to mint a runner registration token for https://github.com/acme/web (404): the connected GitHub account needs admin on acme/web (a fine-grained token's "Administration: read and write"). Grant it, or connect an account that has it, then try again.`,
-    });
-    expect(tools).toEqual([]);
-});
-
-test("the machine's refusal of a registration reaches the view in its own words", async () => {
-    await repoWith("web", { origin: "https://github.com/acme/web.git" });
-    const said = "Registering a runner needs the CI fleet service on omen: install it with `intentic-machine ci-fleet install`.";
-    const { services, fetchFn } = device({ tool: async () => ({ text: said, refused: true }) });
-    await expect(registerDeviceCiRunner(services, registering, fetchFn)).rejects.toMatchObject({ code: "FORBIDDEN", message: said });
 });

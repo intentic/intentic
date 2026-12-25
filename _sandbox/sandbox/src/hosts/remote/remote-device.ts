@@ -7,6 +7,7 @@ import {
     DEVICE_FEATURE_REMOTE_ICE,
     DEVICE_FEATURE_REMOTE_SERVICE,
     type DeviceFacts,
+    type DeviceFeature,
     deviceSupports,
     environmentKeyOf,
     parseHostConnection,
@@ -118,37 +119,24 @@ const environmentsOf = (hub: HostHub, device: string): ConnectionEnvironments =>
     return { own: environmentOf(hub, device), ownConnections };
 };
 
+// Why the device cannot be asked for `feature`: offline, or its agent too old for what it brings.
+const featureRefusal = (hub: HostHub, device: string, feature: DeviceFeature, what: string): string | undefined => {
+    if (hub.client(device) === undefined) {
+        return hub.offline(device);
+    }
+    return deviceSupports(hub.state(device).facts, feature) ? undefined : `The agent on "${device}" is too old ${what}. Update that device's agent, then try again.`;
+};
+
 // The device link as remote access reads it: the hub's socket and the agent's features, the card's switches, and
 // remoteStart on the device's own connection.
 export const hubRemoteLink = (hub: () => HostHub, cards: () => Promise<readonly Capability[]>): RemoteLink => ({
-    refusal: (device) => {
-        if (hub().client(device) === undefined) {
-            return hub().offline(device);
-        }
-        return deviceSupports(hub().state(device).facts, DEVICE_FEATURE_REMOTE)
-            ? undefined
-            : `The agent on "${device}" is too old for a remote screen or terminal. Update that device's agent, then try again.`;
-    },
+    refusal: (device) => featureRefusal(hub(), device, DEVICE_FEATURE_REMOTE, "for a remote screen or terminal"),
     online: (device) => hub().online(device),
     start: async (device, input) => await remoteStart(hub(), device, input),
     service: async (device, action) => await remoteService(hub(), device, action),
     cardAllows: async (device) => cardAllows(await cardConfigOf(cards, device)),
     environments: (device) => environmentsOf(hub(), device),
-    audioRefusal: (device) => {
-        if (hub().client(device) === undefined) {
-            return hub().offline(device);
-        }
-        return deviceSupports(hub().state(device).facts, DEVICE_FEATURE_AUDIO)
-            ? undefined
-            : `The agent on "${device}" is too old to let this sandbox hear its sound. Update that device's agent, then try again.`;
-    },
+    audioRefusal: (device) => featureRefusal(hub(), device, DEVICE_FEATURE_AUDIO, "to let this sandbox hear its sound"),
     cardHears: async (device) => cardHears(await cardConfigOf(cards, device)),
-    cameraRefusal: (device) => {
-        if (hub().client(device) === undefined) {
-            return hub().offline(device);
-        }
-        return deviceSupports(hub().state(device).facts, DEVICE_FEATURE_CAMERA)
-            ? undefined
-            : `The agent on "${device}" is too old to let this sandbox see through its cameras. Update that device's agent, then try again.`;
-    },
+    cameraRefusal: (device) => featureRefusal(hub(), device, DEVICE_FEATURE_CAMERA, "to let this sandbox see through its cameras"),
 });

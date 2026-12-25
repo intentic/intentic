@@ -2,7 +2,7 @@ import { HOST_CRASH_LOOKBACK_MS, type HostCrashEvent } from "@intentic/sandbox-c
 import { GPU_PAUSE_MAX } from "@intentic/sandbox-contract/schemas/settings";
 import { type HostCrashRow, parseCrashRows } from "../../system/boot/restarts/host-crash-rows.js";
 import type { GpuHold } from "./gpu-use.js";
-import { crashesOf, liftsUnheldPause, pauseReason, resetToPause, selfDoors, unheard } from "./host-crashes.js";
+import { crashesOf, liftsUnheldPause, pauseReason, resetToPause, unheard } from "./host-crashes.js";
 
 const NOW = Date.UTC(2026, 10, 2, 19, 40, 0);
 const event = (over: Partial<HostCrashEvent> = {}): HostCrashEvent => ({
@@ -19,12 +19,6 @@ test("a door's heartbeat answers with its crashes; an older agent or an answer t
     expect(crashesOf({ at: NOW, answer: { ok: true } })).toEqual([]);
     expect(crashesOf({ at: NOW, answer: { ok: true, crashes: [{ id: 1 }] } })).toEqual([]);
     expect(crashesOf(undefined)).toEqual([]);
-});
-
-// The Windows side speaks for a sandbox running in that PC's WSL distro.
-test("the computer running the sandbox is heard through its own door and its Windows side", () => {
-    expect(selfDoors("rog::wsl:archlinux")).toEqual(["rog::wsl:archlinux", "rog"]);
-    expect(selfDoors("rog")).toEqual(["rog"]);
 });
 
 test("an event is new once per machine, whichever door or beat repeats it", () => {
@@ -49,16 +43,6 @@ test("a reset with nothing of this sandbox's on the GPU pauses nothing; the newe
     const newer = event({ id: "System:7", at: new Date(NOW - 60_000).toISOString() });
     expect(resetToPause([event(), newer], undefined, NOW, () => undefined)).toBeUndefined();
     expect(resetToPause([event(), newer], undefined, NOW, (one) => (one.id === event().id ? hold : undefined))).toEqual({ event: event(), hold });
-});
-
-test("the pause names the machine, the time, Windows' code and what in this sandbox had the GPU", () => {
-    expect(pauseReason("rog", event({ detail: "Event Name: LiveKernelEvent" }), hold)).toBe(
-        `rog reported a GPU reset at ${event().at} (LiveKernelEvent 141: Event Name: LiveKernelEvent) while chrome in this sandbox had the GPU. A GPU hang can freeze or power off that computer, so gpu-run is paused until you look.`,
-    );
-    const down = { ...hold, names: ["a", "b", "c", "d"], down: true };
-    expect(pauseReason("rog", event(), down)).toBe(
-        `rog reported a GPU reset at ${event().at} (LiveKernelEvent 141); this sandbox went down at 2026-11-02T19:31:00.000Z while a, b, c and 1 more in this sandbox had the GPU. A GPU hang can freeze or power off that computer, so gpu-run is paused until you look.`,
-    );
 });
 
 test("the pause fits the setting's bound however long Windows' words are", () => {

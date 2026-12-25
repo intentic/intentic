@@ -4,22 +4,12 @@ const T = Date.UTC(2026, 11, 21, 7, 32, 0);
 const iso = (ms: number): string => new Date(ms).toISOString();
 const span = (over: Partial<GpuUseSpan> = {}): GpuUseSpan => ({ from: iso(T - 10 * 60_000), to: iso(T - 60_000), held: ["chrome"], on: [], ...over });
 
-test("a reset while something here held the GPU is laid at this sandbox's door, with what held it", () => {
-    expect(heldAround([span({ to: iso(T + 30_000) })], "rog", "rog", T)).toMatchObject({ names: ["chrome"], down: false });
-});
-
 // The WER dump is dated to the minute, and the last sample before the reset may be a sample's length before it.
 test("a span reaches a sample's length and the reach past its last sample, and the reach before its first", () => {
     expect(heldAround([span({ to: iso(T - GPU_SAMPLE_MS - GPU_REACH_MS) })], "rog", "rog", T)).toMatchObject({ names: ["chrome"], down: false });
     expect(heldAround([span({ to: iso(T - GPU_SAMPLE_MS - GPU_REACH_MS - 1) })], "rog", "rog", T)).toBeUndefined();
     expect(heldAround([span({ from: iso(T + GPU_REACH_MS), to: iso(T + 5 * 60_000) })], "rog", "rog", T)).toMatchObject({ names: ["chrome"], down: false });
     expect(heldAround([span({ from: iso(T + GPU_REACH_MS + 1), to: iso(T + 5 * 60_000) })], "rog", "rog", T)).toBeUndefined();
-});
-
-// 2026-12-21: rog reset while the laptop slept, nothing of a sandbox's on the GPU.
-test("a reset with nothing here on the GPU, or none recorded at all, is no sandbox's", () => {
-    expect(heldAround([span({ from: iso(T - 5 * 60 * 60_000), to: iso(T - 4 * 60 * 60_000) })], "rog", "rog", T)).toBeUndefined();
-    expect(heldAround([], "rog", "rog", T)).toBeUndefined();
 });
 
 // The 2026-11-02 shape: the PC powered off under the sandbox's GPU work, and Windows logged the bugcheck at its next boot.

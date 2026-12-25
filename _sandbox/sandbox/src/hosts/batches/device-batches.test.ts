@@ -1,5 +1,6 @@
 import type { DeviceBatchLine } from "@intentic/sandbox-contract/schemas/device-batches";
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createDeviceBatches, type DeviceBatchDeps } from "./device-batches.js";
 
 // One verb over several sandboxes on one computer, run by the daemon: each sandbox in turn, a refusal named and the rest
@@ -12,6 +13,13 @@ const drain = async (lines: AsyncGenerator<DeviceBatchLine> | undefined): Promis
     }
     return said;
 };
+
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
 
 // A machine that answers each op with a result, refuses the slugs in `refuses` and holds `held` until released.
 const machine = (refuses: ReadonlySet<string> = new Set(), held?: { slug: string; release: Promise<void> }) => {
@@ -89,7 +97,7 @@ test(`goes on without anybody reading, is listed while it runs, and is followed 
     expect((await first.next()).value).toMatchObject({ kind: `begun` });
     await first.return(undefined);
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await advanceTimersByTimeAsync(0);
     expect(sent.map(({ flow }) => flow.slug)).toEqual([`a`, `b`]);
     expect(batches.running()).toEqual([{ batchId: `b1`, id: `rog`, op: `update`, slugs: [`a`, `b`], startedAt: 1_000 }]);
 
@@ -100,7 +108,7 @@ test(`goes on without anybody reading, is listed while it runs, and is followed 
     expect(batches.running()).toEqual([]);
     // Kept a while after its end, for a follower whose stream dropped near it; then forgotten.
     expect((await drain(batches.follow(`b1`))).at(-1)).toMatchObject({ kind: `done` });
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    jest.advanceTimersByTime(50);
     expect(batches.follow(`b1`)).toBeUndefined();
 });
 

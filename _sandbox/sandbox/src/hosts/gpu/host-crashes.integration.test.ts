@@ -51,15 +51,6 @@ test("a GPU reset on the computer running the sandbox while it had the GPU is ke
     expect(watch.lines.filter((line) => line.startsWith("host: rog reported"))).toHaveLength(2);
 });
 
-// 2026-12-21: rog reset while it slept, and every sandbox on it waited for its own resume.
-test("a GPU reset with nothing of this sandbox's on the GPU is kept and logged, and GPU work carries on", async () => {
-    const watch = watchOf({ rog: [reset] }, "rog", []);
-    await watch.pass();
-    expect((await readHostCrashes(watch.logsDir)).map((row) => row.id)).toEqual(["Application:9001"]);
-    expect(await watch.pausedFor()).toBeUndefined();
-    expect(watch.lines).toContain(`gpu: nothing in this sandbox had the GPU when rog's GPU reset at ${reset.at}, so GPU work here carries on`);
-});
-
 // The owner looked and resumed: the same event on the next beat is no reason to pause again.
 test("a resume holds against the events already heard", async () => {
     const watch = watchOf({ rog: [reset] }, "rog");

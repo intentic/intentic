@@ -1,5 +1,5 @@
 import { formatWriter, oggCrc, oggOpusMuxer, wavHeader } from "./audio-formats.js";
-import { SILENCE_MONO } from "./device-audio-frames.testing.js";
+import { SILENCE_MONO } from "../remote/device-frames.testing.js";
 
 // The bytes `GET /audio/stream` writes: a WAV header a file writer can mend, PCM with holes kept as silence, and Ogg
 // Opus pages carrying the device's packets with their position kept in the computer's time.

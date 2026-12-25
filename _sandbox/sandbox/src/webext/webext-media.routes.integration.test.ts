@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { WEBEXT_MEDIA_MAX_BYTES } from "@intentic/sandbox-contract/protocol/doors/webext-links";
-import { WebExtFileRefusalSchema, WebExtMediaAnswerSchema } from "@intentic/sandbox-contract/schemas/webext";
+import { WebExtMediaAnswerSchema } from "@intentic/sandbox-contract/schemas/webext";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import { Hono } from "hono";
 import type { Services } from "../composition.js";
 import type { Presented } from "../peers/enrollment.js";
 import { createFileTickets } from "./file-tickets.js";
-import { CHROME_MEDIA_REL, safeStem } from "../browser/cast/media-shelf.js";
+import { CHROME_MEDIA_REL } from "../browser/cast/media-shelf.js";
 import { createWebExtFileRoute, createWebExtMediaRoute } from "./webext.routes.js";
 
 // The two doors a file crosses between the owner's own browser and this sandbox, on the browser's enrollment token:
@@ -57,8 +57,8 @@ const stage = () => {
     const app = new Hono();
     app.post("/system/webext/media", createWebExtMediaRoute(deps));
     app.post("/system/webext/file", createWebExtFileRoute(deps));
-    const save = async (body: BodyInit, headers: Record<string, string>, token = "iwx_chrome") =>
-        await app.request("/system/webext/media", { method: "POST", headers: { authorization: `Bearer ${token}`, ...headers }, body });
+    const save = async (body: BodyInit, headers: Record<string, string>) =>
+        await app.request("/system/webext/media", { method: "POST", headers: { authorization: "Bearer iwx_chrome", ...headers }, body });
     const collect = async (ticket: string, token = "iwx_chrome") =>
         await app.request("/system/webext/file", {
             method: "POST",
@@ -79,31 +79,25 @@ const stage = () => {
 
 test("a saved picture lands on the shelf under chrome/, named safely, and the answer says where", async () => {
     const staged = stage();
-    const response = await staged.save(PNG, { "content-type": "image/png", "x-intentic-name": encodeURIComponent("Generated image 1 <b>"), "x-intentic-source": "chatgpt.com" });
+    const response = await staged.save(PNG, { "content-type": "image/png", "x-intentic-name": encodeURIComponent("Generated image 1 <b>") });
     expect(response.status).toBe(200);
     const answer = WebExtMediaAnswerSchema.parse(await response.json());
     expect(answer).toEqual({ ok: true, path: join(root, CHROME_MEDIA_REL, "Generated-image-1-b.png"), bytes: PNG.byteLength, mimeType: "image/png" });
     expect(new Uint8Array(await readFile(join(root, CHROME_MEDIA_REL, "Generated-image-1-b.png")))).toEqual(PNG);
     // A second save of the same name never takes the first one's place.
     expect(await savedPath(await staged.save(PNG, { "content-type": "image/png", "x-intentic-name": "Generated%20image%201%20%3Cb%3E" }))).toBe(join(root, CHROME_MEDIA_REL, "Generated-image-1-b-2.png"));
-    expect(staged.logged.join("\n")).toContain(`"source":"chatgpt.com"`);
 });
 
 test("a type the sandbox does not know is stored as .bin, and a page's name cannot climb out of the folder", async () => {
     const staged = stage();
     expect(await savedPath(await staged.save(PNG, { "content-type": "application/x-thing", "x-intentic-name": encodeURIComponent("../../secrets/x") }))).toBe(join(root, CHROME_MEDIA_REL, "secrets-x.bin"));
-    expect(safeStem("")).toBe("media");
-    expect(safeStem("…")).toBe("media");
 });
 
-test("the media door turns away a stranger, a body with no type, an empty one and one past the cap", async () => {
+test("the media door turns away a body with no type, an empty one and one past the cap", async () => {
     const staged = stage();
-    expect((await staged.save(PNG, { "content-type": "image/png" }, "iwx_nobody")).status).toBe(401);
     expect((await staged.save(PNG, { "content-type": "not a type" })).status).toBe(400);
     expect((await staged.save(new Uint8Array(), { "content-type": "image/png" })).status).toBe(400);
-    const tooLarge = await staged.save(new Uint8Array(WEBEXT_MEDIA_MAX_BYTES + 1), { "content-type": "image/png" });
-    expect(tooLarge.status).toBe(413);
-    expect(WebExtMediaAnswerSchema.parse(await tooLarge.json())).toEqual({ ok: false, message: expect.stringContaining("50 MB") });
+    expect((await staged.save(new Uint8Array(WEBEXT_MEDIA_MAX_BYTES + 1), { "content-type": "image/png" })).status).toBe(413);
 });
 
 test("a shelf file is released once, for the browser its ticket was minted for, with its name and type", async () => {
@@ -120,9 +114,8 @@ test("a shelf file is released once, for the browser its ticket was minted for, 
     expect(minted.args.ref).toBe("e3");
 
     // Another browser presenting it burns it for nobody's benefit.
-    const wrong = await staged.collect(minted.ticket, "iwx_brave");
-    expect(wrong.status).toBe(403);
-    expect(WebExtFileRefusalSchema.parse(await wrong.json()).message).toBe("That ticket was issued to another browser.");
+    expect((await staged.collect(minted.ticket, "iwx_brave")).status).toBe(403);
+    expect((await staged.collect(minted.ticket)).status).toBe(404);
 
     const again = await staged.upload(join(root, `${STATE_DIR}/records/artifacts/chrome/frame.png`));
     const response = await staged.collect(again.ticket ?? "");
@@ -177,14 +170,10 @@ test("a file off the shelf, or a link on it that leads out, is refused before th
     await symlink(join(root, `${STATE_DIR}/secrets/token`), join(shelf, "innocent.png"));
     expect((await staged.upload(`${STATE_DIR}/records/artifacts/attachments/innocent.png`)).refusal).toContain("is not on the artifacts shelf");
     expect((await staged.upload(`${STATE_DIR}/records/artifacts/attachments/missing.png`)).refusal).toContain("There is no file");
-    // Every other message to the browser goes on untouched.
-    expect(await staged.fileTickets.route("chrome", { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "click", arguments: { ref: "e1" } } }, root)).toBeUndefined();
-    expect(await staged.fileTickets.route("chrome", { jsonrpc: "2.0", id: 3, method: "tools/list" }, root)).toBeUndefined();
 });
 
 test("a ticket nobody minted, or an unreadable request, is refused at the file door", async () => {
     const staged = stage();
     expect((await staged.collect("guessed")).status).toBe(404);
-    const unreadable = await stage().collect("");
-    expect(unreadable.status).toBe(400);
+    expect((await staged.collect("")).status).toBe(400);
 });

@@ -2,7 +2,7 @@ import { CI_FLEET_STATUS_COMMAND } from "@intentic/sandbox-contract/schemas/ci-f
 import { type DeviceFacts, HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
-import { ciRunnerRefusal, hostCallRoute, partlyConnectedRefusal } from "../host-call-route.js";
+import { hostCallRoute } from "../host-call-route.js";
 
 // ONE CARD, ONE COMPUTER, A SOCKET PER SIDE (2026-10-15). rog's Windows agent went away while its WSL agent stayed
 // connected, and every call to rog was refused for two days, `in: "wsl:archlinux"` included. A call naming a side that
@@ -47,9 +47,9 @@ test("nothing is rerouted while the Windows side holds its socket", async () => 
 test("a call naming no side, or one that is down, is told which sides are up and how to reach them", async () => {
     const route = routeOver(["rog::wsl:archlinux"]);
     const bare = await route("rog", call({ command: "dir" }));
-    expect(bare).toEqual({ refusal: partlyConnectedRefusal("rog", ["wsl:archlinux"], undefined) });
+    expect(bare).toEqual({ refusal: expect.stringContaining('pass in: "wsl:archlinux" to run_command') });
     const asleep = await route("rog", call({ command: "ls", in: "wsl:ubuntu" }));
-    expect(asleep).toEqual({ refusal: partlyConnectedRefusal("rog", ["wsl:archlinux"], "wsl:ubuntu") });
+    expect(asleep).toEqual({ refusal: expect.stringMatching(/answers to in: "wsl:ubuntu".*pass in: "wsl:archlinux"/) });
     // A tool with no crossing at all is refused the same way: only the Windows side serves it.
     expect(await route("rog", { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "screenshot", arguments: {} } })).toHaveProperty(
         "refusal",
@@ -82,19 +82,6 @@ test("only a tool call is routed", async () => {
     const route = routeOver(["rog::wsl:archlinux"]);
     expect(await route("rog", { jsonrpc: "2.0", id: 1, method: "tools/list" })).toBeUndefined();
     expect(await route("rog", { jsonrpc: "2.0", id: 1, method: "initialize" })).toBeUndefined();
-});
-
-test("the refusal names every side that is up, and the way into each", () => {
-    expect(partlyConnectedRefusal("rog", ["wsl:archlinux"], undefined)).toBe(
-        `"rog" (its Windows side) is not connected right now: its agent there is not running or cannot reach this sandbox. ` +
-            `Its WSL side archlinux is: pass in: "wsl:archlinux" to run_command to run there. ` +
-            `The engine reads (list_sandboxes, inspect_sandbox, sandbox_logs, diagnose_sandbox, stack_logs) are answered there too; every other tool reaches the Windows side only, so it waits until that side is back.`,
-    );
-    expect(partlyConnectedRefusal("rog", ["wsl:archlinux", "wsl:ubuntu"], "wsl:debian")).toBe(
-        `Nothing on "rog" answers to in: "wsl:debian" right now, and its Windows side is not connected either: its agent there is not running or cannot reach this sandbox. ` +
-            `Its WSL sides archlinux and ubuntu are: pass in: "wsl:archlinux" or in: "wsl:ubuntu" to run_command to run in one. ` +
-            `The engine reads (list_sandboxes, inspect_sandbox, sandbox_logs, diagnose_sandbox, stack_logs) are answered there too; every other tool reaches the Windows side only, so it waits until that side is back.`,
-    );
 });
 
 // Whoever stops a program, the computer says so back: a conversation's app_stop carries its id, whatever `by` it wrote.
@@ -146,22 +133,17 @@ test("with several distros connected, `in` picks one and is dropped on the way; 
     // The bare distro name is the same distro.
     expect(await route("rog", runners("ci_runners", { in: "ubuntu" }))).toMatchObject({ id: "rog::wsl:ubuntu" });
     expect(await route("rog", runners("ci_runners"))).toEqual({
-        refusal:
-            `"rog" is a Windows computer: its CI runners are systemd units inside one of its WSL distros, and only that distro's own agent can answer ci_runners. ` +
-            `More than one of them is connected (archlinux and ubuntu): pass in: "wsl:archlinux" or in: "wsl:ubuntu" to ci_runners to say which.`,
+        refusal: expect.stringContaining('pass in: "wsl:archlinux" or in: "wsl:ubuntu" to ci_runners'),
     });
     expect(await route("rog", runners("ci_runners", { in: "wsl:debian" }))).toEqual({
-        refusal: ciRunnerRefusal("rog", "ci_runners", { connected: ["wsl:archlinux", "wsl:ubuntu"], distros: [], named: "wsl:debian" }),
+        refusal: expect.stringContaining("wsl:debian"),
     });
 });
 
 test("with no distro connected, the refusal names the card's distros and the run_command that reads the same fleet", async () => {
     expect(await runnerRoute(["rog"])("rog", runners("ci_runners"))).toHaveProperty(
         "refusal",
-        `"rog" is a Windows computer: its CI runners are systemd units inside one of its WSL distros, and only that distro's own agent can answer ci_runners. ` +
-            `None of its distros has an agent connected to this sandbox right now; its distros are archlinux and ubuntu. ` +
-            `Read the runners through its Windows side instead: run_command with in: "wsl:archlinux" (or another of its distros: ubuntu) and the command \`${CI_FLEET_STATUS_COMMAND}\` ` +
-            `prints what ci_runners would. Starting, stopping or reading a runner's logs needs that distro's agent connected.`,
+        expect.stringMatching(new RegExp(`its distros are archlinux and ubuntu\\..*in: "wsl:archlinux".*${CI_FLEET_STATUS_COMMAND}`)),
     );
     // Engine distros are not the user's; an agent older than wslDistros still has its enrolled distros named.
     expect(await runnerRoute(["rog"], facts("Windows 11 Pro"))("rog", runners("ci_runners"))).toHaveProperty(

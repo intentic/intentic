@@ -44,20 +44,11 @@ const counting = () => {
     };
 };
 
-test("nothing starts while no computer is connected", () => {
-    const hosts = hub();
-    const { runs, start } = counting();
-    const stop = whileHostsConnected(hosts.connected, start);
-    publishRuntimeChange("hosts");
-    jest.advanceTimersByTime(1_000);
-    expect(runs).toEqual({ started: 0, stopped: 0 });
-    stop();
-});
-
 test("starts with the first computer, runs once however many connect, and stops with the last", () => {
     const hosts = hub();
     const { runs, start } = counting();
     const stop = whileHostsConnected(hosts.connected, start);
+    expect(runs).toEqual({ started: 0, stopped: 0 });
     hosts.connect("rog");
     hosts.connect("omen");
     expect(runs).toEqual({ started: 1, stopped: 0 });

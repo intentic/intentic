@@ -30,7 +30,7 @@ import { ownSlug } from "./self-host.js";
 // call). Not a general remote-execution surface; the machine still refuses via its own switch.
 
 // This side's timeout exceeds the machine's own budget, so an overrun surfaces as its answer, not a cutoff.
-export const COMMAND_TIMEOUT_MS = 20_000;
+const COMMAND_TIMEOUT_MS = 20_000;
 // A build (dev-restart) or an install that fetches Mutagen and cloudflared (sync-install) is minutes, not seconds; the
 // machine's own ceiling is ten minutes, and the hub's connection ceiling is above that.
 const LONG_COMMAND_TIMEOUT_MS = 8 * 60_000;
@@ -505,7 +505,7 @@ export const succeeded = (text: string): boolean => /^Exit code 0 \(success\)/m.
 
 // One stream out of the fenced answer; absent is an empty string, which every caller treats as "say something else
 // instead".
-export const streamOf = (text: string, fence: string): string => {
+const streamOf = (text: string, fence: string): string => {
     const start = text.indexOf(fence);
     if (start === -1) {
         return "";

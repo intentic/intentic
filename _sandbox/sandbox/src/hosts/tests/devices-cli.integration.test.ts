@@ -47,13 +47,6 @@ const fakeDaemon = async (repo: string, runs: readonly Record<string, unknown>[]
         "DELETE /devices/builds/hold-1": { released: true, waited: 1, landedDuring: 1 },
         "GET /devices/rog/apps": { device: "rog", runs },
         "POST /devices/rog/apps/stop": { device: "rog", stopped: [] },
-        "GET /ports": {
-            ports: [
-                { port: 7878, kind: "workspace", title: "cargo", origin: "agent", owner: { conversationId: "wise-cinder-95ng", label: "Scratch server" }, forwarded: false },
-                { port: 5173, kind: "workspace", title: "Vite", origin: "terminal", forwarded: false },
-                { port: 8787, kind: "system", title: "Daemon", origin: "sandbox", forwarded: false },
-            ],
-        },
         "POST /devices/rog/apps": { device: "rog", text: "Started server as server-abc123 (pid 1) in C:\\runs.", id: "server-abc123", ended: false },
         "POST /devices/rog/tunnels": { device: "rog", host: "nas.corp", devicePort: 445, localPort: 14450, url: "http://127.0.0.1:14450", openedAt: "x" },
         "DELETE /devices/rog/tunnels/445": { closed: true },
@@ -68,6 +61,9 @@ const fakeDaemon = async (repo: string, runs: readonly Record<string, unknown>[]
             );
             asked.push({ method: request.method ?? "", path, url: request.url ?? "", body, built });
             const key = `${request.method ?? ""} ${path}`;
+            if (path.endsWith("/renew")) {
+                await writeFile(join(repo, ".git", "renewed"), "");
+            }
             // The push's probe: this computer already holds the build.
             const answer = path === "/devices/rog/artifacts" ? { path: "C:\\runs\\server\\abc" } : answers.get(key);
             response.writeHead(answer === undefined ? 404 : 200, { "content-type": "application/json" });
@@ -123,8 +119,8 @@ afterEach(async () => {
 });
 
 test("a run's build holds lands while it compiles, renews the hold, and records the commit it was built from", async () => {
-    // The build changes a tracked file part-way, as a land into the tree would.
-    const { root, token } = await project("sleep 0.3; echo moved >> src.txt; echo built > out.txt");
+    // The build lasts until its hold was renewed once, then changes a tracked file, as a land into the tree would.
+    const { root, token } = await project("until [ -f .git/renewed ]; do sleep 0.02; done; echo moved >> src.txt; echo built > out.txt");
     const daemon = await fakeDaemon(root, []);
     cleanups.push(daemon.close, () => rm(root, { recursive: true, force: true }), () => rm(token, { force: true }));
     const head = git(root, "rev-parse", "HEAD");
@@ -163,20 +159,6 @@ test("an agent's run refuses to replace a run of the target it did not start, un
     const replaced = await devices(root, token, daemon.port, ["run", "server", "--detach", "--replace"], { INTENTIC_TURN_OWNER: "coral-maple-kmq3" });
     expect(replaced.code).toBe(0);
     expect(daemon.asked.some(({ path }) => path === "/devices/rog/apps/stop")).toBe(true);
-});
-
-test("devices ports says whose each port is, and which stay off the owner's computers", async () => {
-    const { root, token } = await project("true");
-    const daemon = await fakeDaemon(root, []);
-    cleanups.push(daemon.close, () => rm(root, { recursive: true, force: true }), () => rm(token, { force: true }));
-    const { code, out } = await devices(root, token, daemon.port, ["ports"]);
-    expect([code, out.split("\n").filter((line) => line !== "")]).toEqual([
-        0,
-        [
-            "5173   Vite  · a terminal of the owner's · mirrored to the owner's computers by desktop sync",
-            '7878   cargo  · conversation wise-cinder-95ng, job "Scratch server" · stays in the sandbox',
-        ],
-    ]);
 });
 
 test("devices reach takes a host as <host>:<port>, which the computer dials on its own network, and closes it by the same words", async () => {

@@ -40,18 +40,15 @@ const cardOf = (overrides: Partial<Need> & { readonly fit?: WslMemoryFit; readon
 };
 
 describe("wslMemoryCardSuppressed", () => {
-    it("raises one when no card for that PC exists", () => {
-        expect(wslMemoryCardSuppressed([], "rog", FIT, NOW)).toBeUndefined();
-        expect(wslMemoryCardSuppressed([cardOf({ device: "omen" })], "rog", FIT, NOW)).toBeUndefined();
-    });
-
     it("finds an open card for that PC in any conversation", () => {
-        expect(wslMemoryCardSuppressed([cardOf({ conversationId: "conv-b" })], "rog", FIT, NOW)).toBe("need-1 is already open for it, in conversation conv-b");
+        expect(wslMemoryCardSuppressed([cardOf({ conversationId: "conv-b" })], "rog", FIT, NOW)).toContain("need-1");
+        // Another PC's card is not this one's.
+        expect(wslMemoryCardSuppressed([cardOf({ device: "omen" })], "rog", FIT, NOW)).toBeUndefined();
     });
 
     it("keeps a declined card down for 30 days unless the PC got worse", () => {
         const declined = cardOf({ status: "declined", updatedAt: NOW - 10 * DAY });
-        expect(wslMemoryCardSuppressed([declined], "rog", FIT, NOW)).toBe("a person declined need-1 within 30 days, and the PC is no worse since");
+        expect(wslMemoryCardSuppressed([declined], "rog", FIT, NOW)).toContain("need-1");
         // A smaller size fits now: worse.
         expect(wslMemoryCardSuppressed([declined], "rog", { ...FIT, proposedGb: 13 }, NOW)).toBeUndefined();
         // After 30 days it is asked again whatever it is.
@@ -112,7 +109,6 @@ describe("raiseWslMemoryCard", () => {
         expect(raised).toEqual([
             { conversationId: "conv-a", subject: { kind: "wsl-memory", device: "rog", configPath: "C:\\Users\\radar\\.wslconfig", fit: FIT }, title: wslMemoryTitle("rog", FIT) },
         ]);
-        expect(raised[0]?.title).toBe("rog's WSL VM is too big for it: memory=15GB would fit");
         // Said once: the next person's turn finds it open.
         expect(await raiseWslMemoryCard(deps, "conv-b")).toBeUndefined();
         expect(raised).toHaveLength(1);

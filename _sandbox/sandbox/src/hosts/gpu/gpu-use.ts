@@ -42,7 +42,7 @@ const GPU_NODE = /^\/dev\/(?:dxg|nvidia)/u;
 // The variable bin/gpu-run's `--on` sets before it hands the run to `devices exec`, naming the device.
 export const GPU_RUN_ON_ENV = "INTENTIC_GPU_RUN_ON";
 
-export const GpuUseSpanSchema = z.object({
+const GpuUseSpanSchema = z.object({
     // The first and the last sample that found the GPU in use, ISO 8601.
     from: z.string(),
     to: z.string(),
@@ -220,10 +220,15 @@ export const createGpuUseRecorder = (deps: GpuUseDeps): GpuUseRecorder => {
         delete span.open;
         return true;
     };
+    let stopped = false;
     return {
         // Its caller never runs two at once (startPeriodic).
         tick: async () => {
             const found = await deps.sample();
+            // A clean stop while it sampled: a span opened now would read as a run that went down using the GPU.
+            if (stopped) {
+                return;
+            }
             const at = new Date(now()).toISOString();
             if (found.held.length === 0 && found.on.length === 0) {
                 if (close()) {
@@ -243,6 +248,7 @@ export const createGpuUseRecorder = (deps: GpuUseDeps): GpuUseRecorder => {
         },
         spans: () => spans,
         stop: () => {
+            stopped = true;
             if (close()) {
                 save();
             }

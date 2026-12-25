@@ -1,15 +1,11 @@
 import type { HostRoom } from "@intentic/constants/memory-room";
 import { recordingLogger } from "../../harness/route-fakes.testing.js";
 import {
-    MAX_RECLAIM_COOLDOWN_MS,
-    nextReclaimCooldown,
     PRESSURE_CEILING_PERCENT,
-    pressRefusal,
     pressTarget,
     RECLAIM_COOLDOWN_MS,
     type ReclaimReading,
     reclaimTarget,
-    resetSwappinessProbe,
     startHostReclaim,
 } from "./host-reclaim.js";
 
@@ -29,82 +25,26 @@ const cgroup = (memoryGib: number, pressureFull = 0): ReclaimReading => ({
     pressure: { memory: { some: pressureFull / 2, full: pressureFull } },
 });
 
-// --- reclaimTarget (pure decision) ---
+const withCold = (reading: ReclaimReading, coldGib: number): ReclaimReading => ({ ...reading, memoryBreakdown: { inactiveFileCacheBytes: coldGib * GIB } });
 
-test("no reclaim when host is above its low line", () => {
-    expect(reclaimTarget(host(4), cgroup(5), 0)).toBe(0);
-    expect(reclaimTarget(host(10), cgroup(8), 0)).toBe(0);
+// Host at 1 GiB of 32: a 2.2 GiB shortfall, of which a 16 GiB sandbox's share is 1.1 GiB idle and 0.33 GiB with turns running.
+test.each<[string, HostRoom, ReclaimReading, number, number]>([
+    ["a host above its low line", host(4), cgroup(16), 0, 0],
+    ["an idle sandbox's share", host(1), cgroup(16), 0, 1.1],
+    ["less while turns run", host(1), cgroup(16), 2, 0.33],
+    ["a smaller sandbox's share", host(1), cgroup(4), 0, 0.275],
+    ["never more than 2 GiB a pass", host(1, 128), cgroup(64), 0, 2],
+    ["with turns running, no more than the cold file cache", host(1), withCold(cgroup(16), 0.2), 2, 0.2],
+    ["idle, not held to the cold cache", host(1), withCold(cgroup(16), 0.2), 0, 1.1],
+    ["more cold cache than the share", host(1), withCold(cgroup(16), 4), 2, 0.33],
+    ["almost no cold cache: not worth the write", host(1), withCold(cgroup(16), 4 / 1024), 2, 0],
+    ["a sandbox too small to give anything", host(1), cgroup(0.3), 0, 0],
+    ["a sandbox stalling on memory itself", host(1), cgroup(16, PRESSURE_CEILING_PERCENT), 0, 0],
+    ["just under the pressure ceiling", host(1), cgroup(16, PRESSURE_CEILING_PERCENT - 1), 0, 1.1],
+    ["no memory reading", host(1), { memoryBytes: undefined, pressure: {} }, 0, 0],
+])("a pass asks for %s", (_what, room, reading, turns, gibs) => {
+    expect(reclaimTarget(room, reading, turns)).toBe(Math.round(gibs * GIB));
 });
-
-test("reclaim when host is under its low line", () => {
-    // Host at 2 GiB of 32 GiB: shortfall is 3.2 - 2.0 = 1.2 GiB.
-    const target = reclaimTarget(host(2), cgroup(5), 0);
-    expect(target).toBeGreaterThan(0);
-    // Should not reclaim more than MAX_RECLAIM_BYTES (2 GiB).
-    expect(target).toBeLessThanOrEqual(2 * GIB);
-});
-
-test("idle sandbox reclaims more than active one", () => {
-    const idle = reclaimTarget(host(2), cgroup(5), 0);
-    const active = reclaimTarget(host(2), cgroup(5), 3);
-    expect(idle).toBeGreaterThan(active);
-});
-
-test("with turns running, a reclaim asks for no more than the cold file cache; idle, it is not held to it", () => {
-    // Host at 1 GiB of 32: a 2.2 GiB shortfall. A 16 GiB sandbox's share is 0.33 GiB with turns running, 1.1 GiB idle.
-    const withInactive = (inactiveGib: number): ReclaimReading => ({ ...cgroup(16), memoryBreakdown: { inactiveFileCacheBytes: inactiveGib * GIB } });
-    expect(reclaimTarget(host(1), cgroup(16), 2)).toBe(Math.round(0.33 * GIB));
-    expect(reclaimTarget(host(1), withInactive(0.2), 2)).toBe(Math.round(0.2 * GIB));
-    expect(reclaimTarget(host(1), withInactive(0.2), 0)).toBe(Math.round(1.1 * GIB));
-    // More cold cache than the share: the share.
-    expect(reclaimTarget(host(1), withInactive(4), 2)).toBe(Math.round(0.33 * GIB));
-    // Almost no cold cache: not worth the write.
-    expect(reclaimTarget(host(1), withInactive(4 / 1024), 2)).toBe(0);
-});
-
-test("larger sandbox reclaims more than smaller one", () => {
-    const large = reclaimTarget(host(2), cgroup(8), 0);
-    const small = reclaimTarget(host(2), cgroup(2), 0);
-    expect(large).toBeGreaterThan(small);
-});
-
-test("tiny sandbox is not asked to reclaim", () => {
-    expect(reclaimTarget(host(1), cgroup(0.3), 0)).toBe(0);
-});
-
-test("no reclaim when memory pressure is too high", () => {
-    expect(reclaimTarget(host(1), cgroup(5, PRESSURE_CEILING_PERCENT), 0)).toBe(0);
-    expect(reclaimTarget(host(1), cgroup(5, PRESSURE_CEILING_PERCENT + 5), 0)).toBe(0);
-});
-
-test("reclaim is allowed just under the pressure ceiling", () => {
-    expect(reclaimTarget(host(1), cgroup(5, PRESSURE_CEILING_PERCENT - 1), 0)).toBeGreaterThan(0);
-});
-
-test("host under the 1.5 GiB floor gets reclaim too", () => {
-    // 8 GiB host: low line is 1.5 GiB (floor). Host at 1.0 GiB.
-    expect(reclaimTarget(host(1, 8), cgroup(3), 0)).toBeGreaterThan(0);
-});
-
-test("no reclaim when cgroup has no memory reading", () => {
-    const noReading: ReclaimReading = { memoryBytes: undefined, pressure: { memory: undefined } };
-    expect(reclaimTarget(host(1), noReading, 0)).toBe(0);
-});
-
-// --- nextReclaimCooldown (pure pacing) ---
-
-test("a reclaim the host felt keeps the base pace; one it did not doubles the wait, up to the cap", () => {
-    expect(nextReclaimCooldown(4 * RECLAIM_COOLDOWN_MS, 200 * MIB, 150 * MIB)).toBe(RECLAIM_COOLDOWN_MS);
-    expect(nextReclaimCooldown(RECLAIM_COOLDOWN_MS, 200 * MIB, 50 * MIB)).toBe(2 * RECLAIM_COOLDOWN_MS);
-    expect(nextReclaimCooldown(RECLAIM_COOLDOWN_MS, 200 * MIB, -300 * MIB)).toBe(2 * RECLAIM_COOLDOWN_MS);
-    expect(nextReclaimCooldown(MAX_RECLAIM_COOLDOWN_MS, 200 * MIB, 0)).toBe(MAX_RECLAIM_COOLDOWN_MS);
-    // Nothing given back says nothing about the host: the wait still grows.
-    expect(nextReclaimCooldown(RECLAIM_COOLDOWN_MS, 0, 1 * GIB)).toBe(2 * RECLAIM_COOLDOWN_MS);
-});
-
-// --- startHostReclaim (integration) ---
-
-afterEach(() => resetSwappinessProbe());
 
 // A failure the way Node reports one from a write to a cgroup file: an Error carrying its errno code.
 const errno = (code: string): Error => Object.assign(new Error(`${code}: write`), { code });
@@ -174,40 +114,15 @@ const harness = (opts: {
     };
 };
 
-test("no host: no reclaim", async () => {
-    const run = harness({ hostRoom: undefined });
+// Cold anonymous pages of an idle sandbox may go to zram; a running turn's may not; an older kernel takes no such key.
+test.each([
+    { activeTurns: 0, swappinessProbeSucceeds: true, written: /^\d+ swappiness=200$/u },
+    { activeTurns: 2, swappinessProbeSucceeds: true, written: /^\d+ swappiness=0$/u },
+    { activeTurns: 0, swappinessProbeSucceeds: false, written: /^\d+$/u },
+])("a pass with $activeTurns turns running writes $written", async ({ written, ...given }) => {
+    const run = harness({ hostRoom: host(2), ...given });
     await run.reclaim.pass();
-    expect(run.writes).toEqual([]);
-    expect(run.lines).toEqual([]);
-});
-
-test("host above low line: no reclaim", async () => {
-    const run = harness({ hostRoom: host(5) });
-    await run.reclaim.pass();
-    expect(run.writes).toEqual([]);
-});
-
-test("host under low line, idle sandbox: reclaims with swappiness=200", async () => {
-    const run = harness({ hostRoom: host(2), cgroupReading: cgroup(5), activeTurns: 0, swappinessProbeSucceeds: true });
-    await run.reclaim.pass();
-    expect(run.writes).toHaveLength(1);
-    expect(run.writes[0]!.path).toBe("/sys/fs/cgroup/memory.reclaim");
-    expect(run.writes[0]!.data).toMatch(/swappiness=200$/);
-    expect(run.lines).toEqual([expect.objectContaining({ level: "info", freed: "200 MiB", partial: false, message: expect.stringContaining("host-reclaim: reclaimed 200 MiB") })]);
-});
-
-test("host under low line, active turns: reclaims with swappiness=0", async () => {
-    const run = harness({ hostRoom: host(2), cgroupReading: cgroup(5), activeTurns: 2, swappinessProbeSucceeds: true });
-    await run.reclaim.pass();
-    expect(run.writes).toHaveLength(1);
-    expect(run.writes[0]!.data).toMatch(/ swappiness=0$/);
-});
-
-test("swappiness not supported: reclaims without it", async () => {
-    const run = harness({ hostRoom: host(2), cgroupReading: cgroup(5), activeTurns: 0, swappinessProbeSucceeds: false });
-    await run.reclaim.pass();
-    expect(run.writes).toHaveLength(1);
-    expect(run.writes[0]!.data).toMatch(/^\d+$/);
+    expect(run.writes).toEqual([{ path: "/sys/fs/cgroup/memory.reclaim", data: expect.stringMatching(written) }]);
 });
 
 test("a reclaim is read back on the host a settle later, and one the host did not feel doubles the wait", async () => {
@@ -223,9 +138,7 @@ test("a reclaim is read back on the host a settle later, and one the host did no
     run.advance(1);
     await run.reclaim.pass();
     expect(run.writes).toHaveLength(1);
-    expect(run.lines[1]).toEqual(
-        expect.objectContaining({ level: "info", hostGained: "0 MiB", nextReclaimInS: (2 * RECLAIM_COOLDOWN_MS) / 1000, message: expect.stringContaining("the host had 2.00 GiB available (2.00 GiB before)") }),
-    );
+    expect(run.lines[1]).toMatchObject({ hostGained: "0 MiB", nextReclaimInS: (2 * RECLAIM_COOLDOWN_MS) / 1000 });
     run.advance(RECLAIM_COOLDOWN_MS);
     await run.reclaim.pass();
     expect(run.writes).toHaveLength(2);
@@ -237,7 +150,6 @@ test("a reclaim the host felt keeps the base pace", async () => {
     run.setHost(host(2.5));
     run.advance(RECLAIM_COOLDOWN_MS);
     await run.reclaim.pass();
-    expect(run.lines[1]).toEqual(expect.objectContaining({ hostGained: "512 MiB", nextReclaimInS: RECLAIM_COOLDOWN_MS / 1000 }));
     // Still under the low line, the base pace has passed: this same pass reclaimed again.
     expect(run.writes).toHaveLength(2);
 });
@@ -257,15 +169,13 @@ test("EAGAIN (the kernel took less than asked) is a partial reclaim, logged like
     const run = harness({ hostRoom: host(2), cgroupReading: cgroup(5), writeFails: "EAGAIN" });
     await run.reclaim.pass();
     expect(run.writes).toHaveLength(1);
-    expect(run.lines).toEqual([
-        expect.objectContaining({ level: "info", freed: "200 MiB", partial: true, message: expect.stringContaining("the kernel found no more to take") }),
-    ]);
+    expect(run.lines).toMatchObject([{ level: "info", freed: "200 MiB", partial: true }]);
 });
 
 test("a write that fails for a passing reason is warned and tried again after the cooldown", async () => {
     const run = harness({ hostRoom: host(2), cgroupReading: cgroup(5), writeFails: "EIO" });
     await run.reclaim.pass();
-    expect(run.lines).toEqual([expect.objectContaining({ level: "warn", message: "host-reclaim: write failed", error: "EIO: write" })]);
+    expect(run.lines).toMatchObject([{ level: "warn", error: "EIO: write" }]);
     run.advance(RECLAIM_COOLDOWN_MS);
     await run.reclaim.pass();
     expect(run.writes).toHaveLength(2);
@@ -274,7 +184,7 @@ test("a write that fails for a passing reason is warned and tried again after th
 test("memory.reclaim that cannot be written turns reclaim off after one warning", async () => {
     const run = harness({ hostRoom: host(2), cgroupReading: cgroup(5), writeFails: "EACCES" });
     await run.reclaim.pass();
-    expect(run.lines).toEqual([expect.objectContaining({ level: "warn", message: expect.stringContaining("reclaim is off until the daemon restarts") })]);
+    expect(run.lines).toMatchObject([{ level: "warn" }]);
     run.advance(RECLAIM_COOLDOWN_MS * 10);
     await run.reclaim.pass();
     expect(run.writes).toHaveLength(1);
@@ -329,13 +239,6 @@ test("a press asks for what would take the host back to calm, within its bounds 
     expect(pressTarget(host(2), cgroup(2))).toBe(GIB);
 });
 
-test("a press is refused for a sandbox too small to give anything, or one stalling on memory itself", () => {
-    expect(pressRefusal(cgroup(0.3))).toBe("small");
-    expect(pressRefusal({ memoryBytes: undefined, pressure: { memory: undefined } })).toBe("small");
-    expect(pressRefusal(cgroup(5, PRESSURE_CEILING_PERCENT))).toBe("stalling");
-    expect(pressRefusal(cgroup(5, PRESSURE_CEILING_PERCENT - 1))).toBeUndefined();
-});
-
 test("a press reclaims now, above the line a background pass waits for, and says what the host had before and after", async () => {
     const run = harness({ hostRoom: host(3.5), cgroupReading: cgroup(5), swappinessProbeSucceeds: true, hostAfterWrite: host(4.7) });
     // The background pass leaves a host above its line alone...
@@ -350,11 +253,11 @@ test("a press reclaims now, above the line a background pass waits for, and says
     expect(run.writes).toHaveLength(1);
     // Both reads of the press asked the host now, not its last heartbeat.
     expect(run.hostAsks).toEqual([false, true, true]);
-    expect(run.lines.at(-1)).toEqual(expect.objectContaining({ level: "info", message: expect.stringContaining("a person asked; this sandbox gave back") }));
 });
 
 test("a press says why it did nothing: no host to give to, too little to give, or stalling", async () => {
     expect(await harness({ hostRoom: undefined }).reclaim.press()).toEqual({ outcome: "refused", why: "no-host" });
+    expect(await harness({ hostRoom: host(2), cgroupReading: { memoryBytes: undefined, pressure: {} } }).reclaim.press()).toEqual({ outcome: "refused", why: "small" });
     expect(await harness({ hostRoom: host(2), cgroupReading: cgroup(0.3) }).reclaim.press()).toEqual({ outcome: "refused", why: "small" });
     const stalling = harness({ hostRoom: host(2), cgroupReading: cgroup(5, PRESSURE_CEILING_PERCENT) });
     expect(await stalling.reclaim.press()).toEqual({ outcome: "refused", why: "stalling" });

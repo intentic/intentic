@@ -39,22 +39,22 @@ export const runSession = (repo: string, target: string, device: string): string
         .replace(/-+/g, "-")
         .slice(0, 60)}`;
 
+// The computer's refusal, in its own words, as the editor's error.
+const refusal = (message: string): ORPCError<"CONFLICT", unknown> => new ORPCError("CONFLICT", { message });
+
 // The computer named, connected and new enough to run programs, or the refusal saying which it is not.
 const assertRunnable = (services: RunsServices, device: string): void => {
     const state = services.hostHub.state(device);
     if (!state.online) {
-        throw new ORPCError("CONFLICT", { message: `"${device}" is not connected right now` });
+        throw refusal(`"${device}" is not connected right now`);
     }
     if (!deviceSupports(state.facts, DEVICE_FEATURE_PROGRAMS)) {
-        throw new ORPCError("CONFLICT", { message: `the agent on "${device}" is too old to run programs: update it there first` });
+        throw refusal(`the agent on "${device}" is too old to run programs: update it there first`);
     }
 };
 
 // Who the computer records a stop from the Apps view as coming from ("stopped by the Apps view's Stop").
 const RUN_VIEW_STOP = "the Apps view's Stop";
-
-// The computer's refusal, in its own words, as the editor's error.
-const refusal = (message: string): ORPCError<"CONFLICT", unknown> => new ORPCError("CONFLICT", { message });
 
 // The terminals runs happen in, one per target and computer: started holding a grant for that computer, and ended by
 // Stop or by Run pressed again.
@@ -108,7 +108,10 @@ const createRunTerminals = (services: RunsServices, runner: TerminalRunner) => {
         const session = runSession(input.repo, input.target, input.device);
         // Run pressed again is a restart: the terminal still building or following the last run ends, and the new
         // `devices run` stops the program it left once its own build is ready (so a failed build leaves it going).
-        await end(session);
+        // Asked again after each end: of two presses waiting on one terminal, the later ends the one the earlier opened.
+        while (live.has(session)) {
+            await end(session);
+        }
         // Attached: the terminal follows the program's output, Ctrl+C in it stops the program, Ctrl+D leaves it.
         return await open(input, session, ["run", input.target, "--device", input.device, "--attach"]);
     };

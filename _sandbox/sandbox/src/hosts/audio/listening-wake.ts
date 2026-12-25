@@ -1,8 +1,5 @@
 import { wrapOutsideContent } from "@intentic/base/outside-text";
 import type { TranscriptSegment } from "@intentic/sandbox-contract/schemas/audio";
-import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
-import type { TurnStarter } from "../../seams/turn-starter.js";
-import { deliverWake } from "../../seams/wake-delivery.js";
 
 /* A LISTENING SESSION'S `wakeOn` (2026-12-01): a phrase that, heard in a final segment, continues the conversation that
    started the session, with that segment and the two before it. The words are the computer's sound, so they reach the
@@ -48,42 +45,4 @@ export const wakePrompt = (context: WakeContext): string => {
         heard,
         `Read on with the \`audio\` tools' \`transcript\` (id \`${context.sessionId}\`${last === undefined ? "" : `, \`after: ${String(last.id)}\``}), and \`stop\` the session once you no longer need it.`,
     ].join("\n\n");
-};
-
-export interface WakeAsk {
-    readonly conversationId: string;
-    readonly prompt: string;
-    // The outside-content source the prompt carries (`audio:<ref>`).
-    readonly outside: string;
-    // One per heard segment, so a delivery made twice is met with the first one's receipt.
-    readonly messageId: string;
-}
-
-export interface WakeServices {
-    // The turn the conversation's own routing would take (conversations' `conversationProfile`); undefined for one gone.
-    readonly profileOf: (conversationId: string) => TurnProfile | undefined;
-    readonly turns: Pick<TurnStarter, "say">;
-}
-
-/**
- * Continues the conversation through the one door for the sandbox's own words (seams/wake-delivery.ts): into its live
- * turn, a turn of its own, or queued; never into an archived one, which only a person's words reopen. Answers what
- * became of it, for the transcript's note.
- */
-export const wakeConversation = async (services: WakeServices, ask: WakeAsk): Promise<string> => {
-    const profile = services.profileOf(ask.conversationId);
-    if (profile === undefined) {
-        return `the conversation ${ask.conversationId} that started this session no longer exists, so nobody was woken.`;
-    }
-    const receipt = await deliverWake(
-        { turns: services.turns },
-        { conversationId: ask.conversationId, prompt: ask.prompt, voice: "sandbox", source: "listening", outside: ask.outside, messageId: ask.messageId, profile },
-    );
-    if ("invalid" in receipt) {
-        return `the wake could not be delivered: ${receipt.invalid}`;
-    }
-    if ("why" in receipt) {
-        return `the conversation ${ask.conversationId} took nothing: ${receipt.why}`;
-    }
-    return `continued the conversation ${ask.conversationId} (${receipt.delivered}).`;
 };

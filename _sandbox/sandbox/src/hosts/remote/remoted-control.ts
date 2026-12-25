@@ -1,4 +1,3 @@
-import { request } from "node:http";
 import { join } from "node:path";
 import { DEVICE_SOCKET_DIR } from "@intentic/sandbox-contract/browser-wire";
 import { RemoteAllowSchema, RemoteMonitorSchema } from "@intentic/sandbox-contract/schemas/device-remote";
@@ -7,6 +6,7 @@ import { parseJsonWith } from "@intentic/base/json";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { RemoteInfo } from "./remote-device.js";
+import { askSocket } from "./remoted-socket.js";
 
 /* remoted's control routes, asked on the socket netd serves for a connected device (`<DEVICE_SOCKET_DIR>/<uplink
    id>.sock`), each connection one stream down its uplink: `GET /info`, `GET /terminals`, `POST /terminals`, `DELETE
@@ -24,23 +24,10 @@ export type RemotedAsk = (socket: string, method: "GET" | "POST" | "DELETE", pat
 
 const ASK_MS = 5_000;
 
-const askRemoted: RemotedAsk = (socket, method, path, body) =>
-    new Promise((resolve) => {
-        const payload = body === undefined ? undefined : JSON.stringify(body);
-        const headers =
-            payload === undefined
-                ? { host: "remoted" }
-                : { host: "remoted", "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) };
-        const asked = request({ socketPath: socket, method, path, timeout: ASK_MS, headers }, (response) => {
-            const chunks: Buffer[] = [];
-            response.on("data", (chunk: Buffer) => chunks.push(chunk));
-            response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
-            response.on("error", () => resolve(undefined));
-        });
-        asked.on("timeout", () => asked.destroy());
-        asked.on("error", () => resolve(undefined));
-        asked.end(payload);
-    });
+const askRemoted: RemotedAsk = async (socket, method, path, body) => {
+    const answer = await askSocket(socket, { method, path, timeoutMs: ASK_MS, body });
+    return answer instanceof Error ? undefined : { status: answer.status, body: answer.body.toString("utf8") };
+};
 
 // remoted's `GET /info` (its http.blood: `{version, features, monitors, environments, encoders, allow, paused}`), read as remoteStart
 // answers it (the contract's RemoteStartResult): what the daemon does not read is dropped, a monitor's included, so a

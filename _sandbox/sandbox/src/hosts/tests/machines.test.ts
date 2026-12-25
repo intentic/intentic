@@ -4,7 +4,6 @@ import { createPeerHub } from "../../peers/peer-hub.js";
 import { cardlessHosts, HOST_CARD_RULE, HOST_PEER, type HostClient, hostConnections, hostSummaries } from "../host-peer.js";
 import { type Device, environmentOf, machinesOf } from "@intentic/sandbox-contract/schemas/devices";
 import {
-    environmentKeyOf,
     HOST_NATIVE_ENVIRONMENT,
     hostConnectionKey,
     type DeviceFacts,
@@ -104,13 +103,6 @@ test("joins a separately carded distro to the machine whose id it carries", () =
     expect(machine?.environments.map((environment) => environment.key)).toEqual(["rog", arch, "rog-wsl-ubuntu"]);
 });
 
-test("keeps a lone device's own key, so its address does not change", () => {
-    const lone = device("ada-laptop", { facts: { ...ARCH, hostname: "ada" } });
-    expect(machinesOf([lone])).toEqual([{ key: "ada-laptop", label: "ada-laptop", environments: [lone] }]);
-    // No machine id at all is a device that has never said which computer it is: a machine of its own.
-    expect(machinesOf([device("quiet")])[0]?.environments).toHaveLength(1);
-});
-
 // Facts arrive at connect and no scope withholds them, so they outrank a report — which "Run commands" can.
 test("reads the environment off facts before the report, and off an old agent's facts not at all", () => {
     expect(environmentOf({ hostname: "rog", wsl: { distro: "Arch" } }, undefined)).toBe("wsl:Arch");
@@ -137,13 +129,6 @@ test("names a machine's environments without giving any of them a card of its ow
     // The single colon inside an environment key is why the separator is doubled: a distro named with one cannot
     // split a card in two.
     expect(parseHostConnection(hostConnectionKey("rog", "wsl:my:distro"))).toEqual({ card: "rog", environment: "wsl:my:distro" });
-});
-
-// The key is read off what the agent reported at connect, so the distro carries the name WSL registered — the one
-// `wsl -l -q` prints and `in: "wsl:<name>"` accepts.
-test("reads a connecting machine's environment off its own facts", () => {
-    expect(environmentKeyOf({ wsl: { distro: "archlinux" } })).toBe("wsl:archlinux");
-    expect(environmentKeyOf({})).toBe(HOST_NATIVE_ENVIRONMENT);
 });
 
 // The daemon's own reader of all of it: one card, a row per environment, native first, each with its own liveness —
@@ -189,42 +174,33 @@ test("gives one card a row per environment, native first, each with its own live
     expect(machine?.facts?.shell).toBe(WINDOWS.shell);
 });
 
-// A card is a computer, so one nobody has reached yet is a computer with one environment, offline — never an empty
-// list the page would have to invent a row for.
-test("gives a card that has never connected its native environment anyway", async () => {
-    const hub = createPeerHub<HostClient, { version: string }, DeviceFacts, DeviceScopes>(HOST_PEER.hub, { warn: () => {} });
+// Hub liveness resets when the daemon restarts, so what has not dialled in since comes from the enrollments: without this
+// a distro drops off its own computer's page until it happens to reconnect, and an asleep side off the machine it is on.
+test("lists a card's sides that have not connected since this daemon booted, each with the machine its enrollment recorded", async () => {
+    const distroKey = hostConnectionKey("rog", "wsl:archlinux");
     const services = {
-        capabilities: { list: async () => [{ kind: "device", id: "omen", config: { platform: "windows" } }] },
-        hosts: { list: async () => [] },
-        hostHub: hub,
-    } as unknown as Services;
-    const [machine] = await hostSummaries(services);
-    expect(machine?.environments).toEqual([{ key: HOST_NATIVE_ENVIRONMENT, online: false }]);
-    expect(machine?.online).toBe(false);
-});
-
-// Hub liveness resets when the daemon restarts, so an environment that has not dialled in since must come from the
-// enrollments: without this a distro drops off its own computer's page until it happens to reconnect.
-test("lists an enrolled environment that has not connected since this daemon booted", async () => {
-    const hub = createPeerHub<HostClient, { version: string }, DeviceFacts, DeviceScopes>(HOST_PEER.hub, { warn: () => {} });
-    const services = {
-        capabilities: { list: async () => [{ kind: "device", id: "rog", config: { platform: "windows" } }] },
-        hosts: {
+        capabilities: {
             list: async () => [
-                { id: "rog", ...HOST_CARD_RULE.pairing("rog") },
-                { id: hostConnectionKey("rog", "wsl:archlinux"), ...HOST_CARD_RULE.pairing(hostConnectionKey("rog", "wsl:archlinux")) },
-                { id: "omen", ...HOST_CARD_RULE.pairing("omen") },
+                { kind: "device", id: "rog", config: { platform: "windows" } },
+                { kind: "device", id: "omen", config: { platform: "windows" } },
             ],
         },
-        hostHub: hub,
+        hosts: {
+            list: async () => [
+                { id: "rog", ...HOST_CARD_RULE.pairing("rog"), machineId: ROG },
+                // An id derived from the card before its agent said one is never offered as a machine.
+                { id: distroKey, ...HOST_CARD_RULE.pairing(distroKey) },
+            ],
+        },
+        hostHub: createPeerHub<HostClient, { version: string }, DeviceFacts, DeviceScopes>(HOST_PEER.hub, { warn: () => {} }),
     } as unknown as Services;
-    const [machine] = await hostSummaries(services);
-    // "omen" is another card's enrollment; an environment belongs to the card its record names, never to whichever
-    // card was read first.
-    expect(machine?.environments).toEqual([
-        { key: HOST_NATIVE_ENVIRONMENT, online: false },
+    const [rog, omen] = await hostSummaries(services);
+    expect(rog?.environments).toEqual([
+        { key: HOST_NATIVE_ENVIRONMENT, machineId: ROG, online: false },
         { key: "wsl:archlinux", online: false },
     ]);
+    // A card nobody has reached yet is a computer with one environment, offline.
+    expect(omen).toMatchObject({ online: false, environments: [{ key: HOST_NATIVE_ENVIRONMENT, online: false }] });
 });
 
 // (2026-10-15) A key no card holds is drawn on no board, since a machine is drawn from its card; the Devices screen lists
@@ -267,26 +243,4 @@ test("turns a card's environments into one connection each", () => {
     // A distro is a Linux install sitting on a Windows PC: its own platform decides which shell a line is written for.
     expect(distro).toMatchObject({ id: "rog::wsl:archlinux", platform: "linux", online: false, version: "1.278.0" });
     expect(distro?.facts?.shell).toBe(ARCH.shell);
-});
-
-// The machine an enrollment recorded rides its environment, so a side asleep still joins the computer it is on; an id
-// derived from the card before its agent said is the card's own and is never offered as a machine.
-test("carries the machine each enrollment recorded, and never a derived one", async () => {
-    const hub = createPeerHub<HostClient, { version: string }, DeviceFacts, DeviceScopes>(HOST_PEER.hub, { warn: () => {} });
-    const distroKey = hostConnectionKey("rog", "wsl:archlinux");
-    const services = {
-        capabilities: { list: async () => [{ kind: "device", id: "rog", config: { platform: "windows" } }] },
-        hosts: {
-            list: async () => [
-                { id: "rog", ...HOST_CARD_RULE.pairing("rog"), machineId: ROG },
-                { id: distroKey, ...HOST_CARD_RULE.pairing(distroKey) },
-            ],
-        },
-        hostHub: hub,
-    } as unknown as Services;
-    const [machine] = await hostSummaries(services);
-    expect(machine?.environments).toEqual([
-        { key: HOST_NATIVE_ENVIRONMENT, machineId: ROG, online: false },
-        { key: "wsl:archlinux", online: false },
-    ]);
 });

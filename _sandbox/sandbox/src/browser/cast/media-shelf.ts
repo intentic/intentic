@@ -57,7 +57,7 @@ const mimeTypeOf = (fileName: string): string => TYPES.get(extname(fileName).sli
 
 // A page-suggested name made safe to be a file name and to be read back in a tool answer: letters, digits, dot, dash and
 // underscore only, so nothing a page wrote survives as markup or a path. Empty becomes "media".
-export const safeStem = (suggested: string): string => {
+const safeStem = (suggested: string): string => {
     const stem = suggested
         .normalize("NFKD")
         .replace(/\.[A-Za-z0-9]{1,5}$/u, "")

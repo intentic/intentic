@@ -44,7 +44,7 @@ export type Rendered =
           // never stored, never answered.
           readonly values: ReadonlyMap<string, string>;
       }
-    | { readonly ok: false; readonly error: string; readonly secretNames: readonly string[] };
+    | { readonly ok: false; readonly error: string };
 
 // One reference, in one pass: its name, and whether it asked for a file.
 const REFERENCE = /\{\{secret:([A-Za-z0-9_./-]+)(\|file)?\}\}/g;
@@ -97,8 +97,9 @@ export const listedNames = (names: readonly string[]): string => {
 };
 const isAre = (names: readonly string[]): string => (names.length === 1 ? "is" : "are");
 
-// Every way the stack's names cannot be filled, each a sentence; empty when every one can.
-const refusalsOf = async (names: readonly string[], sources: RenderSources): Promise<string[]> => {
+// Every way the stack's names cannot be filled, each a sentence; empty when every one can. The values it found are left
+// in `values`: read once, so a secret taken out of the store meanwhile can never fill as an empty one.
+const refusalsOf = async (names: readonly string[], sources: RenderSources, values: Map<string, string>): Promise<string[]> => {
     let gates: readonly CredentialGate[];
     try {
         gates = await sources.gates();
@@ -114,7 +115,9 @@ const refusalsOf = async (names: readonly string[], sources: RenderSources): Pro
         );
     }
     for (const name of names) {
-        if ((await sources.own(name)) !== undefined) {
+        const value = await sources.own(name);
+        if (value !== undefined) {
+            values.set(name, value);
             continue;
         }
         const elsewhere = await sources.heldElsewhere(name);
@@ -156,13 +159,10 @@ const misplaced = (spec: ManagedSpec): string[] => {
 // The stack's `.env` and registry logins, or the refusal.
 export const renderManaged = async (spec: ManagedSpec, sources: RenderSources): Promise<Rendered> => {
     const secretNames = secretNamesOf(spec);
-    const refusals = [...misplaced(spec), ...(await refusalsOf(secretNames, sources))];
-    if (refusals.length > 0) {
-        return { ok: false, error: refusals.join(" "), secretNames };
-    }
     const values = new Map<string, string>();
-    for (const name of secretNames) {
-        values.set(name, (await sources.own(name)) ?? "");
+    const refusals = [...misplaced(spec), ...(await refusalsOf(secretNames, sources, values))];
+    if (refusals.length > 0) {
+        return { ok: false, error: refusals.join(" ") };
     }
     const lines: string[] = [];
     for (const [key, raw] of Object.entries(spec.env)) {
@@ -171,7 +171,6 @@ export const renderManaged = async (spec: ManagedSpec, sources: RenderSources): 
             return {
                 ok: false,
                 error: `${key}'s value ends in a backslash or holds a NUL character, which a .env cannot carry: change the value or how the stack reads it.`,
-                secretNames,
             };
         }
         lines.push(`${key}=${value}`);
@@ -182,7 +181,7 @@ export const renderManaged = async (spec: ManagedSpec, sources: RenderSources): 
         if (!login.success) {
             // Named by field, never by what the field held: the password is one of them.
             const fields = [...new Set(login.error.issues.map((issue) => String(issue.path[0] ?? "login")))];
-            return { ok: false, error: `The login for ${registry.host}, filled, is not one a registry takes (${fields.join(", ")}).`, secretNames };
+            return { ok: false, error: `The login for ${registry.host}, filled, is not one a registry takes (${fields.join(", ")}).` };
         }
         registries.push(login.data);
     }

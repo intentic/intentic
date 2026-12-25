@@ -9,7 +9,7 @@ import { opt } from "../../opt.js";
 import { turnClaimOf, unprovenTurnWords } from "../../seams/workload-stamp.js";
 import { CameraRefused, type CameraReader } from "./camera-broker.js";
 import type { CameraEndItem, CameraFrameItem } from "./camera-reader.js";
-import type { CameraReaderBy } from "./camera-stream.js";
+import type { ReaderBy } from "../remote/sensor-stream.js";
 
 /* THE `host-camera` DOOR (bin/host-camera) AND THE EDITOR'S PREVIEW: the owner's computers' cameras, for a shell in the
    sandbox and a person in the editor. `GET /camera/list` lists every camera granted or not (camera-listing.ts),
@@ -40,7 +40,7 @@ export type CameraDoorServices = Pick<Services, "camera" | "watching">;
 export const MJPEG_BOUNDARY = "intentic-frame";
 
 // Who a call is for, or the refusal: a conversation named without its proof is refused.
-const readerBy = (c: Context<AppEnv>): CameraReaderBy | { readonly refused: string } => {
+const readerBy = (c: Context<AppEnv>): ReaderBy | { readonly refused: string } => {
     const claim = turnClaimOf((name) => c.req.header(name));
     if (claim.kind === "unproven") {
         return { refused: unprovenTurnWords(claim.named) };

@@ -43,7 +43,7 @@ export const crashesOf = (pinged: Pinged | undefined): HostCrashEvent[] => {
 };
 
 /** The doors that speak for the computer running this sandbox: its own, and that machine's Windows side. Pure. */
-export const selfDoors = (self: string): string[] => [...new Set([self, hostConnectionKey(parseHostConnection(self).card, HOST_NATIVE_ENVIRONMENT)])];
+const selfDoors = (self: string): string[] => [...new Set([self, hostConnectionKey(parseHostConnection(self).card, HOST_NATIVE_ENVIRONMENT)])];
 
 /** What is new among `events`, against what is kept: by id, once per machine card. Pure. */
 export const unheard = (kept: readonly HostCrashRow[], card: string, events: readonly HostCrashEvent[]): HostCrashEvent[] => {

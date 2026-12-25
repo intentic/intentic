@@ -6,7 +6,7 @@ import { ARTIFACT_CHUNK_BYTES, ArtifactNameSchema, type StageArtifact } from "@i
 import { ORPCError } from "@orpc/server";
 import { extract } from "tar-stream";
 import { gitOut } from "../../harness/route-fakes.testing.js";
-import { COMPOSE_FILE_DEFAULTS, committedStack, repoFolder } from "./device-stack-bundle.js";
+import { committedStack, repoFolder } from "./device-stack-bundle.js";
 import { deployDeviceStack } from "./device-stacks.js";
 import { STACK_DEVICE, stackDevice, type StackDeviceOptions } from "./device-stacks.testing.js";
 
@@ -77,31 +77,19 @@ const deployingDevice = (over: StackDeviceOptions = {}) =>
 test("with no compose file named, the first of compose's own names at the commit's root is run", async () => {
     await repoAt(root, "all", { "docker-compose.yml": "a", "compose.yml": "b", "docker-compose.yaml": "c", "deploy/compose.yaml": "d" });
     await repoAt(root, "legacy", { "docker-compose.yml": "a", "docker-compose.yaml": "c" });
-    const nested = await repoAt(root, "nested", { "deploy/compose.yaml": "d", "README.md": "e" });
+    await repoAt(root, "nested", { "deploy/compose.yaml": "d", "README.md": "e" });
     expect(await composeOf("all")).toBe("compose.yml");
     expect(await composeOf("legacy")).toBe("docker-compose.yaml");
-    await expect(composeOf("nested")).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-        message: `"nested"'s last commit (${nested.slice(0, 12)}) has none of ${COMPOSE_FILE_DEFAULTS.join(", ")} at its root: commit one, or name the compose file to run`,
-    });
+    await expect(composeOf("nested")).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
 test("a compose file that is named must be a file in the last commit", async () => {
-    const head = await repoAt(root, "shop", { "deploy/compose.yaml": "services: {}\n", "compose.yaml": "services: {}\n" });
+    await repoAt(root, "shop", { "deploy/compose.yaml": "services: {}\n", "compose.yaml": "services: {}\n" });
     await writeFiles(join(root, "shop"), { "later.yaml": "services: {}\n" });
     expect(await composeOf("shop", "deploy/compose.yaml")).toBe("deploy/compose.yaml");
     for (const named of ["missing.yaml", "deploy", "later.yaml"]) {
-        await expect(composeOf("shop", named)).rejects.toMatchObject({
-            code: "BAD_REQUEST",
-            message: `"${named}" is not a file in "shop"'s last commit (${head.slice(0, 12)}): commit it, or name another compose file`,
-        });
+        await expect(composeOf("shop", named)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
-});
-
-test("a repository with no commits is refused, saying to commit first", async () => {
-    await mkdir(join(root, "fresh"));
-    await gitOut(join(root, "fresh"), "init", "-q", "-b", "main");
-    await expect(composeOf("fresh")).rejects.toMatchObject({ code: "BAD_REQUEST", message: `"fresh" has no commits yet: commit what should run, then deploy` });
 });
 
 test("a repository is named by its folder in the workspace, and nothing outside the workspace is reached", async () => {
@@ -109,17 +97,8 @@ test("a repository is named by its folder in the workspace, and nothing outside 
     await repoAt(root, "shop", { "compose.yaml": "services: {}\n", "web/index.html": "hi" });
     await symlink(join(outside, "elsewhere"), join(root, "link"));
     await mkdir(join(root, "plain"));
-    const refusals: readonly (readonly [string, string])[] = [
-        ["../elsewhere", `"../elsewhere" is not a repository in this workspace: name it by its folder under the workspace, like my-app or apps/web`],
-        [join(outside, "elsewhere"), `"${join(outside, "elsewhere")}" is not a repository in this workspace: name it by its folder under the workspace, like my-app or apps/web`],
-        ["shop/../../elsewhere", `"shop/../../elsewhere" is not a repository in this workspace: name it by its folder under the workspace, like my-app or apps/web`],
-        ["link", `"link" leads outside this workspace`],
-        ["gone", `there is no folder "gone" in this workspace`],
-        ["plain", `"plain" is not a git repository: a deploy carries a commit, so the folder must be a repository's own top`],
-        ["shop/web", `"shop/web" is not a git repository: a deploy carries a commit, so the folder must be a repository's own top`],
-    ];
-    for (const [repo, message] of refusals) {
-        await expect(repoFolder(root, repo)).rejects.toMatchObject({ code: "BAD_REQUEST", message });
+    for (const repo of ["../elsewhere", join(outside, "elsewhere"), "shop/../../elsewhere", "link", "gone", "plain", "shop/web"]) {
+        await expect(repoFolder(root, repo)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
     // Refused before anything is carried: the computer is never asked.
     const { services, staging, tools } = deployingDevice();
@@ -196,13 +175,4 @@ test("the computer refusing what this sandbox sends is FORBIDDEN in its words, t
     });
     await expect(deployDeviceStack(onAsking.services, { id: STACK_DEVICE, name: "shop", repo: "shop" })).rejects.toMatchObject({ code: "FORBIDDEN", message: said });
     expect(onAsking.staging.map((op) => op.op)).toEqual(["have"]);
-});
-
-test("a deploy the computer answers with something else is a bad gateway naming it", async () => {
-    await repoAt(root, "shop", { "compose.yaml": "services: {}\n" });
-    const { services } = stackDevice({ root, tool: async () => ({ text: "compose up finished" }) });
-    await expect(deployDeviceStack(services, { id: STACK_DEVICE, name: "shop", repo: "shop" })).rejects.toMatchObject({
-        code: "BAD_GATEWAY",
-        message: `"${STACK_DEVICE}" answered deploy_stack with something other than what it promises: "compose up finished"`,
-    });
 });

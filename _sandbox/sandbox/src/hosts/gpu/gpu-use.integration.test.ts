@@ -60,10 +60,12 @@ test("a span left open by a run that went down is marked down until the next run
     expect(next.spans()).toEqual([{ from: "2026-12-21T07:00:00.000Z", to: "2026-12-21T07:00:00.000Z", held: ["chrome"], on: [], downUntil: "2026-12-21T07:30:00.000Z" }]);
 
     const clean = join(mkdtempSync(join(tmpdir(), "gpu-use-")), GPU_USE_FILE);
-    const stopped = recorderOf(clean, [{ held: ["chrome"], on: [] }], clock);
+    const stopped = recorderOf(clean, [{ held: ["chrome"], on: [] }, { held: ["chrome"], on: [] }], clock);
     await stopped.tick();
+    const late = stopped.tick();
     stopped.stop();
-    expect(recorderOf(clean, [], clock).spans()[0]?.downUntil).toBeUndefined();
+    await late;
+    expect(recorderOf(clean, [], clock).spans().map((span) => span.downUntil)).toEqual([undefined]);
 });
 
 test("spans older than a day and an hour are dropped as the next is kept", async () => {

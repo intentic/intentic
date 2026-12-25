@@ -1,9 +1,10 @@
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import { canonicalJson } from "@intentic/sandbox-contract/s2s";
+import { programInCall } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { z } from "zod";
 import type { Services } from "../composition.js";
 import type { PeerCallGate } from "../peers/peer-routes.js";
-import { judgeHostCommand, programOf } from "./host-command-guard.js";
+import { judgeHostCommand } from "./host-command-guard.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
 import { type DeviceToolCall, DeviceToolCallSchema, judgeHostRestart, restartInCall, restartInProgram } from "./host-restart-guard.js";
 import type { RpcMessage } from "../agent/tools/turn-mounts.js";
@@ -81,7 +82,8 @@ export const hostCallGate =
             return runsOnDevice(payload) ? { refusal: UNREADABLE } : undefined;
         }
         const toolCall = parsed.data;
-        const program = programOf(toolCall);
+        // Text typed, pasted or set into a field is a program too: typing into a terminal IS running a command.
+        const program = programInCall(toolCall.params.name, toolCall.params.arguments ?? {});
         // The slug is the one docker knows this container by (self-host.ts's ownSlug, not imported: it imports host-peer).
         const container = services.config.sandbox.name;
         const slug = sandboxSlugOf(container);

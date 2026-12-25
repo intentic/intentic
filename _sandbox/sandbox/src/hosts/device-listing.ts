@@ -60,14 +60,13 @@ const listingOf = (text: string): Listing | undefined => {
 // Containers come only through an approved host capability, never the sync agent. Reads the machine's own
 // list_sandboxes tool; a refusal, a too-old agent or an answer this build cannot read is no reading, never "none there".
 const listingFromTool = (text: string, refused: boolean): Listing | undefined => (refused ? undefined : listingOf(text.trim()));
-export const sandboxesFromTool = (text: string, refused: boolean): DeviceSandbox[] | undefined => listingFromTool(text, refused)?.sandboxes;
 
 // Long enough for the machine's sentence and the reason it quotes; a usage dump after it is not for a card.
 const UNREAD_MAX_CHARS = 300;
 
 // Why a machine that answered did not list: the first line of its refusal or failure ("ic could not list this device's
 // sandboxes: …", a switch that is off). Undefined for a listing, and for silence, which says nothing about why.
-export const unreadFromTool = (text: string, refused: boolean): string | undefined => {
+const unreadFromTool = (text: string, refused: boolean): string | undefined => {
     const line = refused ? text.split(/\r?\n/).find((part) => part.trim() !== "")?.trim() : undefined;
     return line === undefined ? undefined : line.slice(0, UNREAD_MAX_CHARS);
 };

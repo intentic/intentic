@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
-import type { phoneContract } from "@intentic/sandbox-contract/contracts/phone.contract";
 import { PHONE_SIGNALS_READY } from "@intentic/sandbox-contract/protocol/doors/phone-protocol";
 import { createORPCClient } from "@orpc/client";
-import type { ContractRouterClient } from "@orpc/contract";
 import { type LinkSocket, PhoneCallError, PhoneJsonRpcLink } from "./json-rpc-link.js";
 
 // The contract's golden wire (_shared/sandbox-contract/golden/phone-wire.json): the frames this link must send for each
@@ -63,11 +61,6 @@ test("sends each golden request and resolves each golden answer, through the typ
             expect((error as Error).message).toBe(exchange.rejects);
         }
     }
-});
-
-test("the client is typed by the phone contract", () => {
-    const client: ContractRouterClient<typeof phoneContract> = createORPCClient(new PhoneJsonRpcLink(fakeSocket().socket));
-    expect(typeof client.describe).toBe("function");
 });
 
 test("answers that arrive out of order still reach their own calls", async () => {

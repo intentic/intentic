@@ -13,7 +13,7 @@ import { openDocument } from "../../store/open-document.js";
 // What each paired phone is held to, under the auth root beside the guardrails and for
 // their reason: `.intentic/config/` is agent-editable, and an agent must not lift what holds the person it talks to.
 
-export const PhoneRecordSchema = z.object({
+const PhoneRecordSchema = z.object({
     config: PhoneRulesConfigSchema,
     // The policy as the phone is sent it: grows with every change to what it says, and never past one the phone holds.
     revision: z.number().int().nonnegative(),

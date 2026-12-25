@@ -96,16 +96,13 @@ export interface CardHears {
     readonly hearMic: boolean;
 }
 
-// One holder's claim on a device's remoted for audio. `up` has remoted running with its uplink at netd (starting it
+// One holder's claim on a device's remoted for the sandbox's own sensors on it: its sound, its cameras. `up` has remoted running with its uplink at netd (starting it
 // through the agent when it is not) and answers the uplink id whose socket serves the stream; it throws CONFLICT, saying
 // why, when it cannot. Called again on every reconnect. `release` is the holder's last word; a second one does nothing.
-export interface AudioHold {
+export interface SensorHold {
     readonly up: () => Promise<string>;
     readonly release: () => void;
 }
-
-// The same claim for any of the sandbox's own sensors on the computer: its sound, its cameras.
-export type SensorHold = AudioHold;
 
 export interface RemoteAccessDeps {
     readonly link: RemoteLink;
@@ -134,7 +131,7 @@ export interface RemoteAccess {
     // netd's report of where the uplinks stand, handed to them.
     readonly heard: (report: DeviceUplinksReport) => void;
     // A claim on `device`'s remoted for the sandbox's own hearing, held by no person (above).
-    readonly holdAudio: (device: string) => AudioHold;
+    readonly holdAudio: (device: string) => SensorHold;
     // The devices held for audio now, each with its count of holds.
     readonly audioHolds: () => ReadonlyMap<string, number>;
     // A claim on `device`'s remoted for the sandbox's own sight of its cameras, held by no person (above).
@@ -201,7 +198,7 @@ const record = (held: Held, caller: RemoteCaller, action: string, device: string
 const refusalOf = (held: Held, device: string): string | undefined => (held.netd?.supported() === true ? held.deps.link.refusal(device) : NETD_TOO_OLD);
 
 // The setting's servers as the URLs remoted gathers from (`stun:host:port`), each once. Pure.
-export const iceUrlsOf = (servers: readonly RemoteIceServer[]): string[] => [...new Set(servers.flatMap((server) => server.urls))];
+const iceUrlsOf = (servers: readonly RemoteIceServer[]): string[] => [...new Set(servers.flatMap((server) => server.urls))];
 
 // The agent starts remoted with the device's pair and the setting's STUN servers, and waits for its uplink; then netd
 // must hear it too.
@@ -470,9 +467,6 @@ const holdSensor = (held: Held, counts: Map<string, number>, device: string, wha
     };
 };
 
-// One hold on the device's remoted for audio: counted from now until its release.
-const holdAudio = (held: Held, device: string): AudioHold => holdSensor(held, held.audio, device, "sound", () => audioRefusalOf(held, device));
-
 // Withdraws the uplink of every device that went away.
 const sweep = (held: Held): void => {
     for (const [device, { uplinkId }] of held.running) {
@@ -554,7 +548,7 @@ export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
             }
         },
         heard: (report) => held.netd?.heard(report),
-        holdAudio: (device) => holdAudio(held, device),
+        holdAudio: (device) => holdSensor(held, held.audio, device, "sound", () => audioRefusalOf(held, device)),
         audioHolds: () => new Map(held.audio),
         holdCamera: (device) => holdSensor(held, held.camera, device, "cameras", () => cameraRefusalOf(held, device)),
         cameraHolds: () => new Map(held.camera),

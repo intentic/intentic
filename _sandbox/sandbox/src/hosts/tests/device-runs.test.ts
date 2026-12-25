@@ -109,29 +109,8 @@ test("stopping a run closes the ports opened for it, except one another running 
     expect(runs.deviceOf("local-server-1a2b3c")).toBe("rog");
 });
 
-test("a run found ended gives its ports back, and a listed run carries its repository and open ports", async () => {
+test("a run found ended gives its ports back, and a listed run carries its ports, its build and the lands since", async () => {
     const { closed, tunnels: held } = tunnels();
-    const runs = createDeviceRuns({ call: async () => ({ text: STATUS, refused: false }), tunnels: () => held, logger: { info: () => {} } });
-    runs.started("rog", "local-server-1a2b3c", { name: "local-server", repo: "integra", ports: [7880] });
-    runs.started("rog", "local-server-0f0f0f", { name: "local-server", repo: "integra", ports: [7000] });
-    const listed = await runs.list("rog");
-    expect(listed[0]).toMatchObject({ device: "rog", repo: "integra", ports: [7880] });
-    expect(listed[1]).toMatchObject({ ports: [] });
-    expect(closed).toEqual(["rog:7000"]);
-});
-
-test("the computer's refusal is thrown as its own words", async () => {
-    const { tunnels: held } = tunnels();
-    const runs = createDeviceRuns({
-        call: async () => ({ text: "Run programs is off on this device.", refused: true }),
-        tunnels: () => held,
-        logger: { info: () => {} },
-    });
-    await expect(runs.stop("rog", "x-123456")).rejects.toThrow("Run programs is off");
-});
-
-test("a listed run says who started it, what it was built from, and how many lands reached its repository since", async () => {
-    const { tunnels: held } = tunnels();
     const asked: { repo: string; since: number }[] = [];
     const runs = createDeviceRuns({
         call: async () => ({ text: STATUS, refused: false }),
@@ -140,8 +119,11 @@ test("a listed run says who started it, what it was built from, and how many lan
         landsSince: (repo, since) => asked.push({ repo, since }) && 3,
     });
     const builtFrom = { commit: "abc1234def", changed: 2, at: "2026-10-31T09:59:00.000Z" };
-    runs.started("rog", "local-server-1a2b3c", { name: "local-server", repo: "integra", ports: [], startedBy: "the Apps view", builtFrom });
-    const [listed] = await runs.list("rog");
-    expect(listed).toMatchObject({ id: "local-server-1a2b3c", startedBy: "the Apps view", builtFrom, landsSince: 3 });
+    runs.started("rog", "local-server-1a2b3c", { name: "local-server", repo: "integra", ports: [7880], builtFrom });
+    runs.started("rog", "local-server-0f0f0f", { name: "local-server", repo: "integra", ports: [7000] });
+    const listed = await runs.list("rog");
+    expect(listed[0]).toMatchObject({ device: "rog", repo: "integra", ports: [7880], builtFrom, landsSince: 3 });
     expect(asked).toEqual([{ repo: "integra", since: Date.parse(builtFrom.at) }]);
+    expect(listed[1]).toMatchObject({ ports: [] });
+    expect(closed).toEqual(["rog:7000"]);
 });

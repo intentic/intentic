@@ -3,9 +3,11 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { MAX_STOP_GRACE_SECONDS, RunBuiltFromSchema } from "@intentic/sandbox-contract/schemas/run-targets";
 import { DialHostSchema } from "@intentic/sandbox-contract/schemas/device-artifacts";
+import { type DeviceFeature, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { callTool } from "./device-reports.js";
+import type { HostClient } from "./host-peer.js";
 import { hostCallGate } from "./host-call-gate.js";
 import type { PeerCallGate } from "../peers/peer-routes.js";
 import { hostGuardsOf } from "../peers/peer-doors.routes.js";
@@ -54,6 +56,30 @@ export const refusalFor = (services: DoorServices, c: Context<AppEnv>, device: s
         };
     }
     return undefined;
+};
+
+const notConnected = (device: string): string => `"${device}" is not connected right now: the computer is asleep, offline, or its agent isn't running`;
+
+// The client of a computer the caller may act on, that is connected and whose agent has `feature`, or the refusal to answer with.
+export const reachedClient = (
+    services: DoorServices,
+    c: Context<AppEnv>,
+    device: string,
+    feature: DeviceFeature,
+    words: { readonly take: string; readonly again: string },
+): { readonly client: HostClient } | { readonly status: 400 | 403 | 409; readonly error: string } => {
+    const refused = refusalFor(services, c, device);
+    if (refused !== undefined) {
+        return refused;
+    }
+    const client = services.hostHub.client(device);
+    if (client === undefined || !services.hostHub.online(device)) {
+        return { status: 409, error: notConnected(device) };
+    }
+    if (!deviceSupports(services.hostHub.state(device).facts, feature)) {
+        return { status: 409, error: `the agent on "${device}" is too old to ${words.take}: update it there (\`intentic-machine upgrade\`) and ${words.again} again` };
+    }
+    return { client };
 };
 
 // Who is calling, as a run's records say it ("started by", "stopped by"): a run the owner started from the editor holds a
@@ -209,7 +235,7 @@ export const createDeviceDoorRoutes = (services: DeviceDoorServices, gate: PeerC
         }
         const facts = services.hostHub.state(device).facts;
         if (facts === undefined || !services.hostHub.online(device)) {
-            return c.json({ error: `"${device}" is not connected right now: the computer is asleep, offline, or its agent isn't running` }, 409);
+            return c.json({ error: notConnected(device) }, 409);
         }
         const { os, arch, shell, home, roots, wsl, wslDistros } = facts;
         return c.json({ device, os, arch, shell, home, roots, ...opt("wsl", wsl), ...opt("wslDistros", wslDistros) });

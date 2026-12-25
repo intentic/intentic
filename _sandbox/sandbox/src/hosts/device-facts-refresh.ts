@@ -62,10 +62,7 @@ export const refreshFactsBeside = (services: Services, id: string): void => {
     if (asked !== undefined && Date.now() - asked < FACTS_EVERY_MS) {
         return;
     }
-    askedAt.set(id, Date.now());
-    void refreshFacts(services, id).catch((error: Error) =>
-        services.logger.warn({ err: error, device: id }, "device reads: could not take what the machine said of itself"),
-    );
+    refreshFactsNow(services, id);
 };
 
 /** A machine that just said hello described itself in it: its first reading need not ask again for FACTS_EVERY_MS. */

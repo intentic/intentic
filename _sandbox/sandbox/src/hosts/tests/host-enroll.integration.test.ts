@@ -105,6 +105,9 @@ test.each([
     ["no body", undefined],
     ["a body that is not JSON", "not json"],
     ["a body that is not an identity", JSON.stringify({ machineId: 42 })],
+    ["a derived id, which is no identity", JSON.stringify({ machineId: derivedMachineId("omen") })],
+    // Its machine id under another install's record would join, and supersede, that install's keys.
+    ["an identity naming another environment than the pairing's", JSON.stringify({ machineId: ROG, environment: "wsl:archlinux" })],
 ])("a redeem with %s still enrolls, under the card's placeholder until the agent connects", async (_, body) => {
     const { redeem, machineIdOf, rows, services } = world();
     await grantFiles(services, { key: "ssh-ed25519 AAAArog radarsu-rog", mode: "sync" }, ON_ROG);
@@ -113,19 +116,6 @@ test.each([
     expect(response.status).toBe(200);
     expect(await machineIdOf("rog")).toBe(derivedMachineId("rog"));
     expect((await rows()).map((row) => row.hostId)).toEqual(["rog", undefined]);
-});
-
-test("a derived id in the body is no identity, and never stands in for one", async () => {
-    const { redeem, machineIdOf } = world();
-    await redeem("rog", JSON.stringify({ machineId: derivedMachineId("omen") }));
-    expect(await machineIdOf("rog")).toBe(derivedMachineId("rog"));
-});
-
-// Its machine id under another install's record would join, and supersede, that install's keys.
-test("an identity naming another environment than the pairing's is not written", async () => {
-    const { redeem, machineIdOf } = world();
-    await redeem("rog", JSON.stringify({ machineId: ROG, environment: "wsl:archlinux" }));
-    expect(await machineIdOf("rog")).toBe(derivedMachineId("rog"));
 });
 
 // The same dedupe a connect runs (host-dedupe.ts), now at the redeem: the computer re-paired under a new card name

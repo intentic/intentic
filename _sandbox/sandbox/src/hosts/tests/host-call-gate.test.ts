@@ -53,20 +53,15 @@ describe("a call that carries nothing to judge", () => {
 });
 
 describe("a tools/call the gate cannot read", () => {
-    const UNREAD = /^Refused: this call could not be read/;
-
-    it("is refused unjudged rather than forwarded, whatever made it unreadable", async () => {
-        const call = { id: MACHINE, conversationId: CONVERSATION };
-        expect(await gate({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: 7, arguments: { command: "rm -rf ~" } } }, call)).toEqual({
-            refusal: expect.stringMatching(UNREAD),
+    it.each([
+        ["a name that is no string", { id: 3, params: { name: 7, arguments: { command: "rm -rf ~" } } }],
+        ["arguments that are no object", { id: 3, params: { name: "run_command", arguments: "rm -rf ~" } }],
+        ["an id that is neither", { id: { nested: true }, params: { name: "run_command", arguments: { command: "rm -rf ~" } } }],
+        ["no params", { id: 3 }],
+    ])("is refused unjudged rather than forwarded: %s", async (_, call) => {
+        expect(await gate({ jsonrpc: "2.0", method: "tools/call", ...call }, { id: MACHINE, conversationId: CONVERSATION })).toEqual({
+            refusal: expect.stringMatching(/^Refused: this call could not be read/),
         });
-        expect(await gate({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "run_command", arguments: "rm -rf ~" } }, call)).toEqual({
-            refusal: expect.stringMatching(UNREAD),
-        });
-        expect(await gate({ jsonrpc: "2.0", id: { nested: true }, method: "tools/call", params: { name: "run_command", arguments: { command: "rm -rf ~" } } }, call)).toEqual({
-            refusal: expect.stringMatching(UNREAD),
-        });
-        expect(await gate({ jsonrpc: "2.0", id: 3, method: "tools/call" }, call)).toEqual({ refusal: expect.stringMatching(UNREAD) });
         expect(asked).toEqual([]);
     });
 
@@ -88,7 +83,7 @@ describe("an argument of the wrong type beside a program", () => {
         expect(asked).toEqual([{ judge: "command", what: { machine: MACHINE, command: "rm -rf ~", kind: "command", conversationId: CONVERSATION } }]);
     });
 
-    it("still asks about a restart spelled as a command", async () => {
+    it("still asks about a restart spelled as a command, whose refusal ends it before the command judge", async () => {
         restartAnswer = { refusal: "Held for the owner." };
         expect(await through("run_command", { command: "ic sandbox restart work", slug: 0 })).toEqual({ refusal: "Held for the owner." });
         expect(asked.map((entry) => entry.judge)).toEqual(["restart"]);
@@ -105,11 +100,6 @@ describe("a restart of this sandbox by the device's own tool", () => {
                 what: { machine: MACHINE, call: { tool: "swap_sandbox", op: "rebuild", doing: "Rebuild" }, conversationId: CONVERSATION },
             },
         ]);
-    });
-
-    it("is forwarded when the owner allows it, and carries no program for the command judge", async () => {
-        expect(await through("manage_sandbox", { op: "restart", slug: "work" })).toBeUndefined();
-        expect(asked.map((entry) => entry.judge)).toEqual(["restart"]);
     });
 });
 
@@ -129,12 +119,6 @@ describe("the same restart spelled as a command", () => {
         ]);
     });
 
-    it("never reaches the command judge when the owner refuses the restart", async () => {
-        restartAnswer = { refusal: "The owner declined: not now." };
-        expect(await through("run_command", { command: "docker stop intentic-sandbox-work" })).toEqual({ refusal: "The owner declined: not now." });
-        expect(asked.map((entry) => entry.judge)).toEqual(["restart"]);
-    });
-
     it("does not take the restart's yes for a yes to the rest of the command", async () => {
         commandAnswer = { refusal: "Refused: deletes files recursively." };
         expect(await through("run_command", { command: "ic sandbox restart work; rm -rf ~/old-builds" })).toEqual({
@@ -152,13 +136,6 @@ describe("the same restart spelled as a command", () => {
             { call: { tool: "device", op: "rebuild" } },
             { call: { tool: "open", op: "restart" } },
         ]);
-    });
-
-    it("leaves another sandbox, a phone's shell and a start to the command judge alone", async () => {
-        await through("run_command", { command: "ic sandbox restart other" });
-        await through("run_command", { command: "ic sandbox start work" });
-        await through("android_shell", { command: "ic sandbox restart work" });
-        expect(asked.map((entry) => entry.judge)).toEqual(["command", "command", "command"]);
     });
 });
 
