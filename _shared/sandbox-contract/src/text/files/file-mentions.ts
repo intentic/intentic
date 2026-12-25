@@ -64,6 +64,14 @@ export const mentionKey = (written: string): string => {
     return path.length > 1 ? path.replace(/\/+$/, ``) : path;
 };
 
+// The most bytes a disk takes for one name (Linux's NAME_MAX).
+const MAX_NAME_BYTES = 255;
+const utf8 = new TextEncoder();
+
+// Whether a disk could hold a path at all: prose quoted as code that has a slash in it is one endless name, and a link's
+// `%00` reads back as a NUL. Asking the disk about either is an error, not a "no".
+const canBeOnDisk = (path: string): boolean => !path.includes(`\0`) && path.split(`/`).every((name) => utf8.encode(name).length <= MAX_NAME_BYTES);
+
 /**
  * Whether a whole run of inline code can be a file or folder: a path, a bare name with an extension, or a bare folder
  * closed by a slash (`reports/`). A name with spaces or no extension is one only when it has a folder in front, and a
@@ -71,7 +79,8 @@ export const mentionKey = (written: string): string => {
  */
 export const namesFile = (code: string): boolean => {
     const key = mentionKey(code);
-    return key !== `` && !key.includes(`\n`) && !EXTERNAL.test(key) && (key.includes(`/`) || BARE_NAME.test(key) || BARE_FOLDER.test(code.trim()));
+    const shaped = key.includes(`/`) || BARE_NAME.test(key) || BARE_FOLDER.test(code.trim());
+    return shaped && !key.includes(`\n`) && !EXTERNAL.test(key) && canBeOnDisk(key);
 };
 
 const FENCE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})/;
@@ -112,7 +121,7 @@ export const fileMentions = (markdown: string): readonly string[] => {
     const found = new Set<string>();
     const note = (written: string | undefined): void => {
         const key = written === undefined ? `` : mentionKey(written);
-        if (key !== ``) {
+        if (key !== `` && canBeOnDisk(key)) {
             found.add(key);
         }
     };

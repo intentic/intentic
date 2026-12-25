@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { setImmediate as yieldTurn } from "node:timers/promises";
-import { undefinedIfMissing } from "@intentic/base/errors";
+import { errnoCode, isMissing } from "@intentic/base/errors";
 import type { NamedArtifact } from "@intentic/sandbox-contract/text/files/row-artifacts";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { ARTIFACTS_DIR, artifactPathOf } from "@intentic/sandbox-contract/text/files/artifacts-dir";
@@ -245,7 +245,19 @@ export const createNamedArtifacts = (deps: {
     readonly logger: Logger;
 }): NamedArtifacts => {
     const { record, historyRoot, workspaceRoot } = deps;
-    const holds: Holds = async (path) => (await stat(join(workspaceRoot, path)).catch(undefinedIfMissing)) !== undefined;
+    const holds: Holds = async (path) => {
+        try {
+            await stat(join(workspaceRoot, path));
+            return true;
+        } catch (error) {
+            // A path too long for the disk is one no file has. Any other failure is no answer, and must not read as "not
+            // there": the clean-up deletes what nothing names.
+            if (isMissing(error) || errnoCode(error) === "ENAMETOOLONG") {
+                return false;
+            }
+            throw error;
+        }
+    };
     const kept = cacheFile<Kept>(join(historyRoot, "named-artifacts.json"), {
         parse: (raw) => KeptSchema.safeParse(raw).data ?? {},
         fallback: () => ({}),

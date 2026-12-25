@@ -141,4 +141,22 @@ describe("over the conversations' records", () => {
         roster.splice(0, 1);
         expect([...(await artifacts.all())].toSorted()).toEqual([`${FOLDER}/child/c.md`, `${FOLDER}/plan/b.md`]);
     });
+
+    // One table row quoted as code stopped every disk-pressure clean-up for a day (2026-12-25).
+    test("prose quoted as code, or a folder no disk could hold, hides no other name", async () => {
+        const record = fileTranscriptRecord(historyRoot);
+        await put("plan/a.md");
+        await put("plan/b.md");
+        const quoted = `| plan/ | ${"what it found, ".repeat(60)}|`;
+        const rows = [
+            // A folder the work spells out is tried for the names beside it, whatever its length.
+            said("", ran(`ls /work/${FOLDER}/${"x".repeat(300)}`)),
+            said("", ran(`cat /work/${FOLDER}/plan/a.md`)),
+            said(`\`${quoted}\` is from \`a.md\`, not \`gone.md\`; the rest is in \`${FOLDER}/plan/b.md\`.`),
+        ];
+        await record.append("fox-aaaa", rows);
+        const artifacts = createNamedArtifacts({ historyRoot, workspaceRoot, record, roster: () => [{ id: "fox-aaaa" }], logger: pino({ enabled: false }) });
+        expect([...(await artifacts.all())].toSorted()).toEqual([`${FOLDER}/plan/a.md`, `${FOLDER}/plan/b.md`]);
+        expect((await artifacts.inTurn("fox-aaaa", rows))[2]?.map(({ name }) => name).toSorted()).toEqual([`${FOLDER}/plan/b.md`, "a.md"]);
+    });
 });

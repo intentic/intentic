@@ -45,6 +45,13 @@ describe("fileMentions", () => {
     test("leaves out addresses", () => {
         expect(fileMentions("[x](https://example.com/a/b.md), https://example.com/a/b.md, [y](#part) and mail a@b.co")).toEqual([]);
     });
+
+    // A table row quoted as code stopped the disk clean-up that looks every mention up (2026-12-25).
+    test("leaves out what no file can be called: a name past 255 bytes, or one holding a NUL", () => {
+        const row = `| reports/ | ${"what it found, ".repeat(60)}|`;
+        const long = "x".repeat(256);
+        expect(fileMentions(`\`${row}\` [a](a/b%00.md) [b](${long}/c.md) a/${long}.md and a/b.md`)).toEqual(["a/b.md"]);
+    });
 });
 
 describe("a link's target", () => {
@@ -76,6 +83,11 @@ describe("namesFile", () => {
         for (const code of ["useChat", "two words.md", "https://example.com/a", "4.5", ""]) {
             expect(namesFile(code)).toBe(false);
         }
+    });
+
+    test("counts a name's length in bytes, each folder on its own", () => {
+        expect(namesFile(`${"x".repeat(255)}/${"ż".repeat(127)}`)).toBe(true);
+        expect(namesFile(`a/${"ż".repeat(128)}`)).toBe(false);
     });
 });
 
