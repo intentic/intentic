@@ -161,7 +161,7 @@ const configuration = () => {
         clientSecret: credentials.MSSTORE_CLIENT_SECRET,
         sellerId: credentials.MSSTORE_SELLER_ID,
         product: `/submission/v1/product/${productId}`,
-        dashboardUrl: `https://partner.microsoft.com/dashboard/products/${productId}/overview`,
+        dashboardUrl: `https://partner.microsoft.com/dashboard/win32apps/${productId}/overview`,
     };
 };
 
