@@ -318,7 +318,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         });
     });
 
-    // The doors a platform that forgot a sandbox needs (recovery.routes.ts), and a sandbox's daily usage summary (usage/).
+    // The doors a platform that forgot a sandbox needs (recovery.routes.ts), and a sandbox's daily usage summary and setup (usage/).
     app.route(`/`, recoveryHttpRoutes({ config, prisma })).route(`/`, sandboxUsageHttpRoutes({ config, prisma }));
 
     /* A deletion report records that the container is gone when absence alone is ambiguous. */

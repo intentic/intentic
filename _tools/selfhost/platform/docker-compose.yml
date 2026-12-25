@@ -82,8 +82,9 @@ services:
             # their analytics, and their sandboxes' daily usage events, say `internal: true`.
             TELEMETRY_INTERNAL_ACCOUNTS: ${TELEMETRY_INTERNAL_ACCOUNTS:-}
             # PostHog project key (optional, the same one the web service takes). Set, the api forwards each sandbox's
-            # daily usage summary (`sandbox_usage_daily`) and its own `platform_daily` counts there; blank forwards
-            # nothing and a sandbox's summary is answered and dropped. POSTHOG_API_HOST only for a non-US project.
+            # daily usage summary (`sandbox_usage_daily`), its setup (`sandbox_configuration`) and its own `platform_daily`
+            # counts there; blank forwards nothing and what a sandbox sends is answered and dropped. POSTHOG_API_HOST only
+            # for a non-US project.
             POSTHOG_KEY: ${POSTHOG_KEY:-}
             POSTHOG_API_HOST: ${POSTHOG_API_HOST:-}
             # The admin surface's writes (suspend/retry/stop/erase). Leave off until the panel is a pinned

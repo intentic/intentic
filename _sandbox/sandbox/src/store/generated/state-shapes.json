@@ -1105,6 +1105,10 @@
     {
       "type": "{ days?: Record<string, { counts?: Record<string, number>; extensionCalls?: Record<string, Record<string, number>> }>; through?: string }",
       "since": "v1.454.0"
+    },
+    {
+      "type": "{ configuration?: { digest: string; pcMemoryGb?: number }; days?: Record<string, { counts?: Record<string, number>; extensionCalls?: Record<string, Record<string, number>> }>; through?: string }",
+      "since": "unreleased"
     }
   ],
   "history:project-deliveries.json": [

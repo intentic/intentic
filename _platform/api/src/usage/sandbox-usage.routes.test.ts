@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { SandboxUsage } from "@intentic/api-contract/ingress";
+import type { SandboxConfiguration, SandboxUsage } from "@intentic/api-contract/ingress";
 import type { PrismaClient } from "@intentic/prisma";
 import { Hono } from "hono";
 import { type Logger, pino } from "pino";
@@ -72,12 +72,12 @@ const client = (config: Config, capture: Capture) => {
         await next();
     });
     host.route(`/`, sandboxUsageHttpRoutes({ config, prisma: fakePrisma(), capture, now: () => NOW }));
-    return async (token: string | undefined, body: unknown) => {
+    return async (token: string | undefined, body: unknown, path = `/sandbox/usage`) => {
         const headers = new Headers({ "content-type": `application/json` });
         if (token !== undefined) {
             headers.set(`x-intentic-connect`, token);
         }
-        const response = await host.request(`/sandbox/usage`, { method: `POST`, headers, body: JSON.stringify(body) });
+        const response = await host.request(path, { method: `POST`, headers, body: JSON.stringify(body) });
         return { status: response.status, body: AnswerSchema.parse(await response.json()) };
     };
 };
@@ -172,6 +172,66 @@ describe(`sandbox usage`, () => {
         expect(taken.events).toHaveLength(1);
         // The same uuid whichever replica forwards it, so PostHog keeps one.
         expect(taken.events[0]?.uuid).toBe(refused.events[0]?.uuid);
+    });
+});
+
+describe(`sandbox configuration`, () => {
+    const PATH = `/sandbox/configuration`;
+    const setup: SandboxConfiguration = {
+        version: `1.470.0`,
+        machine: { os: `windows`, engine: `intentic`, cores: 8, memoryGb: 16, kernelMemoryGb: 16, pcMemoryGb: 32, gpu: true },
+        guardrails: { posture: `secure`, useCases: { "sandbox.commands": `allow` }, items: 2 },
+        privacyShield: `on`,
+        settings: { mode: `hands-off`, sleepWhenUnused: true, "gpu.shells": `all` },
+        changed: [`mode`, `gpu.shells`],
+    };
+
+    it(`forwards a setup as one event under the id its days have, flat enough to break down by`, async () => {
+        const { events, capture } = recorder();
+        const call = client(configWith(`phc_test`), capture);
+        await call(`tok-alice`, summary(`2026-12-14`));
+        expect(await call(`tok-alice`, setup, PATH)).toEqual({ status: 200, body: { ok: true } });
+        expect(await call(`tok-team`, setup, PATH)).toEqual({ status: 200, body: { ok: true } });
+        const [day, alice, team] = events;
+        expect(alice).toMatchObject({ event: `sandbox_configuration`, distinctId: day?.distinctId, timestamp: NOW.toISOString() });
+        expect(alice?.properties).toEqual({
+            "machine.os": `windows`,
+            "machine.engine": `intentic`,
+            "machine.cores": 8,
+            "machine.memoryGb": 16,
+            "machine.kernelMemoryGb": 16,
+            "machine.pcMemoryGb": 32,
+            "machine.gpu": true,
+            "guardrails.posture": `secure`,
+            "guardrails.useCases.sandbox.commands": `allow`,
+            "guardrails.items": 2,
+            privacyShield: `on`,
+            "settings.mode": `hands-off`,
+            "settings.sleepWhenUnused": true,
+            "settings.gpu.shells": `all`,
+            settings_changed: [`mode`, `gpu.shells`],
+            guardrails_changed: [`sandbox.commands`],
+            version: `1.470.0`,
+            hosted: false,
+        });
+        expect(team?.properties).toMatchObject({ internal: true, hosted: true });
+        // Two setups on one day are two events: a change and a change back both stand.
+        await call(`tok-alice`, setup, PATH);
+        expect(events.at(-1)?.uuid).not.toBe(alice?.uuid);
+    });
+
+    it(`refuses an unknown sandbox and anything but a setup, and forwards nothing without a key`, async () => {
+        const { events, capture } = recorder();
+        const call = client(configWith(`phc_test`), capture);
+        expect((await call(`tok-nobody`, setup, PATH)).status).toBe(404);
+        expect((await call(undefined, setup, PATH)).status).toBe(400);
+        expect((await call(`tok-alice`, { ...setup, settings: { systemPrompt: `Answer as our lawyer` } }, PATH)).status).toBe(400);
+        expect(await client(configWith(``), capture)(`tok-alice`, setup, PATH)).toEqual({ status: 200, body: { ok: true } });
+        expect(events).toEqual([]);
+    });
+
+    it(`answers 502 when PostHog does not take it, so the sandbox sends it again`, async () => {
+        expect((await client(configWith(`phc_test`), recorder(false).capture)(`tok-alice`, setup, PATH)).status).toBe(502);
     });
 });
 

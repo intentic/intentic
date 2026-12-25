@@ -1,4 +1,5 @@
-import type { SandboxUsage } from "@intentic/api-contract/ingress";
+import { randomUUID } from "node:crypto";
+import type { SandboxConfiguration, SandboxUsage } from "@intentic/api-contract/ingress";
 import type { PrismaClient } from "@intentic/prisma";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { Hono } from "hono";
@@ -7,7 +8,7 @@ import type { Config } from "../config.js";
 import { DAY_MS } from "../durations.js";
 import { ingressServer } from "../ingress.js";
 import { internalAccountMatcher } from "../me/internal-accounts.js";
-import { type Capture, capturePosthog, flatProperties, type PlatformEvent, posthogConfigured, sandboxAnalyticsId, stableUuid } from "./posthog.js";
+import { type Capture, capturePosthog, type EventProperties, flatProperties, type PlatformEvent, posthogConfigured, sandboxAnalyticsId, stableUuid } from "./posthog.js";
 
 /* A SANDBOX'S DAY, FORWARDED (`POST /sandbox/usage`, 2026-12-15). A sandbox whose owner leaves `productAnalytics` on sends
  * yesterday's usage once a day (api-contract usage-schemas.ts: counts only, keyed by names Intentic defines); this turns
@@ -17,7 +18,12 @@ import { type Capture, capturePosthog, flatProperties, type PlatformEvent, posth
  * version its last announce named where the summary does not say.
  *
  * Without a PostHog key (a self-hosted platform's default) the summary is answered ok and dropped, so the sandbox does
- * not ask again. A capture PostHog did not take is answered 502, and the sandbox asks again at its next pass. */
+ * not ask again. A capture PostHog did not take is answered 502, and the sandbox asks again at its next pass.
+ *
+ * HOW IT IS SET UP, FORWARDED THE SAME WAY (`POST /sandbox/configuration`, 2026-12-25; api-contract
+ * configuration-schemas.ts): one `sandbox_configuration` event at a sandbox's first registration and one per change since,
+ * under the same analytics id and with the same stamps, so the newest of a sandbox is how it stands and its days join to
+ * it. The platform keeps none of it. */
 
 type UsageEnv = { Variables: { logger: Logger } };
 
@@ -48,27 +54,47 @@ const usedLists = (summary: SandboxUsage): Record<string, readonly string[] | nu
     };
 };
 
+// The sandbox a report came from, and what the platform says of it on every event.
+interface Reporter {
+    readonly id: string;
+    readonly hosted: boolean;
+    readonly internal: boolean;
+    readonly daemonVersion: string | null;
+}
+
+const stampsOf = (sandbox: Reporter, version: string): EventProperties => ({
+    version: version === `` ? (sandbox.daemonVersion ?? ``) : version,
+    hosted: sandbox.hosted,
+    // Only when true, as the editor tags the team's events: the project's test-account filter keeps an event
+    // whose `internal` is not set, so a `false` would filter every customer's sandbox out with the team's.
+    ...(sandbox.internal ? { internal: true } : {}),
+});
+
 /** The event a day's summary becomes. */
-const sandboxUsageEvent = (
-    config: Pick<Config, "betterAuth">,
-    sandbox: { readonly id: string; readonly hosted: boolean; readonly internal: boolean; readonly daemonVersion: string | null },
-    summary: SandboxUsage,
-): PlatformEvent => {
+const sandboxUsageEvent = (config: Pick<Config, "betterAuth">, sandbox: Reporter, summary: SandboxUsage): PlatformEvent => {
     const { day, version, ...counts } = summary;
     return {
         event: `sandbox_usage_daily`,
         distinctId: sandboxAnalyticsId(config, sandbox.id),
         timestamp: `${day}T23:59:59.000Z`,
         uuid: stableUuid(`sandbox_usage_daily`, sandbox.id, day),
+        properties: { ...flatProperties(counts), ...usedLists(summary), day, ...stampsOf(sandbox, version) },
+    };
+};
+
+/** The event a sandbox's setup becomes, with the names it changed as lists a dashboard breaks down by. */
+const sandboxConfigurationEvent = (config: Pick<Config, "betterAuth">, sandbox: Reporter, configuration: SandboxConfiguration, at: Date): PlatformEvent => {
+    const { version, changed, ...parts } = configuration;
+    return {
+        event: `sandbox_configuration`,
+        distinctId: sandboxAnalyticsId(config, sandbox.id),
+        timestamp: at.toISOString(),
+        uuid: randomUUID(),
         properties: {
-            ...flatProperties(counts),
-            ...usedLists(summary),
-            day,
-            version: version === `` ? (sandbox.daemonVersion ?? ``) : version,
-            hosted: sandbox.hosted,
-            // Only when true, as the editor tags the team's events: the project's test-account filter keeps an event
-            // whose `internal` is not set, so a `false` would filter every customer's sandbox out with the team's.
-            ...(sandbox.internal ? { internal: true } : {}),
+            ...flatProperties(parts),
+            settings_changed: changed,
+            guardrails_changed: Object.keys(configuration.guardrails.useCases),
+            ...stampsOf(sandbox, version),
         },
     };
 };
@@ -79,16 +105,23 @@ export const sandboxUsageHttpRoutes = ({ config, prisma, capture = capturePostho
     const internal = internalAccountMatcher(config);
     const forwarded = new Set<string>();
 
+    const reporterOf = async (token: string): Promise<Reporter | undefined> => {
+        const sandbox = await prisma.sandbox.findUnique({
+            where: { tokenDigest: sha256Hex(token) },
+            select: { id: true, daemonVersion: true, owner: { select: { email: true } }, hosted: { select: { id: true } } },
+        });
+        return sandbox === null
+            ? undefined
+            : { id: sandbox.id, hosted: sandbox.hosted !== null, internal: internal(sandbox.owner.email), daemonVersion: sandbox.daemonVersion };
+    };
+
     ingress(`sandboxUsage`, async (c, kit) => {
         const token = kit.connectToken;
         if (token === undefined) {
             return kit.refuse(400, `missing token`);
         }
-        const sandbox = await prisma.sandbox.findUnique({
-            where: { tokenDigest: sha256Hex(token) },
-            select: { id: true, daemonVersion: true, owner: { select: { email: true } }, hosted: { select: { id: true } } },
-        });
-        if (sandbox === null) {
+        const sandbox = await reporterOf(token);
+        if (sandbox === undefined) {
             return kit.refuse(404, `unknown sandbox`);
         }
         const summary = await kit.body();
@@ -104,12 +137,7 @@ export const sandboxUsageHttpRoutes = ({ config, prisma, capture = capturePostho
         if (!posthogConfigured(config) || forwarded.has(key)) {
             return kit.answer({ ok: true });
         }
-        const event = sandboxUsageEvent(
-            config,
-            { id: sandbox.id, hosted: sandbox.hosted !== null, internal: internal(sandbox.owner.email), daemonVersion: sandbox.daemonVersion },
-            summary,
-        );
-        if (!(await capture(config, [event]))) {
+        if (!(await capture(config, [sandboxUsageEvent(config, sandbox, summary)]))) {
             c.get(`logger`).warn({ sandboxId: sandbox.id, day: summary.day }, `sandbox usage: PostHog did not take the day's event`);
             return kit.refuse(502, `the usage summary could not be forwarded; send it again later`);
         }
@@ -117,6 +145,26 @@ export const sandboxUsageHttpRoutes = ({ config, prisma, capture = capturePostho
             forwarded.clear();
         }
         forwarded.add(key);
+        return kit.answer({ ok: true });
+    });
+
+    ingress(`sandboxConfiguration`, async (c, kit) => {
+        const token = kit.connectToken;
+        if (token === undefined) {
+            return kit.refuse(400, `missing token`);
+        }
+        const sandbox = await reporterOf(token);
+        if (sandbox === undefined) {
+            return kit.refuse(404, `unknown sandbox`);
+        }
+        const configuration = await kit.body();
+        if (configuration === undefined) {
+            return kit.refuse(400, `a configuration holds the words, switches and rounded sizes Intentic defines, and nothing else`);
+        }
+        if (posthogConfigured(config) && !(await capture(config, [sandboxConfigurationEvent(config, sandbox, configuration, now())]))) {
+            c.get(`logger`).warn({ sandboxId: sandbox.id }, `sandbox configuration: PostHog did not take the event`);
+            return kit.refuse(502, `the configuration could not be forwarded; send it again later`);
+        }
         return kit.answer({ ok: true });
     });
 

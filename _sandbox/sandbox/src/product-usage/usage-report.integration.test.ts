@@ -24,6 +24,7 @@ interface Harness {
     setRegistered: (registered: boolean) => void;
     setDelivery: (delivery: Delivery) => void;
     setNow: (now: number) => void;
+    setNew: (fresh: boolean) => void;
 }
 
 const harness = (): Harness => {
@@ -33,6 +34,7 @@ const harness = (): Harness => {
     let registered = true;
     let delivery: Delivery = "sent";
     let now = NOW;
+    let fresh = false;
     return {
         history,
         sent,
@@ -40,11 +42,13 @@ const harness = (): Harness => {
         setRegistered: (value) => (registered = value),
         setDelivery: (value) => (delivery = value),
         setNow: (value) => (now = value),
+        setNew: (value) => (fresh = value),
         deps: {
             historyRoot: history,
             logger: silent,
             allowed: async () => allowed,
             registered: () => registered,
+            isNew: async () => fresh,
             // A day with a count in it has something to say; any other day has nothing.
             assemble: async (day) => ((await readUsageTally(history)).days[day] === undefined ? undefined : summaryOf(day)),
             deliver: async (summary) => {
@@ -66,7 +70,32 @@ const withThreeDays = async (box: Harness): Promise<void> => {
     }
 };
 
-test("the first pass sends nothing: it starts the count from a whole day", async () => {
+test("a sandbox new today sends its first day once that day is over", async () => {
+    const box = harness();
+    box.setNew(true);
+    await reportUsage(box.deps);
+    await tallyUsage(box.history, "hookSets.approved", NOW);
+    await reportUsage(box.deps);
+    expect(box.sent).toEqual([]);
+    box.setNow(NOW + DAY_MS);
+    await reportUsage(box.deps);
+    expect(box.sent).toEqual(["2026-12-15"]);
+});
+
+test("a sandbox new today whose owner switches product analytics off that day never sends it", async () => {
+    const box = harness();
+    box.setNew(true);
+    await reportUsage(box.deps);
+    await tallyUsage(box.history, "hookSets.approved", NOW);
+    box.setAllowed(false);
+    await reportUsage(box.deps);
+    box.setAllowed(true);
+    box.setNow(NOW + DAY_MS);
+    await reportUsage(box.deps);
+    expect(box.sent).toEqual([]);
+});
+
+test("the first pass of a sandbox from before sends nothing: it starts the count from a whole day", async () => {
     const box = harness();
     await tallyUsage(box.history, "hookSets.approved", NOW - DAY_MS);
     await reportUsage(box.deps);

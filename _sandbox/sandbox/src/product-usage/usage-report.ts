@@ -1,4 +1,4 @@
-import type { SandboxUsage } from "@intentic/api-contract/ingress";
+import type { IngressInput, SandboxUsage } from "@intentic/api-contract/ingress";
 import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import type { Logger } from "pino";
 import { extensionInventory } from "../capabilities/extension-inventory/installed-extensions.js";
@@ -7,6 +7,7 @@ import { readSkillLoadsOn } from "../store/skills/skill-uses.js";
 import { reportToPlatform } from "../system/platform-client.js";
 import { version } from "../version.js";
 import { extensionIdOf } from "@intentic/extension-manifest";
+import { CONFIGURATION_REPORTED, reportConfiguration, takeConfiguration } from "./configuration-report.js";
 import { firstPartyCatalog } from "./first-party.js";
 import { summarizeDay } from "./usage-summary.js";
 import { markTallyThrough, readUsageTally, TALLY_KEEP_DAYS } from "./usage-tally.js";
@@ -19,7 +20,9 @@ import { markTallyThrough, readUsageTally, TALLY_KEEP_DAYS } from "./usage-tally
    NOTHING IS SENT, AND NOTHING IS KEPT TO SEND LATER, while the owner has `productAnalytics` off: every pass that finds
    it off, and every save that switches it off, marks the days up to and including today dealt with, so a day the switch
    was seen off on is never sent, even once it is back on. A sandbox registered with no platform sends nothing either.
-   The first pass only marks today, so the first summary is of a day counted whole.
+   The first pass sends nothing. A sandbox new today is counted from today on, so its first day is sent once that day is
+   over (2026-12-25; until then every first day was lost, the only one many sandboxes have). One with turns from before,
+   updated from a release that counted nothing, has only part of today, so its first summary is of tomorrow.
 
    A pass rides every announce the platform accepts (the registration at boot and the hourly heartbeat, announce.ts), so
    it adds no timer of its own and runs only while the platform hears this sandbox. It sends each finished day not yet
@@ -38,6 +41,8 @@ export interface UsageReportDeps {
     readonly allowed: () => Promise<boolean>;
     // Whether this sandbox is registered with its platform now (the announcer's verdict).
     readonly registered: () => boolean;
+    // Whether this sandbox ran no turn before `day`: asked once, at its first pass.
+    readonly isNew: (day: string) => Promise<boolean>;
     readonly assemble: (day: string) => Promise<SandboxUsage | undefined>;
     readonly deliver: (summary: SandboxUsage) => Promise<Delivery>;
     readonly now?: () => number;
@@ -60,8 +65,12 @@ export const reportUsage = async (deps: UsageReportDeps): Promise<{ readonly sen
     const now = (deps.now ?? Date.now)();
     const today = utcDayOf(now);
     const { through } = await readUsageTally(deps.historyRoot);
-    if (!(await deps.allowed()) || through === undefined) {
+    if (!(await deps.allowed())) {
         await markTallyThrough(deps.historyRoot, today, now);
+        return { sent: [] };
+    }
+    if (through === undefined) {
+        await markTallyThrough(deps.historyRoot, (await deps.isNew(today)) ? utcDayOf(now - DAY_MS) : today, now);
         return { sent: [] };
     }
     if (!deps.registered()) {
@@ -122,50 +131,76 @@ const deliveryOf = (status: number): Delivery => {
     return status === 429 || status >= 500 ? "retry" : "dropped";
 };
 
-/** Starts the passes for this sandbox; answers the stop. */
+/** Starts the passes for this sandbox, its usage and its setup (configuration-report.ts); answers the stop. */
 export const startUsageReports = (services: Services): (() => void) => {
     const { config, logger } = services;
-    let passing: Promise<unknown> = Promise.resolve();
-    const deps: UsageReportDeps = {
-        historyRoot: config.historyRoot,
-        logger,
-        allowed: async () => (await services.sandboxSettings.get()).productAnalytics,
-        registered: () => services.announcer.status().state === "registered",
-        assemble: (day) => assembleDay(services, day),
-        deliver: async (summary) => {
-            const answer = await reportToPlatform(config, "sandboxUsage", summary);
-            if ("error" in answer) {
-                return "retry";
-            }
-            const delivery = deliveryOf(answer.status);
-            if (delivery === "dropped") {
-                logger.info({ day: summary.day, status: answer.status }, "product usage: the platform did not take this day's summary; it is not sent again");
-            }
-            return delivery;
-        },
+    const { historyRoot } = config;
+    const allowed = async (): Promise<boolean> => (await services.sandboxSettings.get()).productAnalytics;
+    const report = async <K extends "sandboxUsage" | "sandboxConfiguration">(route: K, input: IngressInput<K>): Promise<Delivery> => {
+        const answer = await reportToPlatform(config, route, input);
+        return "error" in answer ? "retry" : deliveryOf(answer.status);
     };
     // One pass at a time: a switch-off heard mid-pass waits for it, then marks the day. A pass an accepted announce
     // started is registered, though the announcer records that verdict only after its listeners have heard it.
-    const pass = (accepted: boolean): void => {
-        const registered = (): boolean => accepted || deps.registered();
+    let passing: Promise<unknown> = Promise.resolve();
+    const pass = (accepted: boolean, run: (registered: () => boolean) => Promise<unknown>): void => {
         passing = passing
-            .then(() => reportUsage({ ...deps, registered }))
-            .catch((error: Error) => logger.warn({ err: error }, "product usage: a summary pass failed"));
+            .then(() => run(() => accepted || services.announcer.status().state === "registered"))
+            .catch((error: Error) => logger.warn({ err: error }, "product usage: a pass failed"));
     };
-    const unheard = services.announcer.onAccepted(() => pass(true));
-    // A save that switches it off is dealt with at once, not at the next pass.
-    const unsubscribe = services.sandboxSettings.onSet(() => {
-        void services.sandboxSettings
-            .get()
-            .then((settings) => {
-                if (!settings.productAnalytics) {
-                    pass(false);
-                }
-            })
-            .catch((error: Error) => logger.warn({ err: error }, "product usage: the settings could not be read after a save"));
-    });
+    const usage = (accepted: boolean): void =>
+        pass(accepted, (registered) =>
+            reportUsage({
+                historyRoot,
+                logger,
+                allowed,
+                registered,
+                isNew: async (day) => (await services.usage.turns({ to: day })).every((turn) => turn.day >= day),
+                assemble: (day) => assembleDay(services, day),
+                deliver: async (summary) => {
+                    const delivery = await report("sandboxUsage", summary);
+                    if (delivery === "dropped") {
+                        logger.info({ day: summary.day }, "product usage: the platform did not take this day's summary; it is not sent again");
+                    }
+                    return delivery;
+                },
+            }),
+        );
+    const configuration = (accepted: boolean): void => {
+        if (!CONFIGURATION_REPORTED) {
+            return;
+        }
+        pass(accepted, (registered) =>
+            reportConfiguration({
+                historyRoot,
+                allowed,
+                registered,
+                take: (last) => takeConfiguration(services, last),
+                deliver: (setup) => report("sandboxConfiguration", setup),
+            }),
+        );
+    };
+    const stops = [
+        services.announcer.onAccepted(() => {
+            usage(true);
+            configuration(true);
+        }),
+        services.guardrails.onSet(() => configuration(false)),
+        services.sandboxSettings.onSet(() => {
+            configuration(false);
+            // A save that switches it off is dealt with at once, not at the next pass.
+            void allowed()
+                .then((on) => {
+                    if (!on) {
+                        usage(false);
+                    }
+                })
+                .catch((error: Error) => logger.warn({ err: error }, "product usage: the settings could not be read after a save"));
+        }),
+    ];
     return () => {
-        unheard();
-        unsubscribe();
+        for (const stop of stops) {
+            stop();
+        }
     };
 };

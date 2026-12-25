@@ -35,9 +35,15 @@ const TallyDaySchema = z.object({
 });
 export type TallyDay = z.infer<typeof TallyDaySchema>;
 
+// The setup the platform last took (configuration-report.ts): what it read as, and the Windows PC's memory in it, which
+// is only read while that PC is connected.
+const ConfigurationSentSchema = z.object({ digest: z.string(), pcMemoryGb: z.number().optional() });
+export type ConfigurationSent = z.infer<typeof ConfigurationSentSchema>;
+
 const TallySchema = z.object({
     // The last UTC day the reporter has dealt with; absent before its first pass.
     through: z.string().optional(),
+    configuration: ConfigurationSentSchema.optional(),
     days: z.record(z.string(), TallyDaySchema).default({}),
 });
 type Tally = z.infer<typeof TallySchema>;
@@ -100,4 +106,14 @@ export const readUsageTally = async (historyRoot: string): Promise<Tally> => tal
 /** Marks every day up to `day` dealt with, dropping what was counted for them. Never moves it back. */
 export const markTallyThrough = async (historyRoot: string, day: string, at: number = Date.now()): Promise<void> => {
     await tallyFile(historyRoot).update((tally) => pruned({ ...tally, through: tally.through !== undefined && tally.through > day ? tally.through : day }, at));
+};
+
+/** Keeps what the platform took of this sandbox's setup, so the same is not sent again. */
+export const keepConfiguration = async (historyRoot: string, configuration: ConfigurationSent): Promise<void> => {
+    await tallyFile(historyRoot).update((tally) => ({ ...tally, configuration }));
+};
+
+/** Forgets it, for a sandbox whose owner switched product analytics off. */
+export const forgetConfiguration = async (historyRoot: string): Promise<void> => {
+    await tallyFile(historyRoot).update(({ configuration: _configuration, ...tally }) => tally);
 };

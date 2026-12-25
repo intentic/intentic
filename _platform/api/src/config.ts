@@ -103,7 +103,7 @@ export const configSchema = z.object({
         })
         .prefault({}),
     // The PostHog project the platform's own analytics go to (usage/): each sandbox's daily usage summary, forwarded as
-    // `sandbox_usage_daily`, and the `platform_daily` counts. The same POSTHOG_KEY the web container's browser analytics
+    // `sandbox_usage_daily`, its setup as `sandbox_configuration`, and the `platform_daily` counts. The same POSTHOG_KEY the web container's browser analytics
     // use. Empty (a self-hosted platform's default) forwards nothing: a summary a sandbox sends is answered and dropped.
     posthog: z
         .object({

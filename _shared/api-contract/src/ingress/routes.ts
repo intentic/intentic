@@ -83,6 +83,7 @@ import {
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
 import { SandboxUsageSchema } from "./usage-schemas.js";
+import { SandboxConfigurationSchema } from "./configuration-schemas.js";
 import { HostedBuildStatusSchema, HostedSelfChangeBodySchema, HostedSelfChangedSchema } from "./hosted-self-schemas.js";
 import {
     ShareCommitBodySchema,
@@ -242,6 +243,18 @@ export const PLATFORM_INGRESS = {
         body: "json",
         answer: "json",
         input: SandboxUsageSchema,
+        output: IngressOkSchema,
+    },
+    // (2026-12-25) How it is set up (configuration-schemas.ts): the machine under it in rounded sizes, its guardrails and
+    // its settings, on the same switch as the usage summary and forwarded the same way. Sent at its first registration and
+    // when something in it changes; until a platform takes it, asked again at the next check-in.
+    sandboxConfiguration: {
+        method: "POST",
+        path: "/sandbox/configuration",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: SandboxConfigurationSchema,
         output: IngressOkSchema,
     },
     // The organisation's policy it enforces, if it belongs to one, with the edition it already holds.

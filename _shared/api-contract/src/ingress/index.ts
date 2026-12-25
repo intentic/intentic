@@ -11,6 +11,7 @@ export * from "./sleep-watch-schemas.js";
 export * from "./compat-schemas.js";
 export * from "./share-schemas.js";
 export * from "./usage-schemas.js";
+export * from "./configuration-schemas.js";
 export * from "./hosted-self-schemas.js";
 export * from "./wallet-card-schemas.js";
 export * from "../model-catalog.js";
