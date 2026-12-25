@@ -172,8 +172,9 @@ const windowChecks = async (): Promise<void> => {
         console.log(`skip  ${screen}  keys: a Weston with no screen has no keyboard`);
     }
 
+    // Crash this page itself, rather than racing a navigation away from its main frame.
     // allow(silent-catch): never answers, for the page it was sent to is gone.
-    three.command("Page.navigate", { url: "chrome://crash" }).catch(() => undefined);
+    three.command("Page.crash").catch(() => undefined);
     await check("a page that crashes is told to the window", () => until("the crash", async () => (await ask("events")).includes("crashed 3")));
     await check("and takes nothing else with it", async () => (await two.run("1 + 1")) === 2);
 };
