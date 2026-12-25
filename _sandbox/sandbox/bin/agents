@@ -152,12 +152,14 @@ SPAWN AND SUPERVISE
   agents providers [--all]             what a subagent could run on right now: every connected provider, its
                                        models, and how much allowance each has left. Models the records call
                                        spent are left out, and a spawn naming one is refused before it takes
-                                       a seat. What it lists is what is NOT KNOWN to be spent, which is
+                                       a seat. An older release is left out and counted while a connected
+                                       provider serves a newer one of its line; a spawn may still name it.
+                                       What it lists is what is NOT KNOWN to be spent, which is
                                        weaker than a promise: a provider publishing no allowance reads as
                                        "not metered", and the only thing that ever measures one of those is
                                        a turn it has already refused. Each figure is one account's, and
                                        subagents started together draw on it together.
-                                       --all names every unmetered model instead of counting the tail
+                                       --all names every unmetered model and older release instead of counting them
   agents providers --spent <provider> <model> [--account <id>] [--why "reason"]
   agents providers --unspent <provider> <model> [--account <id>]
                                        mark a model out of allowance by hand, or clear the mark: the last

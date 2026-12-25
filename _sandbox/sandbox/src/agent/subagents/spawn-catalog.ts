@@ -1,6 +1,7 @@
 import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentLoop, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { loopsOf, PROVIDERS } from "@intentic/sandbox-contract/models/agent-catalog";
+import { newerRelease } from "@intentic/sandbox-contract/models/model-order";
 import { drawingLoop } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { bindingWindow, gatingWindows, groupOfWindow, SPENT_UTILIZATION, type ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -64,8 +65,11 @@ export interface SpawnableModel {
 export interface SpawnableProvider {
     readonly id: AgentProvider;
     readonly label: string;
-    // In the provider's own preference order, with spent models removed.
+    // In the provider's own preference order, with spent models and older releases (`older`) removed.
     readonly models: readonly SpawnableModel[];
+    // Those with room that a connected provider, this one or another, serves a newer release of: counted rather than
+    // offered, and still spawned when named. Absent when there is none.
+    readonly older?: readonly SpawnableModel[];
     // How many models were left out because every connected account is at the cap for them.
     readonly spent: number;
     // Those same models by name, so a spawn naming one can be refused for the right reason rather than for being absent
@@ -175,6 +179,12 @@ const standingOf = (accounts: readonly JudgedAccount[], ready: number): Accounts
 const soonest = (instants: readonly (number | undefined)[]): number | undefined =>
     instants.reduce<number | undefined>((best, at) => (at !== undefined && (best === undefined || at < best) ? at : best), undefined);
 
+/* AN OLDER RELEASE IS NOT ON OFFER (2026-12-25). Every release a provider still serves was listed beside its current one,
+   so Google's row opened with claude-opus-5-5-high at "100% left" while Claude's said no more claude-opus-5-6 children
+   fit, and a parent put its subagent on the older Opus. The line is read across every connected provider's catalog,
+   whatever allowance the newer release has left: a child on it waits for room, which is not a reason to run the old one.
+   Not refused by name: a person comparing releases asks for them by theirs. */
+
 // The judge reads the provider's refusals on file beside the readings: a plan that just said no ("usage limit, try again
 // at 3:38 PM") is spent in the very next listing, whatever its usage endpoint still reports, and a Cursor model it
 // refused is spent though Cursor publishes no reading at all (2026-10-13: listed as "not metered" through seven refused
@@ -183,6 +193,8 @@ const spendable = (
     provider: NativeProvider,
     catalog: { models: Model[] },
     judge: AccountsJudge,
+    // Every model id the connected providers list, this one's included.
+    served: readonly string[],
     load: { readonly running?: Readonly<Record<string, number>> | undefined } = {},
 ): SpawnableProvider => {
     // A thinking level folded into another row (Google's `gemini-4-neon-high`) is that row's effort, not a model to name.
@@ -198,6 +210,7 @@ const spendable = (
             const lastReadAt = headroom === undefined ? lastReadOf(judge.accounts(row.ref), row.ref) : undefined;
             return { id: row.model.id, label: row.model.label, ...(headroom === undefined ? {} : { headroom }), ...opt("lastReadAt", lastReadAt) };
         });
+    const older = rows.filter((row) => newerRelease(served, row.id) !== undefined);
     const reopensAt = soonest(out.map((row) => row.capacity.reopensAt));
     const credited = [
         ...new Set(out.flatMap((row) => judge.accounts(row.ref).flatMap(({ facts }) => (facts.usage?.paidCredits === true ? [facts.label ?? facts.account] : [])))),
@@ -205,7 +218,8 @@ const spendable = (
     return {
         id: provider,
         label: PROVIDERS.find((row) => row.value === provider)?.label ?? provider,
-        models: rows,
+        models: rows.filter((row) => !older.includes(row)),
+        ...(older.length === 0 ? {} : { older }),
         spent: out.length,
         // What was left out, by name: a spawn onto one of them is refused naming it, not merely counted (children.ts).
         spentModels: out.map((row) => ({ id: row.model.id, label: row.model.label, ...opt("reopensAt", row.capacity.reopensAt) })),
@@ -244,10 +258,16 @@ export const spawnableProviders = async (services: Services): Promise<readonly S
         runOutsRead().catch((): RunOuts => ({})),
         services.providerRefusals.onFile().catch((): Record<string, readonly ProviderRefusal[]> => ({})),
     ]);
-    return Promise.all(
+    const connected = await Promise.all(
         NATIVE_PROVIDERS.filter((provider) => ready[provider]).map(async (provider) => {
             const [catalog, judge] = await Promise.all([services.providerCatalogs[provider].models().catch(() => ({ models: [] })), judgeOf(services, provider)]);
-            const row = spendable(provider, catalog, judge, { running: runningByModel(provider) });
+            return { provider, catalog, judge };
+        }),
+    );
+    const served = connected.flatMap(({ catalog }) => catalog.models.map((model) => model.id));
+    return Promise.all(
+        connected.map(async ({ provider, catalog, judge }) => {
+            const row = spendable(provider, catalog, judge, served, { running: runningByModel(provider) });
             const model = judge.facts.length === 0 ? undefined : budgetModel(services, row);
             const lastRunOut = modelRunOut(runOuts, provider, judge.facts.map((reading) => reading.usage), model);
             const budget = model === undefined ? undefined : await budgetLine(services, row.id, model, judge.accounts({ id: model }));
@@ -262,10 +282,10 @@ const heardRunOutOf = (refusals: readonly ProviderRefusal[] | undefined): number
     return heard.length === 0 ? undefined : Math.max(...heard);
 };
 
-// Quote the largest estimated assignment among the models in use, or across the catalog when idle.
+// Quote the largest estimated assignment among the models in use, older releases too, or across those on offer when idle.
 // A majority of short Sonnet tasks once set the forecast for a mixed batch of Sonnet and Opus.
 const budgetModel = (services: Services, row: SpawnableProvider): string | undefined => {
-    const active = row.models.filter((model) => (row.running?.[model.id] ?? 0) > 0);
+    const active = [...row.models, ...(row.older ?? [])].filter((model) => (row.running?.[model.id] ?? 0) > 0);
     const candidates = active.length > 0 ? active : row.models;
     return candidates.reduce<{ readonly id: string; readonly cost: number } | undefined>((heaviest, model) => {
         const { tokensPerHour, hours } = childCostOf(services, row.id, model.id);
@@ -389,16 +409,32 @@ const creditsText = (accounts: readonly string[] | undefined): string =>
 // A run-out heard rather than met: no agent of this sandbox spent it, so it is said apart from the rate above.
 const heardText = (at: number | undefined, now: number): string => (at === undefined ? `` : `; ran out in another sandbox on the same account ${agoWords(at, now)}`);
 
-const providerText = (provider: SpawnableProvider, now: number, named: number): string => {
+// The older releases left off the listing: counted, or under `--all` named with what each has left.
+const olderText = (older: readonly SpawnableModel[] | undefined, now: number, all: boolean): string => {
+    if (older === undefined || older.length === 0) {
+        return ``;
+    }
+    return all
+        ? `; older releases: ${modelsText(older, now, Number.POSITIVE_INFINITY)}`
+        : `; ${String(older.length)} older ${older.length === 1 ? `release` : `releases`} not listed (\`agents providers --all\`)`;
+};
+
+const providerText = (provider: SpawnableProvider, now: number, all: boolean): string => {
+    const older = olderText(provider.older, now, all);
     const load = `${runningText(provider.running)}${runOutText(provider.lastRunOut, now)}${heardText(provider.heardRunOut, now)}${provider.budget === undefined ? `` : `; ${provider.budget}`}`;
     if (provider.models.length === 0) {
         const renews = provider.reopensAt === undefined ? `` : `, renews ${inWords(provider.reopensAt, now)}`;
-        // Two different silences: nothing left to spend, versus nothing to list at all.
-        const reason = provider.spent > 0 ? `every model is out of allowance${renews}${creditsText(provider.paidCredits)}` : `no models published`;
-        return `${provider.id}: ${reason}${load}`;
+        // Three different silences: nothing left to spend, nothing but releases served newer elsewhere, nothing at all.
+        const reason =
+            provider.spent > 0
+                ? `every ${older === `` ? `` : `current `}model is out of allowance${renews}${creditsText(provider.paidCredits)}`
+                : older === ``
+                  ? `no models published`
+                  : `only older releases of models another connected provider serves`;
+        return `${provider.id}: ${reason}${older}${load}`;
     }
     const held = provider.spent === 0 ? `` : ` — ${provider.spent} more out of allowance${creditsText(provider.paidCredits)}`;
-    return `${provider.id}: ${modelsText(provider.models, now, named)}${held}${load}${loopsText(provider.loops)}${drawsText(provider.draws)}`;
+    return `${provider.id}: ${modelsText(provider.models, now, all ? Number.POSITIVE_INFINITY : UNMETERED_NAMED)}${held}${older}${load}${loopsText(provider.loops)}${drawsText(provider.draws)}`;
 };
 
 // How many unmetered models are named before the rest are counted. A provider that publishes no allowance has every
@@ -442,7 +478,7 @@ const modelsText = (models: readonly SpawnableModel[], now: number, named: numbe
 const SHARED_POOL =
     "Each figure is one account's, and subagents started together spend together. The sandbox places each subagent on the account whose allowance renews first among those that can carry it, and one the accounts cannot carry through their windows waits as pending and starts by itself when room is back. Where nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as pending until a reading shows what it spent.";
 
-/** Every unmetered model named rather than counted, for `agents providers --all`. */
+/** Every unmetered model and older release named rather than counted, for `agents providers --all`. */
 export interface CatalogTextOptions {
     readonly now?: number;
     readonly all?: boolean;
@@ -454,8 +490,7 @@ export const spawnCatalogText = (providers: readonly SpawnableProvider[], now: n
     if (providers.length === 0) {
         return `No AI provider is connected to this sandbox, so no subagent can be started. Connect one in Sandbox ▸ Agent ▸ Accounts.`;
     }
-    const named = options.all === true ? Number.POSITIVE_INFINITY : UNMETERED_NAMED;
-    const listing = providers.map((provider) => providerText(provider, now, named)).join(`\n`);
+    const listing = providers.map((provider) => providerText(provider, now, options.all === true)).join(`\n`);
     // Said only where a figure is on show: with nothing metered there is no number for a fan-out to misread, and the
     // sentence would be noise on the listing a reader checks most often.
     const metered = providers.some((provider) => provider.models.some((model) => figureText(model, now) !== undefined));

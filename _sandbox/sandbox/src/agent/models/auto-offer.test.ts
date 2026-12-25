@@ -108,6 +108,26 @@ test("a model every connected account is at cap for is dropped before the judge 
     expect(offer.accounts["claude"]).toBeUndefined();
 });
 
+// 2026-12-25: a subagent went onto Google's Opus 5.5 with Anthropic's 5.6 connected; Auto was handed the same list.
+test("an older release is dropped while a provider the asker may spend serves a newer one, on whichever provider it is", async () => {
+    const id = (model: string): Model => ({ id: model, label: model });
+    ready.mockReturnValue({ claude: true, devin: true });
+    accountLists.mockReturnValue({ claude: [account("work", usage([session(100)]))] });
+    refused = [claudeLimitRefusal({ account: "work", at: NOW - 60_000 })];
+    catalogs.mockImplementation(async (provider) =>
+        provider === "claude"
+            ? { models: [id("claude-opus-5-6"), id("claude-opus-5-5")], default: "claude-opus-5-6" }
+            : { models: [id("claude-opus-5-5-high"), id("swe-2-flash-medium")], default: "swe-2-flash-medium" },
+    );
+    // Whatever the newer one has left: here it is spent, and the older one is still no substitute.
+    expect((await autoOffer(services(), NOW)).models.map((model) => model.model)).toEqual(["swe-2-flash-medium"]);
+    refused = [];
+    accountLists.mockReturnValue({ claude: [account("work", usage([session(10)]))] });
+    expect((await autoOffer(services(), NOW)).models.map((model) => model.model)).toEqual(["claude-opus-5-6", "swe-2-flash-medium"]);
+    // A person who may not spend Claude has nothing newer to be offered in its place.
+    expect((await autoOffer(services(), NOW, heldTo("devin"))).models.map((model) => model.model)).toEqual(["claude-opus-5-5-high", "swe-2-flash-medium"]);
+});
+
 test("an unmeasured account keeps a model askable: silence is not evidence of a spent pool", async () => {
     accountLists.mockReturnValue({ claude: [account("work", usage([session(100)])), account("never-read")] });
     refused = [claudeLimitRefusal({ account: "work", at: NOW - 60_000 })];

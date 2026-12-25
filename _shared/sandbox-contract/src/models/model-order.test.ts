@@ -6,6 +6,7 @@ import {
     frontierLineOf,
     isFrontierModel,
     latestInLine,
+    newerRelease,
     modelRungOf,
     namesThinking,
     releaseOf,
@@ -326,6 +327,30 @@ describe("the latest of a model's line", () => {
         expect(latestInLine(["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen"], "gemini-3.8-flash")).toBe("gemini-helium");
         expect(latestInLine(["gemini-3.8-flash", "gemini-helium"], "gemini-4-hydrogen-xhigh")).toBe("gemini-helium");
         expect(latestInLine(["gemini-3-flash", "gemini-3.8-flash"], "gemini-3-flash")).toBe("gemini-3.8-flash");
+    });
+});
+
+// What an offer leaves out: Google sells Claude a release behind Anthropic, so `served` is every connected provider's list.
+describe("a newer release of a model's own line", () => {
+    const SERVED = ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-opus-5-5-high", "gemini-4-neon-xhigh", "gemini-pro-orchestrator-neon", "swe-1-6-slow", "swe-2-flash-medium"];
+
+    test.each([
+        ["claude-opus-5-5", "claude-opus-5-6"],
+        // Another provider's spelling, a level or a reasoning switch in the id, is still that line.
+        ["claude-opus-5-5-high", "claude-opus-5-6"],
+        ["claude-opus-4-6-thinking", "claude-opus-5-6"],
+        ["claude-opus-4-5-20251101", "claude-opus-5-6"],
+    ])("%s has %s", (id, newer) => {
+        expect(newerRelease(SERVED, id)).toBe(newer);
+    });
+
+    // The current ones, another line of the same vendor, and an id its vendor numbers no release in.
+    test.each(["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-1", "gemini-4-neon-xhigh", "gemini-pro-orchestrator-neon", "swe-1-6-slow", "auto"])("%s has none", (id) => {
+        expect(newerRelease(SERVED, id)).toBeUndefined();
+    });
+
+    test("another build of the same release is not a newer one", () => {
+        expect(newerRelease(["claude-opus-5-20260201", "claude-opus-5"], "claude-opus-5")).toBeUndefined();
     });
 });
 

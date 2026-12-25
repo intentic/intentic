@@ -3,6 +3,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { ModelOffer, OfferedAccount, OfferedModel, OfferedWindow } from "@intentic/sandbox-contract/models/model-offer";
 import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
+import { newerRelease } from "@intentic/sandbox-contract/models/model-order";
 import { gatingWindows, groupOfWindow, type ServiceFacts, windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
@@ -15,6 +16,9 @@ import { providerReadiness } from "../providers/provider-registry.js";
 // the judge ever sees it, by the one rule the role ladder steps a rung over by and the spawn listing leaves a model out
 // by (serviceability.ts accountsJudge, on the same facts and refusals), so the pick it comes back with cannot be one the
 // provider would refuse.
+//
+// An older release is left out by the spawn listing's rule too (spawn-catalog.ts `older`): one that a provider the asker
+// may spend serves a newer release of, on this provider or another.
 //
 // Endpoint providers are deliberately absent. The premise of this feature is choosing against a readable allowance, and
 // an endpoint publishes none; its cost is invisible here.
@@ -102,14 +106,16 @@ export const autoOffer = async (services: Services, now: number = Date.now(), re
             const [judge, catalog] = await Promise.all([judgeOf(services, provider, now), catalogOf(services, provider)]);
             const facts = withinReach(reach, provider, judge.facts);
             if (facts === undefined) {
-                return { provider, offered: [], models: [] };
+                return { provider, offered: [], models: [], listed: [] };
             }
             const models = catalog.filter((model) => runnable(judge, facts, model));
-            return { provider, offered: offeredOf(facts), models };
+            return { provider, offered: offeredOf(facts), models, listed: catalog.map((model) => model.id) };
         }),
     );
+    const served = gathered.flatMap((entry) => entry.listed);
+    const current = gathered.map((entry) => ({ ...entry, models: entry.models.filter((model) => newerRelease(served, model.id) === undefined) }));
     // A provider with no runnable model is left out whole: offering its accounts would invite a pick with nothing to run.
-    const serving = gathered.filter((entry) => entry.models.length > 0);
+    const serving = current.filter((entry) => entry.models.length > 0);
     return {
         models: serving.flatMap((entry) => entry.models.map((model) => offeredModel(entry.provider, model))),
         accounts: Object.fromEntries(serving.map((entry) => [entry.provider, entry.offered])),

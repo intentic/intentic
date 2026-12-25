@@ -290,6 +290,68 @@ describe("a provider's refusal, read in the very next listing", () => {
     });
 });
 
+/* 2026-12-25: Claude's accounts had no room for another claude-opus-5-6 child, Google's row opened with
+   claude-opus-5-5-high at "100% left", and a parent put its subagent on the older Opus. */
+describe("an older release of a model a connected provider serves newer", () => {
+    const row = (id: string) => ({ id, label: id });
+    const connected = (claude: readonly string[], gemini: readonly string[], claudeSpent = false) => {
+        const base = services({
+            // SAFETY: the listing reads only an account's id and label.
+            claudeStore: { list: async () => [{ id: "work", label: "work" }] as never },
+            accountUsage: {
+                read: async () => ({ work: usage(window({ id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all", utilization: claudeSpent ? 100 : 5 })) }),
+                record: async () => {},
+                markUnread: async () => undefined,
+                contradict: async () => undefined,
+                clear: async () => {},
+            },
+            config: withTranslator,
+            cliProxy: {
+                ...codexConnectedProxy,
+                accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [{ name: "g.json", label: "g@example.com" }] }),
+            },
+        });
+        const catalog = (ids: readonly string[]) => ({ models: async () => ({ models: ids.map(row), default: ids[0] ?? "" }) });
+        return { ...base, providerCatalogs: { ...base.providerCatalogs, claude: catalog(claude), gemini: catalog(gemini) } };
+    };
+    const idsOf = (models: readonly { readonly id: string }[] | undefined) => models?.map((model) => model.id);
+
+    it("is left off its own provider's row and another's, and counted there", async () => {
+        const rows = await spawnableProviders(connected(["claude-sonnet-5-6", "claude-opus-5-6", "claude-opus-5-5"], ["claude-opus-5-5-high", "gemini-4-neon-xhigh"]));
+        const claude = rows.find((each) => each.id === "claude");
+        const gemini = rows.find((each) => each.id === "gemini");
+        expect(idsOf(claude?.models)).toEqual(["claude-sonnet-5-6", "claude-opus-5-6"]);
+        expect(idsOf(claude?.older)).toEqual(["claude-opus-5-5"]);
+        expect(idsOf(gemini?.models)).toEqual(["gemini-4-neon-xhigh"]);
+        expect(idsOf(gemini?.older)).toEqual(["claude-opus-5-5-high"]);
+
+        const text = spawnCatalogText(rows);
+        expect(text).not.toContain("opus-5-5");
+        expect(text).toContain("; 1 older release not listed (`agents providers --all`)");
+        // Named on request, for a person comparing releases, and never refused.
+        expect(spawnCatalogText(rows, Date.now(), { all: true })).toContain("; older releases: claude-opus-5-5-high (");
+        expect(spawnBlocked(rows, { provider: "gemini", model: "claude-opus-5-5-high" })).toBeUndefined();
+    });
+
+    it("stays left out while the newer one is out of allowance: a child on that waits for room", async () => {
+        const rows = await spawnableProviders(connected(["claude-opus-5-6"], ["claude-opus-5-5-high", "gemini-4-neon-xhigh"], true));
+        expect(rows.find((each) => each.id === "claude")?.models).toEqual([]);
+        expect(idsOf(rows.find((each) => each.id === "gemini")?.models)).toEqual(["gemini-4-neon-xhigh"]);
+    });
+
+    it("is offered where nothing connected serves a newer one", async () => {
+        const rows = await spawnableProviders(connected(["claude-sonnet-5-6"], ["claude-opus-5-5-high", "gemini-4-neon-xhigh"]));
+        const gemini = rows.find((each) => each.id === "gemini");
+        expect(idsOf(gemini?.models)).toEqual(["claude-opus-5-5-high", "gemini-4-neon-xhigh"]);
+        expect(gemini).not.toHaveProperty("older");
+    });
+
+    it("says why a row has nothing to offer when all it has is older", () => {
+        const text = spawnCatalogText([{ id: "cursor", label: "Cursor", models: [], older: [row("claude-opus-5-5")], spent: 0 }]);
+        expect(text).toBe("cursor: only older releases of models another connected provider serves; 1 older release not listed (`agents providers --all`)");
+    });
+});
+
 // Claude once sat at "17% left" for hours on a reading that could no longer be re-read.
 describe("whose figure it is, and how old", () => {
     const weekly = (utilization: number) => window({ id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all", utilization });

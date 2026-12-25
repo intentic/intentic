@@ -232,6 +232,20 @@ export const latestInLine = (models: readonly string[], id: string): string | un
     return undefined;
 };
 
+// A reasoning switch spelled into an id (claude-opus-4-6-thinking) is the same model turned on, not a line of its own here.
+const THINKING_SWITCH = /-thinking$/;
+
+/**
+ * The newer release of `id`'s own line that `served` lists (claude-opus-5-5-high → claude-opus-5-6), or undefined where
+ * `id` is as new as any. `served` may span providers: Google sells Claude a release or two behind Anthropic. An id that
+ * carries no version is its vendor's name for the current one, so nothing is newer; nor is another build of the same one.
+ */
+export const newerRelease = (served: readonly string[], id: string): string | undefined => {
+    const { version } = releaseOf(id);
+    const newest = version.length === 0 ? undefined : latestInLine(served, id.replace(THINKING_SWITCH, ""));
+    return newest !== undefined && compareRelease({ version: releaseOf(newest).version, date: 0 }, { version, date: 0 }) < 0 ? newest : undefined;
+};
+
 // True only for an id that spells out a level above the quiet end, so an unannotated id is never accused of it.
 // Exported so a settings row can label a pinned thinking variant.
 export const namesThinking = (id: string): boolean => thinkingRankOf(familyOf(id)) > UNSTATED_THINKING;
