@@ -4780,7 +4780,7 @@
             "placeholderIdle": "Zapytaj {provider}…",
             "placeholderParked": "Odpowiedz powyżej albo dodaj wiadomość na później…",
             "placeholderPlace": "Pisz jako {provider}, wkładane do zapisu rozmowy, bez odpowiedzi…",
-            "placeholderPlan": "Napisz uwagi, żeby planował dalej, albo zatwierdź powyżej…",
+            "placeholderPlan": "Zatwierdź powyżej albo napisz, co zmienić…",
             "placeholderQueue": "Dodaj wiadomość na koniec tej tury…",
             "placeholderScheduled": "Limit wyczerpany do {when}. Napisz teraz, wyślę wtedy…",
             "placeholderSteer": "Steruj {provider} w połowie tury…",
@@ -5363,7 +5363,8 @@
         "chatAttachmentStrip": {
             "showAll": "Pokaż wszystkie załączniki ({count})",
             "uploadFailed": "Nie udało się przesłać",
-            "sharedFrom": "Udostępniono z {app}"
+            "sharedFrom": "Udostępniono z {app}",
+            "photos": "Zdjęcia"
         },
         "chatAttachments": {
             "uploadFailed": "Nie udało się przesłać pliku."

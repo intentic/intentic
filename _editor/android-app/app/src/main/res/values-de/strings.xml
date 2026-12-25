@@ -395,6 +395,9 @@
     <string name="chat_composer_intent_placeholder_edit">Diesen Zug anders erneut stellen…</string>
     <string name="chat_composer_intent_placeholder_plan">Antworten, um den Plan zu überarbeiten…</string>
     <string name="chat_composer_intent_placeholder_answer">Oben wählen oder in eigenen Worten antworten…</string>
+    <string name="chat_composer_intent_placeholder_parked">Oben antworten, oder eine Nachricht für danach hinzufügen…</string>
+    <string name="chat_composer_intent_hint_answer">Als Antwort senden</string>
+    <string name="chat_composer_intent_hint_plan">Feedback senden</string>
     <string name="chat_chat_pane_attach_files">Dateien anhängen</string>
     <string name="chat_chat_pane_more_composer_settings">Weitere Composer-Einstellungen</string>
     <string name="chat_chat_pane_message">Diese Nachricht</string>
@@ -403,6 +406,9 @@
     <string name="chat_chat_pane_holds_on_branch">Bleibt auf dem Branch</string>
     <string name="chat_chat_file_chip_remove_attachment">Anhang entfernen</string>
     <string name="chat_chat_attachment_strip_upload_failed">Hochladen fehlgeschlagen</string>
+    <string name="chat_chat_attachment_strip_photos">Fotos</string>
+    <string name="sandbox_device_camera_title">Kamera</string>
+    <string name="shared_files">Dateien</string>
     <string name="chat_composer_intent_refused_uploading">Wird hochgeladen…</string>
     <string name="chat_composer_intent_refusal_uploading">Es wird gewartet, bis der Anhang fertig hochgeladen ist…</string>
     <string name="chat_composer_intent_refusal_upload_failed">Ein Anhang ließ sich nicht hochladen: entfernen Sie ihn (×), um zu senden.</string>
@@ -418,8 +424,8 @@
     <string name="chat_model_picker_nothing_connected">Noch nichts verbunden. Verbinden Sie ein Modell, um zu starten</string>
     <string name="chat_words_auto_label">Auto</string>
     <string name="chat_chat_model_picker_auto_description">Let a model choose from what\'s connected and still has allowance</string>
-    <string name="chat_chat_model_picker_auto_new_chat_only">Wählt das Modell anhand der ersten Nachricht eines neuen Chats. Starten Sie einen neuen Agenten, um es zu nutzen</string>
-    <string name="chat_catalog_reasoning">Nachdenken</string>
+    <string name="chat_chat_model_picker_turn_keeps_model">Dieser Zug endet auf %1$s. Was Sie hier wählen, gilt ab Ihrer nächsten Nachricht.</string>
+    <string name="chat_chat_model_picker_turn_keeps_its_model">Dieser Zug endet auf dem Modell, mit dem er begonnen hat. Was Sie hier wählen, gilt ab Ihrer nächsten Nachricht.</string>
     <string name="chat_catalog_fast">Schnell</string>
     <string name="chat_picker_accounts_any_account">Beliebiges Konto</string>
     <string name="chat_picker_accounts_most_room">Das mit dem meisten Spielraum</string>
@@ -441,12 +447,10 @@
     <string name="chat_catalog_run_everything_without_asking">Alles ohne Rückfrage ausführen.</string>
     <string name="chat_words_where_runs">Wo das läuft</string>
     <string name="chat_composer_more_where_runs_note">Auf welchem Computer sein Agent läuft.</string>
-    <string name="chat_composer_more_where_runs_fixed_note">Mit der ersten Nachricht festgelegt.</string>
     <string name="shared_this_sandbox">Diese Sandbox</string>
     <string name="chat_chat_placement_menu_runner_offline">Offline — wecken Sie diese Maschine, um sie zu nutzen</string>
     <string name="chat_chat_placement_menu_runner_ready">Bereit</string>
     <string name="chat_chat_placement_menu_no_runners_yet_add">Noch keine Runner. Fügen Sie unter Sandbox ▸ Geräte einen auf einem verbundenen Computer hinzu, um dort Agenten laufen zu lassen.</string>
-    <string name="chat_chat_placement_menu_fixed_note">Wo sie läuft, hat ihre erste Nachricht festgelegt, und das bleibt so. Um woanders zu arbeiten, starten Sie einen neuen Agenten.</string>
     <string name="chat_composer_more_start_from">Starten von</string>
     <string name="chat_composer_more_start_from_note">Oder ein Branch, die Kopie eines Agenten.</string>
     <string name="workspace_workspace_scope_chip_main_line">Hauptlinie</string>
@@ -473,9 +477,6 @@
     <string name="chat_send_later_title">Später senden</string>
     <string name="chat_send_later_send_at">Senden um</string>
     <string name="chat_send_later_tomorrow">Morgen</string>
-    <string name="chat_send_later_type_hint">Oder Uhrzeit eingeben</string>
-    <string name="chat_send_later_type_time">Geben Sie eine Uhrzeit wie 09:30 ein.</string>
-    <string name="chat_send_later_typed_set">Uhrzeit setzen</string>
     <string name="chat_send_later_passed">Diese Zeit ist schon vorbei. Wählen Sie eine spätere.</string>
     <string name="chat_send_later_out_of_range">Wählen Sie eine Zeit zwischen einer Minute und 30 Tagen ab jetzt.</string>
     <string name="chat_send_later_pick_time">Anderer Tag oder Uhrzeit</string>

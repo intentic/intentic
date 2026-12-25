@@ -5363,7 +5363,8 @@
         "chatAttachmentStrip": {
             "showAll": "Afficher les {count} pièces jointes",
             "uploadFailed": "Échec de l'envoi",
-            "sharedFrom": "Partagé depuis {app}"
+            "sharedFrom": "Partagé depuis {app}",
+            "photos": "Photos"
         },
         "chatAttachments": {
             "uploadFailed": "Échec de l'envoi."

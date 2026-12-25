@@ -5363,7 +5363,8 @@
         "chatAttachmentStrip": {
             "showAll": "Alle {count} Anhänge zeigen",
             "uploadFailed": "Hochladen fehlgeschlagen",
-            "sharedFrom": "Geteilt aus {app}"
+            "sharedFrom": "Geteilt aus {app}",
+            "photos": "Fotos"
         },
         "chatAttachments": {
             "uploadFailed": "Hochladen fehlgeschlagen."

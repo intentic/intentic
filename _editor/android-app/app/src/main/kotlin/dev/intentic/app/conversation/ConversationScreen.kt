@@ -133,11 +133,14 @@ class ConversationScreen(
     private var asksAgain = false
     private var asksAt = 0L
     private var waiting: List<AskCard> = emptyList()
+    // The card at the top of the deck, which words sent from the box answer.
+    private var onTop: AskCard? = null
 
     init {
         transcript = TranscriptList(activity, ui, RowLook(activity), this, agent, ::older, host::rowsDrawn, alone = frame != null)
         composer = Composer(activity, ui, ::send, ::stop, if (frame == null) Composer.Form.CONVERSATION else Composer.Form.ASSISTANT).apply {
             agent(this@ConversationScreen.agent)
+            written = { dock.noted() }
             padForBars(top = false)
         }
         header = if (frame == null) ChatHeader(ui, host::leave, ::showChats, ::review, ::showSession) else null
@@ -309,18 +312,28 @@ class ConversationScreen(
         placeholder()
     }
 
-    // What the empty box says typing does here, as the web's composer intent: an edit under way first, then a plan
-    // waiting (the words are notes), then a question (the words answer it); otherwise the composer's own.
+    // What Send does here, as the web's composer intent: an edit under way first, then the card at the top of the deck,
+    // which the words answer (a plan's are notes that keep it planning), then a card only its presses answer, behind
+    // which they wait; otherwise the composer's own. The empty box and Send say it.
     private fun placeholder() {
-        composer.hint(
-            when {
-                editing != null -> activity.getString(R.string.chat_composer_intent_placeholder_edit)
-                waiting.any { it.card.kind == CardRowKind.Plan } -> activity.getString(R.string.chat_composer_intent_placeholder_plan)
-                waiting.any { it.card.kind == CardRowKind.Question } -> activity.getString(R.string.chat_composer_intent_placeholder_answer)
-                else -> null
-            },
-        )
+        val card = onTop?.takeIf { OwnWords.answers(it.card.kind) }
+        when {
+            editing != null -> composer.intent(activity.getString(R.string.chat_composer_intent_placeholder_edit))
+            card?.card?.kind == CardRowKind.Plan ->
+                composer.intent(activity.getString(R.string.chat_composer_intent_placeholder_plan), activity.getString(R.string.chat_composer_intent_hint_plan))
+            card != null ->
+                composer.intent(activity.getString(R.string.chat_composer_intent_placeholder_answer), activity.getString(R.string.chat_composer_intent_hint_answer))
+            waiting.isNotEmpty() -> composer.intent(activity.getString(R.string.chat_composer_intent_placeholder_parked))
+            else -> composer.intent(null)
+        }
     }
+
+    override fun onTop(ask: AskCard?) {
+        onTop = ask
+        placeholder()
+    }
+
+    override fun writeAnswer() = composer.focusBox()
 
     // The session's facts again, once per board the core says: one call at a time, and one more if the board moved on
     // while it was out.
@@ -378,7 +391,7 @@ class ConversationScreen(
         Calls.send(Request.OlderRows(RequestOlderRowsInner(agent)))
     }
 
-    // The composer's send: a steer into a live turn, a new conversation's first message (a fork's carrying where it was
+    // The composer's send: an answer to the card at the top of the deck, a steer into a live turn, a new conversation's first message (a fork's carrying where it was
     // cut from), or a message; an edit goes back to the edited message first, which its new words then replace. A booked
     // message (Send later) waits its time instead, so it is always a Send.
     private fun send(composed: Composed) {
@@ -399,12 +412,25 @@ class ConversationScreen(
             }
             return
         }
+        val card = onTop
+        val said = card?.let { OwnWords.answer(it, composed.text, composed.attachments) }
+        if (edit == null && !composed.booked && card != null && said != null) return reply(card, said)
         deliver(composed)
     }
 
+    // The words answer [card], and the turn goes on with them: sent as a message they would wait behind it.
+    private fun reply(card: AskCard, said: CardAnswer) {
+        composer.busy(true)
+        answer(said) { failed ->
+            composer.busy(false)
+            if (failed != null) return@answer composer.refused(failed)
+            composer.sent()
+            dock.took(card.card.requestId)
+        }
+    }
+
     private fun deliver(composed: Composed) {
-        val booked = composed.options.sendAt != null || composed.options.sendAfter != null
-        val request = if (transcript.live && !booked) {
+        val request = if (transcript.live && !composed.booked) {
             Request.Steer(RequestSteerInner(agent = agent, text = composed.text, attachments = composed.attachments, mentions = composed.options.mentions))
         } else {
             Request.Send(RequestSendInner(agent = agent, text = composed.text, attachments = composed.attachments, options = composed.options))
@@ -449,11 +475,9 @@ class ConversationScreen(
 
     override fun showAsk(requestId: String) = dock.answer(requestId)
 
-    override fun notes(): String = composer.draft
+    override fun notes(): String = OwnWords.said(composer.draft, composer.files).orEmpty()
 
-    override fun clearNotes() {
-        composer.draft = ""
-    }
+    override fun clearNotes() = composer.sent()
 
     override fun showInChat(index: Int) {
         dock.fold()

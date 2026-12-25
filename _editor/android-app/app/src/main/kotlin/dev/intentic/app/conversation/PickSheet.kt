@@ -53,6 +53,11 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         return this
     }
 
+    /** The search field while there is enough to search, or something is typed in it; a short list is read faster than searched. */
+    fun searching(worth: Boolean) {
+        search?.let { it.visibility = if (worth || query.isNotEmpty()) View.VISIBLE else View.GONE }
+    }
+
     /** Draws the rows with [fill], now and whenever [refill] is called. */
     fun fill(fill: (PickSheet) -> Unit): PickSheet {
         filler = fill
@@ -82,7 +87,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         }.apply { addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) })
         frame.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
         dialog.window?.apply {
-            ui.sheetWindow(this)
+            ui.sheetWindow(this, frame)
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
@@ -110,7 +115,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
     }
 
     /**
-     * One choice: an icon, its name and a line under it, its value or a tick at the end. One stop for TalkBack, read
+     * One choice: an icon (or a [lead] of its own make), its name and a line under it, its value or a tick at the end. One stop for TalkBack, read
      * as its name, line and value. A disabled row says why in its line.
      */
     fun row(
@@ -120,7 +125,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         value: CharSequence? = null,
         checked: Boolean = false,
         enabled: Boolean = true,
-        trailingIcons: List<Int> = emptyList(),
+        lead: View? = null,
         onClick: () -> Unit,
     ): View {
         val texts = ui.column(ui.text(label, if (checked) Ui.Type.ITEM.weighted(600) else Ui.Type.ITEM, if (enabled) (if (checked) R.color.accent else R.color.content) else R.color.subtle).apply {
@@ -147,8 +152,8 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
             contentDescription = listOfNotNull(label, note, value).joinToString(", ")
         }
         icon?.let { row.addView(glyph(it, if (checked) R.color.accent else R.color.muted).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = ui.dp(14) }) }
+        lead?.let(row::addView)
         row.addView(texts)
-        trailingIcons.forEach { row.addView(glyph(it, R.color.subtle).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = ui.dp(6) }) }
         value?.let {
             row.addView(ui.text(it, Ui.Type.META, R.color.muted).apply {
                 maxLines = 1

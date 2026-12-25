@@ -7,7 +7,10 @@ import dev.intentic.app.core.SendOptions
 import dev.intentic.app.core.StartBranch
 
 /** What a message carries beside its words, as the activity hands it to the core: Send, Steer, an edit or a fork. */
-data class Composed(val text: String, val attachments: List<String>, val options: SendOptions)
+data class Composed(val text: String, val attachments: List<String>, val options: SendOptions) {
+    /** It waits for a time or another agent's land rather than going now. */
+    val booked: Boolean get() = options.sendAt != null || options.sendAfter != null
+}
 
 /** No choice made: each keeps what the conversation already runs with. */
 fun noOptions(): SendOptions = SendOptions(mentions = emptyList(), auto = false, sendAfterTurn = false)
@@ -72,8 +75,9 @@ class Picks {
     /** Whether [control] exists for this conversation at all; [opening] while nothing has been sent. */
     fun offered(control: Control, opening: Boolean): Boolean =
         when (control) {
-            Control.MODE, Control.ROLE, Control.PLACEMENT -> true
-            Control.START, Control.LAND -> opening
+            Control.MODE, Control.ROLE -> true
+            // Read only from the message that opens it: afterwards there is nothing to choose.
+            Control.PLACEMENT, Control.START, Control.LAND -> opening
         }
 
     /** Whether [control] is set to something other than its default, which moves it from More onto the row. */
@@ -87,10 +91,10 @@ class Picks {
         }
 
     /** The controls on the row as chips: offered, and set. */
-    fun chips(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && set(it) && (opening || it != Control.PLACEMENT) }
+    fun chips(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && set(it) }
 
-    /** The controls waiting in More: offered, at their default. Where it runs stays listed once fixed, to say so. */
-    fun overflow(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && (!set(it) || (!opening && it == Control.PLACEMENT)) }
+    /** The controls waiting in More: offered, at their default. */
+    fun overflow(opening: Boolean): List<Control> = Control.entries.filter { offered(it, opening) && !set(it) }
 
     companion object {
         /** What a new agent starts in: Auto on its own copy, as the web starts one (`startingMode`). */

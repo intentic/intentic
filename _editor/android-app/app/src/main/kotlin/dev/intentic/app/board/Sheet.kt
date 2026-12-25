@@ -61,7 +61,7 @@ class Sheet(private val activity: Activity) {
         prepared = true
         body.background = ui.sheetFace()
         dialog.setContentView(ScrollView(activity).apply { addView(body) })
-        dialog.window?.let(ui::sheetWindow)
+        dialog.window?.let { ui.sheetWindow(it, body) }
     }
 
     val showing: Boolean get() = dialog.isShowing

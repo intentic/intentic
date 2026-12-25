@@ -21,8 +21,10 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.intentic.app.R
@@ -51,9 +53,10 @@ import dev.intentic.app.ui.Ui
  * What the person writes into the conversation, the phone form of the web's composer (`ChatPane.vue`'s box, the
  * approved mock's `.composer`): staged files over a field that grows to six lines, and under it a row of 42dp presses
  * as the web's narrow composer draws them: the model as its provider's mark, its effort as rungs, then at the far end
- * the choices set for this message as glyphs (who reads a new conversation among them), Attach, More, and one action:
- * dictation while the box is empty, Send with Send later beside it once there are words, Stop while a turn runs and the
- * box is empty. Words sent while a run is live steer it (the agent reads them between its tool calls). Typing `/` lists
+ * the choices set for this message as glyphs (who reads a new conversation among them), Attach, More, and the two presses
+ * of [RowEnd]: dictation or Send in the corner, Stop or dictation before it. Holding Send picks when it goes, as More
+ * does. Words sent while a run is live steer it (the agent reads them between its tool calls), and those written under a
+ * card that waits answer it ([intent]). Typing `/` lists
  * the commands and `@` the settings and the workspace's files. The core keeps the draft per conversation, words and
  * files, in step with the person's other devices: what one of them writes shows here, and the other way round. No press
  * in the row changes width with the model or effort, so picking one only repaints.
@@ -79,7 +82,7 @@ class Composer(
     private val assistant = form == Form.ASSISTANT
     private val picks = Picks()
     private val menus = ComposerMenus(activity, ui, picks, ::redraw)
-    private val attachments = Attachments(activity, ui, ::changed, big = sheet)
+    private val attachments = Attachments(activity, ui, ::filesChanged, ::say, big = sheet)
     private val main = Handler(Looper.getMainLooper())
 
     private var agent: String? = null
@@ -87,6 +90,10 @@ class Composer(
     private var turn: Boolean? = null
     private var waiting = false
     private var override: CharSequence? = null
+    // What Send does with the words when a card waits on them, for TalkBack; null while they are a message.
+    private var answering: CharSequence? = null
+    // Send pressed while a file was still on its way: made again by itself once the file is in the workspace.
+    private var owed: (() -> Unit)? = null
     private var seal: OutcomeSealInner? = null
     private var commands: List<CommandChoice> = emptyList()
     private var commandsOf: String? = null
@@ -140,24 +147,42 @@ class Composer(
     }
     private var chipsShown: Any? = null
     private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files)) { attachments.open() }
-    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings)) { menus.more(opening) }
-    // The one action at the row's end (the mock's `.cbtn`): dictation while the box is empty, Send (the fill's plate,
-    // an arrow up) once there are words, Stop (a pause on the accent's tint) while a turn runs and the box is empty,
-    // and Send again with words during a turn, which steers it. Each face is made once; changing state repaints.
+    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings)) { menus.more(opening, later = ::book.takeIf { bookable }) }
+    // The presses at the row's end (the mock's `.cbtn`), each where it can be learned ([RowEnd]): the corner is the
+    // reader's words, dictation while the box is empty and Send (the fill's plate, an arrow up) once there are some, and
+    // the place before it is Stop while a turn runs, else dictation again beside words already there. Each face is made
+    // once; changing state repaints.
     private val mic = Action(R.drawable.ic_mic, R.color.muted, null, R.string.chat_composer_voice_dictate)
     private val sendFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.ui_action_send)
     private val steerFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.chat_composer_intent_hint_steer)
     private val stopFace = Action(R.drawable.ic_pause, R.color.accent, R.color.primary_tint, R.string.chat_composer_intent_stop_turn)
-    private var action = mic
-    private val go = android.widget.ImageView(activity).apply {
-        scaleType = android.widget.ImageView.ScaleType.CENTER
-        layoutParams = LayoutParams(ui.dp(TOOL), ui.dp(TOOL))
-        setOnClickListener {
-            when (action) {
-                mic -> dictate()
-                stopFace -> stop()
-                else -> submit()
+    private val go = Press()
+    private val beside = Press()
+
+    /** One of the two places at the row's end, wearing the face of what it does now. */
+    private inner class Press : android.widget.ImageView(activity) {
+        var action: Action? = null
+            private set
+
+        init {
+            scaleType = ScaleType.CENTER
+            layoutParams = LayoutParams(ui.dp(TOOL), ui.dp(TOOL))
+            setOnClickListener {
+                when (action) {
+                    mic -> dictate()
+                    stopFace -> stop()
+                    else -> submit()
+                }
             }
+        }
+
+        fun show(next: Action, said: CharSequence = next.said) {
+            if (next !== action) {
+                action = next
+                setImageDrawable(next.glyph)
+                background = next.ground
+            }
+            if (contentDescription != said) contentDescription = said
         }
     }
 
@@ -172,8 +197,6 @@ class Composer(
         } ?: ui.press(null, TOOL_RADIUS)
         val said = words(label)
     }
-
-    private val later = tool(ui.icon(R.drawable.ic_expand, R.color.muted), words(R.string.chat_send_later_title)) { menus.later(::book) }
 
     // Registered without the activity's lifecycle, so the sheet's composer, built once the board's first frame is up,
     // can register too; let go of when the activity is destroyed.
@@ -207,12 +230,17 @@ class Composer(
         }
         // The mock's `.ctools`: 8 in from the sides, 4 under the words and 8 above the box's foot, 2 between presses; the
         // sheet's is flush, 6 past its padding on either side.
-        val presses = if (assistant) arrayOf(scroller, attach, go, later) else arrayOf(modelPress, rungs, scroller, attach, more, go, later)
+        val presses = if (assistant) arrayOf(scroller, attach, beside, go) else arrayOf(modelPress, rungs, scroller, attach, more, beside, go)
         val toolbar = ui.row(*presses).apply {
             if (!sheet) setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8))
             for (index in 0 until childCount) (getChildAt(index).layoutParams as LayoutParams).marginEnd = ui.dp(TOOL_GAP)
-            (later.layoutParams as LayoutParams).marginEnd = 0
+            // Stop and Send are both plates, and opposites: apart enough that a thumb after one never lands on the other.
+            (beside.layoutParams as LayoutParams).marginEnd = ui.dp(SIDE_GAP)
+            (go.layoutParams as LayoutParams).marginEnd = 0
         }
+        // When it goes, held behind Send as the web keeps it on Send's caret; More lists it too, for who never holds.
+        go.setOnLongClickListener { bookable.also { if (it) menus.later(::book) } }
+        go.isLongClickable = false
         if (sheet) {
             // The sheet is the face (the mock's `.sheet.compose`): its files, the words, the pills and the row, 12 apart.
             addView(attachments.strip, gapped(0))
@@ -238,10 +266,22 @@ class Composer(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
+                // What was said of the words before (a refusal, a command's answer) is not true of these, nor is a Send.
+                owed = null
+                say(null)
                 changed()
                 refreshLists()
             }
         })
+        // A picture out of the keyboard or the clipboard is a file like any other; words pasted with it stay words.
+        ViewCompat.setOnReceiveContentListener(input, arrayOf("image/*")) { _, payload ->
+            val split = payload.partition { it.uri != null }
+            split.first?.let { pictures ->
+                val clip = pictures.clip
+                attachments.share((0 until clip.itemCount).map { clip.getItemAt(it).uri }, null, held = payload)
+            }
+            split.second
+        }
         input.moved = ::refreshLists
         redraw()
         refreshSend()
@@ -251,11 +291,28 @@ class Composer(
         }
     }
 
+    /** Called as the words or the files change, for a card that says whether they go with its answer. */
+    var written: (() -> Unit)? = null
+
     // The words or the files: Send follows at once, the draft once typing pauses.
     private fun changed() {
         refreshSend()
+        written?.invoke()
         main.removeCallbacks(keep)
         main.postDelayed(keep, DRAFT_DELAY)
+    }
+
+    // A file staged, in the workspace, refused or removed. A Send pressed meanwhile waits for the last of them.
+    private fun filesChanged() {
+        val send = owed
+        if (send != null && !attachments.uploading) {
+            owed = null
+            say(null)
+            changed()
+            send()
+        } else {
+            changed()
+        }
     }
 
     private fun gapped(top: Int): LayoutParams =
@@ -298,17 +355,30 @@ class Composer(
         redraw()
     }
 
-    /** What the empty box says instead of its own hint while a card waits ("Pick above…"); null gives the box's back. */
-    fun hint(words: CharSequence?) {
-        override = words
+    /**
+     * What the empty box says instead of its own hint while a card waits ("Pick above…"), and [answers], what Send is
+     * then: the words answer the card, now, so no time is offered for them. Null gives the box its own back.
+     */
+    fun intent(hint: CharSequence?, answers: CharSequence? = null) {
+        override = hint
+        answering = answers
+        refreshSend()
         refreshHint()
     }
+
+    /** The staged files that are in the workspace, by their path there. */
+    val files: List<String> get() = attachments.paths
+
+    // Whether a time can be picked for what the box holds: there is something to send, and it answers no card.
+    private val bookable: Boolean get() = staged && answering == null && owed == null
+    private val staged: Boolean get() = input.text.isNotBlank() || attachments.any
 
     // Told on every Rows event, so it changes the views only when the state does: setting a label lays the whole screen
     // out again, sixty times a second while a turn streams.
     fun live(running: Boolean) {
         if (turn == running) return
         turn = running
+        menus.live = running
         refreshSend()
         refreshHint()
     }
@@ -390,6 +460,7 @@ class Composer(
 
     /** The keyboard down and the caret out of the box: the sheet closing. The draft is kept at once. */
     fun leave() {
+        owed = null
         WindowCompat.getInsetsController(activity.window, input).hide(WindowInsetsCompat.Type.ime())
         input.clearFocus()
         popover.hide()
@@ -463,7 +534,7 @@ class Composer(
     }
 
     /** The sheet's "where": the sandboxes (with several) and where in the open one it runs, as More's Where this runs. */
-    fun where(sandboxes: List<SandboxRow>, open: String?, pick: (SandboxRow) -> Unit) = menus.placement(true, sandboxes, open, pick)
+    fun where(sandboxes: List<SandboxRow>, open: String?, pick: (SandboxRow) -> Unit) = menus.placement(sandboxes, open, pick)
 
     /** Where the next agent runs, when a runner is picked rather than the sandbox itself. */
     val runsOn: String? get() = if (picks.set(Control.PLACEMENT)) menus.value(Control.PLACEMENT) else null
@@ -492,6 +563,7 @@ class Composer(
         watching = null
         listening?.close()
         listening = null
+        owed = null
         main.removeCallbacks(keep)
         keepDraft()
         super.onDetachedFromWindow()
@@ -555,7 +627,7 @@ class Composer(
         chipsShown = chips to private
         pills.removeAllViews()
         chips.forEach { (control, value) ->
-            pills.addView(tool(ui.icon(menus.icon(control), R.color.link), "${menus.title(control)}: $value") { menus.open(control, opening) })
+            pills.addView(tool(ui.icon(menus.icon(control), R.color.link), "${menus.title(control)}: $value") { menus.open(control) })
         }
         if (house != null && private != null) {
             val said = words(if (private) R.string.chat_seal_private else R.string.chat_seal_shared)
@@ -583,7 +655,7 @@ class Composer(
             labels.addView(pill(if (picks.lands == true) R.drawable.ic_land else R.drawable.ic_branch, lands, "${menus.title(Control.LAND)}: $lands") { menus.land() })
         }
         chips.forEach { (control, value) ->
-            labels.addView(pill(menus.icon(control), value, "${menus.title(control)}: $value") { menus.open(control, opening) })
+            labels.addView(pill(menus.icon(control), value, "${menus.title(control)}: $value") { menus.open(control) })
         }
     }
 
@@ -624,25 +696,23 @@ class Composer(
             setOnClickListener { onClick() }
         }
 
-    // Dictation until there is something to send, then Send and Send later (the web's caret beside Send); Stop while a
-    // run is live and the box is empty, and Send, which steers it, once there are words.
+    // Which presses the row ends in, from what the box holds and whether a turn runs.
     private fun refreshSend() {
-        val staged = input.text.isNotBlank() || attachments.any
-        val next = when {
-            staged -> if (turn == true) steerFace else sendFace
-            turn == true -> stopFace
-            else -> mic
+        val end = RowEnd.of(staged, running = turn == true)
+        when (end.corner) {
+            RowEnd.Press.SEND -> (if (turn == true) steerFace else sendFace).let { go.show(it, answering ?: it.said) }
+            else -> go.show(mic)
         }
-        if (next !== action || go.drawable == null) {
-            action = next
-            go.setImageDrawable(next.glyph)
-            go.background = next.ground
-            go.contentDescription = next.said
-        }
-        later.visibility = if (staged) View.VISIBLE else View.GONE
-        val held = staged && waiting
+        beside.visibility = if (end.beside == null) View.GONE else View.VISIBLE
+        end.beside?.let { beside.show(if (it == RowEnd.Press.STOP) stopFace else mic) }
+        val held = staged && (waiting || owed != null)
         go.isEnabled = !held
         go.alpha = if (held) 0.6f else 1f
+        // TalkBack says what holding Send does, and nothing while it does nothing.
+        if (bookable != go.isLongClickable) {
+            go.isLongClickable = bookable
+            ViewCompat.replaceAccessibilityAction(go, AccessibilityActionCompat.ACTION_LONG_CLICK, words(R.string.chat_send_later_title).takeIf { bookable }, null)
+        }
     }
 
     // The box's hint names what a message does now (`composerIntent.ts` placeholderFor): steer the running turn, or
@@ -661,7 +731,7 @@ class Composer(
     // ---- Sending.
 
     private fun submit() {
-        val text = ready() ?: return
+        val text = ready(::submit) ?: return
         ComposerText.slash(text)?.let { slash ->
             LocalCommand.of(slash.name, commands.map { it.name })?.let { return answer(it, slash) }
         }
@@ -670,16 +740,22 @@ class Composer(
 
     // A booking goes now, with when it is to send: the sandbox holds it until then.
     private fun book(later: ComposerMenus.Later) {
-        val text = ready() ?: return
+        val text = ready { book(later) } ?: return
         send(compose(text, later.at, later.after))
     }
 
-    // The words to send, once every staged file is in the workspace; null when there is nothing to send yet.
-    private fun ready(): String? {
+    // The words to send; null when there is nothing to send, or while a staged file is on its way to the workspace: then
+    // [again] is the press once more, made by itself when the file is in.
+    private fun ready(again: () -> Unit): String? {
         if (waiting) return null
         val text = input.text.toString().trim()
         if (text.isEmpty() && !attachments.any) return null
-        if (attachments.uploading) return null.also { say(words(R.string.chat_composer_intent_refusal_uploading)) }
+        if (attachments.uploading) {
+            owed = again
+            tell(words(R.string.chat_composer_intent_refusal_uploading))
+            refreshSend()
+            return null
+        }
         if (attachments.failed) return null.also { say(words(R.string.chat_composer_intent_refusal_upload_failed)) }
         return text
     }
@@ -852,7 +928,7 @@ class Composer(
     // `@` lists the settings first, as the web's does, then the files the typed part names.
     private fun showMentions(mention: ComposerText.Mention) {
         val query = mention.query
-        val settings = settings().filter { query.isEmpty() || it.label.lowercase().contains(query.lowercase()) }.map { setting ->
+        val settings = settings(mention).filter { query.isEmpty() || it.label.lowercase().contains(query.lowercase()) }.map { setting ->
             ComposerPopover.Item(setting.label, setting.value, setting.icon) {
                 drop(mention)
                 setting.open()
@@ -873,15 +949,17 @@ class Composer(
 
     private class Setting(val label: String, val value: String, val icon: Int, val open: () -> Unit)
 
-    private fun settings(): List<Setting> {
+    private fun settings(mention: ComposerText.Mention): List<Setting> {
         val (provider, model) = menus.current()
         val auto = opening && picks.auto
         return listOfNotNull(
             Setting(menus.title(Control.ROLE), menus.value(Control.ROLE), R.drawable.ic_users) { menus.role() },
-            Setting(menus.title(Control.PLACEMENT), menus.value(Control.PLACEMENT), R.drawable.ic_desktop) { menus.placement(true) }.takeIf { opening },
+            Setting(menus.title(Control.PLACEMENT), menus.value(Control.PLACEMENT), R.drawable.ic_desktop) { menus.placement() }.takeIf { opening },
             Setting(words(R.string.shared_model), if (auto) words(R.string.chat_words_auto_label) else Catalog.label(provider, model) ?: provider, R.drawable.ic_sparkles) { menus.model(opening) },
             Setting(words(R.string.chat_composer_quick_pick_effort), menus.effortInForce(opening)?.let(menus::effortLabel) ?: menus.defaultEffort(), R.drawable.ic_bolt) { menus.effort(opening) }.takeUnless { auto },
-            Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(::book) },
+            // Nothing but the token itself is nothing to book: a time picked for it would send nothing and say nothing.
+            Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(::book) }
+                .takeIf { bookable && (attachments.any || input.text.toString().removeRange(mention.start, input.selectionStart).isNotBlank()) },
             Setting(menus.title(Control.LAND), words(if (picks.lands == true) R.string.chat_composer_quick_pick_land_on else R.string.chat_composer_quick_pick_land_off), R.drawable.ic_land) { menus.land() }.takeIf { opening },
         )
     }
@@ -991,6 +1069,7 @@ class Composer(
         const val TOOL = 42
         const val TOOL_RADIUS = 13f
         const val TOOL_GAP = 2
+        const val SIDE_GAP = 8
         const val GLYPH = 20
         /** The sheet's model press: 36 wide (the mock's `.cbtn.model`). */
         const val MODEL_SHEET = 36

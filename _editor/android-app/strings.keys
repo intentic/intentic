@@ -368,6 +368,9 @@ chat.composerIntent.unconnectedPlaceholder
 chat.composerIntent.placeholderEdit
 chat.composerIntent.placeholderPlan
 chat.composerIntent.placeholderAnswer
+chat.composerIntent.placeholderParked
+chat.composerIntent.hintAnswer
+chat.composerIntent.hintPlan
 chat.chatPane.attachFiles
 chat.chatPane.moreComposerSettings
 chat.chatPane.message
@@ -376,6 +379,9 @@ chat.chatPane.landsWhenDone
 chat.chatPane.holdsOnBranch
 chat.chatFileChip.removeAttachment
 chat.chatAttachmentStrip.uploadFailed
+chat.chatAttachmentStrip.photos
+sandbox.deviceCamera.title
+shared.files
 chat.composerIntent.refusedUploading
 chat.composerIntent.refusalUploading
 chat.composerIntent.refusalUploadFailed
@@ -391,8 +397,8 @@ chat.modelPicker.notConnected
 chat.modelPicker.nothingConnected
 chat.words.autoLabel
 chat.chatModelPicker.autoDescription
-chat.chatModelPicker.autoNewChatOnly
-chat.catalog.reasoning
+chat.chatModelPicker.turnKeepsModel
+chat.chatModelPicker.turnKeepsItsModel
 chat.catalog.fast
 chat.pickerAccounts.anyAccount
 chat.pickerAccounts.mostRoom
@@ -414,12 +420,10 @@ chat.catalog.proposePlanWaitApproval
 chat.catalog.runEverythingWithoutAsking
 chat.words.whereRuns
 chat.composerMore.whereRunsNote
-chat.composerMore.whereRunsFixedNote
 shared.thisSandbox
 chat.chatPlacementMenu.runnerOffline
 chat.chatPlacementMenu.runnerReady
 chat.chatPlacementMenu.noRunnersYetAdd
-chat.chatPlacementMenu.fixedNote
 chat.composerMore.startFrom
 chat.composerMore.startFromNote
 workspace.workspaceScopeChip.mainLine
@@ -446,9 +450,6 @@ chat.seal.privateHint
 chat.sendLater.title
 chat.sendLater.sendAt
 chat.sendLater.tomorrow
-chat.sendLater.typeHint
-chat.sendLater.typeTime
-chat.sendLater.typedSet
 chat.sendLater.passed
 chat.sendLater.outOfRange
 chat.sendLater.pickTime

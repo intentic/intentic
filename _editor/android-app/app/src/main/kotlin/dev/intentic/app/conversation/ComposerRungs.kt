@@ -68,6 +68,14 @@ class ComposerRungs(private val ui: Ui) : View(ui.context) {
         }
     }
 
+    /** The same ladder as ink in a row of the effort sheet, so a tier there reads as it does in the composer. */
+    fun asInk(): ComposerRungs = apply {
+        background = null
+        isEnabled = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
     companion object {
         /** The rungs the press is sized for: Claude's ladder, the longest a sign-in climbs. */
         const val RESERVED = 5
@@ -76,7 +84,7 @@ class ComposerRungs(private val ui: Ui) : View(ui.context) {
         private const val BAR_HEIGHT = 17f
         private const val GAP = 3f
         private const val RADIUS = 3f
-        private const val SIDE = 6
+        const val SIDE = 6
         private const val HEIGHT = 42
         private const val PRESS_RADIUS = 13f
 

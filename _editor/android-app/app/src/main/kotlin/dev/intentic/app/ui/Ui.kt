@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -23,6 +24,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -34,6 +36,8 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.TypefaceCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.TextViewCompat
 import dev.intentic.app.R
 import kotlin.math.roundToInt
@@ -429,15 +433,28 @@ class Ui(val context: Context) {
 
     /**
      * Makes [window] a bottom sheet's: across the bottom, sliding up, over a plain scrim (the system's dim at the
-     * `scrim` colour's strength; no blur), so opening it costs no layer over what it covers.
+     * `scrim` colour's strength; no blur), so opening it costs no layer over what it covers. [face], the view the sheet's
+     * ground is painted on, runs on under the navigation bar and keeps its rows clear of it; a keyboard lifts the whole.
      */
-    fun sheetWindow(window: Window) {
+    fun sheetWindow(window: Window, face: View) {
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.setGravity(Gravity.BOTTOM)
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         window.setWindowAnimations(android.R.style.Animation_InputMethod)
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(Color.alpha(color(R.color.scrim)) / 255f)
+        // Android 10 and older place a dialog above the bar themselves, and give no say in it.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.attributes = window.attributes.apply { fitInsetsTypes = WindowInsets.Type.statusBars() or WindowInsets.Type.ime() }
+        window.isNavigationBarContrastEnforced = false
+        WindowCompat.getInsetsController(window, face).isAppearanceLightNavigationBars = !night
+        val own = face.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(face) { view, insets ->
+            val bar = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, own + bar.bottom)
+            insets
+        }
     }
 
     /**

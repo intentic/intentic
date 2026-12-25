@@ -150,6 +150,12 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
     /** From a card's stub in the transcript: opens the deck on it. */
     fun answer(requestId: String) = deck.show(requestId)
 
+    /** The card [requestId] was answered in the composer's words. */
+    fun took(requestId: String) = deck.took(requestId)
+
+    /** The composer's words changed. */
+    fun noted() = deck.noted()
+
     /** Folds the deck to its head, as asking to see where a card was made asks for the transcript. */
     fun fold() = deck.fold(true)
 

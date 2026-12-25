@@ -5363,7 +5363,8 @@
         "chatAttachmentStrip": {
             "showAll": "Mostrar los {count} adjuntos",
             "uploadFailed": "Error al subir",
-            "sharedFrom": "Compartido desde {app}"
+            "sharedFrom": "Compartido desde {app}",
+            "photos": "Fotos"
         },
         "chatAttachments": {
             "uploadFailed": "Error al subir."

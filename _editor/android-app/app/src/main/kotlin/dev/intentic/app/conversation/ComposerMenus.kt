@@ -2,12 +2,12 @@ package dev.intentic.app.conversation
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.text.InputType
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.text.RelativeDateTimeFormatter.Direction
+import android.icu.text.RelativeDateTimeFormatter.RelativeUnit
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import android.view.Gravity
 import android.view.View
-import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -46,6 +46,9 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     /** The effort its last turn ran at, from its card: what the rungs light before an effort is picked. */
     var runningEffort: String? = null
+
+    /** A turn is under way: it finishes on what it started with, and a pick is for the message after it. */
+    var live = false
 
     private var modelsRead = false
     private var modelsFailed: String? = null
@@ -103,9 +106,10 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         val query = sheet.query
         val auto = words(R.string.chat_words_auto_label)
         val onAuto = opening && picks.auto
-        if (query.isEmpty() || auto.lowercase().contains(query)) {
-            val note = words(if (opening) R.string.chat_chat_model_picker_auto_description else R.string.chat_chat_model_picker_auto_new_chat_only)
-            sheet.row(auto, note, R.drawable.ic_sparkles, checked = onAuto, enabled = opening) {
+        keeps(sheet)
+        // Auto reads a first message, so a conversation under way has no such choice.
+        if (opening && (query.isEmpty() || auto.lowercase().contains(query))) {
+            sheet.row(auto, words(R.string.chat_chat_model_picker_auto_description), R.drawable.ic_sparkles, checked = onAuto) {
                 picks.auto = true
                 picks.account = null
                 picks.effort = null
@@ -114,6 +118,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             }
         }
         val providers = Catalog.providers
+        sheet.searching(providers.filter { it.runnable }.sumOf { it.models.size.coerceAtLeast(1) } > SEARCHED)
         if (providers.isEmpty()) {
             when {
                 modelsFailed != null -> sheet.note(words(R.string.chat_model_picker_couldnt_load_models), danger = true)
@@ -140,12 +145,10 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             listed = true
             sheet.section(offer.label)
             shown.forEach { choice ->
-                val badges = listOfNotNull(
-                    words(R.string.chat_catalog_reasoning).takeIf { choice?.reasoning == true },
-                    words(R.string.chat_catalog_fast).takeIf { choice?.fast == true },
-                ).joinToString(" · ").ifEmpty { null }
+                // Nearly every model reasons, so only the odd one out is said.
+                val fast = words(R.string.chat_catalog_fast).takeIf { choice?.fast == true }
                 val ticked = !onAuto && provider == offer.id && (choice == null || model == choice.id)
-                sheet.row(choice?.label ?: offer.label, choice?.description, value = badges, checked = ticked) {
+                sheet.row(choice?.label ?: offer.label, choice?.description, value = fast, checked = ticked) {
                     pickModel(offer, choice)
                     sheet.dismiss()
                 }
@@ -156,6 +159,13 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         if (!onAuto && query.isEmpty()) {
             Catalog.provider(provider)?.accounts?.takeIf { it.size > 1 }?.let { drawAccounts(sheet, it) }
         }
+    }
+
+    // Said over the choices while a turn runs: what is picked reaches the next message, not the one being worked on.
+    private fun keeps(sheet: PickSheet) {
+        if (!live || sheet.query.isNotEmpty()) return
+        val label = Catalog.model(null, running)?.label
+        sheet.note(if (label == null) words(R.string.chat_chat_model_picker_turn_keeps_its_model) else words(R.string.chat_chat_model_picker_turn_keeps_model, label))
     }
 
     private fun pickModel(offer: ModelProvider, choice: ModelChoice?) {
@@ -205,11 +215,18 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         PickSheet(activity, ui, words(R.string.chat_words_reasoning_effort)).fill { sheet ->
             val levels = efforts()
             val inForce = effortInForce(opening)
+            keeps(sheet)
             if (levels.isEmpty()) {
                 sheet.row(defaultEffort(), checked = true) { sheet.dismiss() }
             }
-            levels.forEach { level ->
-                sheet.row(effortLabel(level), checked = inForce == level) {
+            levels.forEachIndexed { at, level ->
+                val rungs = ComposerRungs(ui).apply { show(levels.size, at) }.asInk().apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = -ui.dp(ComposerRungs.SIDE)
+                        marginEnd = ui.dp(8)
+                    }
+                }
+                sheet.row(effortLabel(level), checked = inForce == level, lead = rungs) {
                     picks.effort = level
                     changed()
                     sheet.dismiss()
@@ -235,22 +252,28 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     // ---- More and what it holds.
 
-    fun more(opening: Boolean) {
+    /** The settings at their defaults, and with something to send, when it goes ([later], as holding Send). */
+    fun more(opening: Boolean, later: ((Later) -> Unit)?) {
         PickSheet(activity, ui, words(R.string.chat_chat_pane_message)).fill { sheet ->
-            picks.overflow(opening).forEach { control ->
-                val fixed = control == Control.PLACEMENT && !opening
-                sheet.row(title(control), note(control, opening), icon(control), value = if (fixed) null else value(control)) {
+            later?.let { book ->
+                sheet.row(words(R.string.chat_send_later_title), words(R.string.chat_send_later_caret_note), R.drawable.ic_clock) {
                     sheet.dismiss()
-                    open(control, opening)
+                    this.later(book)
+                }
+            }
+            picks.overflow(opening).forEach { control ->
+                sheet.row(title(control), note(control), icon(control), value = value(control)) {
+                    sheet.dismiss()
+                    open(control)
                 }
             }
         }.show()
     }
 
-    fun open(control: Control, opening: Boolean) =
+    fun open(control: Control) =
         when (control) {
             Control.MODE -> mode()
-            Control.PLACEMENT -> placement(opening)
+            Control.PLACEMENT -> placement()
             Control.START -> start()
             Control.ROLE -> role()
             Control.LAND -> land()
@@ -267,11 +290,11 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             },
         )
 
-    private fun note(control: Control, opening: Boolean): String =
+    private fun note(control: Control): String =
         words(
             when (control) {
                 Control.MODE -> R.string.chat_composer_more_how_much_may_do
-                Control.PLACEMENT -> if (opening) R.string.chat_composer_more_where_runs_note else R.string.chat_composer_more_where_runs_fixed_note
+                Control.PLACEMENT -> R.string.chat_composer_more_where_runs_note
                 Control.START -> R.string.chat_composer_more_start_from_note
                 Control.ROLE -> R.string.chat_composer_more_one_roles_accounts_only
                 Control.LAND -> R.string.chat_composer_more_land_when_done_note
@@ -322,16 +345,12 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }.show()
     }
 
-    // Where an agent runs is read from the message that opens it, so afterwards this only says so. The New agent sheet's
+    // Where an agent runs, read from the message that opens it. The New agent sheet's
     // "where" (redesign area 6) lists the account's sandboxes over it when there are several: [pickSandbox] opens one.
-    fun placement(opening: Boolean, sandboxes: List<SandboxRow> = emptyList(), open: String? = null, pickSandbox: ((SandboxRow) -> Unit)? = null) {
+    fun placement(sandboxes: List<SandboxRow> = emptyList(), open: String? = null, pickSandbox: ((SandboxRow) -> Unit)? = null) {
         var runners: List<RunnerChoice>? = null
         var failed: String? = null
         val menu = PickSheet(activity, ui, words(R.string.chat_words_where_runs)).fill { sheet ->
-            if (!opening) {
-                sheet.note(words(R.string.chat_chat_placement_menu_fixed_note))
-                return@fill
-            }
             if (pickSandbox != null && sandboxes.size > 1) {
                 sheet.section(words(R.string.sandbox_sandbox_switcher_sandboxes))
                 sandboxes.forEach { row ->
@@ -363,7 +382,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             }
         }
         menu.show()
-        if (!opening) return
         Calls.send(Request.Runners) { outcome ->
             when (outcome) {
                 is Outcome.Runners -> {
@@ -504,7 +522,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     fun later(book: (Later) -> Unit) {
         PickSheet(activity, ui, words(R.string.chat_send_later_title)).fill { sheet ->
             val now = System.currentTimeMillis()
-            val (today, tomorrow) = ComposerTime.nextHours(now, HOURS).partition { DateUtils.isToday(it) }
+            val (today, tomorrow) = ComposerTime.offered(now).partition { DateUtils.isToday(it) }
             val pick: (Long) -> Unit = { at ->
                 sheet.dismiss()
                 book(Later(at = at))
@@ -515,7 +533,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
                 sheet.section(words(R.string.chat_send_later_tomorrow))
                 sheet.custom(grid(tomorrow, pick))
             }
-            sheet.custom(typed(pick))
             sheet.row(words(R.string.chat_send_later_pick_time), icon = R.drawable.ic_clock) {
                 sheet.dismiss()
                 pickDay(book)
@@ -546,30 +563,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             column.addView(row)
         }
         return column
-    }
-
-    // A time typed as the clock says it, taken at its next occurrence: today while ahead, else tomorrow.
-    private fun typed(pick: (Long) -> Unit): View {
-        val problem = ui.text("", Ui.Type.META, R.color.danger).apply { visibility = View.GONE }
-        val field = ui.field(words(R.string.chat_send_later_type_hint), InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME).apply {
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            contentDescription = words(R.string.chat_send_later_type_hint)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val set = {
-            val at = ComposerTime.typed(field.text.toString(), System.currentTimeMillis())
-            if (at == null) {
-                problem.text = words(R.string.chat_send_later_type_time)
-                problem.visibility = View.VISIBLE
-            } else {
-                pick(at)
-            }
-        }
-        field.setOnEditorActionListener { _, action, _ -> (action == EditorInfo.IME_ACTION_DONE).also { if (it) set() } }
-        val button = ui.button(words(R.string.chat_send_later_typed_set), Ui.Tier.BORING) { set() }.apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
-        }
-        return ui.column(ui.row(field, button), problem).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }
     }
 
     // Android's own date and time pickers, the day held within the thirty days the sandbox keeps a booking.
@@ -618,8 +611,16 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     fun cardTitle(id: String): String =
         AppState.snapshot.board?.firstOrNull { it.id == id }?.title ?: words(R.string.agents_agent_status_untitled_agent)
 
-    private fun relative(at: Long): String =
-        DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+    // "in 3 hours", as it reads inside a sentence: DateUtils' own opens one, with a capital.
+    private fun relative(at: Long): String {
+        val minutes = ((at - System.currentTimeMillis()) / 60_000.0).coerceAtLeast(1.0)
+        val (count, unit) = when {
+            minutes < 60 -> minutes to RelativeUnit.MINUTES
+            minutes < 48 * 60 -> minutes / 60 to RelativeUnit.HOURS
+            else -> minutes / (24 * 60) to RelativeUnit.DAYS
+        }
+        return RelativeDateTimeFormatter.getInstance(activity.resources.configuration.locales[0]).format(Math.round(count).toDouble(), Direction.NEXT, unit)
+    }
 
     private fun words(id: Int, vararg args: Any): String = activity.getString(id, *args)
 
@@ -630,17 +631,20 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             AgentMode.Plan to R.string.chat_catalog_propose_plan_wait_approval,
             AgentMode.BypassPermissions to R.string.chat_catalog_run_everything_without_asking,
         )
-        const val HOURS = 12
         const val PER_LINE = 4
+        /** The most models a list is read through; past it, it is searched. */
+        const val SEARCHED = 8
     }
 }
 
-/** Send later's arithmetic, pure so it is tested without a screen: the hours offered, a typed time, a booking's bounds. */
+/** Send later's arithmetic, pure so it is tested without a screen: the hours offered, a booking's bounds. */
 object ComposerTime {
     /** The sandbox keeps a booking up to thirty days. */
     const val LONGEST = 30L * 24 * 60 * 60 * 1000
     private const val SHORTEST = 60L * 1000
-    private val CLOCK = Regex("""^(\d{1,2})(?:\s*[:.h]\s*(\d{2})|(\d{2}))?\s*(am|pm|a|p)?$""", RegexOption.IGNORE_CASE)
+    /** The hours ahead offered one by one, and the morning ones offered besides: an evening's message is mostly for those. */
+    private const val AHEAD = 8
+    private val MORNING = 7..10
 
     enum class Check { OK, PASSED, OUT_OF_RANGE }
 
@@ -659,26 +663,19 @@ object ComposerTime {
         }
     }
 
-    /** A clock time as typed ("9:30", "21.05", "0930", "9pm"), at its next occurrence after [now]; null if it names none. */
-    fun typed(text: String, now: Long): Long? {
-        val match = CLOCK.matchEntire(text.trim()) ?: return null
-        var hour = match.groupValues[1].toInt()
-        val minute = (match.groupValues[2].ifEmpty { match.groupValues[3] }).ifEmpty { "0" }.toInt()
-        val half = match.groupValues[4].lowercase()
-        if (half.isNotEmpty()) {
-            if (hour !in 1..12) return null
-            hour = hour % 12 + if (half.startsWith("p")) 12 else 0
+    /** The hours a press books at: the next few, whichever day they fall on, then tomorrow's morning. */
+    fun offered(now: Long): List<Long> {
+        val morning = MORNING.map { hour ->
+            Calendar.getInstance().apply {
+                timeInMillis = now
+                add(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
         }
-        if (hour !in 0..23 || minute !in 0..59) return null
-        val at = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            if (timeInMillis - now < SHORTEST) add(Calendar.DAY_OF_MONTH, 1)
-        }
-        return at.timeInMillis
+        return (nextHours(now, AHEAD) + morning).distinct().sorted()
     }
 
     /** Whether the sandbox would take a booking for [at]: from a minute to thirty days ahead. */

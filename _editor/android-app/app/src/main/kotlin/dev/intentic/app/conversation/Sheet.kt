@@ -176,7 +176,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?, private val 
             }
         }.apply { addView(whole, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, if (searched) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT)) })
         dialog.window?.apply {
-            ui.sheetWindow(this)
+            ui.sheetWindow(this, whole)
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }

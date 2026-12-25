@@ -157,10 +157,10 @@ class ComposerTest {
         picks.lands = true
         assertEquals(listOf(Control.MODE, Control.LAND), picks.chips(opening = true))
         assertEquals(listOf(Control.PLACEMENT, Control.START, Control.ROLE), picks.overflow(opening = true))
-        // After the first message, where it starts and lands are gone, and where it runs is only said, in More.
+        // After the first message, where it runs, starts and lands is settled, so none of them is offered.
         picks.runner = "build-1"
         assertEquals(listOf(Control.MODE), picks.chips(opening = false))
-        assertEquals(listOf(Control.PLACEMENT, Control.ROLE), picks.overflow(opening = false))
+        assertEquals(listOf(Control.ROLE), picks.overflow(opening = false))
     }
 
     @Test
@@ -188,15 +188,12 @@ class ComposerTest {
     }
 
     @Test
-    fun aTypedTimeIsItsNextOccurrence() {
-        val now = at(14, 20)
-        assertEquals(at(15, 30), ComposerTime.typed("15:30", now))
-        assertEquals(at(9, 5) + DAY, ComposerTime.typed("9.05", now))
-        assertEquals(at(9, 30) + DAY, ComposerTime.typed("0930", now))
-        assertEquals(at(21, 0), ComposerTime.typed("9pm", now))
-        assertEquals(at(0, 15) + DAY, ComposerTime.typed("12:15 am", now))
-        assertNull(ComposerTime.typed("25:00", now))
-        assertNull(ComposerTime.typed("soon", now))
+    fun anEveningIsOfferedTheMorningAfterItsNextHours() {
+        val offered = ComposerTime.offered(at(21, 20))
+        assertEquals(listOf(at(22, 0), at(23, 0)), offered.take(2))
+        assertEquals(at(10, 0) + DAY, offered.last())
+        // The morning's hours are said once, though the next few reach into them.
+        assertEquals((1..10).map { at(it, 0) }, ComposerTime.offered(at(23, 59) + 30_000 - DAY))
     }
 
     @Test

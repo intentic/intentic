@@ -393,8 +393,11 @@
     <string name="chat_composer_intent_placeholder_steer">Steer %1$s mid-turn…</string>
     <string name="chat_composer_intent_unconnected_placeholder">What should this agent do?</string>
     <string name="chat_composer_intent_placeholder_edit">Ask this turn again, differently…</string>
-    <string name="chat_composer_intent_placeholder_plan">Write notes to keep planning, or approve above…</string>
+    <string name="chat_composer_intent_placeholder_plan">Approve above, or write what to change…</string>
     <string name="chat_composer_intent_placeholder_answer">Pick above, or answer in your own words…</string>
+    <string name="chat_composer_intent_placeholder_parked">Answer above, or add a message for after…</string>
+    <string name="chat_composer_intent_hint_answer">Send as answer</string>
+    <string name="chat_composer_intent_hint_plan">Send notes</string>
     <string name="chat_chat_pane_attach_files">Attach files</string>
     <string name="chat_chat_pane_more_composer_settings">More composer settings</string>
     <string name="chat_chat_pane_message">This message</string>
@@ -403,6 +406,9 @@
     <string name="chat_chat_pane_holds_on_branch">Holds on branch</string>
     <string name="chat_chat_file_chip_remove_attachment">Remove attachment</string>
     <string name="chat_chat_attachment_strip_upload_failed">Upload failed</string>
+    <string name="chat_chat_attachment_strip_photos">Photos</string>
+    <string name="sandbox_device_camera_title">Camera</string>
+    <string name="shared_files">Files</string>
     <string name="chat_composer_intent_refused_uploading">Uploading…</string>
     <string name="chat_composer_intent_refusal_uploading">Waiting for the attachment to finish uploading…</string>
     <string name="chat_composer_intent_refusal_upload_failed">An attachment failed to upload: remove it (×) to send.</string>
@@ -418,8 +424,8 @@
     <string name="chat_model_picker_nothing_connected">Nothing is connected yet. Connect a model to start</string>
     <string name="chat_words_auto_label">Auto</string>
     <string name="chat_chat_model_picker_auto_description">Let a model read your first message and pick what this chat runs on</string>
-    <string name="chat_chat_model_picker_auto_new_chat_only">Picks a model from a new chat\'s first message. Start a new agent to use it</string>
-    <string name="chat_catalog_reasoning">Reasoning</string>
+    <string name="chat_chat_model_picker_turn_keeps_model">This turn finishes on %1$s. What you pick here applies from your next message.</string>
+    <string name="chat_chat_model_picker_turn_keeps_its_model">This turn finishes on the model it started on. What you pick here applies from your next message.</string>
     <string name="chat_catalog_fast">Fast</string>
     <string name="chat_picker_accounts_any_account">Any account</string>
     <string name="chat_picker_accounts_most_room">The one with the most room</string>
@@ -441,12 +447,10 @@
     <string name="chat_catalog_run_everything_without_asking">Run everything without asking.</string>
     <string name="chat_words_where_runs">Where this runs</string>
     <string name="chat_composer_more_where_runs_note">Which computer its agent runs on.</string>
-    <string name="chat_composer_more_where_runs_fixed_note">Set by its first message.</string>
     <string name="shared_this_sandbox">This sandbox</string>
     <string name="chat_chat_placement_menu_runner_offline">Offline — wake that machine to use it</string>
     <string name="chat_chat_placement_menu_runner_ready">Ready</string>
     <string name="chat_chat_placement_menu_no_runners_yet_add">No runners yet. Add one on a connected computer under Sandbox ▸ Devices to run agents there.</string>
-    <string name="chat_chat_placement_menu_fixed_note">Where it runs was set by its first message, and stays. To work somewhere else, start a new agent.</string>
     <string name="chat_composer_more_start_from">Start from</string>
     <string name="chat_composer_more_start_from_note">Or a branch, or another agent\'s copy.</string>
     <string name="workspace_workspace_scope_chip_main_line">Main line</string>
@@ -473,9 +477,6 @@
     <string name="chat_send_later_title">Send later</string>
     <string name="chat_send_later_send_at">Send at</string>
     <string name="chat_send_later_tomorrow">Tomorrow</string>
-    <string name="chat_send_later_type_hint">Or type a time</string>
-    <string name="chat_send_later_type_time">Type a time like 09:30.</string>
-    <string name="chat_send_later_typed_set">Set time</string>
     <string name="chat_send_later_passed">That time has passed. Pick a later one.</string>
     <string name="chat_send_later_out_of_range">Pick a time from a minute to 30 days from now.</string>
     <string name="chat_send_later_pick_time">Another day or time</string>

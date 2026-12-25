@@ -11,6 +11,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -60,6 +61,12 @@ interface AskCallbacks {
 
     /** Open chat at the foot's near edge, where the card is answered away from its conversation. */
     val openChat: (() -> Unit)? get() = null
+
+    /** The card's holder keeps its answers in reach under what scrolls ([AskCardView.foot]), rather than after its last line. */
+    val pinsAnswers: Boolean get() = false
+
+    /** Puts the caret in the composer, whose words answer a lone question; null where the card has its own field for them. */
+    val ownWords: (() -> Unit)? get() = null
 }
 
 /**
@@ -79,6 +86,13 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
+    /** The card's answers and what went wrong with one, for a holder that [AskCallbacks.pinsAnswers]; empty otherwise. */
+    val foot: LinearLayout = ui.column().apply {
+        clipChildren = false
+        clipToPadding = false
+    }
+    private var relabel: () -> Unit = {}
+
     init {
         orientation = VERTICAL
         // A picked choice's drop falls a little outside it.
@@ -86,15 +100,17 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
         clipToPadding = false
         addView(ui.text(ui.coded(ask.label), if (callbacks.sheet) Ui.Type.QUESTION else Ui.Type.ITEM).apply { ViewCompat.setAccessibilityHeading(this, true) })
         ask.body?.takeIf(String::isNotBlank)?.let { body ->
-            addView(ui.spaced(ui.text(body, Ui.Type.BODY, R.color.muted).apply {
-                maxLines = if (callbacks.sheet) Int.MAX_VALUE else BODY_LINES
+            // Whole wherever it scrolls over its answers: nobody approves a plan they were shown twelve lines of.
+            addView(ui.spaced(ui.text(ui.coded(body), Ui.Type.BODY, R.color.muted).apply {
+                maxLines = if (callbacks.sheet || callbacks.pinsAnswers) Int.MAX_VALUE else BODY_LINES
                 ellipsize = TextUtils.TruncateAt.END
             }, top = 4))
         }
         ask.program?.let { program ->
             // The mock's `.well`: the terminal's ground, 10 round, inside the faintest rule.
             addView(ui.spaced(ui.text(program, Ui.Type.CODE).apply {
-                maxLines = PROGRAM_LINES
+                // A command is allowed as it reads, so where the card scrolls none of it is cut.
+                maxLines = if (callbacks.pinsAnswers) Int.MAX_VALUE else PROGRAM_LINES
                 ellipsize = TextUtils.TruncateAt.END
                 setTextIsSelectable(true)
                 background = ui.surface(R.color.terminal, radius = 10, stroke = R.color.line_subtle)
@@ -102,8 +118,11 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             }, top = 8))
         }
         answers()
-        addView(ui.spaced(status, top = 4))
+        if (callbacks.pinsAnswers) foot.addView(ui.spaced(status, top = 4), 0) else addView(ui.spaced(status, top = 4))
     }
+
+    /** The composer's words changed, which a plan's Approve takes along: its label says so before it is pressed. */
+    fun noted() = relabel()
 
     // What answers it, by its kind, along the foot (a question's choices above that).
     private fun answers() {
@@ -150,14 +169,20 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
     // Keep planning sends the composer's words as the notes the plan is reworked with; Approve takes them along too.
     private fun plan(id: String) {
         val notes = { callbacks.notes().trim().takeIf(String::isNotEmpty) }
+        val approve = button(R.string.ui_action_approve, Ui.Tier.ACCENT) {
+            val written = notes()
+            send(CardAnswer.Plan(CardAnswerPlanInner(id, approve = true, feedback = written))) { if (written != null) callbacks.clearNotes() }
+        }
+        relabel = {
+            val said = context.getString(if (notes() == null) R.string.ui_action_approve else R.string.chat_ask_dock_approve_with_notes)
+            if (approve.text.toString() != said) approve.text = said
+        }
+        relabel()
         foot(
             button(R.string.chat_ask_dock_keep_planning, Ui.Tier.BORING) {
                 send(CardAnswer.Plan(CardAnswerPlanInner(id, approve = false, feedback = notes()))) { callbacks.clearNotes() }
             },
-            button(if (notes() == null) R.string.ui_action_approve else R.string.chat_ask_dock_approve_with_notes, Ui.Tier.ACCENT) {
-                val written = notes()
-                send(CardAnswer.Plan(CardAnswerPlanInner(id, approve = true, feedback = written))) { if (written != null) callbacks.clearNotes() }
-            },
+            approve,
         )
     }
 
@@ -183,6 +208,8 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
         val stop = button(R.string.ui_action_stop, Ui.Tier.QUIET) {
             send(CardAnswer.Permission(CardAnswerPermissionInner(id, PermissionDecision.Deny)))
         }
+        // A hair under the button's own sides, so the four presses share a 360dp phone's line with Show in chat.
+        listOf(skip, stop).forEach { it.setPadding(ui.dp(6), 0, ui.dp(6), 0) }
         // One split press, as the web's: Allow once squared where its caret meets it, a hair apart.
         val radius = ui.px(Ui.BUTTON_RADIUS)
         val once = ui.button(context.getString(R.string.chat_chat_message_view_allow_once), Ui.Tier.ACCENT) { allow(PermissionDecision.Once) }.also(presses::add)
@@ -195,12 +222,12 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             setImageDrawable(ui.icon(R.drawable.ic_chevron_down, R.color.button_accent_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) })
             contentDescription = context.getString(R.string.chat_chat_message_view_allow_more)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(ui.dp(9), ui.dp(17), ui.dp(9), ui.dp(17))
+            setPadding(ui.dp(12), ui.dp(17), ui.dp(12), ui.dp(17))
             background = ui.press(ui.buttonFace(Ui.Tier.ACCENT, corners = floatArrayOf(0f, radius, radius, 0f)), Ui.BUTTON_RADIUS, insetY = 8)
-            layoutParams = LayoutParams(ui.dp(34), ui.dp(48)).apply { marginStart = ui.dp(1) }
+            layoutParams = LayoutParams(ui.dp(40), ui.dp(48)).apply { marginStart = ui.dp(1) }
             setOnClickListener { allowMenu(wider, ::allow) }
         }.also(presses::add)
-        foot(skip, stop, once, more)
+        foot(skip, stop, ui.row(once, more).apply { clipChildren = false })
     }
 
     private fun allowMenu(wider: List<Triple<String, String?, () -> Unit>>, allow: (PermissionDecision, Boolean) -> Unit) {
@@ -248,6 +275,8 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             if (callbacks.sheet && chosen.isEmpty() && !question.multiSelect) question.options.firstOrNull { it.recommended == true }?.let { chosen.add(it.label) }
             val options = ArrayList<Pair<String, Choice>>()
             val own = field(question) { ready() }
+            // A lone question's own words go in the composer under it, which also dictates and takes files.
+            val elsewhere = callbacks.ownWords.takeIf { ask.card.questions.size == 1 && !question.multiSelect }
             fun toggle(label: String) {
                 if (!chosen.remove(label)) {
                     if (!question.multiSelect) chosen.clear()
@@ -255,7 +284,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                 }
                 options.forEach { (each, view) -> view.checked = each in chosen }
                 own.visibility = if (OTHER in chosen) View.VISIBLE else View.GONE
-                if (OTHER in chosen) own.requestFocus()
+                if (label == OTHER && OTHER in chosen) typeIn(own)
                 ready()
             }
             val first = childCount
@@ -264,7 +293,21 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                 options.add(option.label to view)
                 addView(view.view)
             }
-            val other = Choice(context.getString(R.string.chat_chat_question_card_other), context.getString(R.string.chat_chat_question_card_answer_in_own_words), question.multiSelect, false) { toggle(OTHER) }
+            val other = Choice(
+                context.getString(R.string.chat_chat_question_card_other),
+                context.getString(R.string.chat_chat_question_card_answer_in_own_words),
+                question.multiSelect,
+                recommended = false,
+                leads = elsewhere != null,
+            ) {
+                if (elsewhere == null) {
+                    toggle(OTHER)
+                } else {
+                    // The words answer in place of a pick, so none is left lit beside them.
+                    chosen.toList().forEach(::toggle)
+                    elsewhere()
+                }
+            }
             options.add(OTHER to other)
             addView(other.view)
             (getChildAt(first).layoutParams as LayoutParams).topMargin = ui.dp(6)
@@ -307,37 +350,33 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             })
         }
 
+    // The caret in [field] and the keyboard up, once it is laid out: focus alone brings no keyboard.
+    private fun typeIn(field: EditText) {
+        field.requestFocus()
+        field.post { context.getSystemService(InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
+
     private fun button(label: Int, tier: Ui.Tier, onClick: () -> Unit): TextView =
         ui.button(context.getString(label), tier, onClick = onClick).also(presses::add)
 
     // The answers along the foot, the bright one last, at the far edge as the mock's `.acts.right`; "Show in chat" at
     // the near edge where a transcript is open beside the card.
     private fun foot(vararg views: View) {
-        val row = ui.row().apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            // The 48dp targets stand 8dp past the 32dp plates: the row sits that much into the card's padding below.
-            setPadding(0, ui.dp(4), 0, 0)
+        val near = callbacks.openChat?.let { open ->
+            ui.button(context.getString(R.string.agents_agent_status_open_chat), Ui.Tier.QUIET) { open() }.apply { translationX = -ui.px(8f) }
+        } ?: callbacks.showInChat?.let { show ->
+            ui.button(context.getString(R.string.chat_ask_dock_show_in_chat), Ui.Tier.QUIET) { show(ask) }.apply { setPadding(0, 0, ui.dp(8), 0) }
         }
-        callbacks.openChat?.let { open ->
-            row.addView(ui.button(context.getString(R.string.agents_agent_status_open_chat), Ui.Tier.QUIET) { open() }.apply { translationX = -ui.px(8f) })
-            row.addView(View(context), LayoutParams(0, 0, 1f))
-        }
-        callbacks.showInChat?.let { show ->
-            row.addView(ui.button(context.getString(R.string.chat_ask_dock_show_in_chat), Ui.Tier.QUIET) { show(ask) }.apply {
-                setPadding(0, 0, ui.dp(8), 0)
-            })
-            row.addView(View(context), LayoutParams(0, 0, 1f))
-        }
-        views.forEachIndexed { index, view ->
-            val spaced = view.layoutParams as? LayoutParams ?: LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-            if (index > 0 && spaced.marginStart == 0) spaced.marginStart = ui.dp(8)
-            row.addView(view, spaced)
-        }
-        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // The 48dp targets stand 8dp past the 32dp plates: the row sits that much into the card's padding below.
+        val row = ui.spaced(AnswerFoot(ui, near, views.toList()), top = 4)
+        if (callbacks.pinsAnswers) foot.addView(row) else addView(row)
     }
 
-    /** One option of a question: a ring or a box, its label and its description, one TalkBack stop said as checked or not. */
-    private inner class Choice(label: String, description: String?, several: Boolean, recommended: Boolean, onClick: () -> Unit) {
+    /**
+     * One option of a question: a ring or a box, its label and its description, one TalkBack stop said as checked or not.
+     * One that [leads] elsewhere wears a pencil and is a press, never picked.
+     */
+    private inner class Choice(label: String, description: String?, several: Boolean, recommended: Boolean, private val leads: Boolean = false, onClick: () -> Unit) {
         private val mark = ImageView(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams = LayoutParams(ui.dp(18), ui.dp(18)).apply {
@@ -382,6 +421,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                 // Ticked when picked; else a ring for one of several, a box for any of several.
                 mark.setImageDrawable(
                     when {
+                        leads -> ui.icon(R.drawable.ic_msg_edit, R.color.subtle)
                         value -> ui.icon(R.drawable.ic_check, R.color.link)
                         square -> null
                         else -> ui.icon(R.drawable.ic_status_draft, R.color.subtle)
@@ -394,6 +434,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                     @Suppress("DEPRECATION")
                     override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
                         super.onInitializeAccessibilityNodeInfo(host, info)
+                        if (leads) return
                         info.className = (if (square) android.widget.CheckBox::class.java else android.widget.RadioButton::class.java).name
                         info.isCheckable = true
                         info.isChecked = value

@@ -128,7 +128,7 @@ class AnswerSheet(private val activity: Activity, private val host: SheetHost) {
             ViewCompat.setAccessibilityPaneTitle(body, context.getString(R.string.chat_ask_dock_waiting_on_you))
             dialog.setContentView(body)
             dialog.window?.let { window ->
-                ui.sheetWindow(window)
+                ui.sheetWindow(window, body)
                 // Other's field: the keyboard pushes the sheet up rather than covering it.
                 @Suppress("DEPRECATION")
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)

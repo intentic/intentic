@@ -4780,7 +4780,7 @@
             "placeholderIdle": "Ask {provider}…",
             "placeholderParked": "Answer above, or add a message for after…",
             "placeholderPlace": "Write as {provider}, placed into the transcript, no reply…",
-            "placeholderPlan": "Write notes to keep planning, or approve above…",
+            "placeholderPlan": "Approve above, or write what to change…",
             "placeholderQueue": "Add a message for when this turn ends…",
             "placeholderScheduled": "Out of allowance until {when}. Write now, it sends then…",
             "placeholderSteer": "Steer {provider} mid-turn…",
@@ -5363,7 +5363,8 @@
         "chatAttachmentStrip": {
             "showAll": "Show all {count} attachments",
             "uploadFailed": "Upload failed",
-            "sharedFrom": "Shared from {app}"
+            "sharedFrom": "Shared from {app}",
+            "photos": "Photos"
         },
         "chatAttachments": {
             "uploadFailed": "Upload failed."

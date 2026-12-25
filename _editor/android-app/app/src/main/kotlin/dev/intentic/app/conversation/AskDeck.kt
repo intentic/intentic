@@ -20,7 +20,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import dev.intentic.app.R
@@ -53,6 +52,12 @@ interface DeckHost : CardActions {
 
     /** The conversation's Changes, where its work is reviewed. */
     fun review()
+
+    /** The deck came to [ask], the card the composer's words answer; null with none waiting, or on the work to land. */
+    fun onTop(ask: AskCard?)
+
+    /** Puts the caret in the composer, for an answer in the reader's own words. */
+    fun writeAnswer()
 }
 
 /**
@@ -76,7 +81,11 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     private val built = HashMap<String, Built>()
     private var latest: List<DeckItem> = emptyList()
 
-    private class Built(val item: DeckItem, val view: View)
+    // The land row was gone to by hand; otherwise a card that waits comes before it.
+    private var landChosen = false
+    private var top: AskCard? = null
+
+    private class Built(val item: DeckItem, val view: View, val card: AskCardView? = null)
 
     private val glyph = ImageView(context).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -126,9 +135,15 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         seen = keys.toHashSet()
         if (shown == items && gone == shownGone) return
         shownGone = gone.toSet()
-        val at = items.getOrNull(index)?.key
+        // The session's facts come before its cards, so the work to land is often dealt alone first: the cards the turn
+        // waits on still open the deck, unless the reader went to the land row.
+        val at = items.getOrNull(index)?.key?.takeIf { it != DeckItem.LAND || landChosen }
         items = shown
-        index = keys.indexOf(at).takeIf { it >= 0 } ?: index.coerceAtMost(shown.size - 1).coerceAtLeast(0)
+        index = when {
+            at != null && at in keys -> keys.indexOf(at)
+            at == null -> 0
+            else -> index.coerceAtMost(shown.size - 1).coerceAtLeast(0).let { if (it > 0 && shown[it] is DeckItem.Land) it - 1 else it }
+        }
         draw()
     }
 
@@ -148,11 +163,22 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         draw()
     }
 
+    /** The card [requestId] was answered in the composer's words: it goes as one answered here does. */
+    fun took(requestId: String) = answered(requestId)
+
+    /** The composer's words changed: a plan's Approve says whether they go with it. */
+    fun noted() = built.values.forEach { it.card?.noted() }
+
     // Shows the card at [index]: the head says it, the pager holds it with its neighbours, and those not yet made are
     // made once the main thread is idle.
     private fun draw() {
         built.keys.retainAll(items.mapTo(HashSet()) { it.key })
         visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        val now = (items.getOrNull(index) as? DeckItem.Ask)?.ask
+        if (now != top) {
+            top = now
+            host.onTop(now)
+        }
         if (items.isEmpty()) return
         val alone = items.size == 1 && items[0] is DeckItem.Land
         head.visibility = if (alone) View.GONE else View.VISIBLE
@@ -202,9 +228,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     private fun viewAt(at: Int): View {
         val item = items[at]
         built[item.key]?.takeIf { it.item == item }?.let { return it.view }
-        val view = make(item)
-        built[item.key] = Built(item, view)
-        return view
+        return make(item).also { built[item.key] = it }.view
     }
 
     // Its neighbours, then the rest, each in an idle moment of its own, so a swipe finds the next card made.
@@ -221,16 +245,25 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
         })
     }
 
-    private fun make(item: DeckItem): View =
+    // A card scrolls over its answers, which stay in reach however long it is; it fades at an edge with more past it.
+    private fun make(item: DeckItem): Built =
         when (item) {
-            is DeckItem.Ask -> ScrollView(context).apply {
-                isVerticalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                clipToPadding = false
-                addView(AskCardView(ui, item.ask, callbacks(item.ask)))
-                setPadding(ui.dp(14), 0, ui.dp(12), ui.dp(4))
+            is DeckItem.Ask -> {
+                val card = AskCardView(ui, item.ask, callbacks(item.ask))
+                val words = ScrollView(context).apply {
+                    isVerticalScrollBarEnabled = false
+                    isVerticalFadingEdgeEnabled = true
+                    setFadingEdgeLength(ui.dp(28))
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    clipToPadding = false
+                    addView(card)
+                    setPadding(ui.dp(14), 0, ui.dp(12), 0)
+                    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+                }
+                card.foot.setPadding(ui.dp(14), 0, ui.dp(12), ui.dp(4))
+                Built(item, ui.column(words, card.foot).apply { clipChildren = false }, card)
             }
-            is DeckItem.Land -> LandRow(item).apply { titled = items.size == 1 }
+            is DeckItem.Land -> Built(item, LandRow(item).apply { titled = items.size == 1 })
         }
 
     // The deck's answers are the screen's, and one the core took slides the next card in.
@@ -250,6 +283,10 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
 
             override fun clearNotes() = host.clearNotes()
 
+            override val pinsAnswers = true
+
+            override val ownWords: (() -> Unit) = { host.writeAnswer() }
+
             override val showInChat: ((AskCard) -> Unit) = { shown -> host.showInChat(shown.index.toInt()) }
         }
 
@@ -264,7 +301,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
             items(latest)
             return
         }
-        val forward = at < items.size - 1
+        // Another card that waits comes before the work to land.
+        val forward = at < items.size - 1 && (at == 0 || items[at + 1] !is DeckItem.Land)
         if (forward) viewAt(at + 1) else viewAt(at - 1)
         pager.leave(forward) { items(latest) }
     }
@@ -280,6 +318,7 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     // The pager settled on the card [by] places on: the head says it and its new neighbours are attached.
     private fun moved(by: Int) {
         index = (index + by).coerceIn(0, items.size - 1)
+        landChosen = items[index] is DeckItem.Land
         draw()
     }
 
@@ -298,19 +337,16 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
      * The mock's land row: the branch glyph, "Ready to land" over what it changed (`+64 −12 · 7 files`), Review and
      * Land now. Among other cards the head says "Ready to land", so the row drops its own title ([titled] false).
      */
-    private inner class LandRow(item: DeckItem.Land) : LinearLayout(context) {
+    private inner class LandRow(item: DeckItem.Land) : FrameLayout(context) {
         private val mark = ImageView(context).apply {
             setImageDrawable(ui.icon(R.drawable.glyph_git_branch, R.color.success))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            layoutParams = LayoutParams(ui.dp(16), ui.dp(16)).apply { marginEnd = ui.dp(10) }
+            layoutParams = LinearLayout.LayoutParams(ui.dp(16), ui.dp(16)).apply { marginEnd = ui.dp(10) }
         }
         private val title = ui.text(context.getString(R.string.agents_agent_status_ready_to_land), Ui.Type.ITEM)
         private val words = ui.column(title, ui.text(stats(item), Ui.Type.META, R.color.muted).apply {
             fontFeatureSettings = "'tnum' 1"
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
         }).apply {
-            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             isFocusable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
@@ -325,15 +361,12 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
             }
 
         init {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(mark)
-            addView(words)
-            addView(ui.button(context.getString(R.string.shared_review), Ui.Tier.BORING) { host.review() })
-            addView(ui.button(context.getString(R.string.agents_words_land_now), Ui.Tier.ACCENT) { host.land() }.apply {
+            val review = ui.button(context.getString(R.string.shared_review), Ui.Tier.BORING) { host.review() }
+            val land = ui.button(context.getString(R.string.agents_words_land_now), Ui.Tier.ACCENT) { host.land() }.apply {
                 setCompoundDrawablesRelative(ui.icon(R.drawable.ic_check, R.color.button_accent_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
                 compoundDrawablePadding = ui.dp(6)
-            }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) })
+            }
+            addView(AnswerFoot(ui, ui.row(mark, words), listOf(review, land)))
             setPadding(ui.dp(14), ui.dp(4), ui.dp(10), ui.dp(4))
         }
     }
@@ -355,8 +388,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
 
     /**
      * The cards side by side: the one shown, and its neighbours a width to either side, moved by translation only. As
-     * tall as the card shown (at most [SHARE] of the screen; a taller card scrolls), so a swipe lays nothing out until
-     * it settles.
+     * tall as the card shown (at most [SHARE] of the room the screen has, less with the keyboard up; a taller card
+     * scrolls), so a swipe lays nothing out until it settles.
      */
     private inner class Pager : FrameLayout(context) {
         private var current: View? = null
@@ -415,7 +448,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
-            val cap = (rootView.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * SHARE
+            val room = MeasureSpec.getSize(heightMeasureSpec).takeIf { MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED && it > 0 }
+            val cap = (room ?: resources.displayMetrics.heightPixels) * SHARE
             val childWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
             val childHeight = MeasureSpec.makeMeasureSpec(cap.toInt(), MeasureSpec.AT_MOST)
             for (index in 0 until childCount) getChildAt(index).measure(childWidth, childHeight)
@@ -577,8 +611,8 @@ class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.
     }
 
     private companion object {
-        /** The most of the screen a card takes before it scrolls. */
-        const val SHARE = 0.45f
+        /** The most of the room over the keyboard a card takes before it scrolls: the rest is the chat's and the box's. */
+        const val SHARE = 0.5f
         /** How far across a card is dragged before letting go turns to its neighbour. */
         const val TURN = 0.3f
         /** A fling this many times the platform's least turns the card however short the drag. */

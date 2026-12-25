@@ -1,21 +1,27 @@
 package dev.intentic.app.conversation
 
-import android.content.ClipData
-import android.content.Intent
+import android.app.Dialog
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.format.Formatter
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -31,9 +37,9 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Files staged for the next message (`useChatAttachments.ts`): picked through Android's own chooser, which offers the
- * phone's photos, its files and its camera, or shared into the app from another, then copied into the app's cache and
- * handed to the core, which puts each in the workspace the moment it is staged, so Send is instant. Each shows over the
+ * Files staged for the next message (`useChatAttachments.ts`): the phone's photos, a picture taken now or any of its files
+ * ([open]), pasted into the box, or shared into the app from another, then copied into the app's cache and handed to the
+ * core, which puts each in the workspace the moment it is staged, so Send is instant. Each shows over the
  * box until it is sent or removed: in a conversation a chip (a thumbnail for a picture, else its name); in the New agent
  * sheet ([big]) the mock's `.att`, a 44 by 64 thumbnail beside its name and, under it, where it came from and its size.
  * The copy stays in the cache until the file is sent or removed, so a sandbox picked after it was staged gets it too
@@ -43,6 +49,7 @@ class Attachments(
     private val activity: ComponentActivity,
     private val ui: Ui,
     private val changed: () -> Unit,
+    private val trouble: (String) -> Unit,
     private val big: Boolean = false,
 ) {
     /** One staged file: its workspace path once uploaded, or why it was not. */
@@ -58,7 +65,6 @@ class Attachments(
     private val staged = mutableListOf<Staged>()
     private val chips = ui.row()
     private val main = Handler(Looper.getMainLooper())
-    private var camera: File? = null
 
     /** The chips, over the field; gone while nothing is staged. */
     val strip = HorizontalScrollView(activity).apply {
@@ -69,52 +75,77 @@ class Attachments(
         addView(chips.apply { if (!big) setPadding(ui.dp(8), ui.dp(8), ui.dp(8), 0) })
     }
 
+    private val files = launcher("composer-attach", ActivityResultContracts.GetMultipleContents()) { uris -> uris.forEach { take(it, null) } }
+    private val photos = launcher("composer-photos", ActivityResultContracts.PickMultipleVisualMedia()) { uris -> uris.forEach { take(it, null) } }
+
+    // What the camera wrote is found on disk rather than remembered: Android may end the app while the camera has the screen,
+    // and the picture is then handed to the one started after it.
+    private val shot = launcher("composer-camera", ActivityResultContracts.TakePicture()) { took ->
+        // One backed out of leaves an empty file, or none.
+        val (made, empty) = shots().listFiles().orEmpty().partition { it.length() > 0 }
+        empty.forEach(File::delete)
+        val file = made.maxByOrNull { it.lastModified() }.takeIf { took } ?: return@launcher
+        copier.execute {
+            val picture = thumbnail(file)
+            main.post { stageFile(file, "photo.jpg", "image/jpeg", null, picture) }
+        }
+    }
+
     // Registered without the activity's lifecycle, so a composer built after the screen started (the New agent sheet,
     // made once the board's first frame is up) can still register; let go of when the activity is destroyed.
-    private val picker = activity.activityResultRegistry.register("composer-attach", ActivityResultContracts.StartActivityForResult()) { result ->
-        val shot = camera
-        camera = null
-        if (result.resultCode != android.app.Activity.RESULT_OK) {
-            shot?.delete()
-            return@register
+    private fun <I, O> launcher(key: String, contract: ActivityResultContract<I, O>, then: (O) -> Unit): ActivityResultLauncher<I> =
+        activity.activityResultRegistry.register(key, contract, then).also { launcher ->
+            activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onDestroy(owner: LifecycleOwner) = launcher.unregister()
+            })
         }
-        val picked = buildList {
-            result.data?.clipData?.let { clip -> (0 until clip.itemCount).forEach { add(clip.getItemAt(it).uri) } }
-            result.data?.data?.let { if (it !in this) add(it) }
-        }
-        when {
-            picked.isNotEmpty() -> {
-                shot?.takeIf { it.length() == 0L }?.delete()
-                picked.forEach { take(it, null) }
-            }
-            shot != null && shot.length() > 0 -> stageFile(shot, shot.name, "image/jpeg", null)
-            else -> shot?.delete()
-        }
-    }.also { launcher ->
-        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) = launcher.unregister()
-        })
-    }
 
     val paths: List<String> get() = staged.mapNotNull { it.path }
     val any: Boolean get() = staged.isNotEmpty()
     val uploading: Boolean get() = staged.any { it.uploading }
     val failed: Boolean get() = staged.any { it.failed != null }
 
-    /** Android's chooser: any file, several at once, and the camera beside them. */
+    /**
+     * Where from: the phone's photos (Android's own picker, which needs no permission), its camera, or any file. Asked here
+     * rather than by Android's chooser, which lists the apps that could answer, not the three things a person is after.
+     */
     fun open() {
-        val files = Intent(Intent.ACTION_GET_CONTENT).apply {
-            type = "*/*"
-            addCategory(Intent.CATEGORY_OPENABLE)
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        }
-        val chooser = Intent.createChooser(files, activity.getString(R.string.chat_chat_pane_attach_files))
-        cameraIntent()?.let { chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(it)) }
-        picker.launch(chooser)
+        PickSheet(activity, ui, activity.getString(R.string.chat_chat_pane_attach_files)).fill { sheet ->
+            fun from(label: Int, icon: Int, pick: () -> Unit) = sheet.row(activity.getString(label), icon = icon) {
+                sheet.dismiss()
+                pick()
+            }
+            from(R.string.chat_chat_attachment_strip_photos, R.drawable.glyph_image) { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+            if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) from(R.string.sandbox_device_camera_title, R.drawable.ic_camera) { shoot() }
+            from(R.string.shared_files, R.drawable.glyph_file) { files.launch("*/*") }
+        }.show()
     }
 
-    /** Files another app shared ([from], its name, when known), staged and uploading at once as picked ones are. */
-    fun share(uris: List<Uri>, from: String?) = uris.forEach { take(it, from) }
+    // The camera writes into the app's cache through its FileProvider, the one place another app may write for it.
+    private fun shoot() {
+        val file = File(shots(), "photo-${System.currentTimeMillis()}.jpg")
+        try {
+            shot.launch(FileProvider.getUriForFile(activity, "${activity.packageName}.files", file))
+        } catch (error: ActivityNotFoundException) {
+            Log.w("Attachments", "no camera app", error)
+        }
+    }
+
+    private fun shots() = File(activity.cacheDir, "camera").apply { mkdirs() }
+
+    /**
+     * Files another app shared ([from], its name, when known), staged and uploading at once as picked ones are. [held] is
+     * what lends the right to read them (a paste's payload), kept until they are copied.
+     */
+    fun share(uris: List<Uri>, from: String?, held: Any? = null) {
+        uris.forEach { take(it, from) }
+        if (held == null) return
+        lent += held
+        // The copies are made one after another, so this is after the last of them.
+        copier.execute { main.post { lent -= held } }
+    }
+
+    private val lent = mutableListOf<Any>()
 
     /** Forgets what was staged, its copies with it: sent with a message, or the screen's composer cleared. */
     fun clear() {
@@ -168,19 +199,6 @@ class Attachments(
         redraw()
     }
 
-    // The camera writes into the app's cache through its FileProvider, the one place another app may write for it.
-    private fun cameraIntent(): Intent? {
-        val dir = File(activity.cacheDir, "camera").apply { mkdirs() }
-        val file = File(dir, "photo-${System.currentTimeMillis()}.jpg")
-        val uri = runCatching { FileProvider.getUriForFile(activity, "${activity.packageName}.files", file) }.getOrNull() ?: return null
-        camera = file
-        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-            putExtra(MediaStore.EXTRA_OUTPUT, uri)
-            clipData = ClipData.newRawUri("", uri)
-            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
-
     private fun take(uri: Uri, from: String?) {
         val resolver = activity.contentResolver
         copier.execute {
@@ -195,9 +213,10 @@ class Attachments(
                 resolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } != null
             }.getOrDefault(false)
             val mime = runCatching { resolver.getType(uri) }.getOrNull()
+            val picture = if (copied && mime?.startsWith("image/") == true) thumbnail(file) else null
             main.post {
                 if (copied) {
-                    stageFile(file, name, mime, from)
+                    stageFile(file, name, mime, from, picture)
                 } else {
                     dir.deleteRecursively()
                     val failed = Staged(UUID.randomUUID().toString(), name, null, null, mime, from).apply {
@@ -212,8 +231,8 @@ class Attachments(
 
     // The file is the core's to read now: it sends it to the workspace. The copy here stays until the file is sent or
     // removed, for another sandbox picked meanwhile.
-    private fun stageFile(file: File, name: String, mime: String?, from: String?) {
-        val item = Staged(UUID.randomUUID().toString(), name, if (mime?.startsWith("image/") == true) thumbnail(file) else null, file, mime, from)
+    private fun stageFile(file: File, name: String, mime: String?, from: String?, thumbnail: Bitmap?) {
+        val item = Staged(UUID.randomUUID().toString(), name, thumbnail, file, mime, from)
         staged += item
         upload(item)
         redraw()
@@ -230,6 +249,8 @@ class Attachments(
                 else -> item.failed = activity.getString(R.string.chat_chat_attachment_strip_upload_failed)
             }
             redraw()
+            // The chip says that it failed, and [trouble] why.
+            (outcome as? Outcome.Failed)?.let { trouble(it.content.message) }
         }
     }
 
@@ -240,13 +261,42 @@ class Attachments(
         file.parentFile?.takeIf { it.name != "camera" }?.delete()
     }
 
-    private fun thumbnail(file: File): Bitmap? = runCatching {
+    // No smaller than [side] either way, the way up it was taken: a phone writes that beside the picture, which only the
+    // newer decoder reads. Off the main thread, since a camera's picture is twelve megapixels and more.
+    private fun thumbnail(file: File, side: Int = THUMB): Bitmap? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return@runCatching ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize((minOf(info.size.width, info.size.height) / side).coerceAtLeast(1))
+            }
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= THUMB && bounds.outHeight / (sample * 2) >= THUMB) sample *= 2
+        while (bounds.outWidth / (sample * 2) >= side && bounds.outHeight / (sample * 2) >= side) sample *= 2
         BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
     }.getOrNull()
+
+    // A picture over the whole screen, to see that it is the one meant before it goes; a press or Back puts it away.
+    private fun look(item: Staged) {
+        val file = item.file ?: return
+        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val view = ImageView(activity).apply {
+            setImageBitmap(item.thumbnail)
+            contentDescription = item.name
+            setOnClickListener { dialog.dismiss() }
+        }
+        dialog.setContentView(view)
+        dialog.show()
+        copier.execute { thumbnail(file, activity.resources.displayMetrics.widthPixels)?.let { main.post { view.setImageBitmap(it) } } }
+    }
+
+    // A file that did not make it, sent up again from the copy here.
+    private fun retry(item: Staged) {
+        item.failed = null
+        upload(item)
+        redraw()
+    }
 
     private fun redraw() {
         chips.removeAllViews()
@@ -268,12 +318,12 @@ class Attachments(
             ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         }
         val status = when {
-            item.failed != null -> activity.getString(R.string.chat_chat_attachment_strip_upload_failed)
+            item.failed != null -> failure(item)
             item.uploading -> activity.getString(R.string.chat_composer_intent_refused_uploading)
             else -> null
         }
         val words = ui.column(name).apply {
-            status?.let { addView(ui.text(it, Ui.Type.META, if (item.failed != null) R.color.danger else R.color.subtle)) }
+            status?.let { addView(ui.text(it, Ui.Type.META, if (item.failed != null) R.color.danger else R.color.subtle).apply { maxLines = 1 }) }
             setPadding(ui.dp(8), 0, 0, 0)
         }
         val remove = ui.iconButton(R.drawable.ic_clear, activity.getString(R.string.chat_chat_file_chip_remove_attachment)) { remove(item) }
@@ -285,7 +335,28 @@ class Attachments(
             item.thumbnail?.let { bitmap -> addView(picture(bitmap, 36, 36, 6)) }
             addView(words)
             addView(remove)
+            minimumHeight = ui.dp(48)
+            pressed(item, status)
         }
+    }
+
+    // What failed, and that a press tries it again where the copy to send is still here.
+    private fun failure(item: Staged): String = listOfNotNull(
+        activity.getString(R.string.chat_chat_attachment_strip_upload_failed),
+        activity.getString(R.string.ui_action_try_again).takeIf { item.file != null },
+    ).joinToString(" · ")
+
+    // The file as one stop for TalkBack, its × another. A press tries a failed one again and shows a picture whole.
+    private fun View.pressed(item: Staged, said: String?) {
+        contentDescription = listOfNotNull(item.name, said).joinToString(", ")
+        isFocusable = true
+        val press: (() -> Unit)? = when {
+            item.file == null -> null
+            item.failed != null -> ({ retry(item) })
+            item.thumbnail != null -> ({ look(item) })
+            else -> null
+        }
+        press?.let { go -> setOnClickListener { go() } }
     }
 
     // The New agent sheet's `.att`: the thumbnail (or a file's glyph on the card's ground) 44 by 64, 8 round in the
@@ -300,7 +371,7 @@ class Attachments(
             ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         }
         val said = when {
-            bad -> activity.getString(R.string.chat_chat_attachment_strip_upload_failed)
+            bad -> failure(item)
             else -> listOfNotNull(
                 item.from?.let { activity.getString(R.string.chat_chat_attachment_strip_shared_from, it) },
                 item.file?.let { Formatter.formatShortFileSize(activity, item.size) },
@@ -329,9 +400,7 @@ class Attachments(
             }
         return ui.row(face, words, remove).apply {
             gravity = Gravity.CENTER_VERTICAL
-            // The file is one stop for TalkBack, its × another.
-            contentDescription = "${item.name}, $said"
-            isFocusable = true
+            pressed(item, said)
             layoutParams = if (alone) {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             } else {
