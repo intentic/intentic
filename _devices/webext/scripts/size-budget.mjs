@@ -38,7 +38,10 @@ const BUDGETS = {
     // 2026-12-23: 358.1 kB (up 0.9 kB from 357.2, measured against main's sources) for the file and script code moved to
     // @intentic/browser and the contract, which Intentic Browser runs too: what it needs to work on both (a page that
     // is reached by its own means, an error said on WebKit as well as V8). The ceiling leaves 1.9 kB.
-    "background.js": 360_000,
+    // 2026-12-25: 361.7 kB (up 4.0 kB from 357.7, measured against main's sources) for web components in page reads: the
+    // roles, slotted names and labels of controls in shadow DOM (@intentic/browser's in-page/page-actions.ts, 3.5 kB of
+    // it) and the sensitive-button check across shadow roots (in-page/describing.ts). The ceiling leaves 1.8 kB.
+    "background.js": 363_500,
     // Injected into the editor's pages (app.intentic.dev), so it stays a few constants and a listener. 374 bytes before
     // 2026-11-24, when it gained the app-origin check.
     "pair-bridge.js": 4_000,

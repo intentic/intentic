@@ -10,7 +10,7 @@ defineOptions({ inheritAttrs: false });
 
 // No `cuts` is a line that gives nothing up (the clock on a row of its own).
 const { step, cuts } = defineProps<{ step: FactCut; cuts?: FactCuts | undefined }>();
-defineSlots<{ default?(): unknown; short?(): unknown }>();
+const slots = defineSlots<{ default?(): unknown; short?(): unknown }>();
 
 const taken = computed(() => cuts?.taken.value.has(step) === true);
 const OUT = `invisible absolute right-0 w-max`;
@@ -18,5 +18,5 @@ const OUT = `invisible absolute right-0 w-max`;
 
 <template>
     <span v-bind="$attrs" class="empty:hidden" :class="taken ? OUT : ''" :data-cut="step" :data-cut-out="taken ? '' : undefined"><slot /></span>
-    <span v-if="cuts !== undefined && $slots.short" v-bind="$attrs" :class="taken ? '' : OUT" data-cut-short :data-cut-out="taken ? undefined : ''"><slot name="short" /></span>
+    <span v-if="cuts !== undefined && slots.short" v-bind="$attrs" :class="taken ? '' : OUT" data-cut-short :data-cut-out="taken ? undefined : ''"><slot name="short" /></span>
 </template>
