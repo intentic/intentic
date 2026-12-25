@@ -6,6 +6,7 @@ import { defaultGit, gitInit, type GitRunner } from "@intentic/base/git";
 import { ensureRootRepo } from "../../../git/remote/root-repo.js";
 import { createLogger } from "../../../logger.js";
 import { createPerfTracker } from "../../../system/resources/perf.js";
+import { GIB, type HistorySpace } from "../../../system/resources/storage/checkout-space.js";
 import { repoGitDir } from "../../../workspace/layout/git-layout.js";
 import { workspacePaths } from "../../../workspace/workspace.js";
 import type { TurnIsolation } from "../isolation.js";
@@ -31,6 +32,10 @@ export interface LazyWorkspace {
     // Every `git worktree` run since the last reading, as `<verb> <repo>`, sorted.
     readonly worktreeOps: () => string[];
 }
+
+// A disk with room, whatever the volume under the tests has: CI's machine lane mounts a 2 GB tmpfs at /history, under
+// the floor checkout admission keeps free, so its own reading refuses every checkout.
+const roomyDisk = async (): Promise<HistorySpace> => ({ freeBytes: 500 * GIB, totalBytes: 1000 * GIB });
 
 /** A container that says it can build namespaces, with the plan a real one makes of a conversation's siblings. */
 export const claimedIsolation = (work: string, historyRoot: string): TurnIsolation => {
@@ -75,7 +80,15 @@ export const lazyWorkspace = async (base: string, isolationOf: (work: string, hi
     };
     const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" });
     const worktrees = createAgentWorktrees(
-        { workspace, worktreesRoot: join(historyRoot, "worktrees"), historyRoot, isolation: isolationOf(work, historyRoot), logger, perf: createPerfTracker(logger) },
+        {
+            workspace,
+            worktreesRoot: join(historyRoot, "worktrees"),
+            historyRoot,
+            isolation: isolationOf(work, historyRoot),
+            logger,
+            perf: createPerfTracker(logger),
+            historySpace: roomyDisk,
+        },
         counting,
     );
     return {
