@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 184" width="640" height="236" role="img" aria-labelledby="t">
-<title id="t">How a chat's state is decided</title>
+<title id="t">How a conversation's state is decided</title>
 <style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--you:#b8500c;--youwash:#fdf0e6;--box:#1f6fcb;--boxwash:#eaf3fd}
 @media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--you:#f0914d;--youwash:#38251a;--box:#6cacf3;--boxwash:#1b2c41}}
 text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}

@@ -2,13 +2,13 @@
 
 When an agent meets abuse in work that started by itself, it flags who sent it. From then on, nothing from that sender starts an agent.
 
-It covers everything that starts an agent on somebody else's words: issues, pull requests, failed runs, mail, chat messages, visitor chats, bug reports and webhooks.
+It covers everything that starts an agent on somebody else's words: issues, pull requests, failed runs, mail, messages in a chat app, visitor chats, bug reports and webhooks. A webhook is an address another service calls.
 
 ## What happens
 
 1. Something arrives and an agent starts on it.
 2. The agent sees spam, or an attempt to do damage: malicious code, or words meant to steer it.
-3. It flags the sender, by what the service itself says about them: a GitHub account's number, a verified mail address, a chat member's ID. Never by a name anyone can type.
+3. It flags the sender, by what the service itself says about them: a GitHub account's number, a verified mail address, a member's ID in a chat app. Never by a name anyone can type.
 4. Agents already working for that sender stop. The next input is stopped before any model reads it.
 
 ## See and change blocks

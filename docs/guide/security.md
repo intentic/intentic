@@ -11,16 +11,16 @@ See what protects your sandbox, and tighten it before you share it or hand agent
 
 | Part | What it sees |
 | --- | --- |
-| Your sandbox | Everything: code, secrets, chats, history |
-| intentic's platform | Your account, invitations and sandbox addresses. No agent turns |
+| Your sandbox | Everything: code, secrets, conversations, history |
+| intentic's sign-in service | Your account, invitations and sandbox addresses. No agent turns |
 | intentic's [relay](https://intentic.dev/docs/relay/) | Your traffic, decrypted in memory to route it, not stored |
 | AI providers you connect | Your prompts and what the agent reads. The [privacy shield](data-protection.md) hides personal data from those you do not trust |
 
 ## Good to know
 
-- The owner and people with Full access are fully trusted. Their agents run as root and can read every secret.
-- Agents of people with less access run boxed in. This is not a hard wall: they share the sandbox's network.
-- Root on the machine that runs the sandbox can read all of it. If intentic hosts it, that machine and its disk are at our cloud provider.
-- intentic serves the editor you use, so you are trusting the platform not to tamper with it.
-- A sandbox with its own Docker is privileged. On plain Docker that means root on the machine.
+- The owner and people with Full access are fully trusted. Full access makes someone a maintainer. Their agents run with the sandbox's full control and can read every secret.
+- Agents of people with less access run with limits. This is not a hard wall: they share the sandbox's network.
+- Whoever controls the machine that runs the sandbox can read all of it. If we run it, that machine and its disk are ours.
+- intentic serves the editor you use, so you are trusting intentic not to tamper with it.
+- A sandbox allowed to run Docker can control the machine itself.
 - To report a security hole, follow the [security policy](https://github.com/intentic/intentic/blob/main/SECURITY.md).

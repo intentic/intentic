@@ -6,7 +6,7 @@ The quickest way is to ask your agent:
 
 1. Open **Sandbox**, **Extensions**, press **Add**, then **New extension**.
 2. Give it a name. Under **What should it do?**, say what you want.
-3. Press **Create and start**. An agent writes it in a chat you can watch.
+3. Press **Create and start**. An agent writes it in a conversation you can watch.
 4. Press **Land** on the work, or **Approve** under **Needs you**.
 
 It lives in your workspace, with no build and no publishing:

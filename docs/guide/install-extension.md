@@ -25,4 +25,4 @@ stored keys.
   waits for you.
 - **Revert to** brings back the previous version.
 - A blocked extension is switched off unless you turned **Switch off if flagged** off.
-- Only an owner or maintainer can install.
+- Only an owner or a maintainer can install. Full access makes someone a maintainer.

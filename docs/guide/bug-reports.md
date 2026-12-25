@@ -16,7 +16,7 @@ With a bundler, install `@intentic/issue-sdk` and call `init()`.
 
 5. Open **Issues**. For each bug press **Investigate**, **Resolve** or **Ignore**.
 
-Crashes with the same stack are one issue with a count. A new one wakes the agent, and so does a fixed one that comes back.
+Crashes with the same error trace are one issue with a count. A new one wakes the agent, and so does a fixed one that comes back.
 
 ## What gets sent
 
@@ -29,7 +29,7 @@ A `beforeSend` hook can change or drop any report.
 ## Good to know
 
 - The agent waits for your yes on **Asks** until you set **Before it runs** to **Runs on its own**.
-- Set `data-release` so the agent reads the code that crashed. No sourcemaps needed.
+- Set `data-release` so the agent reads the code that crashed. You do not need source maps.
 - `www` and the bare domain are two sites. List both.
 - If every crash reads "Script error.", add `crossorigin` to the script tag that threw.
 - While the sandbox is off, nothing is collected and your page is unaffected.

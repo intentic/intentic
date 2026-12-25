@@ -11,7 +11,7 @@ import ManifestMap from "../../../components/figures/build/ManifestMap.astro";
 
 const fields: DocsIndexRow[] = [
     { anchor: `top-level`, label: `Top level`, code: false, what: `Identity, the API range you build against, the mark, the bundles.` },
-    { anchor: `permissions`, label: `permissions`, what: `Daemon routes each half may call, and what the backend may hear, hold, run and sign.` },
+    { anchor: `permissions`, label: `permissions`, what: `Routes into the sandbox each half may call, and what the backend may hear, hold, run and sign.` },
     { anchor: `backend`, label: `server`, what: `The backend half: its own route namespace and its reach into the daemon.` },
     { anchor: `contributes-views`, label: `contributes.views`, what: `Tiles in the rail, panels in the Workspace tree, tabs on the Sandbox hub.` },
     { anchor: `contributes-side-views`, label: `contributes.sideViews`, what: `Things shown in the side panel for one input, and links that open there.` },
@@ -23,7 +23,7 @@ const fields: DocsIndexRow[] = [
     { anchor: `contributes-settings`, label: `contributes.settings`, what: `Typed settings the host draws and stores for you.` },
     { anchor: `contributes-capabilities`, label: `contributes.capabilities`, what: `Connection cards: a form, stored credentials, env vars, a skill, a credential gateway.` },
     { anchor: `contributes-processes-and-contributes-listener`, label: `contributes.processes`, what: `Long-running processes, and the event source that wakes automations.` },
-    { anchor: `contributes-agent-bin-and-tools`, label: `contributes.tools`, what: `Tools for every agent runtime, CLIs on the agent's PATH, a Claude Code plugin.` },
+    { anchor: `contributes-agent-bin-and-tools`, label: `contributes.tools`, what: `Tools for every agent runtime, CLIs on the agent's PATH, and a directory only Claude Code reads.` },
     { anchor: `contributes-model-roles`, label: `contributes.modelRoles`, what: `The jobs your extension starts agent runs for.` },
     { anchor: `contributes-automation-templates`, label: `contributes.automationTemplates`, what: `Ready-made automations offered in the composer.` },
     { anchor: `contributes-watch-kinds`, label: `contributes.watchKinds`, what: `Checks an automation can watch, answered by your backend.` },
@@ -79,14 +79,14 @@ const processes = `"processes": [
 <DocsLayout
     pageId="build/manifest"
     heading="Manifest reference"
-    lead="Every field of intentic-extension.json. The manifest is what the owner approves at install and what the host enforces at runtime: an extension can do what it declares here, and nothing it does not."
+    lead="Every field of intentic-extension.json. You approve the manifest at install, and the app enforces it while the extension runs: an extension can do what it declares here, and nothing it does not."
     requireAnchors={fields.map((field) => field.anchor)}
 >
     <Fragment slot="gist">
         <li><strong>Four fields are required.</strong> <code>publisher</code>, <code>name</code>, <code>version</code> and <code>engines.intentic</code>. The sections you fill in decide what the extension is.</li>
         <li><strong>The id is <code>publisher.name</code>.</strong> Installs, settings, approvals and registry listings key off it, not off the repository.</li>
         <li><strong>Every power is a sentence.</strong> The install dialog reads each declared power out, and a release that adds one waits for the owner's yes.</li>
-        <li><strong>Undeclared is refused.</strong> A view, command, viewer, setting, process or daemon route the manifest does not name is refused at runtime.</li>
+        <li><strong>Undeclared is refused.</strong> A view, command, viewer, setting, process or sandbox route the manifest does not name is refused at runtime.</li>
         <li><strong>Most contributions apply at once.</strong> <code>agent</code>, <code>bin</code> and <code>tools</code> from the next turn. <code>environment</code> and a card's <code>fragment</code> or <code>pack</code> at the next image rebuild.</li>
         <li><strong>The schema is published.</strong> Set <code>$schema</code> to <code>https://intentic.dev/intentic-extension.schema.json</code> for completion, validation and every field's description in your editor.</li>
     </Fragment>
@@ -351,7 +351,7 @@ const processes = `"processes": [
             <tr><td><code>catalog.guide</code></td><td>The walkthrough for getting the credential: <code>url</code> (or <code>urlFromField</code>), <code>path</code>, <code>linkLabel</code>, <code>scopes</code>, <code>steps</code>.</td></tr>
             <tr><td><code>catalog.links</code></td><td>Links a connected card offers (<code>label</code>, <code>url</code>), for a step on the service's own site. Templated over non-secret fields only.</td></tr>
             <tr><td><code>fields</code></td><td>The config form: <a href="#card-fields">below</a>.</td></tr>
-            <tr><td><code>channel</code></td><td>Facts about the platform the card reaches: <code>messageLimit</code> (one message's longest length), <code>publish.target</code> (your backend publishes approved posts to targets matching this pattern), <code>posting</code> (what a publishing turn should know). Since 2.54.0.</td></tr>
+            <tr><td><code>channel</code></td><td>Facts about the service the card reaches: <code>messageLimit</code> (one message's longest length), <code>publish.target</code> (your backend publishes approved posts to targets matching this pattern), <code>posting</code> (what a publishing turn should know). Since 2.54.0.</td></tr>
             <tr>
                 <td><code>processors</code></td>
                 <td>Where the card sends people's data, for the Data protection page: <code>flow</code> (<code>team-chat</code>, <code>email-imap</code>, <code>email-smtp</code>, <code>connector</code>), <code>operator</code>, <code>region</code>, <code>thirdCountry</code>, <code>hosts</code>, <code>hostField</code>, <code>when</code>. Since 2.54.0.</td>
@@ -372,7 +372,7 @@ const processes = `"processes": [
             <tr><td><code>when</code></td><td>Shows the field only while a condition over earlier answers holds: <code>auth == 'key'</code>. Supports <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>, comparisons and <code>in</code>.</td></tr>
             <tr><td><code>hint</code></td><td>What the label cannot say, behind the field's label.</td></tr>
             <tr><td><code>advanced</code></td><td>Folds the field behind the form's Advanced disclosure, which opens by itself while it holds a non-default value.</td></tr>
-            <tr><td><code>hosted</code></td><td>Drawn only on a sandbox intentic hosts. Since 2.58.0.</td></tr>
+            <tr><td><code>hosted</code></td><td>Drawn only on a sandbox we run. Since 2.58.0.</td></tr>
             <tr><td><code>value</code></td><td>A fixed value baked into the config, drawn as nothing: how a card pins its discriminator.</td></tr>
             <tr><td><code>rebuild</code></td><td>Marks a value that only applies after the sandbox is rebuilt.</td></tr>
             <tr><td><code>totp</code></td><td>An authenticator seed, declared with <code>secret</code>. It never enters the agent's environment: the daemon mints six-digit codes on demand, and an <code>env</code> template naming it fails to parse.</td></tr>
@@ -425,7 +425,7 @@ const processes = `"processes": [
                 <td>Outward actions your CLI performs some other way than the gateway (<code>whatsapp send</code>), each offered on Guardrails: <code>action</code>, <code>command</code>, <code>read</code>, <code>channel.arg</code>, <code>content.arg</code> / <code>rest</code>, <code>gatedBy</code> (<code>sandbox</code> or <code>backend</code>), <code>unruled</code> (<code>allow</code> or <code>hold</code>). <code>selfGated</code> is deprecated.</td>
             </tr>
             <tr><td><code>status</code></td><td><code>from: "listener"</code>: the card's status is what your listener last reported, with <code>pairingSteps</code> saying where to type a pairing code.</td></tr>
-            <tr><td><code>sleepWatch</code></td><td>Lets intentic's servers hold the credential while a hosted sandbox sleeps and wake it for what the service delivers: <code>service</code> (<code>discord</code>), <code>credential</code>, <code>consent</code> (the owner's switch). Since 2.58.0.</td></tr>
+            <tr><td><code>sleepWatch</code></td><td>Lets intentic's servers hold the credential while a sandbox we run sleeps, and wake it for what the service delivers: <code>service</code> (<code>discord</code>), <code>credential</code>, <code>consent</code> (the owner's switch). Since 2.58.0.</td></tr>
             <tr><td><code>mcp</code></td><td>Deprecated: use <code>contributes.tools</code> with <code>perCard</code>.</td></tr>
         </tbody>
     </table>
@@ -470,7 +470,7 @@ const processes = `"processes": [
             <tr><td><code>tools.onDemand</code></td><td>One line on what the tools are for. A Claude Code turn then lists them only when their loader is called.</td></tr>
             <tr><td><code>tools.inbox</code></td><td>The server's findings join the one Inbox: <code>list</code> (the tool listing them), <code>brief</code> (the tool answering one in full). Since 2.81.0.</td></tr>
             <tr><td><code>bin</code></td><td>A checkout-relative directory of executables put on the <strong>agent's</strong> PATH every turn: how you ship the agent a CLI.</td></tr>
-            <tr><td><code>agent.path</code></td><td>A checkout-relative directory that is a Claude Code plugin (skills, subagents, hooks, commands). Absent <code>path</code>: the checkout root. Only Claude Code reads it, and MCP servers in its <code>.mcp.json</code> are deprecated: use <code>tools</code>.</td></tr>
+            <tr><td><code>agent.path</code></td><td>A checkout-relative directory Claude calls a plugin: skills, subagents, hooks and commands. Absent <code>path</code>: the top of the checkout. Only Claude Code reads it. Tool servers listed in its <code>.mcp.json</code> are deprecated: use <code>tools</code>.</td></tr>
         </tbody>
     </table>
 
@@ -555,7 +555,7 @@ const processes = `"processes": [
             <tr><td><code>rate</code></td><td>Calls a minute per caller before 429. Default 30, at most 600.</td></tr>
             <tr><td><code>dailyMax</code></td><td>Calls a day in all before 429. Default 1000. <code>"none"</code> for a GET-only route that serves what a page loads.</td></tr>
             <tr><td><code>bodyMax</code></td><td>Largest body in bytes. Default 65536, at most 1048576.</td></tr>
-            <tr><td><code>wakes</code></td><td>A call may wake a hosted sandbox while it sleeps, at the URL <code>api.sleep.wakeUrl</code> hands out. The sender gets 503 with <code>Retry-After</code> while it boots, so it must retry.</td></tr>
+            <tr><td><code>wakes</code></td><td>A call may wake a sandbox we run while it sleeps, at the URL <code>api.sleep.wakeUrl</code> hands out. The sender gets 503 with <code>Retry-After</code> while it boots, so it must retry.</td></tr>
         </tbody>
     </table>
 

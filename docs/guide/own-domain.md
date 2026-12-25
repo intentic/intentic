@@ -19,9 +19,9 @@ When it says **Live**:
 
 - Keep all three records. The certificate is renewed through them.
 - On Cloudflare, set the records to **DNS only**. With the proxy on, the sandbox can't be reached at them.
-- If the domain has a CAA record, it must allow `letsencrypt.org`.
+- If the domain lists who may issue its certificates (a CAA record), that list must allow `letsencrypt.org`.
 - The old address keeps working, and Intentic itself still uses it. A mistake in your DNS can't lock you out.
-- A dev server that checks host names must allow yours. In Vite: `server.allowedHosts: [".dev.example.com"]`.
+- A dev server that checks the address it was opened at must allow yours. In Vite: `server.allowedHosts: [".dev.example.com"]`.
 - A sandbox has one domain. Give each sandbox its own subdomain.
 - To move a domain to another sandbox, add it there and change the records to the ones listed there.
 - Certificates are public record, so anyone can find out that the domain exists. The sandbox still asks for a sign-in.

@@ -3,7 +3,7 @@
 Give each task its own agent and its own copy of the code, so none overwrites another.
 
 1. Press **New agent** and write the task.
-2. Press **New agent** again for the next one. Each works on a branch named `agent/<conversation>`.
+2. Press **New agent** again for the next one. Each works on its own copy of the files, a branch named `agent/<conversation>`.
 3. Open **Agents** to see them all. The board has three lanes:
 
    | Lane | What is in it |
@@ -16,7 +16,7 @@ Give each task its own agent and its own copy of the code, so none overwrites an
 
 ## Subagents
 
-An agent can split its own task. Some engines have a built-in tool for this, which works inside the parent's turn. intentic can also start a child agent with its own chat and branch, on any connected provider:
+An agent can split its own task. Some engines have a built-in tool for this, which works inside that same turn. intentic can also start a subagent, an agent that another agent starts, with its own conversation and copy, on any connected provider:
 
 ```bash
 agents providers
@@ -24,13 +24,13 @@ agents spawn --provider <id> --model <id> --description "Port the parser" '<task
 agents wait
 ```
 
-A child's finished work comes back into its parent's copy and lands with it. If it clashes with the parent's edits, it stays on the child's branch until `agents merge <id>`.
+A subagent's finished work comes back into the copy of the agent that started it, and lands with that work. If it clashes with that agent's edits, it stays on the subagent's copy until you run `agents merge <id>`, which brings that copy's work across.
 
 ## Good to know
 
 - If two agents change the same lines, the second one [cannot land](review.md) until the clash is resolved.
-- Before each turn the agent's branch is rebased onto your main line. If that would conflict, the branch stays as it was.
-- A child sees none of its parent's chat. Put everything it needs in the task.
+- Before each turn the agent's copy is brought up to date with your files. If that would clash, the copy stays as it was.
+- A subagent sees none of the conversation that started it. Put everything it needs in the task.
 - One conversation can run 20 subagents at once, 200 in all, 3 levels deep.
-- A child's permission and plan cards wait for you. Its parent cannot answer them.
-- **Stop everything** in a card's menu stops the agent and every agent below it.
+- A subagent's permission and plan cards wait for you. The agent that started it cannot answer them.
+- **Stop everything** in a card's menu stops that agent and the subagents it started.

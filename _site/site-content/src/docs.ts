@@ -71,7 +71,7 @@ const references: BookSection = {
                     meta: {
                         title: "Extension manifest reference · intentic docs",
                         description:
-                            "Every field of intentic-extension.json: views, viewers, commands, settings, capability cards, processes, listeners, agent plugins, the backend, permissions.",
+                            "Every field of intentic-extension.json: views, viewers, commands, settings, capability cards, processes, listeners, agent tools, the backend, permissions.",
                         datePublished: "2026-07-31",
                     },
                 },
@@ -82,7 +82,7 @@ const references: BookSection = {
                     meta: {
                         title: "Extension host API reference · intentic docs",
                         description:
-                            "Every member of the IntenticApi object: the typed daemon client, views, documents, commands, models and routing, plus the backend's activateServer surface.",
+                            "Every member of the IntenticApi object the app hands an extension: the typed sandbox client, views, documents, commands, models and routing, plus the backend's activateServer surface.",
                         datePublished: "2026-08-07",
                     },
                 },
@@ -93,7 +93,7 @@ const references: BookSection = {
                     meta: {
                         title: "The intentic network: keys, envelopes, shelters and registries · intentic docs",
                         description:
-                            "How intentic-network/4 works: authors named by the hash of their inception statement, envelopes each device signs, gaps that show, shelters, registries and guides. What runs today, and next.",
+                            "How sandboxes publish signed records with no central server: envelopes, shelters, registries, and guides, which here are finders and not these pages. What runs today, and next.",
                         datePublished: "2026-12-05",
                     },
                 },

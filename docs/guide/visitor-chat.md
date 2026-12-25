@@ -25,4 +25,4 @@ Each visitor's thread is a conversation on your Agents board. Use **Write as age
 - The daily limit is 200 messages if you leave it blank. Each one runs an agent turn on your account.
 - With **Before it runs** set to **Asks you first**, every message waits on Asks.
 - A reply that could not be shown at once waits up to 30 days for the visitor's next page load.
-- While the sandbox is off, the chat does not load.
+- While the sandbox is off, the bubble does not load.

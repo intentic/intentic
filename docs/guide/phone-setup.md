@@ -21,9 +21,9 @@ A Quick Settings tile pauses the agent. For a Wear OS watch, see https://intenti
 
 ## Good to know
 
-- No notifications arrive while one of your intentic windows is on screen, apart from a few urgent ones such as a mention.
+- No notifications arrive while intentic is open on a screen you are using, apart from a few urgent ones such as a mention.
 - On an iPhone, notifications work only from the Home Screen icon.
 - In an agent's menu, **Notify me** sets how much you hear about that agent.
 - Before you walk away, press the moon at the top of the board and then **I'm leaving**. Agents then stop waiting on questions, but permissions still wait for you.
-- The app from Google Play only chats. To let an agent use that phone, add Intentic Device from https://intentic.dev/phone.
-- A sandbox on your own computer answers only while that computer is awake.
+- The app from Google Play only lets you follow and answer. To let an agent use that phone, add Intentic Device from https://intentic.dev/phone.
+- A sandbox on your own machine answers only while that machine is awake.

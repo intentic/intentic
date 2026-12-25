@@ -10,7 +10,7 @@
         },
         {
             "name": "Work",
-            "says": "It works on its own copy, even with the window closed.",
+            "says": "It works on its own copy, even with every screen closed.",
             "to": "sandbox"
         },
         {
@@ -32,7 +32,7 @@
     "words": [
         {
             "name": "Machine",
-            "says": "The computer a sandbox runs on: yours, a spare one, or ours.",
+            "says": "The computer a sandbox runs on, not one it only uses.",
             "to": "machines"
         },
         {
@@ -126,7 +126,7 @@
                 ]
             },
             "facts": [
-                "Closing a window stops no agent that runs in a sandbox."
+                "Closing a screen stops no agent."
             ]
         },
         {
@@ -236,9 +236,9 @@
                 ]
             },
             "facts": [
-                "Agents keep working with every window closed, while the machine is on and awake.",
+                "Agents keep working with every screen closed, while the machine is on and awake.",
                 "Each sandbox is a Docker container, so one machine can hold several.",
-                "Whoever has root on the machine can read everything in it."
+                "Whoever controls the machine can read everything in it."
             ]
         },
         {
@@ -310,7 +310,7 @@
             "asks": "What it all runs on",
             "place": "bottom",
             "accent": "4",
-            "oneLiner": "Run a sandbox on your computer, a spare PC or our cloud.",
+            "oneLiner": "A sandbox runs on your machine, a spare PC or ours.",
             "picture": {
                 "columns": [
                     [
@@ -343,14 +343,14 @@
                     ],
                     [
                         "account",
-                        "hosts",
+                        "runs",
                         "sandbox"
                     ]
                 ]
             },
             "facts": [
-                "A sandbox on your own computer stops while that computer sleeps or is off.",
-                "The free machine we host sleeps when idle, and wakes for you or a schedule."
+                "A sandbox on your own machine stops while that machine sleeps or is off.",
+                "The free machine we run sleeps when idle, and wakes for you or a schedule."
             ]
         },
         {
@@ -397,8 +397,8 @@
                 ]
             },
             "facts": [
-                "intentic's platform keeps your account and your sandboxes' addresses, not your files.",
-                "If we host your sandbox, its files are on a disk at our cloud provider.",
+                "intentic's sign-in service keeps your account and sandbox addresses, not your files.",
+                "If we run your sandbox, its files sit on a disk of ours.",
                 "A snapshot you share is stored encrypted. Its key stays in the link."
             ]
         },
@@ -447,7 +447,7 @@
             "id": "editor",
             "group": "screens",
             "name": "Editor",
-            "oneLiner": "Files, chat, agents and terminals in one window.",
+            "oneLiner": "Files, conversations, agents and terminals on one screen.",
             "packages": [
                 "_editor/web",
                 "_editor/ui",
@@ -585,7 +585,7 @@
                 "_editor/web/src/models/agent-status"
             ],
             "facts": [
-                "Landing changes your files and commits nothing: your branch stays where it is.",
+                "Landing changes your files, commits nothing, and leaves your place in history.",
                 "If one file cannot be applied, nothing lands.",
                 "An agent started by another agent always takes its role."
             ]
@@ -612,7 +612,7 @@
                 "_sandbox/sandbox/src/runtimes"
             ],
             "facts": [
-                "The same model can run in different engines. You choose per chat.",
+                "The same model can run in different engines. You choose per conversation.",
                 "Signing in with a Google AI plan breaks its terms and can cost you the account.",
                 "Other editors, such as Zed, can drive the agents in your sandbox."
             ]
@@ -792,8 +792,8 @@
                 "_sandbox/sandbox"
             ],
             "facts": [
-                "An agent with full access can edit the daemon's own records.",
-                "The editor is often newer than the daemon it talks to.",
+                "An agent with the sandbox's full control can edit the Daemon's own records.",
+                "The editor is often newer than the Daemon it talks to.",
                 "Browser sign-ins and app settings are saved before every agent turn."
             ]
         },
@@ -817,7 +817,7 @@
             "facts": [
                 "Visitors to your website get an agent that can only read and search.",
                 "Linking a WhatsApp number is unofficial and can get the number banned.",
-                "Discord can wake a sleeping hosted sandbox, if intentic holds its token."
+                "Discord can wake a sleeping sandbox we run, if intentic holds its key."
             ]
         },
         {
@@ -831,7 +831,7 @@
                 "_extensions/imap"
             ],
             "facts": [
-                "Agents are never handed your mailbox password, but one with full access can read it.",
+                "Agents are never handed your mailbox password, but a Full access person's can read it.",
                 "Outlook and IMAP mail held for your yes goes out exactly as you approved it.",
                 "A Google message sent from inside a script skips your guardrails."
             ]
@@ -1057,14 +1057,14 @@
             ],
             "facts": [
                 "The sandbox sends a computer its switches, so a hacked sandbox could widen them.",
-                "A computer connects outward. Watching its screen also opens one UDP port on it."
+                "A computer connects outward. Watching its screen also opens one network port on it."
             ]
         },
         {
             "id": "account",
             "group": "services",
-            "name": "Account & cloud",
-            "oneLiner": "Sign-in, your list of sandboxes, and the ones we host.",
+            "name": "Account",
+            "oneLiner": "Sign-in, your list of sandboxes, and the ones we run.",
             "packages": [
                 "_platform/api",
                 "_platform/prisma",
@@ -1073,7 +1073,7 @@
             "facts": [
                 "Sign in with Google or a code sent by e-mail. There are no passwords.",
                 "One browser can stay signed in to five accounts at once.",
-                "The free hosted machine needs a Google sign-in or a Gmail address."
+                "The free machine we run needs a Google sign-in or a Gmail address."
             ]
         },
         {
@@ -1400,7 +1400,7 @@
         [
             "workspace",
             "pushes to",
-            "your Git host"
+            "your Git service"
         ],
         [
             "guardrails",
@@ -1534,7 +1534,7 @@
         ],
         [
             "account",
-            "hosts",
+            "runs",
             "sandbox"
         ],
         [

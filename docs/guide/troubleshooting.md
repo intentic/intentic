@@ -10,13 +10,13 @@ Find out why a sandbox will not open, and get it running again. Your files stay 
 curl https://<your sandbox's address>/health
 ```
 
-2. On the computer that runs it, check and repair. It asks before anything disruptive.
+2. On the machine that runs it, check and repair. It asks before anything disruptive.
 
 ```bash
 ic sandbox fix
 ```
 
-3. Read its log:
+3. Read its log. `<slug>` is the first part of the sandbox's address.
 
 ```bash
 ic sandbox logs <slug>
@@ -28,8 +28,8 @@ ic sandbox logs <slug>
 
 | Message or sign | Do this |
 | --- | --- |
-| It has been silent for a while | Wake the computer, then run `ic sandbox fix`. |
-| Its container was deleted | Run `ic sandbox restore` within 7 days. |
+| It has been silent for a while | Wake the machine, then run `ic sandbox fix`. |
+| Its Docker container was deleted | Run `ic sandbox restore` within 7 days. |
 | This sandbox belongs to another account | Ask its owner to give you access. |
 | You're signed into Google as someone else | Press **Switch Google account**. |
 | The session has expired | Press **Sign in again**. |
@@ -49,8 +49,8 @@ ic docker prepare --dry-run
 | Message | Do this |
 | --- | --- |
 | Virtualization is switched off | Turn it on in the firmware (BIOS) settings. |
-| Running inside a virtual machine | Turn on nested virtualization on the host. |
-| Needs at least 7 GiB of memory | Use another PC or a hosted sandbox. |
+| Running inside a virtual machine | Turn on nested virtualization on the computer that contains it. |
+| Needs at least 7 GiB of memory | Use another PC or a sandbox we run. |
 | Too little free disk | Free at least 5 GB. |
 | Antivirus is blocking `intentic-machine.exe` | Ask whoever manages it to allow the file, then press **Try again**. |
 

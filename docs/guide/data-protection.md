@@ -12,14 +12,14 @@ See every place your sandbox sends data, hide personal data from AI providers, a
 | --- | --- |
 | Off | Everything |
 | Report | Everything, and the shield notes what it would have hidden |
-| On | Tokens such as `⟦PERSON_3⟧` instead of names, ID numbers and contacts |
+| On | Placeholders such as `⟦PERSON_3⟧` instead of names, ID numbers and contacts |
 
-With the shield on, real values are put back into the answers on your machine.
+With the shield on, real values are put back into the answers on the sandbox's machine.
 
 ## Good to know
 
 - New sandboxes start with the shield on. Masking inside images is a separate switch, off at first.
-- Trusted providers read the real data. A model running on your server is always trusted.
+- Trusted providers read the real data. A model running on the sandbox's machine is always trusted.
 - Conversations are kept forever unless you set a number of days. Deleted records do not come back.
 - The drafts leave blanks for what only your office knows. They are not legal advice.
 - Backups made outside the sandbox are yours to protect.

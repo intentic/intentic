@@ -3,7 +3,7 @@
 Take a new release without losing your files, and go back to the version before if it is worse.
 
 1. Open **Sandbox ▸ Overview**. The card says **Update available**, or **Update ready to apply** once it has downloaded.
-2. Press **Update now**. On your own computer the restart takes about 30 seconds.
+2. Press **Update now**. On your own machine the restart takes about 30 seconds.
 3. To go back, press **Having trouble?** on the card, then **Roll back**.
 
 ## What an update never breaks
@@ -14,9 +14,9 @@ Take a new release without losing your files, and go back to the version before 
 
 How screens look, how features work inside and defaults you never set can change without a warning.
 
-## With an environment change waiting
+## With a tools change waiting
 
-An approved environment change goes in with the update: **Update now** brings both in one restart, from Overview or from the Environment card. A change you have not approved yet stays behind, and the update card says so.
+An approved change to the sandbox's installed tools goes in with the update. The **Environment** card is where those changes wait. **Update now** brings both in one restart, from Overview or from that card. A change you have not approved yet stays behind, and the update card says so.
 
 ## Automatic updates
 
@@ -26,7 +26,7 @@ If your guardrails ask before **Restarting the sandbox**, every update waits for
 
 ## From a terminal
 
-On the computer that runs the sandbox:
+On the machine that runs the sandbox:
 
 ```bash
 ic sandbox update <slug>

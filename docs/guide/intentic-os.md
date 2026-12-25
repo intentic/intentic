@@ -1,8 +1,8 @@
 # Install Intentic OS on a spare PC
 
-Turn a spare x86-64 PC into a machine that only runs your sandboxes, updates itself and rolls back an update that fails to start.
+Turn a spare Intel or AMD PC into a machine that only runs your sandboxes, updates itself and rolls back an update that fails to start.
 
-You need an x86-64 PC with UEFI, a disk of 40 GB or more, a USB stick, and a screen and keyboard for the first start. The download is the server edition, with no desktop.
+You need a 64-bit Intel or AMD PC that boots with UEFI, a disk of 40 GB or more, a USB stick, and a screen and keyboard for the first start. The download has no desktop.
 
 **The installer erases the first internal disk.** Unplug any other disk you want to keep.
 

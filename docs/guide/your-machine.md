@@ -1,6 +1,6 @@
 # Connect your own computer
 
-Let your sandbox's agents work on your Windows or Linux PC: run commands, handle files, see the screen and use its apps.
+Let your sandbox's agents work on your Windows or Linux PC: run commands, handle files, see the screen and use its apps. Where this computer also runs a sandbox, it is a machine.
 
 1. Open **Connections**, press **Add a connection**, and under **Your devices** pick **Windows PC** or **Linux PC**.
 2. Give it a name. You and the agent use it to refer to the computer.
@@ -23,7 +23,7 @@ Open **Devices**, press **Add a device**, choose a folder and press **Enable des
 
 - Check the Access choice before adding: a new computer may open at **Full control**.
 - The computer connects out to the sandbox and refuses what a switch leaves off. The sandbox sends it those switches, so a hacked sandbox could widen them.
-- Watching its screen opens one UDP port on that computer.
+- Watching its screen opens one network port on that computer.
 - Sound, cameras and **Remote access** for people are separate switches, all off to start.
 - **Revoke** cuts a computer off at once. To remove the agent, run this on it:
 

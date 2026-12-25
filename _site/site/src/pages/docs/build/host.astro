@@ -100,7 +100,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
 <DocsLayout
     pageId="build/host"
     heading="Host API"
-    lead="What an extension's code is handed. Its browser half gets the IntenticApi object through activate(api, context); its backend gets the server API through activateServer(api, context)."
+    lead="What an extension's code is handed by the app. That app is the host: not a machine, and not a network address. The part in the browser gets IntenticApi through activate(api, context). The part in the sandbox gets the backend API through activateServer(api, context)."
 >
     <Fragment slot="gist">
         <li>
@@ -868,8 +868,8 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
             <tr>
                 <td><code>record</code></td>
                 <td>
-                    The sandbox keeps a record of the run too, so a reload, another browser or another computer sees it running and cannot start
-                    its key again. <code>leaseMs</code>: how long it stays running once its window stops renewing it, 30 seconds unless said, 5
+                    The sandbox keeps a record of the run too, so a reload or another screen sees it running and cannot start
+                    its key again. <code>leaseMs</code>: how long it stays running once that screen stops renewing it, 30 seconds unless said, 5
                     seconds to 30 minutes. <code>failed</code>: the sentence a refusal reads with. Since 2.77.0.
                 </td>
             </tr>
@@ -1187,7 +1187,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
             <tr>
                 <td><code>approvals.<wbr>publish(<wbr>handler)</code></td>
                 <td>
-                    The same, for an approved post on a platform one of your cards publishes on (<code>channel.<wbr>publish</code>). Since
+                    The same, for an approved post on a service one of your cards publishes on (<code>channel.<wbr>publish</code>). Since
                     2.54.0.
                 </td>
             </tr>
@@ -1259,25 +1259,25 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                 <td><code>sleep.<wbr>wakeUrl(<wbr>route, options?)</code></td>
                 <td>
                     The public URL of one of your public routes declaring <code>wakes: true</code>, its wake secret in <code>?wake=</code>. The
-                    same on every call: paste it into a provider's webhook setting. A call there wakes a sleeping hosted sandbox while an
+                    same on every call: paste it into a provider's webhook setting. A call there wakes a sleeping sandbox we run while an
                     automation on your listener provider is on. Since 2.57.0.
                 </td>
             </tr>
             <tr>
                 <td><code>sleep.<wbr>beforeSleep(<wbr>handler)</code></td>
-                <td>Runs right before a hosted sandbox sleeps. Every handler shares one deadline of about ten seconds. Since 2.57.0.</td>
+                <td>Runs right before a sandbox we run sleeps. Every handler shares one deadline of about ten seconds. Since 2.57.0.</td>
             </tr>
             <tr>
                 <td><code>sleep.<wbr>boot()</code></td>
                 <td>
-                    <code>&#123; afterSleep, requestWake &#125;</code>: whether the last stop was a hosted sleep, and whether a wake door started
+                    <code>&#123; afterSleep, requestWake &#125;</code>: whether the last stop was a sleep on a sandbox we run, and whether a wake door started
                     this boot. Since 2.57.0.
                 </td>
             </tr>
             <tr>
                 <td><code>sleep.<wbr>heard()</code></td>
                 <td>
-                    What the platform heard for your connections while the sandbox slept (a card declaring <code>sleepWatch</code>), oldest
+                    What intentic heard for your connections while the sandbox slept (a card declaring <code>sleepWatch</code>), oldest
                     first, handed over once. Since 2.58.0.
                 </td>
             </tr>

@@ -1,6 +1,6 @@
-# Remove intentic from a computer
+# Remove intentic from a machine
 
-One command takes intentic off a computer, after showing what it found and asking what should happen to your sandboxes.
+One command takes intentic off a machine, after showing what it found and asking what should happen to your sandboxes.
 
 1. Run it as yourself. On Windows you can also use **Settings ▸ Apps ▸ Intentic ▸ Uninstall**.
 

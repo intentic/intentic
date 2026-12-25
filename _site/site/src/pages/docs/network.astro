@@ -29,8 +29,8 @@ const words = network;
 
 <DocsLayout pageId="network" heading="Network protocol" lead={words.lead}>
     <Fragment slot="gist">
-        <li><strong>No central server.</strong> Authors' devices sign envelopes, shelters and registries hold them, guides find them, and any reader checks each envelope against its author's key set without trusting whoever served it.</li>
-        <li><strong>An author is a hash.</strong> Its id is the hash of its inception statement, and it survives key rotation, recovery and a move to another host.</li>
+        <li><strong>No central server.</strong> Authors' device keys sign envelopes, shelters and registries hold them, guides (finders, not these pages) locate them, and any reader checks each envelope against its author's key set without trusting whoever served it.</li>
+        <li><strong>An author is a hash.</strong> Its id is the hash of its inception statement, and it survives new keys, recovery and a move to another address.</li>
         <li><strong>Every envelope stands alone.</strong> One schema.org record, signed by one device key and numbered by that key's own count, so a missing envelope shows as a gap.</li>
         <li><strong>Any content, any relation.</strong> A record is JSON-LD of any type up to 64 KB, and its references sit inside the signed record.</li>
         <li><strong>The protocol is ahead of the nodes.</strong> Each part below is marked Works today, Not in nodes yet, or Planned. More device keys, sealing and blobs are not in nodes yet.</li>

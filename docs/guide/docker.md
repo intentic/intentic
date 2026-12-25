@@ -1,10 +1,10 @@
-# Run a sandbox on your own computer with Docker
+# Run a sandbox on your own machine with Docker
 
-A sandbox on your own computer or server runs as one Docker container, so your files stay on that machine.
+A sandbox on your own machine runs as one Docker container, so your files stay on that machine.
 
 ## Get Docker
 
-| Computer | What to do |
+| Machine | What to do |
 | --- | --- |
 | Windows | Nothing. intentic sets up its own engine in WSL2. Docker Desktop is not needed. |
 | Linux | The setup command offers to install Docker Engine. Or [install it yourself](https://docs.docker.com/engine/install/). |
@@ -38,5 +38,5 @@ To use Docker Compose, take the **Docker Compose** tab instead: paste its servic
 - `docker volume rm` or `docker compose down -v` deletes them for good.
 - The setup command caps memory at the engine's total less 3 GiB, never under 4 GiB.
 - The sandbox connects out to intentic. You open no port on your router.
-- Adding the **Docker** connection makes the container privileged, after you approve the rebuild.
+- Adding the **Docker** connection gives the sandbox the machine's full control, after you approve the rebuild.
 - To take a sandbox off the machine, see [Remove intentic](uninstall.md).

@@ -7567,18 +7567,18 @@
     },
     {
       "id": "capabilities",
-      "oneLiner": "Give your agents something to reach: GitHub, a database, a mail account, a server, an MCP server or your own computer.",
+      "oneLiner": "Give your agents something to reach: GitHub, a database, a mail account, your own computer, or a tool server.",
       "title": "Connect a service or account"
     },
     {
       "id": "chat-resources",
-      "oneLiner": "A chat needs an AI account and a machine, and when one falls short it goes on by itself or waits for you.",
-      "title": "What a chat depends on"
+      "oneLiner": "A conversation needs an AI account and a machine, and when one falls short it goes on by itself or waits for you.",
+      "title": "What a conversation depends on"
     },
     {
       "id": "chat",
-      "oneLiner": "The sandbox decides what each chat is doing and which buttons work, so every screen shows the same.",
-      "title": "How a chat works"
+      "oneLiner": "The sandbox decides what each conversation is doing and which buttons work, so every screen shows the same.",
+      "title": "How a conversation works"
     },
     {
       "id": "data-protection",
@@ -7587,8 +7587,8 @@
     },
     {
       "id": "docker",
-      "oneLiner": "A sandbox on your own computer or server runs as one Docker container, so your files stay on that machine.",
-      "title": "Run a sandbox on your own computer with Docker"
+      "oneLiner": "A sandbox on your own machine runs as one Docker container, so your files stay on that machine.",
+      "title": "Run a sandbox on your own machine with Docker"
     },
     {
       "id": "fleet",
@@ -7602,7 +7602,7 @@
     },
     {
       "id": "intentic-os",
-      "oneLiner": "Turn a spare x86-64 PC into a machine that only runs your sandboxes, updates itself and rolls back an update that fails to start.",
+      "oneLiner": "Turn a spare Intel or AMD PC into a machine that only runs your sandboxes, updates itself and rolls back an update that fails to start.",
       "title": "Install Intentic OS on a spare PC"
     },
     {
@@ -7617,8 +7617,8 @@
     },
     {
       "id": "move-sandbox",
-      "oneLiner": "Carry one sandbox, with its files, conversations, credentials and keys, from one of your computers to another.",
-      "title": "Move a sandbox to another computer"
+      "oneLiner": "Carry one sandbox, with its files, conversations, credentials and keys, from one of your machines to another.",
+      "title": "Move a sandbox to another machine"
     },
     {
       "id": "own-domain",
@@ -7687,8 +7687,8 @@
     },
     {
       "id": "uninstall",
-      "oneLiner": "One command takes intentic off a computer, after showing what it found and asking what should happen to your sandboxes.",
-      "title": "Remove intentic from a computer"
+      "oneLiner": "One command takes intentic off a machine, after showing what it found and asking what should happen to your sandboxes.",
+      "title": "Remove intentic from a machine"
     },
     {
       "id": "updates",

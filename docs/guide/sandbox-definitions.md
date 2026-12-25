@@ -26,7 +26,7 @@ sandboxes create <name> --on <computer> --definition ./team.sandbox.toml
 | Included | Never included |
 | --- | --- |
 | Repositories, by address | Passwords, keys and sign-ins |
-| Connections, without credentials | Conversations and checkpoints |
+| Connections, without credentials | Conversations and restore points |
 | Names of secrets | Secret values |
 | Extra tools you approved | Work you have not pushed |
 | Settings you changed | |
@@ -34,6 +34,6 @@ sandboxes create <name> --on <computer> --definition ./team.sandbox.toml
 ## Good to know
 
 - Nothing that acts on its own arrives switched on. Tool changes wait for your yes, automations and workspace extensions arrive off.
-- To carry your notes, skills and automations too, press **Publish** on the **Not published** row. It pushes your workspace to a private repository. It only lands in a fresh, empty workspace.
+- To carry your notes, skills and automations too, press **Publish** on the **Not published** row. It pushes your workspace to a private repository. The copy arrives only in a fresh, empty workspace.
 - An unknown line in the file is an error, so a typo can't pass unnoticed.
 - To move the files themselves, use **Export environment…** or [move the sandbox](move-sandbox.md).

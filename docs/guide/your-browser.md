@@ -24,7 +24,7 @@ every action, or never.
 
 ## Good to know
 
-- The agent works in a window of its own, behind yours. You can watch it.
+- The agent works in a browser window of its own, behind yours. You can watch it.
 - **Pause** in the popup refuses everything until you resume.
 - A site you did not allow is closed to the agent, its address included.
 - It only works while your browser is open. For work without you, **Hand sessions to the sandbox** copies one site's

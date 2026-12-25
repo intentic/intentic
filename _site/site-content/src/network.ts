@@ -31,7 +31,7 @@ const ADA = "ia5qmr…";
 const BEN = "iab7wd…";
 
 export const network = {
-    lead: "intentic-network/4 is how sandboxes publish to each other without a central server. Each record travels in an envelope one of its author's devices signed, held by shelters and registries and found through guides.",
+    lead: "intentic-network/4 is how sandboxes publish signed records to each other, with no central server. Each sandbox's network program is its node. Shelters and registries store the records. A guide here is a finder, not a page in these docs.",
 
     hero: {
         name: "Authors, their holders and any reader",
@@ -100,7 +100,7 @@ export const network = {
 
     identity: {
         title: "The inception names the author",
-        line: "An author's id is the hash of its inception statement and stays the same whatever keys come and go. Its key set holds signed statements with no order of their own. Together they form an authority tree. A key adds keys below itself and removes only itself and keys below it. The offline recovery key can remove any key. A host is only where an author can be found.",
+        line: "An author's id is the hash of its inception statement, the signed statement that creates it, and stays the same whatever keys come and go. Its key set holds signed statements with no order of their own. Together they form an authority tree. A key adds keys below itself and removes only itself and keys below it. The offline recovery key can remove any key. A host here is only an address where an author can be found, not a machine and not the app.",
         tag: { state: "today", text: "Works today: a sandbox's own key, its rotations, and a recovery by its recovery key" } satisfies NetworkTag,
         tagLater: { state: "protocol", text: "Not in nodes yet: more devices" } satisfies NetworkTag,
         label: "Ada's key set. The inception names her sandbox key, and the hash of that statement becomes her author id for good. Her phone is added below the sandbox key, then removed at count 17. A handover brings in the rotated sandbox key at the old key's place. The statements may arrive in any order. Her name stays the same; the hosts that serve her are only locators.",
@@ -325,10 +325,10 @@ export const network = {
 
     roles: {
         title: "Shelters, registries and guides",
-        line: "Three roles, from Atlas, and one node may play several. A guide answers with registries' own signed catalog pages, which a reader checks against each registry's key set, so a guide can leave a registry out but never speak for one.",
+        line: "Three jobs a node can do, and one node may do several. These are not agent roles. A guide answers with registries' own signed catalog pages, which a reader checks against each registry's key set, so a guide can leave a registry out but never speak for one.",
         tag: { state: "today", text: "Registry: each node, for the authors it follows" } satisfies NetworkTag,
         tagLater: { state: "today", text: "Shelters and guides: work today, off until the owner turns them on" } satisfies NetworkTag,
-        label: "Three roles. A shelter takes an author's own pushes and holds deliveries in its inbox. A registry pulls authors from shelters and other registries, indexes them and signs a catalog. A guide indexes those catalogs. A reader asks a guide, checks the signed pages it gets, and reads from the registry with the best coverage.",
+        label: "Three jobs. A shelter takes an author's own pushes and holds deliveries in its inbox. A registry pulls authors from shelters and other registries, indexes them and signs a catalog. A guide indexes those catalogs. A reader asks a guide, checks the signed pages it gets, and reads from the registry with the best coverage.",
         cards: [
             {
                 id: "shelter",
@@ -342,7 +342,7 @@ export const network = {
                 name: "Registry",
                 does: "Holds the authors and types it chooses, pulls them from shelters and other registries, indexes them, and signs a catalog of what it holds.",
                 doors: ["heads", "envelopes", "stream", "index", "catalog"],
-                tag: { state: "today", text: "Works today: each node, and a role for the authors it chooses" },
+                tag: { state: "today", text: "Works today: each node, for the authors it chooses" },
             },
             {
                 id: "guide",
