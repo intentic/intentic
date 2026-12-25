@@ -18,7 +18,7 @@ import { TurnOutbox, unsentOf } from "./turnOutbox";
 import { SendingList } from "./sendingWords";
 import { messageRequestBody } from "../run/messageRequest";
 import type { AgentStatusEntry, FileDraftView, PageDraftView } from "./turnLiveState";
-import { bookContinue, heardQueue, heldRouting, newerQueue, repeatsNudge, withBooked } from "./queueCalls";
+import { bookContinue, carryOf, heardQueue, heldRouting, newerQueue, repeatsNudge, withBooked } from "./queueCalls";
 import { TakeBack } from "./unsent/takeBack";
 import { TurnMove } from "./unsent/turnMove";
 import { accountIntent, type SessionRef, type TurnSettings, turnRequestBody } from "../run/turnRequest";
@@ -715,7 +715,7 @@ export class TurnClient {
         const { host } = this;
         host.error.value = null;
         host.peek.value = false;
-        const picked = host.selection.turnSettings();
+        const picked = host.selection.turnSettings({ insist: options.retest !== true });
         const settings: TurnSettings = onto === undefined ? picked : { ...picked, account: onto, accountPicked: true };
         const handoff = this.handoffFor(options, from);
         const went = from.pickUp?.held === undefined ? `sent` : `rerun`;
@@ -749,8 +749,9 @@ export class TurnClient {
         if (from.offer !== undefined) {
             body.offer = from.offer;
         }
-        if (options.carry !== undefined) {
-            body.carry = options.carry;
+        const carry = carryOf(options, settings, host.session.value, from.pickUp?.held);
+        if (carry !== undefined) {
+            body.carry = carry;
         }
         if (handoff !== undefined) {
             body.handoff = handoff;
@@ -774,11 +775,12 @@ export class TurnClient {
     // Lets the conversation's held queue go, on the pick the composer holds now: what a fixed failure, a reconnected
     // account or a press on the held queue means. A turn it starts is followed here. Named messages (a booked one's Send
     // now) go, and from a sandbox that books each message, a press naming none lets go only what the hold kept: every
-    // booking stays on its time. An older sandbox is sent no ids, and lets its whole queue go, as it always did.
+    // booking stays on its time. An older sandbox is sent no ids, and lets its whole queue go, as it always did. Named
+    // messages go on the account shown even past a spent reading of it (`insist`), as their Send now says.
     async resume(ids?: readonly string[]): Promise<void> {
         const { host } = this;
         host.error.value = null;
-        const settings = host.selection.turnSettings();
+        const settings = host.selection.turnSettings({ insist: ids !== undefined });
         const queue = host.queue.value;
         const named = perMessage(queue) ? { ids: [...(ids ?? unbookedOf(queue).map((item) => item.id))] } : {};
         const released = await orRefusal(
@@ -821,8 +823,10 @@ export class TurnClient {
         }
         const handoff = this.handoffFor(options, from);
         // Where it re-runs, and in which session, is the daemon's to say; a new session it names cuts the segment then.
-        const settings = this.host.selection.turnSettings();
-        const routing = heldRouting(settings, this.host.session.value, { ...options, ...(handoff === undefined ? {} : { handoff }) });
+        const session = this.host.session.value;
+        const settings = this.host.selection.turnSettings({ insist: options.retest !== true });
+        const carry = carryOf(options, settings, session, from.pickUp.held);
+        const routing = heldRouting(settings, session, { ...(carry === undefined ? {} : { carry }), ...(handoff === undefined ? {} : { handoff }) });
         this.host.selection.apply({ kind: `rerun` });
         const resumed = await this.askResume(routing);
         if (resumed === undefined) {

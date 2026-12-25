@@ -162,20 +162,38 @@ const rerunNote = (held: HeldTurn, routing: ResumeRouting | undefined): RerunNot
     }
 };
 
+// The held turn with the account it ran on, which a press is weighed against for its session. One left to its
+// conversation's record is held as it was asked, naming none, and ran on the record's; except where a pick has re-pointed
+// the hold since (`onto`), which moved the record with it. Weighed as naming none, a press naming the chat's own account
+// (Try now past its spent reading, or a click on the account already marked) read as a move to another one, and opened a
+// fresh session on the account the old one was still good on (2026-12-25).
+const heldOnAccount = (services: Pick<Services, "agents">, held: HeldTurn): HeldTurn => {
+    const { input } = held;
+    if (input.account !== undefined || held.onto !== undefined) {
+        return held;
+    }
+    const profile = services.agents.entry(input.conversationId)?.profile;
+    return profile?.account === undefined || profile.provider !== withRuntimeDefaults(input).agent ? held : { ...held, input: { ...input, account: profile.account } };
+};
+
 // A held turn sent again where `routing` points, by whoever sends it now; a door refusal's run joins those whose rows the
 // model never saw, and a memory kill's re-run carries how many times memory has had it sent again (memory-kill.ts
 // memoryRerunsOf), which the journal keeps for a restart that cuts it.
-const rerunOf = (actors: Pick<Services["conversations"], "holdings" | "picked">, held: HeldTurn, routing: ResumeRouting | undefined = actors.picked(held)): ConversationTurn => {
-    const turn = resumedTurn({ input: reroutedInput(held.input, routing), sessionId: held.sessionId }, rerunNote(held, routing));
+const rerunOf = (
+    services: Pick<Services, "agents"> & { readonly conversations: Pick<Services["conversations"], "holdings" | "picked"> },
+    held: HeldTurn,
+    routing: ResumeRouting | undefined = services.conversations.picked(held),
+): ConversationTurn => {
+    const turn = resumedTurn({ input: reroutedInput(held.input, routing), sessionId: held.sessionId }, rerunNote(heldOnAccount(services, held), routing));
     const cut = turn.sessionId === undefined || held.resumeAt === undefined ? turn : { ...turn, resumeAt: held.resumeAt };
-    const counted = { ...cut, ...opt("memoryReruns", memoryRerunsOf(actors, held)) };
+    const counted = { ...cut, ...opt("memoryReruns", memoryRerunsOf(services.conversations, held)) };
     return held.run === undefined ? counted : { ...counted, unseenRuns: [...(held.input.unseenRuns ?? []), held.run] };
 };
 
 // Undefined when nothing a press answers for is held (an outage or a refused credential is the pass's), a turn runs, or
 // the conversation is archived (a person's press reopens it at its route first).
 export const fireHeldResume = async (
-    services: Pick<Services, "conversations" | "turns">,
+    services: Pick<Services, "agents" | "conversations" | "turns">,
     conversationId: string,
     routing?: ResumeRouting,
     byPerson?: true,
@@ -184,7 +202,7 @@ export const fireHeldResume = async (
     if (held === undefined || held.reason === "auth" || held.reason === "outage") {
         return undefined;
     }
-    const started = await services.turns.start({ ...rerunOf(services.conversations, held, routing), ...opt("pressed", byPerson) });
+    const started = await services.turns.start({ ...rerunOf(services, held, routing), ...opt("pressed", byPerson) });
     return typeof started === "string" ? undefined : started;
 };
 
@@ -213,7 +231,7 @@ export const carryOnTurn = async (
     const started = await services.turns.start(
         held === undefined
             ? { ...rest, prompt: CONTINUATION_NOTE, resume: "continued", ...opt("sessionId", sessionFor(services, turn)) }
-            : { ...rerunOf(services.conversations, held, { ...routingAsked(turn), ...how }), ...opt("pressed", byPerson) },
+            : { ...rerunOf(services, held, { ...routingAsked(turn), ...how }), ...opt("pressed", byPerson) },
     );
     return started === "busy" || started === "archived" ? undefined : started;
 };
@@ -316,7 +334,7 @@ interface Rung {
 }
 
 // A held turn's re-run, the sandbox's own, logged once it starts; a refusal names why it did not.
-const rerun = async (services: Services, held: HeldTurn, turn = rerunOf(services.conversations, held)): Promise<StartedRun | BeginRefusal> => {
+const rerun = async (services: Services, held: HeldTurn, turn = rerunOf(services, held)): Promise<StartedRun | BeginRefusal> => {
     const started = await services.turns.start(turn);
     const { conversationId } = held.input;
     const { agent, harness } = withRuntimeDefaults(turn);
@@ -345,7 +363,7 @@ const rerun = async (services: Services, held: HeldTurn, turn = rerunOf(services
 const dispatch =
     (ladder: boolean) =>
     async (services: Services, held: HeldRecord): Promise<void> => {
-        await fireBooking(services, held, rerunOf(services.conversations, held), ladder);
+        await fireBooking(services, held, rerunOf(services, held), ladder);
     };
 
 const fireBooking = async (services: Services, held: HeldRecord, turn: ConversationTurn, ladder: boolean): Promise<boolean> => {
@@ -447,7 +465,7 @@ const runLimitHold = async (services: Services, conversationId: string, held: He
         return;
     }
     if (booking.at <= now) {
-        const turn = rerunOf(services.conversations, verdict.held, verdict.routing);
+        const turn = rerunOf(services, verdict.held, verdict.routing);
         const claim = await claimChildResume(services, turn);
         if (!claim.go) {
             // Leave this booking unfired. A reading, a turn ending or the pass's backstop asks again.
@@ -592,7 +610,7 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
         }
         try {
             await releaseKeyHolds(services, now, async (held, routing) => {
-                await fireBooking(services, held, rerunOf(services.conversations, held, routing), false);
+                await fireBooking(services, held, rerunOf(services, held, routing), false);
             });
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: what a refused API key held could not be sent on its sign-in, the next pass tries again");

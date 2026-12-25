@@ -72,6 +72,8 @@ export interface PressedOn {
 export interface ContinueOptions {
     readonly carry?: boolean;
     readonly handoff?: HandoffMode;
+    /** Asks only whether the account serves again (accessWall.ts): the sandbox re-tests it with one tiny request first. */
+    readonly retest?: true;
 }
 
 /** The hand-off the next send of a held turn uses: the person's pick, else the sandbox's suggestion. */

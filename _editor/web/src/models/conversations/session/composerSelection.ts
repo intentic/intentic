@@ -6,11 +6,12 @@ import { t } from "@intentic/ui/i18n";
 import { computed, shallowRef } from "vue";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { modelLabelFor, providerModels } from "../../providers/providerCatalog";
+import { sendBlockOf } from "../../providers/sendAvailability";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { daemonRecordsSwitches } from "../../../client/sandbox/daemon/recordedSwitches";
 import { PickTeller } from "./picks/pickTeller";
-import { runServing } from "../accounts/runServing";
+import { runServing, spentUntilOf } from "../accounts/runServing";
 import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
 import { runningHarness } from "../../providers/access";
 import { clampEffort, ownsReasoning } from "../../providers/effortScale";
@@ -204,31 +205,20 @@ export class ComposerSelection {
     // Posture the next turn starts in: the pick clamped to what this conversation's runtime can hold.
     readonly mode = computed<PermissionMode>(() => clampMode(this.modePick.value, this.capabilities.value));
 
-    // Whether the next turn names `account`, by the very rule its request is built with (accountIntent), or leaves it to
-    // the daemon's record of where the conversation runs.
-    readonly accountNamed = computed(
-        () =>
-            accountIntent(
-                { agent: this.provider.value, account: this.account.value, accountPicked: this.accountPicked.value },
-                { registered: this.host.registered.value, session: this.host.session.value },
-            ) !== undefined,
-    );
-
-    // Where the next turn runs and that account's verdict for this selection's model (runServing), the reading every press
-    // that starts an agent shares, so the composer's Send and a run button cannot judge one model differently.
+    // The account the chat is on and its verdict for this selection's model (runServing), the reading every press that
+    // starts an agent shares, so the composer's Send and a run button cannot judge one model differently. Whether the
+    // account was picked by hand or is the daemon's record has no part in it: what the picker marks is what this says.
     private readonly serving = computed(() =>
         runServing({
             provider: this.provider.value,
             harness: this.harness.value,
             model: this.model.value,
             account: this.account.value,
-            named: this.accountNamed.value,
         }),
     );
 
-    // The account the next turn runs on (servingAccount), for a surface that names it without drawing the list (the pane's
-    // reconnect notice). Not always the row the picker marks, which is the account the chat is on (runServing.ts
-    // accountOn): the daemon moves the next turn off a spent one. Undefined for a subscription.
+    // The account the next turn runs on, the row the picker marks (runServing.ts, one answer for both). Undefined for a
+    // subscription.
     readonly servingAccount = computed(() => this.serving.value.account);
 
     // That account's verdict, or a subscription pool's: what the composer reads to know a press would only meet a spent
@@ -355,12 +345,16 @@ export class ComposerSelection {
     // Turn settings a message sends under: this selection as it stands at delivery, not at typing time, which spends the
     // one-turn Auto mark (it belongs to the turn the judge decided, and the next one on the same model is the user's). A
     // hand pick of an account rides along (`accountPicked`) and stands until a turn naming it starts (`accountTaken`).
-    turnSettings(): TurnSettings {
+    // `insist` is a press that goes now on the account it was shown on, past a spent or blocked reading of it (Try now,
+    // Continue, a waiting message's Send now): the account is then named as a hand pick is, so the daemon tries it.
+    // Left unnamed, the daemon would move the turn to another account with room, one no surface had shown.
+    turnSettings({ insist = false }: { readonly insist?: boolean } = {}): TurnSettings {
         const { state } = this;
+        const tried = insist ? this.readPast() : undefined;
         const settings: TurnSettings = {
             agent: state.value.provider,
             harness: this.harness.value,
-            account: this.sentAccount(),
+            account: tried ?? this.sentAccount(),
             actsAs: state.value.actsAs,
             startIn: state.value.startIn,
             model: state.value.model,
@@ -369,10 +363,18 @@ export class ComposerSelection {
             // The pick AND the offer: a toggle left on must not ride to a model that doesn't publish fast mode.
             fast: state.value.fast && this.fastOffered.value,
             ...(state.value.autoPicked ? { autoPicked: true } : {}),
-            accountPicked: this.accountPicked.value,
+            accountPicked: tried !== undefined || this.accountPicked.value,
         };
         this.apply({ kind: `settingsTaken` });
         return settings;
+    }
+
+    // The account shown where its reading stands in a press's way; undefined where it has room, nothing measured it, or
+    // it is only this window's guess (`provisional`), which no turn is held to.
+    private readPast(): string | undefined {
+        const { account, state } = this.serving.value;
+        const inTheWay = spentUntilOf(state, Date.now()) !== undefined || sendBlockOf(state) !== undefined;
+        return inTheWay && account?.provisional !== true ? account?.id : undefined;
     }
 
     /* WHERE THE TURN GOING OUT NOW RUNS IS WHERE THE PICKER SHOWED IT RUNNING. On a chat the daemon holds no record of,
@@ -380,8 +382,8 @@ export class ComposerSelection {
        facts), rather than leaving the daemon to place it again a moment later on readings refreshed in between. Before
        2026-11-15 the first turn named none: the picker ticked one account as "Auto" and the daemon ran the turn on
        another, and a person saw which only after it ran. Once a turn has run the conversation's record holds the
-       account, and a turn naming none runs there, moved by the daemon's own rules (an account that can no longer serve,
-       a cold cache with clearly more room elsewhere), each said in the chat as it happens: so
+       account, and a turn naming none runs there; the daemon's own rules may still move one nobody pressed for, or one
+       whose account it learnt is spent before this window did, each said in the chat as it happens: so
        only a turn nothing went out before on this provider is placed here (`sentModel`),
        on a chat with no record (nothing registered, no session held: a session from the history menu is resumed on its
        own account) or one moving off its session's provider. A press on words already sent (a held turn's resume) is

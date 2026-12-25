@@ -16,8 +16,8 @@ import { providerCapacities } from "../providerAccounts";
    same function the turn uses: each provider's capacity carries its pick for a turn naming no model (`placement`), and
    `usage.placement` answers it for the turn this person would send, on the loop the chat runs on and among the accounts
    they may run on (`narrowed`). A folder on this computer has no answer, and the window's own prediction stands in for it
-   (servingAccount.ts autoAccount). The same question carries the account a conversation's record holds, since the daemon
-   moves a turn off one that cannot serve before sending it. */
+   (servingAccount.ts autoAccount). Asked only for a chat holding no account: one that holds an account is on it, whatever
+   that one reads (runServing.ts). */
 
 /**
  * The daemon's answer: the account it would place the turn on (none where it has no choice to make), or not in yet.
@@ -49,8 +49,8 @@ const listen = (): void => {
 
 type PlacementQuery = z.infer<typeof PlacementQuerySchema>;
 
-// The question as asked: a turn naming no model, no loop, or whose conversation holds no account leaves the key out.
-const placementQuery = (provider: AgentProvider, model: string, loop: string | undefined, account: string | undefined): PlacementQuery => {
+// The question as asked: a turn naming no model, or no loop, leaves the key out.
+const placementQuery = (provider: AgentProvider, model: string, loop: string | undefined): PlacementQuery => {
     const query: PlacementQuery = { provider };
     if (model !== ``) {
         query.model = model;
@@ -58,35 +58,29 @@ const placementQuery = (provider: AgentProvider, model: string, loop: string | u
     if (loop !== undefined) {
         query.loop = loop;
     }
-    if (account !== undefined) {
-        query.account = account;
-    }
     return query;
 };
 
-const placementRead = (provider: AgentProvider, model: string, loop: string | undefined, account: string | undefined) =>
-    rpcQuery(`usage.placement`, placementQuery(provider, model, loop, account), { unpersisted: true, background: true });
+const placementRead = (provider: AgentProvider, model: string, loop: string | undefined) =>
+    rpcQuery(`usage.placement`, placementQuery(provider, model, loop), { unpersisted: true, background: true });
 
 /** The cache entry the daemon's answer to that question is filed under (rpcKey, in the active sandbox). */
-export const placementKey = (provider: AgentProvider, model: string, loop?: string, account?: string): unknown[] =>
-    placementRead(provider, model, loop, account).queryKey.value;
+export const placementKey = (provider: AgentProvider, model: string, loop?: string): unknown[] => placementRead(provider, model, loop).queryKey.value;
 
 /**
  * Where a turn naming no account would run on `provider` and `model` (empty: the turn names none) and `loop` (the one
- * the chat runs on), as the daemon places it for the person asking; with `account`, the one the conversation's record
- * holds, where a turn left to that record runs. Undefined where the hello does not name
+ * the chat runs on), as the daemon places it for the person asking. Undefined where the hello does not name
  * `usage.placement` (a folder on this computer), which leaves the window's own prediction. Reactive: read in a computed, it moves when the answer
  * lands and when a capacity frame for the provider says the answer may have moved (placementsMoved). A question nobody
  * asked yet, or whose answer a capacity frame staled, is asked once, outside the computed that read it.
  */
-export const daemonPlacement = (provider: AgentProvider, model: string, loop?: string, account?: string): DaemonPlacement | undefined => {
-    // compat(daemon<1.471.0): one without `agent.pick` answers as though it had not been told the account
-    if (!advertisesRoute(`usage.placement`) || (account !== undefined && !advertisesRoute(`agent.pick`))) {
+export const daemonPlacement = (provider: AgentProvider, model: string, loop?: string): DaemonPlacement | undefined => {
+    if (!advertisesRoute(`usage.placement`)) {
         return undefined;
     }
     listen();
     void placementsMoved.value;
-    const read = placementRead(provider, model, loop, account);
+    const read = placementRead(provider, model, loop);
     const key = read.queryKey.value;
     const state = queryClient.getQueryState<Placement>(key);
     if (state === undefined || (state.isInvalidated && state.fetchStatus === `idle`)) {
@@ -108,7 +102,7 @@ export const daemonPlacement = (provider: AgentProvider, model: string, loop?: s
     }
     // Until that answer lands, a turn naming no model is the capacity's own pick, judged with everything else the daemon
     // sent for the provider: the sandbox-wide one, on the default loop.
-    const capacity = model === `` && account === undefined ? providerCapacities.value[provider] : undefined;
+    const capacity = model === `` ? providerCapacities.value[provider] : undefined;
     return capacity === undefined ? { kind: `pending` } : { kind: `placed`, account: capacity.placement };
 };
 

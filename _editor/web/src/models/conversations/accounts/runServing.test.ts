@@ -91,17 +91,16 @@ describe(`where the daemon places a turn naming no account`, () => {
         expect(placed.state).toMatchObject({ kind: `ready` });
     });
 
-    // The daemon moves a turn off a spent account before sending it, so it is asked with the account the record holds.
-    it(`is asked for a turn left to the chat's record too, with the account that holds, and never for one naming its own`, () => {
+    // A chat holding an account is on it, spent or not, so there is nothing to ask the daemon to place.
+    it(`is asked only for a chat holding no account`, () => {
         providerAccounts.value = { ...providerAccounts.value, claude: [account(`org`, 100), account(`own`, 90)] };
         const placement = jest.fn<typeof daemonPlacement>(() => ({ kind: `placed`, account: `own` }));
-        const chat = { provider: `claude`, harness: `native`, model: MODEL, account: `org` } as const;
+        const chat = { provider: `claude`, harness: `native`, model: MODEL } as const;
 
+        expect(runServing({ ...chat, account: `org` }, placement)).toEqual({ account: { id: `org`, byAllowance: false }, state: { kind: `spent`, reopensAt: REOPENS } });
+        expect(placement).not.toHaveBeenCalled();
         expect(runServing(chat, placement).account).toEqual({ id: `own`, byAllowance: true });
-        expect(placement.mock.calls).toEqual([[`claude`, MODEL, `claude-code`, `org`]]);
-
-        expect(runServing({ ...chat, named: true }, placement).account).toEqual({ id: `org`, byAllowance: false });
-        expect(placement).toHaveBeenCalledTimes(1);
+        expect(placement.mock.calls).toEqual([[`claude`, MODEL, `claude-code`]]);
     });
 
     it(`is predicted here against a daemon whose hello does not name the route`, () => {

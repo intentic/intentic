@@ -227,8 +227,7 @@ describe(`ComposerSelection`, () => {
         host.session.value = { id: `s-1`, provider: `claude`, account: `roomy`, harness: `native` };
         selection.apply({ kind: `bindSession`, session: host.session.value });
         providerAccounts.value = { ...providerAccounts.value, claude: accounts.toReversed() };
-        expect(selection.turnSettings().account).toBe(`roomy`);
-        expect(selection.accountNamed.value).toBe(false);
+        expect(selection.turnSettings()).toMatchObject({ account: `roomy`, accountPicked: false });
     });
 
     it(`sends on the loop signed in, and stays on it when another of the provider's is signed in after`, () => {
@@ -249,8 +248,8 @@ describe(`ComposerSelection`, () => {
     });
 });
 
-// Which account the next turn runs on, as the picker ticks it: the account the daemon will place the turn on, never the
-// first row by position (the reported bug: an org-disabled account ticked, the turn run on another).
+// Which account the next turn runs on, as the picker ticks it: the one the chat holds, else the one the daemon will place
+// the turn on, never the first row by position (an org-disabled account once ticked, the turn run on another).
 describe(`the account the next turn runs on`, () => {
     // An account as the daemon lists it: the facts the one rule judges (a seat mark, a reading), never a verdict.
     const account = (id: string, facts: Partial<OauthAccount> = {}): OauthAccount => ({ id, label: id, connectedAt: 0, ...facts });
@@ -273,17 +272,30 @@ describe(`the account the next turn runs on`, () => {
         expect(selection.servingAccount.value).toEqual({ id: `spare`, byAllowance: true });
     });
 
-    it(`follows the daemon's record once the chat has run, and the move it makes off a seat an organisation took`, () => {
+    it(`follows the daemon's record once the chat has run, and stays on it when an organisation takes its seat`, () => {
         const { selection, host } = selectionOf();
         host.registered.value = true;
         selection.apply({ kind: `bindSession`, session: { ...CLAUDE_SESSION, account: `personal` } });
-
-        expect(selection.accountNamed.value).toBe(false);
         expect(selection.servingAccount.value).toEqual({ id: `personal`, byAllowance: false });
 
-        // The record's account lost its seat: the daemon moves the next turn (blocked-account.ts), so the tick moves too.
         selection.apply({ kind: `bindSession`, session: { ...CLAUDE_SESSION, account: `work` } });
-        expect(selection.servingAccount.value).toEqual({ id: `spare`, byAllowance: true });
+        expect(selection.servingAccount.value).toEqual({ id: `work`, byAllowance: false });
+        expect(selection.servingState.value).toMatchObject({ kind: `blocked` });
+    });
+
+    // Left unnamed, the daemon moves the turn off an account it calls spent or refused, onto one nothing had shown.
+    it(`is named by a press that insists past a reading in the way, and by no other press`, () => {
+        const { selection, host } = selectionOf();
+        host.registered.value = true;
+        const ran = (on: string): void => {
+            host.session.value = { ...CLAUDE_SESSION, account: on };
+            selection.apply({ kind: `bindSession`, session: host.session.value });
+        };
+        ran(`work`);
+        expect(selection.turnSettings()).toMatchObject({ account: `work`, accountPicked: false });
+        expect(selection.turnSettings({ insist: true })).toMatchObject({ account: `work`, accountPicked: true });
+        ran(`personal`);
+        expect(selection.turnSettings({ insist: true })).toMatchObject({ account: `personal`, accountPicked: false });
     });
 
     // The reported bug: picked while the turn waited on a card, which the daemon refuses to move; the parked turn's own
@@ -296,7 +308,6 @@ describe(`the account the next turn runs on`, () => {
         selection.apply({ kind: `bindSession`, session: { ...CLAUDE_SESSION, account: `personal` } });
 
         expect(selection.account.value).toBe(`spare`);
-        expect(selection.accountNamed.value).toBe(true);
         expect(selection.servingAccount.value).toEqual({ id: `spare`, byAllowance: false });
         expect(selection.turnSettings()).toMatchObject({ account: `spare`, accountPicked: true });
     });

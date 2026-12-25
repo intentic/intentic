@@ -4,11 +4,14 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 
 /* The top of the send's caret menu while the press waits for a spent allowance's reopen: the ways the words in the box go
-   now instead. Send now anyway is always first, since the reopen is the provider's estimate and the reader may know
+   now instead. Send now anyway is then always first, since the reopen is the provider's estimate and the reader may know
    better (composerIntent.ts: a reading never decides whether a press goes); another account with room and the week's
-   reset of the five-hour window follow where they exist (scheduledSend.ts). Each row is the send itself. */
+   reset of the five-hour window follow where they exist (scheduledSend.ts). A press that goes anyway already (an account
+   switched off) leaves only the other account. Each row is the send itself. */
 
 const props = defineProps<{
+    // Whether the press waits for the reopen, rather than going past a reading with nothing to wait for.
+    waits: boolean;
     // Whether the box's words may go at all (composerSend's canSend).
     canSend: boolean;
     // Another connected account with room, by its name; undefined where there is none.
@@ -30,7 +33,17 @@ interface Way {
     readonly disabled: boolean;
 }
 const ways = computed((): readonly Way[] => [
-    { key: `now`, icon: `send`, label: t(`chat.composerIntent.sendNowAnyway`), note: t(`chat.composerIntent.sendNowAnywayNote`), disabled: !props.canSend },
+    ...(props.waits
+        ? [
+              {
+                  key: `now` as const,
+                  icon: `send` as const,
+                  label: t(`chat.composerIntent.sendNowAnyway`),
+                  note: t(`chat.composerIntent.sendNowAnywayNote`),
+                  disabled: !props.canSend,
+              },
+          ]
+        : []),
     ...(props.fallbackName === undefined
         ? []
         : [

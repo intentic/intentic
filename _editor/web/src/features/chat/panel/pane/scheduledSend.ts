@@ -13,7 +13,9 @@ import { useOperation } from "../../../../workbench/operations/operations";
 
 // The scheduled send's two halves outside the ladder: arming the conversation's limit answer, and the ways to skip the
 // wait altogether (another account with room, the provider's weekly reset of the five-hour window). The same readings
-// the limit card offers after a refusal (ChatContinueStrip), offered before one instead.
+// the limit card offers after a refusal (ChatContinueStrip), offered before one instead. The other account is offered
+// beside a Send anyway too (an account switched off, or spent with no reopen named): the chat stays on the account it is
+// marked as on (runServing.ts), so moving it is always a press of the reader's.
 
 // How long a chat's first message may take to register it before the answer is written anyway (and refused, if not).
 const REGISTER_WAIT_MS = 10_000;
@@ -68,6 +70,8 @@ export interface ScheduledWaysHost {
     readonly conversation: () => Conversation;
     // Whether the press waits for the spent account's reopen (composerIntent.ts waitsForReopen): a send, or an armed edit.
     readonly waits: ComputedRef<boolean>;
+    // Whether the press goes past a reading with nothing to wait for (composerIntent.ts sendAnyway).
+    readonly anyway: ComputedRef<boolean>;
     readonly serving: ComputedRef<string | undefined>;
     readonly accounts: ComputedRef<readonly OauthAccount[]>;
     // The composer's press; `now` skips the scheduling, since each way here has just made room itself.
@@ -88,7 +92,7 @@ export const useScheduledWays = (host: ScheduledWaysHost) => {
 
     // Another connected account with room for this model, by the same pick the daemon's own limit move makes.
     const fallback = computed(() =>
-        scheduled.value
+        scheduled.value || host.anyway.value
             ? fallbackAccount(host.conversation().selection.provider.value, host.serving.value, host.accounts.value, model.value)
             : undefined,
     );

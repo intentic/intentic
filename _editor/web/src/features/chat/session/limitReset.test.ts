@@ -80,7 +80,7 @@ describe(`the send caret's "reset and send"`, () => {
         const open = ref(true);
         const pane = effectScope();
         const ways = pane.run(() =>
-            useScheduledWays({ conversation: () => chat, waits: computed(() => true), serving: computed(() => id), accounts: computed(() => [account]), submit, open }),
+            useScheduledWays({ conversation: () => chat, waits: computed(() => true), anyway: computed(() => false), serving: computed(() => id), accounts: computed(() => [account]), submit, open }),
         )!;
         return { id, ways, submit, open, pane };
     };

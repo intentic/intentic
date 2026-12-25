@@ -6,8 +6,8 @@ import { anotherProviderReady } from "../../providers/access";
 import { accountFacts, accountState, servesTurn } from "../../providers/usage/usageStatus";
 
 /* WHEN A PERSON IS TRULY NEEDED. A provider refused the conversation's account outright (its organization or plan turned
-   access off), and no other account of that provider can serve it. Where another one can, the sandbox moves the
-   conversation by itself on the next press (the daemon's blocked-account route), so pressing on is right. Where none can,
+   access off), and no other account of that provider can serve it. Where another one can, the card and the composer
+   offer it beside the press (ChatContinueStrip.vue, scheduledSend.ts), and moving there is one press. Where none can,
    pressing on only sends the message into the same refusal: the daemon re-tests the account with one tiny request and
    holds the message again. The way on is then something only a person can do: connect another account, or pick a model
    of another provider. Every surface that offers a press after such a refusal reads this one answer, so the fix is the

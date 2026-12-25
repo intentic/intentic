@@ -1331,6 +1331,28 @@ test.each(PRESSES)("a held turn pressed %s", async (_, held, routing, resume, se
     expect([turns.length, turns[0]?.resume, turns[0]?.prompt]).toEqual([1, resume, withResumeNote("ship the parser", RESUME_NOTES[resume])]);
 });
 
+// A turn left to its conversation's record is held naming no account, though it ran on the record's. Until 2026-12-25 a
+// press naming that very account (Try now, or a click on the account already marked) read as a move off it.
+const PRESSED_BY_NAME: readonly [string, { readonly account: string; readonly carry: boolean } | undefined, NonNullable<Press>, ResumeReason, string | undefined][] = [
+    ["the account it ran on, keeps the session", undefined, { ...CLAUDE, account: "mine", accountPicked: true }, "limit", "s-real"],
+    ["another account, leaves the session as a move does", undefined, { ...CLAUDE, account: "with-room" }, "switched", undefined],
+    ["the account a pick has re-pointed it to since, goes as that move", { account: "mine", carry: true }, { ...CLAUDE, account: "mine", carry: true }, "carried", "s-real"],
+];
+test.each(PRESSED_BY_NAME)("a held turn that named no account, pressed naming %s", async (_, onto, routing, resume, sessionId) => {
+    const base = fakeServices();
+    const services: Services = {
+        ...base,
+        agents: unstubbed<Services["agents"]>("agents", {
+            entry: (id: string) => conversationEntry({ id, profile: { provider: "claude", harness: "native", account: "mine" } }),
+        }),
+    };
+    const { turns, driven } = driving(services);
+    hold(services, onto === undefined ? limit() : { reason: "limit", input: input(), sessionId: "s-real", ran: true, onto });
+    await fireHeldResume(driven, "c1", routing);
+    await settle(services, "c1");
+    expect(turns.map((turn) => [turn.account, turn.resume, turn.sessionId])).toEqual([[routing.account, resume, sessionId]]);
+});
+
 test("each press states the newest refusal's note once, however many came before it", async () => {
     const services = fakeServices();
     const { turns, driven } = driving(services);

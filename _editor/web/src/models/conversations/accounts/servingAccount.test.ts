@@ -1,8 +1,8 @@
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { autoAccount, servingAccount } from "./servingAccount";
 
-// Which account the next turn runs on, as the daemon will place it: the one answer the picker's highlight is drawn
-// from, so it can never tick one account while the turn goes to another.
+// Which account a chat is on, and so the one its next turn runs on: the one answer the picker's highlight, Send and every
+// other surface are drawn from (oneAccount.test.ts holds them to it).
 
 const ready = (room: number): AccountState => ({ kind: `ready`, room });
 const SPENT: AccountState = { kind: `spent`, reopensAt: 1_900_000_000 };
@@ -18,7 +18,7 @@ const FLEET = [row(`work`, SEATLESS), row(`personal`, ready(40)), row(`spare`, r
 describe(`a turn naming no account`, () => {
     it(`runs on Claude's roomiest ready account, never on the first row by position`, () => {
         expect(autoAccount(FLEET)?.id).toBe(`spare`);
-        expect(servingAccount(`claude`, FLEET, { account: undefined, named: false })).toEqual({ id: `spare`, byAllowance: true });
+        expect(servingAccount(FLEET, { account: undefined })).toEqual({ id: `spare`, byAllowance: true });
     });
 
     it(`falls from room to unread to spent, and to a blocked account only when that is all there is`, () => {
@@ -33,49 +33,21 @@ describe(`a turn naming no account`, () => {
     });
 });
 
-describe(`a turn naming its account`, () => {
-    it(`runs there whatever its state: a pick of a refused account is an attempt on it`, () => {
-        expect(servingAccount(`claude`, FLEET, { account: `work`, named: true })).toEqual({ id: `work`, byAllowance: false });
+// Whatever it reads: until 2026-12-25 a spent or switched-off account the chat was on, rather than one just picked, was
+// answered with the account the daemon would move the turn to, while the picker went on marking the first.
+describe(`a chat holding an account`, () => {
+    it.each([
+        [`with room`, ready(40)],
+        [`spent`, SPENT],
+        [`unread`, UNREAD],
+        [`switched off by its organisation`, SEATLESS],
+        [`signed out`, SIGNED_OUT],
+    ])(`is on it %s, however much room another has`, (_name, state) => {
+        expect(servingAccount([row(`other`, ready(80)), row(`mine`, state)], { account: `mine` })).toEqual({ id: `mine`, byAllowance: false });
     });
 
     it(`runs nowhere when the account is gone from the list, since the daemon refuses the turn`, () => {
-        expect(servingAccount(`claude`, FLEET, { account: `disconnected`, named: true })).toBeUndefined();
-        expect(servingAccount(`claude`, FLEET, { account: `disconnected`, named: false })).toBeUndefined();
-    });
-});
-
-describe(`a turn left to the conversation's own account`, () => {
-    it(`stays on it while it can serve`, () => {
-        expect(servingAccount(`claude`, FLEET, { account: `personal`, named: false })).toEqual({ id: `personal`, byAllowance: false });
-    });
-
-    // The 2026-10-29 Devin chat, refused twice on a spent account with two beside it that nothing had refused.
-    it(`moves off a spent one where the daemon's move would land, pinned or not, and stays with nowhere to go`, () => {
-        expect(servingAccount(`claude`, [row(`mine`, SPENT), row(`other`, ready(80))], { account: `mine`, named: false })).toEqual({ id: `other`, byAllowance: true });
-        expect(servingAccount(`claude`, [row(`mine`, SPENT), row(`line`, ready(0))], { account: `mine`, named: false })).toEqual({ id: `mine`, byAllowance: false });
-        // A reading that went stale is no refusal (account-moves.ts, the shinobi-society audit of 2026-11-17).
-        expect(servingAccount(`claude`, [row(`mine`, SPENT), row(`unread`, UNREAD)], { account: `mine`, named: false })).toEqual({ id: `unread`, byAllowance: true });
-        expect(servingAccount(`devin`, [row(`mine`, SPENT), row(`unread`, UNREAD)], { account: `mine`, named: false })).toEqual({ id: `unread`, byAllowance: true });
-    });
-
-    it(`moves to the roomiest ready account once an organisation took the seat`, () => {
-        expect(servingAccount(`claude`, FLEET, { account: `work`, named: false })).toEqual({ id: `spare`, byAllowance: true });
-    });
-
-    it(`is held on the seatless account when no other one can serve`, () => {
-        const nowhere = [row(`work`, SEATLESS), row(`line`, ready(0)), row(`unread`, UNREAD), row(`spent`, SPENT)];
-        expect(servingAccount(`claude`, nowhere, { account: `work`, named: false })).toEqual({ id: `work`, byAllowance: false });
-        expect(servingAccount(`claude`, [row(`work`, SEATLESS), row(`spent`, SPENT)], { account: `work`, named: false })).toEqual({ id: `work`, byAllowance: false });
-    });
-
-    it(`moves to an unread account once every account with a reading is refused`, () => {
-        const stale = [row(`work`, SEATLESS), row(`unread`, UNREAD), row(`spent`, SPENT)];
-        expect(servingAccount(`claude`, stale, { account: `work`, named: false })).toEqual({ id: `unread`, byAllowance: true });
-    });
-
-    it(`is held on an expired sign-in, which reconnecting fixes in place`, () => {
-        const expired = [row(`mine`, SIGNED_OUT), row(`other`, ready(80))];
-        expect(servingAccount(`claude`, expired, { account: `mine`, named: false })).toEqual({ id: `mine`, byAllowance: false });
+        expect(servingAccount(FLEET, { account: `disconnected` })).toBeUndefined();
     });
 });
 
@@ -84,14 +56,14 @@ describe(`a turn left to the conversation's own account`, () => {
 // picker still ticked the first (2026-11-15, -17). Where the daemon answers, its pick is the tick.
 describe(`where the daemon says it places a turn naming no account`, () => {
     it(`is the account ticked, over the one the rule here would rank first`, () => {
-        expect(servingAccount(`claude`, FLEET, { account: undefined, named: false, placed: { kind: `placed`, account: `personal` } })).toEqual({
+        expect(servingAccount(FLEET, { account: undefined, placed: { kind: `placed`, account: `personal` } })).toEqual({
             id: `personal`,
             byAllowance: true,
         });
     });
 
     it(`is predicted here while the answer is on its way, marked so the turn never names the prediction`, () => {
-        expect(servingAccount(`claude`, FLEET, { account: undefined, named: false, placed: { kind: `pending` } })).toEqual({
+        expect(servingAccount(FLEET, { account: undefined, placed: { kind: `pending` } })).toEqual({
             id: `spare`,
             byAllowance: true,
             provisional: true,
@@ -99,11 +71,11 @@ describe(`where the daemon says it places a turn naming no account`, () => {
     });
 
     it(`leaves the prediction where the daemon names none, or a sandbox-wide answer this person's rows leave out`, () => {
-        expect(servingAccount(`claude`, FLEET, { account: undefined, named: false, placed: { kind: `placed`, account: undefined } })).toEqual({
+        expect(servingAccount(FLEET, { account: undefined, placed: { kind: `placed`, account: undefined } })).toEqual({
             id: `spare`,
             byAllowance: true,
         });
-        expect(servingAccount(`claude`, FLEET, { account: undefined, named: false, placed: { kind: `placed`, account: `someone-else` } })).toEqual({
+        expect(servingAccount(FLEET, { account: undefined, placed: { kind: `placed`, account: `someone-else` } })).toEqual({
             id: `spare`,
             byAllowance: true,
         });
@@ -113,25 +85,15 @@ describe(`where the daemon says it places a turn naming no account`, () => {
     // runs: a row this window has not caught up with yet is no reason to predict another.
     it(`takes an answer the daemon narrowed to this person as is, a row this window does not hold yet included`, () => {
         expect(
-            servingAccount(`claude`, FLEET, { account: undefined, named: false, placed: { kind: `placed`, account: `joined-since`, narrowed: true } }),
+            servingAccount(FLEET, { account: undefined, placed: { kind: `placed`, account: `joined-since`, narrowed: true } }),
         ).toEqual({ id: `joined-since`, byAllowance: true });
-        expect(servingAccount(`claude`, FLEET, { account: undefined, named: false, placed: { kind: `placed`, account: `personal`, narrowed: true } })).toEqual({
+        expect(servingAccount(FLEET, { account: undefined, placed: { kind: `placed`, account: `personal`, narrowed: true } })).toEqual({
             id: `personal`,
             byAllowance: true,
         });
     });
 
-    it(`says nothing about a turn that names its account`, () => {
-        const placed = { kind: `placed`, account: `personal` } as const;
-        expect(servingAccount(`claude`, FLEET, { account: `spare`, named: true, placed })).toEqual({ id: `spare`, byAllowance: false });
-    });
-
-    // Told the account the record holds, the daemon says whether it moves the turn off it, and nothing here judges it again.
-    it(`says where a turn left to its record runs, and leaves it there while the answer is on its way`, () => {
-        const next = { account: `work`, named: false } as const;
-        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `placed`, account: `personal` } })).toEqual({ id: `personal`, byAllowance: true });
-        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `placed`, account: `work` } })).toEqual({ id: `work`, byAllowance: false });
-        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `placed`, account: undefined } })).toEqual({ id: `work`, byAllowance: false });
-        expect(servingAccount(`claude`, FLEET, { ...next, placed: { kind: `pending` } })).toEqual({ id: `work`, byAllowance: false });
+    it(`says nothing about a chat that holds one`, () => {
+        expect(servingAccount(FLEET, { account: `work`, placed: { kind: `placed`, account: `personal`, narrowed: true } })).toEqual({ id: `work`, byAllowance: false });
     });
 });

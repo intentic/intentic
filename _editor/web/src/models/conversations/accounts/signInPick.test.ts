@@ -177,9 +177,8 @@ it(`reads a provider's catalog first when nothing has named a model of its`, asy
     expect([chat.selection.provider.value, chat.selection.model.value]).toEqual([`codex`, `gpt-6`]);
 });
 
-// The next message would be moved off the spent account (servingAccount); the chat is still on it, and its held turn waits
-// there (2026-12-24).
-it(`names the account a chat has run on once it is spent, not the one its next message would be moved to`, () => {
+// Usage left and the composer's Send read the one answer (runServing.ts): Send once read another account with room.
+it(`names the account a chat has run on once it is spent, the one its Send reads`, () => {
     providerAccounts.value = {
         ...providerAccounts.value,
         claude: [
@@ -193,7 +192,7 @@ it(`names the account a chat has run on once it is spent, not the one its next m
     host.registered.value = true;
     chat.selection.apply({ kind: `bindSession`, session: CLAUDE_SESSION });
 
-    expect(chat.selection.servingAccount.value?.id).toBe(`a2`);
+    expect(chat.selection.servingAccount.value?.id).toBe(`a1`);
     expect(signInOn(chat)).toEqual({ provider: `claude`, account: `a1` });
 });
 

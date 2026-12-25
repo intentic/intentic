@@ -7,13 +7,13 @@ import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
 import { rememberedHarnessFor, rememberedModelFor } from "../run/turnDefaults";
 import type { Conversation } from "../session/conversation";
 import { applyChoice } from "./paneModelPick";
-import { accountOn } from "./runServing";
+import { runServing } from "./runServing";
 import { loadProviderModels } from "./useChat-catalog";
 
 /* WHO PAYS FOR A CHAT'S NEXT TURN, PICKED FROM A LIST OF ACCOUNTS THAT IS NOT THE PICKER'S (Usage left, beside the chat).
    The picker lists the accounts of the provider the chat is already on; Usage left lists every provider's, so a press
    there may move the provider as well, and with it the model and the loop. Both write the one selection and both mark the
-   account it is on by one rule (runServing.ts accountOn), so the row marked in one is the row marked in the other. */
+   account it is on by one rule (runServing.ts), so the row marked in one is the row marked in the other. */
 
 /** A credential a turn can run on: one account by name, or, naming none, the subscription the sandbox spreads turns over. */
 export interface SignIn {
@@ -29,7 +29,7 @@ export type PickingChat = {
 };
 
 /**
- * The sign-in the chat is on, as the picker's own rows mark it (accountOn). Undefined where no account here can be named:
+ * The sign-in the chat is on, as the picker's own rows mark it (runServing.ts). Undefined where no account here can be named:
  * another sandbox's chat spends none of these, and on Auto the account is part of what the first message's reading picks.
  */
 export const signInOn = ({ selection, box }: PickingChat): SignIn | undefined => {
@@ -37,8 +37,8 @@ export const signInOn = ({ selection, box }: PickingChat): SignIn | undefined =>
         return undefined;
     }
     const provider = selection.provider.value;
-    const on = accountOn({ provider, harness: selection.harness.value, model: selection.model.value, account: selection.account.value });
-    return { provider, account: on?.id };
+    const { account } = runServing({ provider, harness: selection.harness.value, model: selection.model.value, account: selection.account.value });
+    return { provider, account: account?.id };
 };
 
 // Where a pick of a sign-in lands: on the chat's own provider the model stays; across providers it is the one last picked

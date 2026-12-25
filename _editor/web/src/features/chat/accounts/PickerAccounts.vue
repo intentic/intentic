@@ -6,7 +6,7 @@ import type { TurnPick } from "../../../models/conversations/run/turnDefaults";
 import UsageMeter from "../session/UsageMeter.vue";
 import KeyBalanceFigure from "./KeyBalanceFigure.vue";
 import { ACCOUNT_LIST_LIMIT, matchAccounts, pickerOrder, sameModelOn, usePickerAccounts } from "./pickerAccounts";
-import { accountOn } from "../../../models/conversations/accounts/runServing";
+import { runServing } from "../../../models/conversations/accounts/runServing";
 import { headroomFigure } from "../../../models/providers/usage/usageStatus";
 import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.vue";
 import { accountsOutdated } from "../../../models/providers/accountsOutdated";
@@ -45,7 +45,7 @@ const {
     // Model the headroom rings measure against; absent means the account's tightest pool.
     model?: string | undefined;
     // The account the selection holds: a pick, or the conversation's own as the daemon records it. Absent ⇒ auto, the
-    // account the runtime places a turn naming none on (accountOn), which is the row ticked, never the first one.
+    // account the runtime places a turn naming none on (runServing), which is the row ticked, never the first one.
     account?: string | undefined;
     // The account may switch mid-turn (an allowance refusal is answered by switching), so this locks only while the
     // turn is generating. Disabled styling follows it via `.ui-off`.
@@ -71,10 +71,10 @@ const offPlanTip = computed(() => ({ title: modelName.value ?? ``, note: t(`chat
 // The hover on a row the translator is resting: its own words for why.
 const restTip = (reason: string | undefined) => (reason === undefined ? undefined : { title: t(`chat.accountFix.wait`), quote: reason });
 
-// The row ticked is the account the chat is on (accountOn), spent or refused included: its row says so in words, and
-// another ticked in its place read as a switch nobody had made. None for an account gone from the list, whose turn is
+// The row ticked is the account the chat is on (runServing), spent or refused included, and the one its next press runs
+// on: its row says so in words, and another ticked in its place read as a switch nobody had made. None for an account gone from the list, whose turn is
 // refused, rather than a guess.
-const on = computed(() => (onKey.value || anyAccount ? undefined : accountOn({ provider: family.value, harness, model: model ?? ``, account })));
+const on = computed(() => (onKey.value || anyAccount ? undefined : runServing({ provider: family.value, harness, model: model ?? ``, account }).account));
 const activeAccountId = computed(() => (anyAccount ? (onKey.value ? undefined : account) : on.value?.id));
 const autoPickedId = computed(() => (on.value?.byAllowance === true ? on.value.id : undefined));
 // The "Any account" row is the pick while no account is named; on a key it is the way back to the subscription's accounts.

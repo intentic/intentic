@@ -112,9 +112,29 @@ export const repeatsNudge = (message: { readonly text: string; readonly attachme
     return isNudgeText(message.text) && isNudgeText(waiting.text);
 };
 
+/**
+ * Whether a Continue says the session goes along: as the press has it, else, for one naming the account that session is
+ * already on (a try past its spent reading), that it does.
+ * compat(daemon<1.475.0): an older sandbox holds a turn without the account it ran on, so naming that very account reads
+ * there as a move, which opens a fresh session unless told to keep it. Never beside a choice of hand-offs, which `carry`
+ * would answer for the reader.
+ */
+export const carryOf = (
+    options: ContinueOptions,
+    settings: TurnSettings,
+    session: SessionRef | undefined,
+    held: { readonly handoff?: unknown } | undefined,
+): boolean | undefined => {
+    if (options.carry !== undefined || held?.handoff !== undefined || session?.provider !== settings.agent) {
+        return options.carry;
+    }
+    const named = accountIntent(settings, { registered: true, session });
+    return named !== undefined && named === session.account ? true : undefined;
+};
+
 // What a press re-runs a held turn on: the runtime and model the composer holds, the account only as a pick the daemon
-// has not taken or a hand pick no turn has run on yet (the same rule a send names it by, accountIntent); naming none leaves
-// it to the daemon's record, which also moves the turn off an account that can no longer serve. An empty pick means the
+// has not taken, a hand pick no turn has run on yet (the same rule a send names it by, accountIntent) or one the press goes
+// on past its reading (turnSettings `insist`); naming none leaves it to the daemon's record. An empty pick means the
 // daemon keeps the held model. `carry` keeps the provider session across an account change, only when asked; moving to
 // another account is a pick of it, carried by the press (continueOn). `handoff` is how a spent allowance's held turn continues (the card's
 // pick, handoffChoice.ts).

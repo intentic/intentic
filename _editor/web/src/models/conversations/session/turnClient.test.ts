@@ -18,7 +18,7 @@ import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { runningTurn } from "../../../testing/runningTurn";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
-import type { PickUp, PressedOn } from "../endings/pickUp";
+import type { ContinueOptions, PickUp, PressedOn } from "../endings/pickUp";
 import { reopenBooking, type SendLater } from "../drafts/sendLater";
 import type { TurnFailures } from "../endings/turnFailures";
 import type { BranchLink, ForkLink, FreshLink, SessionRef, TurnSettings } from "../run/turnRequest";
@@ -580,6 +580,30 @@ describe(`a run's lifecycle`, () => {
         expect(run.mock.calls.at(-1)?.[0]).toMatchObject({ account: `acct-other`, carry: true, offer: `r1` });
     });
 
+    // Past a spent reading of the account shown, the press names it, so the daemon tries it rather than moving the turn; and
+    // naming the account the session is on is no move, which only an older daemon has to be told (carryOf).
+    it(`names the account shown when it goes past its reading, keeping the session, and leaves a re-test to the record`, async () => {
+        const session: SessionRef = { id: `s-1`, provider: `claude`, account: `acct-spent`, harness: `native` };
+        const pressed = async (options: ContinueOptions, from: PressedOn, on = `acct-spent`): Promise<Record<string, unknown>> => {
+            const turnSettings: ComposerSelection["turnSettings"] = ({ insist = false } = {}) => ({ ...SETTINGS, account: on, accountPicked: insist });
+            const made = clientOf(SETTINGS, { turnSettings });
+            made.host.session.value = session;
+            answers({ delivered: `queued` });
+            await made.client.continueTurn(options, from);
+            const { account, accountPicked, carry, handoff } = run.mock.calls.at(-1)![0];
+            return { account, accountPicked, carry, handoff };
+        };
+        const named = { account: `acct-spent`, accountPicked: true, carry: undefined, handoff: undefined };
+        expect(await pressed({}, HELD)).toEqual({ ...named, carry: true });
+        expect(await pressed({ carry: false }, HELD)).toEqual({ ...named, carry: false });
+        // A pick of another account is a move, and how it goes stays the daemon's own to say.
+        expect(await pressed({}, HELD, `acct-other`)).toEqual({ ...named, account: `acct-other` });
+        // Beside a choice of hand-offs, `carry` would answer it.
+        const choice: PressedOn = { ...HELD, pickUp: { reason: `limit`, held: { ran: true, handoff: { suggested: `summary`, basis: `size`, carry: {}, summary: { tokens: 9_000 } } } } };
+        expect(await pressed({}, choice)).toEqual(named);
+        expect(await pressed({ retest: true }, HELD)).toEqual({ account: undefined, accountPicked: undefined, carry: undefined, handoff: undefined });
+    });
+
     // A chat held on a spent account, moved to another one from its card, with the moves the window made of it in order: by
     // the press that names its offer, and by the door an older sandbox has for it (compat).
     const OLDER_HELD: PressedOn = { pickUp: { reason: `limit`, held: { ran: true } } };
@@ -922,6 +946,11 @@ describe(`saying something`, () => {
 
         expect(queueSchedule.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, sendAt: at + 5_000, ids: [`m-a`] }]);
         expect(queueResume.mock.calls.map(([input]) => input.ids)).toEqual([[`m-b`]]);
+        // A Send now goes on the account shown, whatever it reads; the hold's own release leaves that to the daemon.
+        const settings = jest.spyOn(host.selection, `turnSettings`);
+        await client.resume([`m-b`]);
+        await client.resume();
+        expect(settings.mock.calls).toEqual([[{ insist: true }], [{ insist: false }]]);
 
         queueSchedule.mockClear();
         queueResume.mockClear();

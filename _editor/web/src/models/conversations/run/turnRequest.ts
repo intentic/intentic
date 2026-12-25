@@ -105,7 +105,8 @@ export const resumedSessionId = (
 // onto another provider than the conversation's, an account other than the one the daemon last reported (a pick the
 // daemon, busy with a turn, refused to move to), or an account the person picked by hand that no turn has run on
 // yet (`accountPicked`), even the recorded one: picking an account the daemon holds turns off for is an attempt on
-// it, not another hold, and its answer lifts the daemon's mark.
+// it, not another hold, and its answer lifts the daemon's mark. A press made past a spent or blocked reading (Send now,
+// Try now, Continue) arrives as such a pick, so it runs on the account it was shown on (composerSelection.ts `insist`).
 export const accountIntent = (
     settings: Pick<TurnSettings, "agent" | "account" | "accountPicked">,
     facts: { readonly registered: boolean; readonly session: SessionRef | undefined },

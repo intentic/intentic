@@ -372,6 +372,7 @@ const {
 const scheduledWays = useScheduledWays({
     conversation: () => props.conversation,
     waits,
+    anyway,
     serving: paneView.servingAccount,
     accounts: paneView.accounts,
     submit,
@@ -404,8 +405,9 @@ const { fallbackName, canReset, resetting, note: waysNote, sendOnFallback, reset
 // The ways around a spent allowance each send what is in the box sooner, so they stand only while the box holds
 // something: on an empty box they were a greyed control beside a press they could not help, and a stopped turn's own
 // ways on are the strip's above. Send now anyway is always among them, so a press waiting for the reopen is never the
-// only way the words can go (composerIntent.ts: a reading never decides whether a press goes).
-const hasWays = computed(() => waits.value && staged.value);
+// only way the words can go (composerIntent.ts: a reading never decides whether a press goes). Past a reading with
+// nothing to wait for the press itself is that one, and the menu holds only another account that can take the words.
+const hasWays = computed(() => staged.value && (waits.value || (anyway.value && fallbackName.value !== undefined)));
 
 // THE SEND IS ONE SPLIT BUTTON. The press sends now, as Enter does; the caret beside it is when else: an hour, a day,
 // another agent's land (ComposerSendLater), and around a spent allowance the ways that make room now. A pick in that menu
@@ -937,6 +939,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <ResponsiveOverlay v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
             <ComposerSendSooner
                 v-if="hasWays"
+                :waits="waits"
                 :can-send="canSend"
                 :fallback-name="fallbackName"
                 :can-reset="canReset"

@@ -113,7 +113,7 @@ const retestHint = computed((): Tip => ({ title: t(`chat.accessWall.retestTitle`
 // daemon answers it with the re-test rather than a whole turn.
 const retest = (): void => {
     if (!continuing.value && reachable.value) {
-        void continueTurn();
+        void continueTurn({ retest: true });
     }
 };
 const status = computed(
@@ -230,8 +230,11 @@ const resetTip = computed((): Tip => ({
 // The way on that skips waiting entirely: read off the reason since this needs only another pool with room.
 // limitFallback.ts judges which account may be offered, and the same reading names the `move` answer below. A sandbox too
 // old to move a conversation (accountsOutdated) is offered none: the card says it needs an update instead.
+// Beside an account the reading blocks as well (an organisation switched it off): the chat stays on the account it is
+// marked as on (runServing.ts), so the one that can take it over is this menu's to offer.
+const blocked = computed(() => accountBlock.value !== undefined && ending.value !== `flagged`);
 const fallback = heldOffer(() => continuing.value, () =>
-    !allowanceWall.value || accountsOutdated.value
+    !(allowanceWall.value || blocked.value) || accountsOutdated.value
         ? undefined
         : fallbackAccount(provider.value, account.value, accounts.value, model.value === `` ? undefined : { id: model.value }),
 );

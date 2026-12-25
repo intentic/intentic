@@ -22,10 +22,8 @@ export interface RunTarget {
     readonly harness: AgentHarness;
     // The model the turn names; empty for the provider's own default.
     readonly model: string;
-    // The account the turn names, or the one the conversation's record holds; undefined leaves it to the runtime.
+    // The account the chat holds, picked or on its record; undefined leaves it to the daemon's placement.
     readonly account?: string | undefined;
-    // Whether the turn names `account` (turnRequest.ts accountIntent) rather than leaving it to the conversation's record.
-    readonly named?: boolean | undefined;
 }
 
 /** Where that turn runs and the verdict on it. */
@@ -36,9 +34,19 @@ export interface RunServing {
     readonly state: AccountState | undefined;
 }
 
-/* THE ONE PLACE A WINDOW WORKS OUT WHERE A TURN RUNS. The composer's Send, a run button's allowance, the account a chat's
-   first turn names (composerSelection.ts turnSettings) and the row marked as a chat's (accountOn) all read it over the rows below,
-   which carry every fact the daemon's own pick reads (placement.ts unnamedPlacement, account-reach.ts): each account's
+/* ONE ACCOUNT PER CHAT, FOR EVERY SURFACE: the row the picker marks IS the account the composer's Send, the Continue
+   strip, a waiting message and Usage left read, and the one a press runs on. There used to be two answers, the account the
+   chat held and the one the daemon would quietly move its next turn to, equal except where the held one was spent or
+   switched off: the very case each surface exists to say something about. Every fix moved one surface from one answer to
+   the other (2026-10-28, -29, -11-12, -11-15, -12-24), and the last left a chat marked as on a spent account beside a
+   plain Send that was going to run somewhere else; clicking the marked row turned the same Send into a schedule
+   (2026-12-25). So a chat holding an account is on it, whatever it reads, and this takes no word on whether that account
+   was picked or remembered: that is what one press names to the daemon (turnRequest.ts accountIntent), never what is
+   shown. A press that goes past a spent or blocked reading names the account it was shown on (composerSelection.ts
+   turnSettings `insist`), so the daemon tries it rather than moving the turn; another account with room is offered as a
+   press of its own (scheduledSend.ts, ChatContinueStrip.vue).
+
+   THE ONE PLACE A WINDOW WORKS IT OUT, over the rows below, which carry every fact the daemon's own pick reads (placement.ts unnamedPlacement, account-reach.ts): each account's
    verdict for the model, whether its organisation keeps switching it off (the switch-offs the refusals feed carries), and
    only the accounts the person may run on. Before 2026-11-15 the picker and the composer each built their own rows, and
    neither carried the flapping mark the daemon ranks by: the picker ticked an account as "Auto" that the daemon ranked
@@ -79,8 +87,8 @@ const poolState = (all: readonly { readonly state: AccountState }[]): AccountSta
 };
 
 /**
- * Where a turn on `target` runs and that account's verdict, by the daemon's own placement rules (servingAccount): for a
- * turn naming no account, where the daemon says it would run it (`placement`, daemonPlacement.ts by default).
+ * The account a chat on `target` is on and its next turn runs on, with that account's verdict: the one it holds, else
+ * where the daemon says it would place a turn naming none (`placement`, daemonPlacement.ts by default).
  */
 export const runServing = (target: RunTarget, placement: typeof daemonPlacement = daemonPlacement): RunServing => {
     const subscription = subscriptionProviderOn(target.provider, target.harness);
@@ -89,21 +97,10 @@ export const runServing = (target: RunTarget, placement: typeof daemonPlacement 
     if (subscription !== undefined) {
         return { account: undefined, state: poolState(rows) };
     }
-    // Asked for a turn that leaves the account to the daemon, or to the conversation's record, which it may move the turn
-    // off: one naming an account runs there.
-    const placed = target.named === true && target.account !== undefined ? undefined : placement(target.provider, target.model, loop, target.account);
-    const account = servingAccount(target.provider, rows, { account: target.account, named: target.named === true, placed });
+    const placed = target.account === undefined ? placement(target.provider, target.model, loop) : undefined;
+    const account = servingAccount(rows, { account: target.account, placed });
     return { account, state: rows.find((row) => row.id === account?.id)?.state };
 };
-
-/**
- * The account a chat is on: what the picker and Usage left mark as its own. The one it holds, whatever that one reads,
- * else where a turn naming none would be placed. Never where the daemon would move the next turn off a spent or refused
- * account (runServing): 2026-12-24, a chat held on a spent account was drawn on another one with room, which nobody had
- * picked and which its held turn was not going to run on either.
- */
-export const accountOn = (chat: Omit<RunTarget, "named">, placement: typeof daemonPlacement = daemonPlacement): ServingAccount | undefined =>
-    runServing({ ...chat, named: true }, placement).account;
 
 /**
  * When a turn on this verdict should go instead of now (epoch ms): the spent allowance's reopen, while still ahead of
@@ -117,7 +114,7 @@ export const spentUntilOf = (state: AccountState | undefined, now: number): numb
 
 /**
  * When a run started now on a run button's pick would start by itself (epoch ms), its allowance spent until then; undefined
- * when it goes now. A fresh conversation has no record, so an account in the pick is one the turn names.
+ * when it goes now.
  */
 export const runSpentUntil = (
     pick: { readonly provider: string; readonly model: string; readonly account?: string | undefined; readonly harness?: string | undefined },
@@ -130,7 +127,6 @@ export const runSpentUntil = (
             harness: AgentHarnessSchema.catch(`native`).parse(pick.harness ?? `native`),
             model: pick.model,
             account: pick.account,
-            named: pick.account !== undefined,
         }).state,
         now,
     );

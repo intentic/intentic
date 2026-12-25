@@ -1,15 +1,11 @@
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
-import { moveDestination } from "@intentic/sandbox-contract/models/account-moves";
 import { preferredAccount } from "@intentic/sandbox-contract/models/plan-pools";
 import type { DaemonPlacement } from "../../providers/capacity/daemonPlacement";
 
-// Which account the next turn runs on, answered here once for every surface that asks (the composer's Send, the pane's
-// reconnect notice). The daemon decides where a turn runs; this reads its rules off the same verdicts it publishes
-// (AccountState). The account a chat is marked as being on is runServing.ts accountOn. Pure: the caller
-// hands in the provider's rows in the provider's own order, which is the order the daemon's picks break ties by, each
-// with every fact a pick ranks by (its verdict, and `flapping`). runServing.ts builds those rows, and is the one caller.
+// Which account a chat is on, and so the one its next turn runs on: answered here once for every surface that asks (the
+// row the picker marks, the composer's Send, the pane's reconnect notice). Pure: the caller hands in the provider's rows
+// in the provider's own order, which is the order the daemon's picks break ties by, each with every fact a pick ranks by
+// (its verdict, and `flapping`). runServing.ts builds those rows, and is the one caller.
 
 /* ONE RULE FOR EVERY PROVIDER WHOSE ACCOUNTS A PERSON CAN PICK. Each runtime that holds its accounts' own credentials
    (Claude, Cursor, Devin, the minted keys, a vendor CLI's sign-ins) places a turn naming none by the daemon's one
@@ -31,18 +27,10 @@ export interface PlacementRow {
 /** The row a turn naming no account runs on. */
 export const autoAccount = <T extends PlacementRow>(rows: readonly T[]): T | undefined => preferredAccount(rows);
 
-// compat(daemon<1.471.0): a copy of when the daemon moves a turn off the conversation's own account before sending it
-// (blocked-account.ts offBlockedAccount, account-placement.ts offSpentAccount), which a later one is asked instead: one an
-// organisation switched off, or one the records call spent, pinned or not. Every row here is an account the turn's own loop runs on: a routed subscription, which the
-// translator balances itself, is read as a pool before it gets here (runServing.ts), and Grok Build's and Kimi CLI's
-// sign-ins are moved among themselves as any pickable provider's accounts are (placement.ts judgedOnLoop). Until
-// 2026-12-17 those two were read as routed here and in the daemon, so a chat on a spent CLI sign-in was sent to it.
-const leavesRecorded = (state: AccountState): boolean => (state.kind === `blocked` && state.fix === `admin`) || state.kind === `spent`;
-
-/** Where the next turn runs. */
+/** The account a chat is on, which its next turn runs on. */
 export interface ServingAccount {
     readonly id: string;
-    // Placed by what the accounts have left, not by a person or the conversation's record: said on the row, since a
+    // Placed by what the accounts have left, the chat holding none yet: said on the row, since a
     // highlight nobody chose reads as a choice somebody made.
     readonly byAllowance: boolean;
     // This window's own prediction, shown while the daemon's answer to where it places the turn is on its way: never named
@@ -73,37 +61,18 @@ const unnamed = <T extends PlacementRow & { readonly id: string }>(rows: readonl
 };
 
 /**
- * The account the next turn runs on, from the account the selection holds and whether the turn names it
- * (turnRequest.ts accountIntent) or leaves it to the daemon's record of the conversation:
- * - none held: the daemon's own pick (`placed`, daemonPlacement.ts), else the same rule's prediction here (autoAccount).
- * - named: runs there whatever its state, and a refusal then says why.
- * - the record: where the daemon says a turn left to it runs, which is there unless it would move the turn off it first;
- *   there, too, while that answer is on its way.
- * An account the list no longer has serves nothing: the turn naming it is refused, so no row is where it runs.
+ * The account a chat holding `account` is on: that one, WHATEVER IT READS, spent and switched off included; for a chat
+ * holding none, the daemon's own pick (`placed`, daemonPlacement.ts), else the same rule's prediction here (autoAccount).
+ * What the account reads changes what a press offers (send, book for its reopen, try it anyway), never which account it
+ * is; runServing.ts says why. An account the list no longer has serves nothing: the turn naming it is refused, so no row
+ * is where it runs.
  */
 export const servingAccount = <T extends PlacementRow & { readonly id: string }>(
-    provider: AgentProvider,
     rows: readonly T[],
-    next: { readonly account: string | undefined; readonly named: boolean; readonly placed?: DaemonPlacement | undefined },
+    chat: { readonly account: string | undefined; readonly placed?: DaemonPlacement | undefined },
 ): ServingAccount | undefined => {
-    if (next.account === undefined) {
-        return unnamed(rows, next.placed);
+    if (chat.account === undefined) {
+        return unnamed(rows, chat.placed);
     }
-    const held = rows.find((row) => row.id === next.account);
-    if (held === undefined) {
-        return undefined;
-    }
-    if (!next.named && next.placed?.kind === `placed` && next.placed.account !== undefined && next.placed.account !== held.id) {
-        return { id: next.placed.account, byAllowance: true };
-    }
-    if (!next.named && next.placed === undefined && leavesRecorded(held.state)) {
-        const moved = moveDestination(
-            rows.filter((row) => row !== held),
-            reportsPlanLimits(provider),
-        );
-        if (moved !== undefined) {
-            return { id: moved.id, byAllowance: true };
-        }
-    }
-    return { id: held.id, byAllowance: false };
+    return rows.some((row) => row.id === chat.account) ? { id: chat.account, byAllowance: false } : undefined;
 };
