@@ -127,6 +127,7 @@ test "every sound status and output list the contract shows is what the mapping 
         assert status_value(sinks(recorded()), volume_of("Volume: 0.40")) == statuses[0]
         assert status_value(sinks(on_hdmi()), volume_of("Volume: 1.00 [MUTED]")) == statuses[1]
         assert status_value(sinks(silent()), .None) == statuses[2]
+        assert status_value(sinks(recorded()), .None) == statuses[2]
         let outputs = ic.json.list(golden, "/soundOutputs")
         assert outputs_value(sinks(recorded())) == outputs[0]
         assert outputs_value(sinks(silent())) == outputs[1]

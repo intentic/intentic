@@ -209,6 +209,39 @@ test "a line is printed as it starts and each time something changed" {
     }
 }
 
+test "a speaker that becomes the one that plays unsaid is still seen" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for name in ["nmcli", "pactl", "gdbus"] { bounded.Script.missing(name) }
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        // As a laptop starts: the sink is listed, then the default, whose level is not known yet, then all of it.
+        let listed = "Audio\n ├─ Sinks:\n │      52. Speakers   [vol: 0.40]\n"
+        let chosen = listed.replace("     52.", "  *   52.")
+        for status in [listed.clone(), listed, chosen.clone(), chosen] { bounded.Script.on("wpctl status", bounded.said(status)) }
+        for level in ["Translate ID error: '-1' is not a valid ID (returned by default-nodes-api)\n", "Volume: 0.40\n"] {
+            bounded.Script.on("wpctl get-volume", bounded.said(level))
+        }
+        // Each look is followed by quiet. Nothing is looked for once there is an output.
+        for _ in 0..8 { ic.os.events.Happenings.happens(.Late) }
+        run(true)?
+        let lines = printed(0)
+        assert [ic.json.text(line, "/sound/output") for line in lines] == [.None, .Some("Speakers")]
+        assert [ic.json.count(line, "/sound/volume") for line in lines] == [.Some(0), .Some(40)]
+        assert bounded.Script.lines().filter({ line => line == "wpctl status" }).len() == 4
+    }
+}
+
+test "a machine with no speaker is not looked at for ever" {
+    provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
+        for name in ["nmcli", "pactl", "gdbus"] { bounded.Script.missing(name) }
+        std.sys.Env.Test.set(ic.os.ROOT_VAR, "/os")
+        bounded.Script.on("wpctl status", bounded.said("Audio\n ├─ Sinks:\n │  \n"))
+        for _ in 0..40 { ic.os.events.Happenings.happens(.Late) }
+        run(true)?
+        assert printed(0).len() == 1
+        assert bounded.Script.lines().filter({ line => line == "wpctl status" }).len() == 1 + LOOKS
+    }
+}
+
 test "nmcli stands in where there is no gdbus" {
     provide { ic.fake.Device, ic.ui.Screen.On(ic.ui.Look {}) } {
         let w = Watcher { paths: ic.os.Paths { root: "/os" } }

@@ -102,10 +102,10 @@ fn volume_of(said: str) -> Option<Loud> {
 }
 
 /// `{volume, muted, output}`, with output the default sink's name; a machine with nothing to play on reads 0, not muted,
-/// no output.
+/// no output. A sink whose level wpctl cannot say is not the default yet, or no longer.
 fn status_value(sinks: [Node], volume: Option<Loud>) -> std.json.Value {
     let output: Option<str> = .None
-    for sink in sinks { if sink.default { output = .Some(sink.name.clone()); break } }
+    if volume is .Some(_) { for sink in sinks { if sink.default { output = .Some(sink.name.clone()); break } } }
     let loud = if output is .Some(_) { volume ?? Loud {} } else { Loud {} }
     ic.json.object([
         ("volume", ic.json.num(loud.percent)), ("muted", ic.json.bool(loud.muted)), ("output", ic.json.maybe(output)),

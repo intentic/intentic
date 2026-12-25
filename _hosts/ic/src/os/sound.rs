@@ -100,12 +100,13 @@ pub fn volume_of(said: &str) -> Option<(u8, bool)> {
 }
 
 /// `ic os sound status --json`: `{volume, muted, output}`, with output the default sink's name; a machine with nothing
-/// to play on reads 0, not muted, no output. Pure.
+/// to play on reads 0, not muted, no output. A sink whose level wpctl cannot say is not the default yet, or no longer.
+/// Pure.
 pub fn status_value(sinks: &[Node], volume: Option<(u8, bool)>) -> Value {
-    let Some(output) = sinks.iter().find(|sink| sink.default) else {
+    let default = sinks.iter().find(|sink| sink.default);
+    let (Some(output), Some((volume, muted))) = (default, volume) else {
         return json!({ "volume": 0, "muted": false, "output": null });
     };
-    let (volume, muted) = volume.unwrap_or((0, false));
     json!({ "volume": volume, "muted": muted, "output": output.name })
 }
 
@@ -562,6 +563,7 @@ mod tests {
             status_value(&sinks(fixture::STATUS_SILENT), None),
             statuses[2]
         );
+        assert_eq!(status_value(&sinks(fixture::STATUS), None), statuses[2]);
         let outputs = golden["soundOutputs"].as_array().expect("examples");
         assert_eq!(outputs_value(&sinks(fixture::STATUS)), outputs[0]);
         assert_eq!(outputs_value(&sinks(fixture::STATUS_SILENT)), outputs[1]);

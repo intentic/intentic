@@ -23,7 +23,8 @@ Each part is read again only when its source says it changed (os/events.rs), nev
   gdbus). Device and connection state changes are read again with nmcli; the strength of the access point in use comes
   inside NetworkManager's own signal and is taken from it as it is, so a Wi-Fi signal that wavers starts nothing;
 - the sound on the sound server's events, through one `pactl subscribe` child: a sink's volume, mute or arrival, the
-  default sink moving, a card's port (headphones plugged in);
+  default sink moving, a card's port (headphones plugged in). A sink is there a moment before it is the default, and
+  nobody says when it is, so a sound without an output is looked at a few times more;
 - the battery on the kernel's power_supply uevents (a charger plugged in or out), and, while there is a battery, a read
   of its level every 30 s: sysfs has no event for a level that drifts down, and that read opens files, it starts nothing;
 - on Intentic OS's own base (os/base.rs) the network and the update are read again when the base writes its files anew,
@@ -40,6 +41,10 @@ const BATTERY_EVERY: Duration = Duration::from_secs(30);
 const QUIET: Duration = Duration::from_millis(30);
 /// …or once it has gone on this long, whichever comes first.
 const BURST_MOST: Duration = Duration::from_millis(150);
+/// A sound without an output is read again after this long, then each time twice as long after, so many times in all: 16 s,
+/// which a machine that starts needs little of.
+const LOOK_AGAIN: Duration = Duration::from_millis(250);
+const LOOKS: u32 = 6;
 /// gdbus answers from NetworkManager's memory.
 const GDBUS_LIMIT: Duration = Duration::from_secs(5);
 
@@ -68,6 +73,8 @@ const PARTS: [Part; 5] = [
 enum Event {
     /// The part may have changed: read it again.
     Stale(Part),
+    /// Time to look again at a sound that has no output yet.
+    Look,
     /// What NetworkManager said, already sorted (`nm_said`).
     Network(NmSaid),
 }
@@ -210,6 +217,15 @@ impl Reading {
     /// Whether something shown here changes without anybody saying so.
     fn drifts(&self, on_base: bool) -> bool {
         self.has_battery() || (on_base && self.on_wifi())
+    }
+
+    /// When a sound without an output is read again, while it still may get one.
+    fn next_look(&self, looks: u32) -> Option<Instant> {
+        let silent = self
+            .sound
+            .as_ref()
+            .is_some_and(|sound| sound["output"].is_null());
+        (silent && looks < LOOKS).then(|| Instant::now() + LOOK_AGAIN * (1 << looks))
     }
 
     fn on_wifi(&self) -> bool {
@@ -455,6 +471,7 @@ impl Watcher {
     fn heard(&mut self, event: Event, stale: &mut Stale) -> bool {
         match event {
             Event::Stale(part) => stale.add(part),
+            Event::Look => stale.add(Part::Sound),
             Event::Network(NmSaid::Nothing) => {}
             Event::Network(NmSaid::Changed) => stale.add(Part::Network),
             Event::Network(NmSaid::Moved | NmSaid::Restarted) => {
@@ -522,13 +539,21 @@ pub fn follow(mut each: impl FnMut(&Value) -> bool) -> Result<()> {
         .reading
         .drifts(on_base)
         .then(|| Instant::now() + BATTERY_EVERY);
-    // allow(product-polling): blocks on the sources' events; the one clock is the battery's level, which sysfs gives no
-    // event for as it drifts, read (files, no process) every 30 s and only while there is a battery.
+    let mut looks = 0;
+    let mut look = watcher.reading.next_look(looks);
+    // allow(product-polling): blocks on the sources' events; the clocks are the battery's level, which sysfs gives no
+    // event for as it drifts, read (files, no process) every 30 s and only while there is a battery, and the few looks at
+    // a sound that has no output yet.
     loop {
-        let first = match battery_due {
+        let looking = look.is_some_and(|at| battery_due.is_none_or(|due| at <= due));
+        let first = match if looking { look } else { battery_due } {
             None => rx.recv().ok(),
             Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
                 Ok(event) => Some(event),
+                Err(mpsc::RecvTimeoutError::Timeout) if looking => {
+                    looks += 1;
+                    Some(Event::Look)
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     // The base does not say when a Wi-Fi signal wavers, so it is read with the battery.
                     if on_base && watcher.reading.on_wifi() {
@@ -545,12 +570,20 @@ pub fn follow(mut each: impl FnMut(&Value) -> bool) -> Result<()> {
         };
         let before = watcher.reading.clone();
         let mut stale = Stale::default();
-        let mut changed = watcher.heard(first, &mut stale);
-        events::coalesce(&rx, QUIET, BURST_MOST, |event| {
+        let mut changed = false;
+        let mut hear = |event| {
+            if matches!(event, Event::Stale(Part::Sound)) {
+                looks = 0;
+            }
             changed |= watcher.heard(event, &mut stale);
-        });
+        };
+        hear(first);
+        events::coalesce(&rx, QUIET, BURST_MOST, hear);
         if !stale.parts.is_empty() {
             watcher.read(&stale);
+        }
+        if stale.has(Part::Sound) {
+            look = watcher.reading.next_look(looks);
         }
         if stale.has(Part::Power) {
             battery_due = watcher

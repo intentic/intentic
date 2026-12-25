@@ -16,6 +16,7 @@
                               that did not work it stays in the rescue
     status                    which system answers, and what happened last
     logs                      fetches everything the stick knows into the PC's folder here
+    look [file.png]           what is on the screen: a desktop's picture, or a console's text
     sh [-t] <command>         runs a command as root in whichever system answers
     windows                   puts back the Windows the PC came with, from the drive with its backup
 
@@ -507,6 +508,19 @@ def cmd_logs(pc, a):
     report(pc)
 
 
+def cmd_look(pc, a):
+    pc.need("target")
+    if not pc.run("ls -d /run/user/1000/wayland-1 2> /dev/null || true"):
+        print(pc.run("fold -w $(stty -F /dev/tty1 size | cut -d' ' -f2) /dev/vcs1 | sed 's/ *$//' | grep ."))
+        return
+    r = subprocess.run([*pc.ssh(), "su -s /bin/sh intentic -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1 /usr/lib/os/programs/bin/grim -'"],
+                       capture_output=True, timeout=60)
+    if r.returncode:
+        raise Wrong("no picture: " + r.stderr.decode(errors="replace").strip())
+    pathlib.Path(a.file).write_bytes(r.stdout)
+    say(f"the screen is in {a.file}")
+
+
 def cmd_sh(pc, a):
     if not (pc.who() or pc.find()):
         pc.need("rescue")
@@ -529,13 +543,14 @@ def main():
     c = s.add_parser("update"); c.add_argument("image")
     c = s.add_parser("sh"); c.add_argument("-t", action="store_true"); c.add_argument("words", nargs=argparse.REMAINDER)
     c = s.add_parser("rescue"); c.add_argument("--new")
+    c = s.add_parser("look"); c.add_argument("file", nargs="?", default="screen.png")
     for name in ("check", "start", "use", "no-use", "status", "logs", "windows"):
         s.add_parser(name)
     a = p.parse_args()
     pc = Pc(a.pc)
     try:
         # Two runs at once would restart the PC under each other.
-        if a.command not in ("status", "sh", "stick"):
+        if a.command not in ("status", "sh", "look", "stick"):
             pc.folder.mkdir(parents=True, exist_ok=True)
             import fcntl
 

@@ -16,7 +16,8 @@
 ///   comes inside NetworkManager's own signal and is taken from it as it is, so a Wi-Fi signal that wavers starts
 ///   nothing;
 /// - the sound on the sound server's events, through one `pactl subscribe` child: a sink's volume, mute or arrival, the
-///   default sink moving, a card's port (headphones plugged in);
+///   default sink moving, a card's port (headphones plugged in). A sink is there a moment before it is the default, and
+///   nobody says when it is, so a sound without an output is looked at a few times more;
 /// - the battery on the kernel's power_supply uevents (a charger plugged in or out), and, while there is a battery, a
 ///   read of its level every 30 s: sysfs has no event for a level that drifts down, and that read opens files, it starts
 ///   nothing;
@@ -35,6 +36,10 @@ const DRIFT_EVERY: std.time.Duration = std.time.seconds(30)
 const QUIET: std.time.Duration = std.time.millis(30)
 /// …or once it has gone on this long, whichever comes first.
 const BURST_MOST: std.time.Duration = std.time.millis(150)
+/// A sound without an output is read again after this long, then each time twice as long after, so many times in all: 16 s,
+/// which a machine that starts needs little of.
+const LOOK_AGAIN: std.time.Duration = std.time.millis(250)
+const LOOKS: u64 = 6
 /// gdbus answers from NetworkManager's memory.
 const GDBUS_LIMIT: std.time.Duration = std.time.seconds(5)
 
@@ -201,6 +206,8 @@ struct Watcher {
     hears_signals: bool = false
     access_point: Option<str> = .None
     failing: Vec<Part> = []
+    /// How often the sound was looked at again since the sound server last said something.
+    looks: u64 = 0
 }
 
 /// Whether something shown here changes without anybody saying so.
@@ -213,6 +220,12 @@ fn Watcher.mark_drift(mut w: Watcher) {
 }
 
 fn Watcher.mark(mut w: Watcher, part: Part) { if !w.stale.contains(part) { w.stale.push(part) } }
+
+/// The sound server said something.
+fn Watcher.mark_sound(mut w: Watcher) {
+    w.looks = 0
+    w.mark(.Sound)
+}
 
 /// A part of the reading: `.None` when its read failed, said once when it starts failing.
 fn Watcher.part(mut w: Watcher, part: Part, what: str, read: Result<std.json.Value, ic.Fail>) -> Option<std.json.Value>
@@ -297,11 +310,11 @@ fn Watcher.heard(mut w: Watcher, mut hub: ic.os.events.Hub, news: ic.os.events.N
             w.hears_signals = false
             w.mark(.Network)
         },
-        .Started { tag: PACTL } => w.mark(.Sound),
+        .Started { tag: PACTL } => w.mark_sound(),
         .Line { tag: GDBUS, text } => return w.heard_nm(nm_said(text)),
         // It opens by saying NetworkManager runs, which is no change.
         .Line { tag: NMCLI, text } => if text.trim() != "NetworkManager is running" { w.mark(.Network) },
-        .Line { tag: PACTL, text } => if sound_said(text) { w.mark(.Sound) },
+        .Line { tag: PACTL, text } => if sound_said(text) { w.mark_sound() },
         .Missing { tag: GDBUS } => ic.os.events.Events.follow(mut hub, NMCLI, "nmcli monitor", bounded.cmd("nmcli", ["monitor"]), false),
         .Missing { tag: NMCLI } =>
             ic.ui.Screen.warn("neither gdbus nor nmcli is here, so the network is read once and not followed"),
@@ -339,20 +352,29 @@ pub fn run(json: bool) needs { ic.Device } fails { ic.Fail } {
     listen(mut hub, w)
     w.read()
     if !shown(w.reading, json) { return }
-    let due = next_drift(w)
+    let (due, look) = (next_drift(w), next_look(w))
     while true {
-        // The one clock is for what drifts, which nobody says anything of.
-        let wait: Option<std.time.Duration> = if due is .Some(at) { .Some(until(at)) } else { .None }
+        // The clocks are for what nobody says anything of: what drifts, and a speaker becoming the one that plays.
+        let looking = look is .Some(at) && at <= (due ?? at)
+        let wait: Option<std.time.Duration> = if (if looking { look } else { due }) is .Some(at) { .Some(until(at)) } else { .None }
         let first = ic.os.events.next(mut hub, wait)
-        if first is .Late { w.mark_drift() }
+        if first is .Late {
+            if looking {
+                w.looks += 1
+                w.mark(.Sound)
+            } else {
+                w.mark_drift()
+            }
+        }
         let before = w.reading.clone()
         let changed = false
         for news in ic.os.events.burst(mut hub, move first, QUIET, BURST_MOST) {
             if news is .Over { return }
             if w.heard(mut hub, news) { changed = true }
         }
-        let level = w.stale.contains(.Power)
+        let (level, sound) = (w.stale.contains(.Power), w.stale.contains(.Sound))
         w.read()
+        if sound { look = next_look(w) }
         // A machine that came to Wi-Fi, or to a battery, only now has something to look at from now on.
         if level || due is .None || !w.drifts() { due = next_drift(w) }
         if (changed || w.reading != before) && !shown(w.reading, json) { return }
@@ -386,6 +408,12 @@ fn listen(mut hub: ic.os.events.Hub, w: Watcher)
 /// When what drifts is read again, while anything does.
 priv fn next_drift(w: Watcher) -> Option<u64> needs { std.sys.Clock } {
     if w.drifts() { .Some(std.sys.Clock.now() + DRIFT_EVERY.ns.to_u64()) } else { .None }
+}
+
+/// When a sound without an output is read again, while it still may get one.
+priv fn next_look(w: Watcher) -> Option<u64> needs { std.sys.Clock } {
+    let silent = w.reading.sound is .Some(sound) && is_null(sound, "/output")
+    if silent && w.looks < LOOKS { .Some(std.sys.Clock.now() + (LOOK_AGAIN.ns.to_u64() << w.looks)) } else { .None }
 }
 
 priv fn until(at: u64) -> std.time.Duration needs { std.sys.Clock } {
