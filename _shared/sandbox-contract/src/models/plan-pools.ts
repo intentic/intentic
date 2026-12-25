@@ -1,6 +1,6 @@
 import type { AccountState, AccountUsage, AllowanceGroup, ProviderRefusal, UsageWindow } from "../schemas/providers/plan-limits.js";
 import { humanizeModelId } from "./model-label.js";
-import { bindingWindow, gatesModel, gatingWindows, type ModelRef, pinnedFull, provenFull, SPENT_UTILIZATION } from "./verdict/pool-gates.js";
+import { gatesModel, gatingWindows, type ModelRef, pinnedFull, provenFull, SPENT_UTILIZATION } from "./verdict/pool-gates.js";
 import { factsAt, usageLapsesAt } from "./verdict/current-windows.js";
 import { type RefusalsOnFile, refusedInstant, refusedWindow, type ServiceFacts, standingOver } from "./verdict/refusal-verdict.js";
 import { windowPeriod } from "./verdict/window-period.js";
