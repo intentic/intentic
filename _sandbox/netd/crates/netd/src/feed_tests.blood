@@ -459,6 +459,35 @@ test "a checkout that is removed is counted again once it is back" {
     }
 }
 
+// The kernel says that a directory went once nobody holds it any more, which may be after another stands in its place.
+test "what is said late of a checkout that was removed does not touch the one made since" {
+    provide { std.sys.Host, std.Log.Null, netd.native.Native } {
+        defer { netd.testing.sweep("feed-late-word") }
+        for inside in ["/.git", ""] {
+            let dir: str = repository("late-word")
+            let f: Feed = counting([checkout(dir)])
+            let was: Option<u64> = count(mut f, dir)
+            let opened: Result<std.os.Fd, std.sys.IoError> = try std.sys.Fs.open("$dir$inside", .Read)
+            let .Ok(held) = move opened else {
+                assert false
+                return
+            }
+            assert (try std.sys.Fs.remove_tree(dir)) is .Ok(_)
+            assert was is .Some(_) && count(mut f, dir) is .None
+            assert repository("late-word") == dir
+            std.sys.close_quiet(move held)
+            let back: Option<u64> = count(mut f, dir)
+            assert back > was
+            git(dir, ["commit", "-q", "--allow-empty", "-m", "two"])
+            assert count(mut f, dir) > back
+            // It is still noticed when the new one goes.
+            assert (try std.sys.Fs.remove_tree(dir)) is .Ok(_)
+            assert count(mut f, dir) is .None
+            f.close()
+        }
+    }
+}
+
 // An overflow says that something went unseen: a new directory, say, whose files nobody would have counted from then on.
 test "a queue that overflows has every checkout gone over again" {
     provide { std.sys.Host, std.Log.Null, netd.native.Native } {

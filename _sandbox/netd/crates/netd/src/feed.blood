@@ -201,7 +201,13 @@ pub fn Feed.reset(mut f: Feed) needs { netd.native.Native } {
 
 /// Asks for each checkout's generation, once every write that finished before this call has been read. A later `turn` answers it.
 pub fn Feed.ask(mut f: Feed, id: u32, move dirs: Vec<str>, now: u64) needs { std.Log, netd.native.Native } {
-    for dir in dirs { if f.place(dir) is .Some(i) { if f.checkouts[i].adrift { f.attach(i) } } }
+    for dir in dirs {
+        let .Some(i) = f.place(dir) else { continue }
+        if !f.checkouts[i].adrift { continue }
+        // What is said late of the tree that went is not of the one looked for now.
+        f.let_go(i, "")
+        f.attach(i)
+    }
     let mark: u64 = if f.inotify is .Some(inotify) { inotify.taken() + inotify.pending() } else { 0 }
     f.asks.push(Ask { id, dirs, until: now.saturating_add(SYNC_PATIENCE), mark })
 }
@@ -456,6 +462,7 @@ priv fn Feed.watch_git(mut f: Feed, path: [u8], move reason: Purpose) -> bool ne
     let added: Result<i32, std.os.Errno> = try inotify.add(path, GIT_MASK | netd.inotify.MASK_ADD)
     match added {
         .Ok(wd) => {
+            if reason is .Git { .. } { f.replace_git(reason, wd) }
             let reasons: Vec<Purpose> = f.purposes.remove(wd) ?? []
             // One of `refs` that stands somewhere else now.
             reasons.retain { other => !(reason is .Refs { common, .. } && other is .Refs { common: before, .. } && common == before) }
@@ -469,6 +476,20 @@ priv fn Feed.watch_git(mut f: Feed, path: [u8], move reason: Purpose) -> bool ne
             f.refuse_reading(dir, path, why.code)
             true
         },
+    }
+}
+
+/// `wd` is the git dir's watch from now on. The kernel says that a directory went only once nobody holds it any more, so the watch of
+/// one that stood there before may still have that to say.
+priv fn Feed.replace_git(mut f: Feed, reason: Purpose, wd: i32) needs { netd.native.Native } {
+    let before: Vec<i32> = f.purposes.keys()
+    before.retain { other => other != wd }
+    for other in before {
+        let reasons: Vec<Purpose> = f.purposes.get_cloned(other) ?? continue
+        if !reasons.contains(reason) { continue }
+        reasons.retain { held => held != reason }
+        if reasons.is_empty() { let _ = f.purposes.remove(other) } else { f.purposes.insert(other, reasons) }
+        f.release([other])
     }
 }
 
