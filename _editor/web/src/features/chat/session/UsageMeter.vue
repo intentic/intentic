@@ -138,7 +138,7 @@ onBeforeUnmount(hide);
             <!-- aria-hidden: the sr-only line already says this; pointer-events-none: never eat the hover that raised it. -->
             <div
                 ref="box"
-                class="ui-anchored pointer-events-none"
+                class="ui-anchored pointer-events-none z-[1200]"
                 :class="`ui-anchored-${placement?.side ?? flank}`"
                 :style="style"
                 aria-hidden="true"

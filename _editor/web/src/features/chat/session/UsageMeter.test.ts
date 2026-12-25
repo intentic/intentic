@@ -74,6 +74,8 @@ it(`opens its card for a pointer that stays, not one that sweeps past, and says 
     await point(`mouseleave`, 200);
     expect(card()).toBeNull();
     await point(`mouseenter`, 200);
+    // Teleporting escapes the picker's clipping, not its paint order: hover cards live on the tooltip tier (1200).
+    expect(card()!.classList.contains(`z-[1200]`)).toBe(true);
     // The session has room, but none of it can be used while the week that holds it is spent, so the week stands alone.
     expect(left(card()!)).toEqual([`0%`]);
     expect(anchor.querySelector(`.sr-only`)?.textContent).toContain(`week 0% left`);
