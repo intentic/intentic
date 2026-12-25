@@ -37,6 +37,7 @@
         "startingDocumentServer": "Dokumentenserver wird gestartet…",
         "startingDocumentServerCold": "Der Dokumentserver wird gestartet… Ein Kaltstart dauert etwa zwei Minuten: er erzeugt jedes Mal seine Schriften und Themes neu. Danach bleibt er oben.",
         "textUntilEditor": "Der Text des Dokuments wird angezeigt, bis der Editor bereit ist.",
-        "tryAgain": "Erneut versuchen"
+        "tryAgain": "Erneut versuchen",
+        "unpackingEditorPercent": "Der Editor wird einmalig eingerichtet, {percent} %…"
     }
 }

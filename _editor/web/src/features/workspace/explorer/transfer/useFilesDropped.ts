@@ -20,24 +20,29 @@ export const useFilesDropped = ({ accepts, take }: FilesDropped) => {
         depth = 0;
         dragging.value = false;
     };
-    const onDragEnter = (event: DragEvent): void => {
-        if (!filesOffered(event) || !accepts()) {
-            return;
-        }
-        depth += 1;
-        dragging.value = true;
-    };
-    const onDragLeave = (): void => {
-        depth -= 1;
-        if (depth <= 0) {
-            reset();
-        }
-    };
     // Always taken, so the platform never opens a dropped file in place of the page (and its unsaved edits with it).
     const onDragOver = (event: DragEvent): void => {
         event.preventDefault();
         if (event.dataTransfer !== null && filesOffered(event)) {
             event.dataTransfer.dropEffect = accepts() ? `copy` : `none`;
+        }
+    };
+    // Taken here as well as in the dragover: files that come over an element and are let go before they move again are
+    // only offered to it by this, and Chromium drops nothing where that was not taken.
+    const onDragEnter = (event: DragEvent): void => {
+        if (!filesOffered(event)) {
+            return;
+        }
+        onDragOver(event);
+        if (accepts()) {
+            depth += 1;
+            dragging.value = true;
+        }
+    };
+    const onDragLeave = (): void => {
+        depth -= 1;
+        if (depth <= 0) {
+            reset();
         }
     };
     const onDrop = (event: DragEvent): void => {

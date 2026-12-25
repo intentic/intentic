@@ -50,6 +50,14 @@ describe(`a surface that takes files`, () => {
         ]);
     });
 
+    it(`takes files as they come over it, for a drop that nothing moved before`, () => {
+        const { drop, scope } = surface();
+        stop = () => scope.stop();
+        const entering = dragEvent();
+        drop.onRootDragEnter(entering.event);
+        expect([entering.preventDefault.mock.calls.length, entering.dataTransfer.dropEffect]).toEqual([1, `copy`]);
+    });
+
     it(`keeps its hint while the pointer crosses into a child, and drops it on the real exit`, () => {
         const { drop, scope } = surface();
         stop = () => scope.stop();

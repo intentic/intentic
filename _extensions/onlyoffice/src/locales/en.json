@@ -37,6 +37,7 @@
         "startingDocumentServer": "Starting the document server…",
         "startingDocumentServerCold": "Starting the document server… A cold start takes about two minutes: it regenerates its fonts and themes every time. It stays up afterwards.",
         "textUntilEditor": "Showing the document's text until the editor is ready.",
-        "tryAgain": "Try again"
+        "tryAgain": "Try again",
+        "unpackingEditorPercent": "Setting up the editor, once: {percent}%…"
     }
 }

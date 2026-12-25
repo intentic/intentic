@@ -183,6 +183,8 @@ export const createLocalFilesServer = (deps: ServerDeps): LocalFilesServer => {
             const clean = cleanRelPath(path);
             return clean !== undefined && mayWrite(grant, clean) && !isInArchive(grant.root, clean);
         },
+        // The app grants read-only to nothing else (local/lent.rs), past a handoff.
+        tab: grant.readOnly === true && !isHandoff(grant),
     });
 
     const handlerFor = (grant: Grant): ((request: Request, url: URL) => Promise<Response>) => {

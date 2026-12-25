@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { download, type DownloadFetch, DownloadRefused } from "@intentic/base/download";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
+import { renameOver } from "@intentic/base/fs";
 import type { BundlePin } from "./bundle-pin.js";
 import { readTar, type TarBody } from "./tar.js";
 
@@ -17,6 +18,9 @@ import { readTar, type TarBody } from "./tar.js";
 export type BundleState =
     | { readonly state: "absent" }
     | { readonly state: "downloading"; readonly percent: number | undefined }
+    // The archive is here and its files are being written: on a slow disk, or one a virus scanner reads along with, as
+    // long as the download or longer.
+    | { readonly state: "unpacking"; readonly percent: number }
     | { readonly state: "ready"; readonly dir: string }
     | { readonly state: "failed"; readonly detail: string };
 
@@ -32,6 +36,10 @@ export interface BundleDeps {
 
 // Written last, inside the tree, naming the digest it was verified against.
 const MARKER = ".verified";
+
+// Windows moves no folder while its virus scanner reads anything in it, and thousands of files were just written there:
+// about half a minute of tries.
+const MOVE_ATTEMPTS = 1200;
 
 // A relative, forward-slash path that cannot leave the directory it is joined to.
 export const isSafeRelative = (path: string): boolean =>
@@ -66,17 +74,18 @@ export const treeDigest = (files: ReadonlyMap<string, string>): string => {
     return hash.digest("hex");
 };
 
-// Applies a pin's patches to the tree at `dir`; each must find its text exactly once.
-const applyPatches = async (pin: BundlePin, dir: string): Promise<void> => {
+// The files a pin patches, with its patches made; each must find its text exactly once. `held` has them as they came.
+const patchedFiles = (pin: BundlePin, held: ReadonlyMap<string, Buffer>): Map<string, string> => {
+    const patched = new Map<string, string>();
     for (const patch of pin.patches) {
-        const file = join(dir, patch.file);
-        const source = await readFile(file, "utf8");
+        const source = patched.get(patch.file) ?? held.get(patch.file)?.toString("utf8") ?? "";
         const at = source.indexOf(patch.find);
         if (at === -1 || source.includes(patch.find, at + 1)) {
             throw new Error(`the editor bundle's ${patch.file} no longer reads as its patch expects (${patch.why})`);
         }
-        await writeFile(file, `${source.slice(0, at)}${patch.replace}${source.slice(at + patch.find.length)}`);
+        patched.set(patch.file, `${source.slice(0, at)}${patch.replace}${source.slice(at + patch.find.length)}`);
     }
+    return patched;
 };
 
 // Writes one entry's bytes to `target` and answers their sha256.
@@ -198,22 +207,38 @@ export class BundleStore {
             await rm(this.partial, { recursive: true, force: true });
             const archive = join(this.partial, "archive.tar.gz");
             await this.fetchArchive(archive);
+            this.current = { state: "unpacking", percent: 0 };
             const files = new Map<string, string>();
+            // Kept off the disk until they are patched: Windows' virus scanner reads a file again before it lets anyone
+            // open it, and reading these few back took up to ten seconds (2026-12-25).
+            const toPatch = new Set(pin.patches.map((patch) => patch.file));
+            const held = new Map<string, Buffer>();
             const gunzip = createGunzip();
             const compressed = createReadStream(archive).on("error", (error) => gunzip.destroy(error));
             await readTar(compressed.pipe(gunzip), async (entry, body) => {
                 const path = entry.type === "file" ? keptPath(pin, entry.name) : undefined;
                 if (path !== undefined) {
-                    files.set(path, await writeHashed(body, join(this.partial, path)));
+                    if (toPatch.has(path)) {
+                        const bytes = Buffer.concat(await Array.fromAsync(body));
+                        held.set(path, bytes);
+                        files.set(path, createHash("sha256").update(bytes).digest("hex"));
+                    } else {
+                        files.set(path, await writeHashed(body, join(this.partial, path)));
+                    }
+                    this.current = { state: "unpacking", percent: Math.min(99, Math.floor((files.size / pin.files) * 100)) };
                 }
             });
             if (files.size !== pin.files || treeDigest(files) !== pin.digest) {
                 throw new Error(`the downloaded files do not match the pinned bundle (${files.size} of ${pin.files} files)`);
             }
             await rm(archive);
-            await applyPatches(pin, this.partial);
+            for (const [path, source] of patchedFiles(pin, held)) {
+                const target = join(this.partial, path);
+                await mkdir(dirname(target), { recursive: true });
+                await writeFile(target, source);
+            }
             await writeFile(join(this.partial, MARKER), `${pin.digest}\n`);
-            await rename(this.partial, this.dir);
+            await renameOver(this.partial, this.dir, MOVE_ATTEMPTS);
             this.current = { state: "ready", dir: this.dir };
             log(`editor bundle ${pin.id} ready: ${files.size} files`);
         } catch (error) {

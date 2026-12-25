@@ -886,7 +886,12 @@ wrap_drag_handler! {
                 drag.file_paths(Some(&mut paths));
             }
             let files: Vec<String> = paths.into_iter().collect();
-            let dragged = browser.map(|browser| (browser.identifier(), files)).filter(|(_, files)| !files.is_empty());
+            let over = browser.map(|browser| browser.identifier());
+            // Over any page of a window they may go on to the window's own, which has to be ready for them by then.
+            if !files.is_empty() && let Some(whose) = over.and_then(who) {
+                windows::files_over(&whose);
+            }
+            let dragged = over.map(|over| (over, files)).filter(|(_, files)| !files.is_empty());
             *DRAGGED.lock().unwrap_or_else(PoisonError::into_inner) = dragged;
             0
         }

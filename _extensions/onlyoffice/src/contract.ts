@@ -15,7 +15,8 @@ export const ENGINES = ["browser", "server"] as const satisfies readonly Engine[
 export type DocsState =
     | { readonly state: "docker-off"; readonly detail: string }
     | { readonly state: "not-started" }
-    | { readonly state: "pulling"; readonly percent: number | undefined }
+    // `unpacking`: the browser engine's download is here, and `percent` is of its files being written.
+    | { readonly state: "pulling"; readonly percent: number | undefined; readonly unpacking?: true }
     | { readonly state: "starting" }
     | { readonly state: "no-address" }
     | { readonly state: "ready" }

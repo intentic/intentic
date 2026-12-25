@@ -343,6 +343,9 @@ onBeforeUnmount(() => {
 const percent = computed(() => (status.value?.state === `pulling` ? status.value.percent : undefined));
 const downloading = computed(() => {
     if (browserEngine.value) {
+        if (status.value?.state === `pulling` && status.value.unpacking === true) {
+            return t(`onlyOfficeViewer.unpackingEditorPercent`, { percent: percent.value ?? 0 });
+        }
         return percent.value === undefined ? t(`onlyOfficeViewer.downloadingEditor`) : t(`onlyOfficeViewer.downloadingEditorPercent`, { percent: percent.value });
     }
     return percent.value === undefined ? t(`onlyOfficeViewer.downloading`) : t(`onlyOfficeViewer.downloadingPercent`, { percent: percent.value });

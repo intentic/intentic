@@ -37,6 +37,8 @@ export interface BrowserEngineDeps {
     // Runs right before a write replaces the document at `path` (a save, or writing over a change), with the bytes it
     // replaces still on disk: the desktop app keeps the original there (local-office.ts).
     readonly beforeOverwrite?: (path: string) => Promise<void>;
+    // Whether files dropped on a document are the browser's to open (protocol.ts).
+    readonly leavesDroppedFiles?: boolean;
 }
 
 export interface BrowserEngine {
@@ -116,6 +118,8 @@ const stateOfBundle = (bundle: BundleState): DocsState => {
             return { state: "ready" };
         case "downloading":
             return { state: "pulling", percent: bundle.percent };
+        case "unpacking":
+            return { state: "pulling", percent: bundle.percent, unpacking: true };
         case "failed":
             return { state: "error", detail: bundle.detail };
         default:
@@ -308,6 +312,7 @@ export const createBrowserEngine = (deps: BrowserEngineDeps): BrowserEngine => {
             key: `${session.key.slice(0, 43)}.${Date.now().toString(36)}${randomBytes(3).toString("hex")}`,
             saveable: session.mode === "edit" && session.agent === undefined && !READ_ONLY_IN_BROWSER.includes(extension),
             parentOrigin: session.origin,
+            ...(deps.leavesDroppedFiles === true ? { leavesDroppedFiles: true } : {}),
         };
         return browserPage({ config, bundlePath: `/bundle/${servedIdOf(bundle.pinId)}/`, pagePath: `/page/${build?.id ?? "missing"}/` });
     };

@@ -177,6 +177,7 @@ const start = (config: EditorPageConfig, api: DocsApi): void => {
             userSave: () => save.request(),
             mediaProblem: (problem) => post({ channel: CHANNEL, type: `media-problem`, problem }),
             lang: config.lang,
+            leavesDroppedFiles: config.leavesDroppedFiles === true,
         },
         () => opened,
     );

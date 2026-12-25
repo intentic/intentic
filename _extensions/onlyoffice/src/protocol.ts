@@ -24,6 +24,8 @@ export interface EditorPageConfig {
     readonly saveable: boolean;
     // The app's origin, the only one the page posts to; undefined when the app did not say, and the page stays quiet.
     readonly parentOrigin: string | undefined;
+    // Whether files dropped on the document are left to the browser, which opens them: in a tab of the desktop app's own.
+    readonly leavesDroppedFiles?: boolean;
 }
 
 export const CONFIG_ELEMENT_ID = "intentic-editor-config";

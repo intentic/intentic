@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 /// Pages kept; past it the ones least worth suggesting go.
 const KEPT: usize = 5000;
@@ -57,11 +58,14 @@ pub struct Answer {
     profiles: Vec<&'static str>,
 }
 
-/// Written beside and renamed over, so a stop half-way leaves the old one whole.
+/// Written beside and renamed over, so a stop half-way leaves the old one whole. One at a time: two of one file have the
+/// one beside it between them, and whichever is renamed second finds it gone.
 pub fn save(file: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let next = file.with_extension("json.next");
     std::fs::write(&next, bytes)?;
-    std::fs::rename(&next, file)
+    crate::state::rename_over(&next, file)
 }
 
 /// How much a page is worth suggesting: its visits, a typed one counting for three, worth less the longer ago the last was.
@@ -206,6 +210,27 @@ mod tests {
     use super::*;
 
     const NOW: u64 = 1_700_000_000_000;
+
+    #[test]
+    fn saves_of_one_file_at_once_all_reach_it() {
+        let folder = std::env::temp_dir().join(format!("intentic-saves-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("session.json");
+        std::thread::scope(|scope| {
+            for byte in *b"abcd" {
+                let file = &file;
+                scope.spawn(move || {
+                    for _ in 0..100 {
+                        save(file, &[byte; 4096]).unwrap();
+                    }
+                });
+            }
+        });
+        let held = std::fs::read(&file).unwrap();
+        assert_eq!(held, [held[0]; 4096], "one of them, whole");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_typed_page_outranks_one_only_followed_and_an_old_one_sinks() {

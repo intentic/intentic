@@ -30,6 +30,8 @@ export interface LocalFolder {
     readonly resolve: (path: string) => Promise<string | undefined>;
     // Whether this window may save the document, as opposed to only reading it.
     readonly writable: (path: string) => boolean;
+    // It is shown in a tab of the desktop app's browser, which opens what is dropped on it.
+    readonly tab?: boolean;
 }
 
 export interface LocalOfficeDeps {
@@ -81,14 +83,15 @@ const pathIn = async (request: Request): Promise<string | undefined> => {
     return workspacePath(body?.path);
 };
 
-// The bundle's download, started unless it is on disk or on its way, and where it ended, saying how far it got meanwhile.
+// The bundle's download and unpacking, started unless it is on disk or on its way, and where it ended, saying how far it
+// got meanwhile.
 const downloadBundle = async (bundle: BundleStore, log: (line: string) => void): Promise<OfficePrefetch> => {
     // allow(product-polling): a progress line in the log while the bundle downloads, rate-limited to PROGRESS_MS and
     // cleared when the download ends.
     const progress = setInterval(() => {
         const state = bundle.state();
-        if (state.state === "downloading") {
-            log(`[office bundle] downloading: ${state.percent ?? 0}%`);
+        if (state.state === "downloading" || state.state === "unpacking") {
+            log(`[office bundle] ${state.state}: ${state.percent ?? 0}%`);
         }
     }, PROGRESS_MS);
     try {
@@ -165,6 +168,7 @@ export const createLocalOffice = (deps: LocalOfficeDeps): LocalOffice => {
             exposure: listener.origin,
             log: (line) => deps.log(`[office] ${line}`),
             writable: folder.writable,
+            leavesDroppedFiles: folder.tab === true,
             // The document as it was before this process first writes over it, kept to restore.
             beforeOverwrite: async (path) => {
                 const real = await folder.resolve(path);

@@ -37,6 +37,7 @@
         "startingDocumentServer": "Uruchamianie serwera dokumentów…",
         "startingDocumentServerCold": "Uruchamianie serwera dokumentów… Zimny start trwa około dwóch minut: za każdym razem generuje od nowa swoje czcionki i motywy. Potem zostaje podniesiony.",
         "textUntilEditor": "Pokazuję tekst dokumentu, dopóki edytor nie będzie gotowy.",
-        "tryAgain": "Spróbuj ponownie"
+        "tryAgain": "Spróbuj ponownie",
+        "unpackingEditorPercent": "Przygotowywanie edytora, jednorazowo: {percent}%…"
     }
 }

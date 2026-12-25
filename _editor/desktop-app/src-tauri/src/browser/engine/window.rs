@@ -431,6 +431,10 @@ const SHIM: &str = r#"(() => {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_event, id) => void heard.delete(id) };
     // Files let go on this page: where they are is told by the engine to the app, and to no page.
     window.__INTENTIC_DROPPED__ = () => void fetch("/__dropped", { method: "POST" });
+    // Files over the window, which the engine says; no pointer moves meanwhile, so the first that does is after.
+    const filesOver = (over) => document.documentElement?.toggleAttribute("data-files-over", over);
+    window.__INTENTIC_FILES_OVER__ = () => filesOver(true);
+    addEventListener("pointermove", () => filesOver(false), true);
     window.__INTENTIC_HEARD__ = (event, payload) => {
         for (const [id, { event: wanted, handler }] of [...heard]) {
             if (wanted === event) {
@@ -444,10 +448,11 @@ const SHIM: &str = r#"(() => {
 /// Where the window is dragged by. On Wayland no program moves its own window at a press it is told of too late, so the
 /// engine has to know beforehand: the strip and the bar with the address, which is all there is of a strip in a window of a
 /// tab's own, but for what is pressed there (the web's window/windowGesture.ts `CONTROLS`), and nothing that hangs over it.
+/// The engine lets no file fall where a window is dragged by, so there is no such place while files are over it.
 const WEARS: &str = r#"html, body { background: transparent !important; }
 [data-window-bar], .view-header { app-region: drag; }
 :is([data-window-bar], .view-header) :is(a, button, input, select, textarea, label, summary, [contenteditable], [draggable="true"], [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"], [role="link"], [role="combobox"], [role="separator"], iframe, img, canvas, svg, [data-window-no-drag], .ui-field-shell),
-.window-controls, [data-over-page], body > :not(#app) { app-region: no-drag; }
+.window-controls, [data-over-page], body > :not(#app), [data-files-over] :is([data-window-bar], .view-header) { app-region: no-drag; }
 "#;
 
 /// `event` as [`SHIM`] hears it, with `said`, which is JSON. Pure.

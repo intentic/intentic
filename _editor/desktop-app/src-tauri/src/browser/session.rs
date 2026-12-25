@@ -226,6 +226,11 @@ impl Session {
         self.saved.clone_from(&bytes);
         Some((self.file.clone(), bytes))
     }
+
+    /// The last of them did not reach the disk: they are written again with the next, changed since or not.
+    pub fn not_saved(&mut self) {
+        self.saved.clear();
+    }
 }
 
 #[cfg(test)]
@@ -316,6 +321,8 @@ mod tests {
         let open = || vec![kept(&["https://a.test/", "https://b.test/"], 1)];
         let (to, bytes) = run.unsaved(open()).unwrap();
         assert_eq!(run.unsaved(open()), None, "nothing changed since");
+        run.not_saved();
+        assert_eq!(run.unsaved(open()), Some((to.clone(), bytes.clone())));
         std::fs::write(to, bytes).unwrap();
 
         let mut next = Session::load(file.clone());

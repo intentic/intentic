@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { NAMESPACE } from "../../contract.js";
+import { CONFIG_ELEMENT_ID } from "../../protocol.js";
 import { BUNDLE_PIN } from "../bundle-pin.js";
 import { createLocalOffice, type LocalFolder, type LocalOffice, type OfficePrefetch } from "../local-office.js";
 
@@ -125,6 +126,19 @@ describe(`the editor's address`, () => {
         office = createLocalOffice({ cacheDir: join(dir, `cache`, `office`), pageDir: join(dir, `page`), log: () => undefined });
         expect((await opened(folder, `brief.docx`)).origin).toBe(before);
     });
+});
+
+// What is dropped on a document in a tab of the app's browser opens beside it; a window keeps what its editor does.
+test.each([
+    [true, true],
+    [false, undefined],
+])(`a document in a tab (%s) leaves dropped files to the browser`, async (tab, leaves) => {
+    folder = { ...folder, tab };
+    const [, opened] = await post(`/open`, JSON.stringify({ path: `brief.docx`, mode: `view`, theme: `light` }));
+    // SAFETY: an open answers the editor page's URL; a body without one fails the fetch below.
+    const page = await (await fetch((opened as { url: string }).url)).text();
+    const config = new RegExp(`id="${CONFIG_ELEMENT_ID}"[^>]*>([^<]*)<`).exec(page)?.[1] ?? ``;
+    expect(JSON.parse(config).leavesDroppedFiles).toBe(leaves);
 });
 
 describe(`prefetch`, () => {

@@ -997,6 +997,9 @@ fn save(app: &AppHandle) {
         if let Some((file, bytes)) = unsaved {
             if let Err(error) = history::save(&file, &bytes) {
                 eprintln!("intentic: the browser's {what} could not be saved: {error}");
+                if what == "tabs" {
+                    browser.session().not_saved();
+                }
             }
         }
     }

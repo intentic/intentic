@@ -11,6 +11,7 @@ import {
     installServerlessSaveSemantics,
 } from "./api-guards.js";
 import type { MediaProblem } from "../../../src/protocol.js";
+import { leaveDroppedFiles } from "./dropped-files.js";
 import { installFamilyFacesFix } from "./font-faces.js";
 import type { FontSystemWindow } from "./font-system.js";
 import { injectLocalChromeCss, installCanvasLossGuard, installFetchFontsGuard, installHintFallbackGuard, installSingleUnloadPrompt, shadowSharedWorker } from "./frame-guards.js";
@@ -32,6 +33,8 @@ export interface FrameHooks extends OpenFailureHooks {
     readonly mediaProblem: (problem: MediaProblem) => void;
     // The interface language, for the media player's controls.
     readonly lang: string;
+    // Files dropped on the document are the browser's to open, not the editor's to refuse.
+    readonly leavesDroppedFiles: boolean;
 }
 
 // Applies every correction to the editor frame `win`; true once those a document needs to open and save have landed.
@@ -39,6 +42,9 @@ export const prepareEditorFrame = (win: Window, hooks: FrameHooks): boolean => {
     const doc = win.document;
     installOpenFailureGuard(win, hooks);
     injectLocalChromeCss(doc);
+    if (hooks.leavesDroppedFiles) {
+        leaveDroppedFiles(win);
+    }
     const essential = [
         shadowSharedWorker(win),
         installFetchFontsGuard(win),

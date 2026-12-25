@@ -828,7 +828,7 @@ const RENAME_WAITS_MS: [u64; 6] = [10, 20, 40, 80, 160, 320];
 /// second. Every such hold lasts milliseconds, so a short wait gets the write through rather than dropping it.
 /// _(2026-10-21) The nightly smoke failed "App never completed startup" on a launch that had shown its window: the
 /// write of `shown` met the smoke's own read and was lost._
-fn rename_over(temp: &Path, path: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_over(temp: &Path, path: &Path) -> std::io::Result<()> {
     let mut waits = RENAME_WAITS_MS.iter();
     // allow(product-polling): retry backoff after a failed rename; Windows says nothing when another process lets go of a file, and six tries end within 0.7 s
     loop {

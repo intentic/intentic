@@ -117,6 +117,22 @@ describe(`downloading the pinned bundle`, () => {
         expect(served.calls).toEqual([`https://example.test/bundle.tar.gz`]);
     });
 
+    it(`says that it unpacks once the archive is here, and how far it got`, async () => {
+        const bundles = store(pinFor(), serving(bytes(tarGzOf(source))));
+        const seen = new Set<string>();
+        await bundles.ensure();
+        const ended = bundles.settled();
+        for (let state = bundles.state(); state.state !== `ready`; state = bundles.state()) {
+            seen.add(state.state === `unpacking` ? `${state.state} ${state.percent}` : state.state);
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+        await ended;
+        expect([...seen][0]).toBe(`downloading`);
+        expect(seen).toContain(`unpacking 0`);
+        // Not whole until it is served.
+        expect(seen).not.toContain(`unpacking 100`);
+    });
+
     it(`finds a verified tree ready at the next start, and clears out other pins and an interrupted download`, async () => {
         const first = store(pinFor(), serving(bytes(tarGzOf(source))));
         await first.ensure();

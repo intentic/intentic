@@ -112,8 +112,10 @@ a font catalog row that names only a regular face the styled faces of the row
 sharing that face (Calibri takes Carlito's bold and italic).
 src/guards/media-insert.ts and src/guards/media-player.ts are Intentic's: they
 answer the presentation editor's media buttons and play slide audio and video,
-which the editors leave to ONLYOFFICE's desktop app. They patch the editor at
-run time and leave the bundle's files as they were verified.
+which the editors leave to ONLYOFFICE's desktop app. src/guards/dropped-files.ts
+is Intentic's: it leaves files dropped on a document in a browser tab to the
+browser. They patch the editor at run time and leave the bundle's files as they
+were verified.
 
 
 How the terms are honoured

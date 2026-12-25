@@ -354,14 +354,34 @@ pub fn fill(page: u32, on: bool) {
     }
 }
 
+/// The window `whose` is in.
+fn window_of(shell: &Shell, whose: &Who) -> Option<String> {
+    match whose {
+        Who::Page(id) => Some(shell.pages.get(id)?.window.clone()),
+        Who::Window(label) => Some(label.clone()),
+        Who::Popup(_) | Who::Gone => None,
+    }
+}
+
+/// Files are dragged over `whose`: what its window's own page does about it is that page's.
+pub fn files_over(whose: &Who) {
+    if let Some(label) = shell(|shell| window_of(shell, whose)) {
+        with_own(&label, |browser| {
+            if let Some(frame) = browser.main_frame() {
+                frame.execute_java_script(
+                    Some(&CefString::from("window.__INTENTIC_FILES_OVER__?.();")),
+                    None,
+                    0,
+                );
+            }
+        });
+    }
+}
+
 /// The window of `whose` over the whole screen with only its page to be seen, or as it was before.
 pub fn bare(whose: &Who) {
     let found = shell(|shell| {
-        let label = match whose {
-            Who::Page(id) => shell.pages.get(id)?.window.clone(),
-            Who::Window(label) => label.clone(),
-            Who::Popup(_) | Who::Gone => return None,
-        };
+        let label = window_of(shell, whose)?;
         let held = shell.windows.get_mut(&label)?;
         held.bare = !held.bare;
         Some((label, held.window.clone(), held.bare))

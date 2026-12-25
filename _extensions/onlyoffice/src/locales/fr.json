@@ -37,6 +37,7 @@
         "startingDocumentServer": "Démarrage du serveur de documents…",
         "startingDocumentServerCold": "Démarrage du serveur de documents… Un démarrage à froid prend environ deux minutes : il régénère ses polices et ses thèmes à chaque fois. Il reste ensuite allumé.",
         "textUntilEditor": "Le texte du document s'affiche en attendant que l'éditeur soit prêt.",
-        "tryAgain": "Réessayer"
+        "tryAgain": "Réessayer",
+        "unpackingEditorPercent": "Préparation de l'éditeur, une seule fois : {percent} %…"
     }
 }
