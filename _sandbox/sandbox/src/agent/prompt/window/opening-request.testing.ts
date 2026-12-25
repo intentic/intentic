@@ -65,12 +65,11 @@ export const outsideServers = (loop: OpeningLoop, profile: HarnessProfile): numb
  * The loop's own share of the opening request, in tokens: what reached the wire less the sandbox's share
  * (daemonShare). The wire suite measured these on 2026-12-05 with Claude Code 2.1.337, OpenCode 2.4.5, Pi 1.7.0 and
  * Codex 0.174.0. It remeasured Claude Code strong and standard on 2026-12-15 with 2.1.346 after the guidance cleanup, and OpenCode
- * strong and standard on 2026-12-18 with 2.6.3, whose own prompt and tools grew by some 3,000 tokens,
- * and all three of OpenCode on 2026-12-25 with 2.6.7, grown by as much again.
+ * strong and standard on 2026-12-18 with 2.6.3, whose own prompt and tools grew by some 3,000 tokens.
  */
 export const LOOP_OWN = {
     "claude-code": { strong: 5_089, standard: 13_339, lean: 3_737 },
-    opencode: { strong: 13_464, standard: 13_536, lean: 6_302 },
+    opencode: { strong: 10_207, standard: 10_268, lean: 2_840 },
     pi: { strong: 621, standard: 621, lean: 590 },
     codex: { strong: 5_002, standard: 5_866, lean: 3_175 },
 } as const satisfies { readonly [L in OpeningLoop]: { readonly [P in HarnessProfile]: number } };

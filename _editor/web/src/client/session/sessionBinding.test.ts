@@ -55,6 +55,20 @@ it(`trades a session it was handed for one bound to this browser's key, and sign
     expect(readSessionProof(headersOf(asked.mock.calls[1]![1])[SESSION_PROOF_HEADER])?.at).toBeGreaterThan(Date.now() - 5000);
 });
 
+it(`keeps a local folder's sidecar session without asking it for a daemon session`, async () => {
+    stubGlobal(`window`, {
+        __INTENTIC_LOCAL__: { daemonUrl: `http://127.0.0.1:1`, token: `local`, id: `folder`, name: `Folder`, path: `/folder` },
+    });
+    const asked = jest.fn();
+    stubGlobal(`fetch`, asked);
+    const { adoptSession, getSessionToken } = (await load()).useSandboxSession();
+    const target = { sandboxId: `local-folder`, base: `http://127.0.0.1:1`, connectToken: undefined };
+    adoptSession(`local-folder`, { token: `local`, expiresAt: Date.now() + 30 * DAY_MS, email: `o@x.com` });
+    expect(await getSessionToken(target)).toEqual({ token: `local`, kind: `session` });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(asked).not.toHaveBeenCalled();
+});
+
 it(`asks a daemon from before keys once, and goes on with the plain session it answers`, async () => {
     const asked = jest.fn(async () => answer({ token: `plain-again`, expiresAt: Date.now() + 30 * DAY_MS, email: `o@x.com` }));
     stubGlobal(`fetch`, asked);

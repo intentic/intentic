@@ -68,6 +68,21 @@ const tier = e2eTier("opening request wire", { enabledBy: "INTENTIC_E2E_PROVIDER
 
 const KEY = "intentic-opening-request";
 const TURN_TIMEOUT_MS = 180_000;
+const PREVIOUS_HOME = process.env.HOME;
+const PREVIOUS_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+
+const restoreEnvironment = (): void => {
+    if (PREVIOUS_HOME === undefined) {
+        delete process.env.HOME;
+    } else {
+        process.env.HOME = PREVIOUS_HOME;
+    }
+    if (PREVIOUS_CONFIG_HOME === undefined) {
+        delete process.env.XDG_CONFIG_HOME;
+    } else {
+        process.env.XDG_CONFIG_HOME = PREVIOUS_CONFIG_HOME;
+    }
+};
 
 // The daemon's MCP door on a port of its own: the daemon's servers answered as in the daemon, an extension's backend
 // answering with no tools (outsideServers counts those).
@@ -140,6 +155,9 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         // The turn's working tree: empty, so its notes say what a fresh sandbox's would.
         tree = join(root, "tree");
         await mkdir(tree);
+        // A developer's global skills and provider configuration are not part of a released CLI's opening request.
+        process.env.HOME = root;
+        process.env.XDG_CONFIG_HOME = join(root, `config`);
         codexHome = join(root, "codex");
         await writeCodexConfig(codexHome, "");
         openCode = createOpenCodeService(join(root, "xdg"), {
@@ -150,6 +168,7 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         });
     });
     afterAll(async () => {
+        restoreEnvironment();
         await openCode.stop();
         await model.close();
         await door.close();

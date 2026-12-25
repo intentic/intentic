@@ -27,12 +27,15 @@ const SHA = /^[0-9a-f]{40}$/;
 const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 const headers = token === undefined || token === "" ? {} : { authorization: `Bearer ${token}` };
 
-// A connection GitHub's CDN never answered (fetch throws) or a 5xx/429 is the network's moment, not the pin's fault: one
-// such timeout to raw.githubusercontent failed a whole CI build, and a CDN out of connections (503) outlasted five seconds
-// of asking in another, so the pauses add up to most of a minute. A 404 or 403 is an answer and fails at once, and the
-// last failure is the one thrown.
-const RETRY_PAUSES_MS = [1_000, 4_000, 15_000, 30_000];
+// A connection GitHub's CDN never answered (fetch throws) or a 5xx/429 is the network's moment, not the pin's fault. A
+// CDN out of connections (503) outlasted fifty seconds of asking, so allow two minutes; jitter keeps the jobs sharing a
+// runner from asking again in lockstep. A 404 or 403 is an answer and fails at once, and the last failure is the one thrown.
+const RETRY_PAUSES_MS = [1_000, 4_000, 15_000, 30_000, 60_000];
 const transientStatus = (status) => status === 429 || status >= 500;
+const pauseBeforeRetry = async (attempt) => {
+    const pause = RETRY_PAUSES_MS[attempt];
+    await new Promise((resolve) => setTimeout(resolve, pause + Math.floor(Math.random() * Math.min(pause, 5_000))));
+};
 
 const fetchText = async (url) => {
     for (let attempt = 0; ; attempt += 1) {
@@ -45,7 +48,7 @@ const fetchText = async (url) => {
                 throw error;
             }
             console.warn(`${url}: ${error.cause?.code ?? error.message}, asking again`);
-            await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSES_MS[attempt]));
+            await pauseBeforeRetry(attempt);
             continue;
         }
         if (response.ok) {
@@ -55,7 +58,7 @@ const fetchText = async (url) => {
             throw new Error(`${url}: ${response.status} ${response.statusText}`);
         }
         console.warn(`${url}: ${response.status} ${response.statusText}, asking again`);
-        await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSES_MS[attempt]));
+        await pauseBeforeRetry(attempt);
     }
 };
 

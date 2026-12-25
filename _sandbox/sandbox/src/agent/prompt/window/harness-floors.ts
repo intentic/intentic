@@ -25,7 +25,7 @@ type Floors = { readonly [Profile in HarnessProfile]: number };
 
 const HARNESS_FLOORS = new Map<AgentCapabilities["runtime"], Floors>([
     ["claude-code", { strong: 13_700, standard: 33_300, lean: 5_300 }],
-    ["opencode", { strong: 38_900, standard: 38_200, lean: 8_000 }],
+    ["opencode", { strong: 34_900, standard: 34_200, lean: 4_400 }],
     ["pi", { strong: 25_900, standard: 25_200, lean: 2_300 }],
     ["codex", { strong: 31_000, standard: 31_200, lean: 5_600 }],
 ]);

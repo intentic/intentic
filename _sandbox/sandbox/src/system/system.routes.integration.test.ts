@@ -167,7 +167,7 @@ test("system.session exchanges the verified bearer for a daemon-minted session",
             }),
         ),
     );
-    expect(await client.system.session()).toEqual({ token: "sess-o@x.com", expiresAt: 42, email: "o@x.com" });
+    expect(await client.system.session()).toEqual({ token: "sess-o@x.com", expiresAt: 42, email: "o@x.com", now: expect.any(Number) });
 });
 
 test("control-token mint/list/revoke are owner-gated plain routes; mint returns the raw token once", async () => {

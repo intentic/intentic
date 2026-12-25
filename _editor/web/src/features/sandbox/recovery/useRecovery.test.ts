@@ -1,8 +1,9 @@
 import type { AdoptionTicket, SandboxLookup, SandboxSummary } from "@intentic/api-contract";
-import type { RelinkAnswer, RelinkRequest } from "@intentic/sandbox-contract/schemas/platform-link";
+import type { RelinkAnswer } from "@intentic/sandbox-contract/schemas/platform-link";
 import { ORPCError } from "@orpc/client";
 import { unstubbed } from "@intentic/testing";
 import type { RememberedSandbox } from "../../../client/directory/deviceDirectory";
+import type { SandboxBearer } from "../../../client/session/sessionCall";
 import { type RecoveryDeps, useRecovery } from "./useRecovery";
 
 // Pins the recovery screen's order: probe every remembered sandbox, ask the platform once about the ones that answered,
@@ -25,11 +26,12 @@ const shared = remembered({ id: `s3`, tier: `writer`, daemonUrl: `https://sandbo
 const custom = remembered({ id: `s4`, daemonUrl: `https://box.example.com` });
 
 const registered: RelinkAnswer = { announce: { state: `registered`, at: 0 } };
+const bearer: SandboxBearer = { token: `daemon-session`, kind: `session` };
 
 const stage = (over: Partial<RecoveryDeps> & { readonly entries: readonly RememberedSandbox[]; readonly standings?: SandboxLookup[`sandboxes`] }) => {
     const forget = jest.fn<(entry: RememberedSandbox) => void>();
     const refreshList = jest.fn<() => Promise<readonly SandboxSummary[]>>(async () => []);
-    const relink = jest.fn<(entry: RememberedSandbox, bearer: string, request: RelinkRequest) => Promise<RelinkAnswer>>(async () => registered);
+    const relink = jest.fn<RecoveryDeps["relink"]>(async () => registered);
     const attach = jest.fn<(entry: RememberedSandbox) => Promise<void>>(async () => undefined);
     const lookup = jest.fn<(sandboxIds: readonly string[]) => Promise<SandboxLookup[`sandboxes`]>>(async (ids) =>
         over.standings ?? ids.map((sandboxId) => ({ sandboxId, standing: `unknown` as const })),
@@ -39,7 +41,7 @@ const stage = (over: Partial<RecoveryDeps> & { readonly entries: readonly Rememb
         health: async (daemonUrl) => ({ sandboxId: daemonUrl === custom.daemonUrl ? `0123456789ab` : undefined }),
         lookup,
         ticket: async (sandboxId): Promise<AdoptionTicket> => ({ ticket: `at1.${sandboxId}`, expiresAt: `2026-10-02T12:10:00.000Z` }),
-        bearer: async () => `daemon-session`,
+        bearer: async () => bearer,
         relink,
         attach,
         refreshList,
@@ -107,7 +109,7 @@ describe(`reconnecting on the owner's press`, () => {
         const { recovery, relink, refreshList } = stage({ entries: [intentic] });
         await recovery.check();
         await recovery.reconnect(intentic, `82789f4106b4`);
-        expect(relink.mock.calls).toEqual([[intentic, `daemon-session`, { ticket: `at1.82789f4106b4`, name: `intentic`, image: `data:image/webp;base64,AAAA` }]]);
+        expect(relink.mock.calls).toEqual([[intentic, bearer, { ticket: `at1.82789f4106b4`, name: `intentic`, image: `data:image/webp;base64,AAAA` }]]);
         expect(refreshList).toHaveBeenCalledTimes(1);
         expect(stateOf(recovery)).toEqual([[`s1`, { kind: `reconnected`, byAddress: false }]]);
     });

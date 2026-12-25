@@ -26,7 +26,7 @@ What a loop sends before the first word, in tokens, measured 2026-12-05 (Claude 
 | Loop | Strong | Standard | Lean |
 | --- | ---: | ---: | ---: |
 | Claude Code | 12,993 | 20,551 | 4,975 |
-| OpenCode | 25,840 | 25,168 | 7,579 |
+| OpenCode | 22,094 | 21,433 | 4,180 |
 | Pi | 13,494 | 12,787 | 2,162 |
 | Codex | 18,332 | 18,558 | 5,276 |
 

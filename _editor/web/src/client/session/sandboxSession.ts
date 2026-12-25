@@ -19,6 +19,7 @@ import { accountWaysIn, emailOnly, signsInByEmail } from "../auth/signInMethods"
 import { useGoogleIdentity } from "../auth/useGoogleIdentity";
 import { healthAnswers, sandboxIdOf } from "../endpoint/endpoint";
 import { removalRequest } from "./accessRemoval";
+import { isLocalFolderRow } from "../../app/environments/local";
 import { deviceSignerFor } from "./deviceKey";
 import { fetchAs, noteDaemonClock, type SandboxBearer } from "./sessionCall";
 import { type DaemonDoor, readDaemonDoor, takesEmailProof } from "./daemonDoor";
@@ -664,7 +665,8 @@ const servedSession = (target: ScopedTarget): SandboxBearer | undefined => {
     if (!sessions.value.has(sandboxId)) {
         sessions.value = new Map(sessions.value).set(sandboxId, stored);
     }
-    if (dueRenewal(sandboxId, stored)) {
+    // A folder's sidecar token is not a daemon session, and the sidecar serves no session exchange to renew or bind it with.
+    if (!isLocalFolderRow(sandboxId) && dueRenewal(sandboxId, stored)) {
         void renew(target, stored).catch(() => undefined);
     }
     return bearerOf(stored);

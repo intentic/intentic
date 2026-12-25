@@ -47,7 +47,7 @@ jest.doMock(`./recoveryDeps`, () => ({
             health: async () => ({ sandboxId: `82789f4106b4` }),
             lookup: async (ids) => ids.map((sandboxId) => ({ sandboxId, standing: `unknown` as const })),
             ticket: async (sandboxId) => ({ ticket: `at1.${sandboxId}`, expiresAt: `2026-10-02T12:10:00.000Z` }),
-            bearer: async () => `daemon-session`,
+            bearer: async () => ({ token: `daemon-session`, kind: `session` }),
             relink,
             refreshList: async () => [],
             forget: () => undefined,
