@@ -38,9 +38,10 @@ export const mailHeadersOf = (source: Uint8Array): MailHeader[] => {
 const topmost = (headers: readonly MailHeader[], name: string): string | undefined => headers.find((header) => header.name.toLowerCase() === name)?.value;
 
 // A result's methods, what the sender could have written into one (a quoted mailbox, a comment) taken out first.
+// A quote nobody closed runs to the end, so no quote is scanned twice and nothing after it vouches for anybody.
 const methodsOf = (results: string): string[] =>
     results
-        .replaceAll(/"(?:[^"\\]|\\.)*"/gu, "")
+        .replaceAll(/"(?:[^"\\]|\\[^])*"?/gu, "")
         .replaceAll(/\([^()]*\)/gu, "")
         .split(";")
         .map((method) => method.trim().toLowerCase());

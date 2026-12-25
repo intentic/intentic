@@ -148,9 +148,10 @@ const measuredInFrame = async (page: Page): Promise<number> => {
 };
 
 // The browser reports this deferred resize delivery as an error although the next frame delivers it. The page's bridge may
-// add where it was, or which addresses the policy refused around then, in brackets after it.
-const harmlessPageError = (message: string): boolean =>
-    /^(?:Error: )?ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)\.?(?: \(.*\))*$/.test(message.trim());
+// add where it was, or which addresses the policy refused around then, in brackets after it: one group here takes all of
+// them, since a repeated one takes exponential time on a message the page made up.
+export const harmlessPageError = (message: string): boolean =>
+    /^(?:Error: )?ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)\.?(?: \(.*\))?$/.test(message.trim());
 
 interface Layout {
     readonly width: number;

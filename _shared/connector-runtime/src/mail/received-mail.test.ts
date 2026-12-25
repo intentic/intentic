@@ -28,6 +28,11 @@ test("a result the sender wrote is no result: below the provider's own, under an
     expect(mailVerified("ada@acme.dev", "google", results("mx.google.com; spf=fail (dmarc=pass header.from=acme.dev) smtp.mailfrom=x@evil.example"))).toBe(false);
 });
 
+test("a quote left open vouches for nothing after it, however many there are", () => {
+    expect(mailVerified("ada@acme.dev", "google", results(`mx.google.com; spf=fail smtp.mailfrom="x; dmarc=pass header.from=acme.dev`))).toBe(false);
+    expect(mailVerified("ada@acme.dev", "google", results(`mx.google.com; ${'\\"'.repeat(200_000)}\\`))).toBe(false);
+});
+
 test("a server nobody knows to write one on every mail vouches for nobody", () => {
     expect(receiverAt("imap.gmail.com")).toBe("google");
     expect(receiverAt("outlook.office365.com")).toBe("microsoft");
