@@ -9,6 +9,7 @@ import type { OpenMode } from "../../../../models/workspace/tabs/workspaceTabs";
 import BackupStanding from "../backup/BackupStanding.vue";
 import MergedTimeline from "./MergedTimeline.vue";
 import RestorePoints from "./RestorePoints.vue";
+import { walkLines } from "./historyKeys";
 
 const t = useT();
 
@@ -44,6 +45,7 @@ defineExpose({ refresh, loading });
                 :is="mobile ? PullToRefresh : `div`"
                 v-bind="mobile ? { onRefresh: () => timeline?.refresh() } : {}"
                 class="min-h-0 flex-1 overflow-auto"
+                @keydown="walkLines"
             >
                 <MergedTimeline ref="timeline" @open-diff="openDiff" />
             </component>

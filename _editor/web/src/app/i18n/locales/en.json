@@ -16981,7 +16981,6 @@
             "draftNote": "Showing the agent's draft"
         },
         "historyPanel": {
-            "allFiles": "Show the {count} file | Show all {count} files",
             "beforeGoingBack": "Before going back",
             "currentSavedFirst": "Current state saved first",
             "empty": "No changes yet.",
@@ -16995,14 +16994,17 @@
                 "change": "Changed"
             },
             "more": "{count} more change | {count} more changes",
+            "moreFiles": "{count} more file | {count} more files",
+            "moreModules": "{count} more module | {count} more modules",
             "noFileChangesRecorded": "No file changes recorded.",
             "noRestorePoints": "No restore points yet.",
             "older": "Show older",
-            "openChat": "Open chat",
             "refresh": "Refresh history",
             "released": "Released {version}",
             "restorePoints": "Restore points",
-            "title": "History"
+            "title": "History",
+            "updates": "{count} update | All {count} updates",
+            "updatesShown": "Updates shown"
         },
         "htmlPreview": {
             "failed": "This page could not be prepared for the preview.",

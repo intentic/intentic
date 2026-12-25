@@ -4,10 +4,10 @@ import { dayOf } from "@intentic/ui/clock";
 
 // THE HISTORY PANEL'S TIMELINE (features/workspace/changes/history): what was merged, a day at a time, one row per session.
 //
-// A row leads with WHAT CHANGED and names its session under it, never the other way round: a session is named after what
-// was asked of it, and what it merged is often something else ("Explain muffin-h4tn code increase" made generated files
-// leave the line counts). Until 2026-12-24 the panel listed file snapshots instead, titled by the prompt a turn ran on:
-// of a week's 284, 256 read "Your changes" over files an agent had written.
+// A row is WHAT CHANGED, in its commit's own few words, and when. Everything else waits for the press that opens it: the
+// sentence written for the people using it runs to twice the subject's length (92 characters against 52 at the median,
+// 2026-12-25), and the session is named after what was asked of it, which is often something else ("Explain muffin-h4tn
+// code increase" made generated files leave the line counts). With all three on every row, five changes filled a screen.
 
 /** How much of the eye a row asks for. */
 export type RowWeight =
@@ -25,9 +25,11 @@ export interface MergedRow {
     readonly key: string;
     /** Its newest merge. */
     readonly at: number;
-    /** What changed, in a sentence. */
+    /** What changed, in a few words. */
     readonly lead: string;
-    /** Whose it is: the session's name, or the person's. Absent where the lead already says it, or nobody is named. */
+    /** What someone using it would notice, or what stops working for them, in a sentence. */
+    readonly note: string | undefined;
+    /** The person or program whose it is, where no session made it. */
     readonly by: string | undefined;
     readonly kind: RowKind;
     readonly weight: RowWeight;
@@ -107,10 +109,32 @@ export const plainSubject = (subject: string): string => {
     return asLine(HEADER.exec(clean)?.groups?.[`text`] ?? (clean.startsWith(UNDRAFTED) ? clean.slice(UNDRAFTED.length) : clean));
 };
 
-/** What a commit says changed: to the people using it where it says so, else its subject. */
-export const mergedLine = (commit: MergedCommit): string => {
-    const told = commit.breaking ?? commit.note;
-    return told === undefined ? plainSubject(commit.subject) : asLine(told);
+/** One time a session's work reached the main line. */
+export interface Update {
+    /** Its newest commit's sha. */
+    readonly key: string;
+    readonly at: number;
+    readonly lead: string;
+    readonly commits: readonly MergedCommit[];
+}
+
+// Work landing in several repositories is committed in each, seconds apart (2026-12-25: 30 at most), under one subject.
+const ONE_LANDING_MS = 2 * 60_000;
+
+/** A row's merges as the updates they were, newest first: a landing is one, however many repositories it reached. */
+export const updatesOf = (commits: readonly MergedCommit[]): Update[] => {
+    const updates: { key: string; at: number; subject: string; commits: MergedCommit[] }[] = [];
+    for (const commit of commits) {
+        const landing = updates.find(
+            (update) => update.subject === commit.subject && update.at - commit.at < ONE_LANDING_MS && update.commits.every((other) => other.repo !== commit.repo),
+        );
+        if (landing === undefined) {
+            updates.push({ key: commit.sha, at: commit.at, subject: commit.subject, commits: [commit] });
+        } else {
+            landing.commits.push(commit);
+        }
+    }
+    return updates.map(({ key, at, subject, commits: held }) => ({ key, at, lead: plainSubject(subject), commits: held }));
 };
 
 const linesOf = ({ additions, deletions }: Pick<MergedCommit, "additions" | "deletions">): number => additions + deletions;
@@ -142,22 +166,12 @@ const weightOf = (commits: readonly MergedCommit[], lines: number): RowWeight =>
     return commits.every(housekeeping) ? `small` : `plain`;
 };
 
-const same = (one: string, other: string): boolean => one.toLocaleLowerCase() === other.toLocaleLowerCase();
-
-const byOf = (lead: string, commits: readonly MergedCommit[], sessions: readonly MergedSession[]): string | undefined => {
-    const names = sessions.flatMap((session) => session.title ?? []);
-    if (names.length > 0) {
-        return names.length === 1 && same(names[0] ?? ``, lead) ? undefined : names.join(`, `);
-    }
-    return sessions.length > 0 ? undefined : commits[0]?.author;
-};
-
 const rowOf = (key: string, commits: readonly MergedCommit[], home: string | undefined, takenBack: ReadonlySet<string>): MergedRow | undefined => {
     const [newest] = commits;
     if (newest === undefined) {
         return undefined;
     }
-    const lead = mergedLine(speaker(commits));
+    const spoken = speaker(commits);
     const sessions = [...new Map(commits.flatMap((commit) => commit.sessions).map((session) => [session.id, session])).values()];
     const additions = commits.reduce((sum, commit) => sum + commit.additions, 0);
     const deletions = commits.reduce((sum, commit) => sum + commit.deletions, 0);
@@ -166,8 +180,9 @@ const rowOf = (key: string, commits: readonly MergedCommit[], home: string | und
         type: `row`,
         key,
         at: newest.at,
-        lead,
-        by: byOf(lead, commits, sessions),
+        lead: plainSubject(spoken.subject),
+        note: spoken.breaking ?? spoken.note,
+        by: sessions.length > 0 ? undefined : newest.author,
         kind: kindOf(commits),
         weight: reverted ? `plain` : weightOf(commits, additions + deletions),
         commits,

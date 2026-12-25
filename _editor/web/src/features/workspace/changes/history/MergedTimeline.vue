@@ -1,5 +1,5 @@
-<!-- What was merged, by day: one row per session on a rail, the few that matter most drawn heavier, versions where they were
-     released, and the rest of a busy day behind one line (models/changes/merged/mergedTimeline.ts decides all three). -->
+<!-- What was merged, by day: one line per session on a rail, the few that matter most marked by kind, versions where they
+     were released, and the rest of a busy day behind one line (models/changes/merged/mergedTimeline.ts decides all three). -->
 <script setup lang="ts">
 import type { DiffPayload } from "@intentic/extension-api";
 import { Await, Button, Icon, SkeletonRows } from "@intentic/ui";
@@ -60,6 +60,7 @@ const drawn = (day: TimelineDay) =>
                             <TimelineRail :first="index === 0" :last="index === drawn(day).length - 1" node="dot" middle />
                             <button
                                 type="button"
+                                data-line
                                 class="ui-row-select relative flex w-full items-center gap-2 py-1.5 pr-3 pl-3 text-left text-2xs text-muted max-md:min-h-11"
                                 :aria-expanded="unfolded.has(entry.key)"
                                 @click="toggleFold(entry.key)"

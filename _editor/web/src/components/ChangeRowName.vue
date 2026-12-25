@@ -12,13 +12,15 @@ defineProps<{
     label: string;
     // Whether a module heading above this run of rows has already named the package.
     named: boolean;
+    // The folder it stands in, said under a heading for a name its module holds more than once.
+    folder?: string | undefined;
 }>();
 </script>
 
 <template>
-    <span v-if="named" class="min-w-0 flex-1 truncate text-2xs font-medium text-content max-md:text-xs" data-select-title v-tooltip.right="label">{{
-        basename(path)
-    }}</span>
+    <span v-if="named" class="min-w-0 flex-1 truncate text-2xs font-medium text-content max-md:text-xs" data-select-title v-tooltip.right="label"
+        >{{ basename(path) }} <span v-if="folder" class="font-normal text-subtle">{{ folder }}</span></span
+    >
     <span v-else class="min-w-0 flex-1 truncate text-2xs max-md:text-xs" v-tooltip.right.overflow="label">
         <span class="font-medium text-content" data-select-title>{{ basename(path) }}</span>
         <span class="ml-1 text-subtle">{{ parentDir(path) }}</span>

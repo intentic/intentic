@@ -15980,7 +15980,6 @@
             "draftNote": "Szkic agenta"
         },
         "historyPanel": {
-            "allFiles": "Pokaż {count} plik | Pokaż wszystkie {count} pliki | Pokaż wszystkie {count} plików",
             "beforeGoingBack": "Przed cofnięciem",
             "currentSavedFirst": "Najpierw zapis obecnego stanu",
             "empty": "Nie ma jeszcze zmian.",
@@ -15994,14 +15993,17 @@
                 "change": "Zmienione"
             },
             "more": "{count} kolejna zmiana | {count} kolejne zmiany | {count} kolejnych zmian",
+            "moreFiles": "{count} kolejny plik | {count} kolejne pliki | {count} kolejnych plików",
+            "moreModules": "{count} kolejny moduł | {count} kolejne moduły | {count} kolejnych modułów",
             "noFileChangesRecorded": "Nie zarejestrowano żadnych zmian plików.",
             "noRestorePoints": "Nie ma jeszcze punktów przywracania.",
             "older": "Pokaż starsze",
-            "openChat": "Otwórz czat",
             "refresh": "Odśwież historię",
             "released": "Wydano {version}",
             "restorePoints": "Punkty przywracania",
-            "title": "Historia"
+            "title": "Historia",
+            "updates": "{count} aktualizacja | Wszystkie {count} aktualizacje | Wszystkie {count} aktualizacji",
+            "updatesShown": "Pokazane aktualizacje"
         },
         "homeOrder": {
             "archives": "Archiwa",

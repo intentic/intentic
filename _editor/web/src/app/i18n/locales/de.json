@@ -16981,7 +16981,6 @@
             "draftNote": "Zeigt den Entwurf des Agenten"
         },
         "historyPanel": {
-            "allFiles": "{count} Datei anzeigen | Alle {count} Dateien anzeigen",
             "beforeGoingBack": "Vor dem Zurückgehen",
             "currentSavedFirst": "Aktueller Stand wird vorher gesichert",
             "empty": "Noch keine Änderungen.",
@@ -16995,14 +16994,17 @@
                 "change": "Geändert"
             },
             "more": "{count} weitere Änderung | {count} weitere Änderungen",
+            "moreFiles": "{count} weitere Datei | {count} weitere Dateien",
+            "moreModules": "{count} weiteres Modul | {count} weitere Module",
             "noFileChangesRecorded": "Keine Dateiänderungen aufgezeichnet.",
             "noRestorePoints": "Noch keine Wiederherstellungspunkte.",
             "older": "Ältere anzeigen",
-            "openChat": "Chat öffnen",
             "refresh": "Verlauf aktualisieren",
             "released": "{version} veröffentlicht",
             "restorePoints": "Wiederherstellungspunkte",
-            "title": "Verlauf"
+            "title": "Verlauf",
+            "updates": "{count} Aktualisierung | Alle {count} Aktualisierungen",
+            "updatesShown": "Gezeigte Aktualisierungen"
         },
         "htmlPreview": {
             "failed": "Diese Seite ließ sich nicht für die Vorschau vorbereiten.",

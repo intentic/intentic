@@ -1,4 +1,4 @@
-<!-- One session's merges of a day, on the timeline's rail: what changed, whose it was, and when; pressed, its files and its chat. -->
+<!-- One session's work of a day on the timeline's rail, in a line: what changed, and when. Pressed, it opens onto its files. -->
 <script setup lang="ts">
 import type { DiffPayload } from "@intentic/extension-api";
 import { Icon, type IconName, type Tone, toneWash } from "@intentic/ui";
@@ -38,41 +38,39 @@ const headline = computed(() => row.weight === `headline`);
         <TimelineRail :first="first" :last="last" :node="headline ? `disc` : `dot`" />
         <button
             type="button"
-            class="ui-row-select relative flex w-full items-start gap-2 py-1.5 pr-3 pl-3 text-left max-md:min-h-11"
-            :class="{ 'ui-row-select-on': open }"
+            data-line
+            class="ui-row-select relative flex w-full items-start gap-2 pr-3 pl-3 text-left max-md:min-h-11"
+            :class="headline ? `py-1.5` : `py-1`"
             :aria-expanded="open"
             @click="emit(`toggle`)"
         >
-            <span class="flex h-5 w-5 shrink-0 items-center justify-center">
-                <span v-if="headline" class="flex size-5 items-center justify-center rounded-full" :class="toneWash(KIND[row.kind].tone)" v-tooltip.right="kindWord">
+            <!-- As tall as the words' first line, so the node is level with it whatever its own size. -->
+            <span class="flex h-4 w-5 shrink-0 items-center justify-center">
+                <span v-if="headline" class="flex size-5 shrink-0 items-center justify-center rounded-full" :class="toneWash(KIND[row.kind].tone)" v-tooltip.right="kindWord">
                     <Icon :name="KIND[row.kind].icon" class="text-3xs" :aria-label="kindWord" />
                 </span>
                 <span v-else class="size-1.5 rounded-full bg-subtle" aria-hidden="true"></span>
             </span>
             <span class="flex min-w-0 flex-1 items-baseline gap-2">
-                <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span
-                        data-select-title
-                        class="text-xs"
-                        :class="[headline ? `line-clamp-3 font-medium` : `line-clamp-2`, row.reverted ? `text-subtle line-through` : row.weight === `small` ? `text-muted` : `text-content`]"
-                        >{{ row.lead }}</span
-                    >
-                    <span v-if="row.by || row.elsewhere || row.reverted" class="flex items-baseline gap-2 text-2xs text-muted">
-                        <span v-if="row.reverted" class="shrink-0 text-warning">{{
-                            maker ? t(`chat.noticeHomeCommit.plain.undone`) : t(`chat.noticeHomeCommit.reverted`)
-                        }}</span>
-                        <span v-if="row.by" class="min-w-0 truncate" v-tooltip.right.overflow="row.by">{{ row.by }}</span>
-                        <span v-if="row.elsewhere" class="shrink-0 text-subtle">{{ row.elsewhere === `root` ? t(`shared.workspace`) : row.elsewhere }}</span>
-                    </span>
-                </span>
+                <span
+                    class="min-w-0 flex-1 text-xs"
+                    :class="[
+                        open ? `font-medium` : headline ? `line-clamp-2` : `truncate`,
+                        row.reverted ? `text-subtle line-through` : open || row.weight !== `small` ? `text-content` : `text-muted`,
+                    ]"
+                    v-tooltip.right.overflow="row.lead"
+                    >{{ row.lead }}</span
+                >
+                <span v-if="row.reverted" class="shrink-0 text-2xs text-warning">{{
+                    maker ? t(`chat.noticeHomeCommit.plain.undone`) : t(`chat.noticeHomeCommit.reverted`)
+                }}</span>
+                <span v-if="row.elsewhere" class="max-w-20 shrink-0 truncate text-2xs text-subtle">{{ row.elsewhere === `root` ? t(`shared.workspace`) : row.elsewhere }}</span>
                 <time class="shrink-0 text-2xs text-subtle tabular-nums" :datetime="new Date(row.at).toISOString()" v-tooltip.left="formatTimestamp(row.at)">{{
                     formatClock(row.at)
                 }}</time>
             </span>
         </button>
-        <div v-if="open" class="relative pr-3 pl-10">
-            <MergedDetails :row="row" @open-diff="(payload, mode) => emit(`open-diff`, payload, mode)" />
-        </div>
+        <MergedDetails v-if="open" class="relative" :row="row" @open-diff="(payload, mode) => emit(`open-diff`, payload, mode)" />
     </li>
 </template>
 
@@ -80,6 +78,6 @@ const headline = computed(() => row.weight === `headline`);
 /* Cheap windowing without a virtual scroller: content-visibility skips paint for off-screen rows. */
 .mt-row {
     content-visibility: auto;
-    contain-intrinsic-size: auto 52px;
+    contain-intrinsic-size: auto 32px;
 }
 </style>

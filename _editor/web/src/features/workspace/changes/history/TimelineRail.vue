@@ -21,10 +21,11 @@ const { first, last, node, middle = false } = defineProps<{
 <style scoped>
 /* The node's middle, and how far from it the line stops: the disc's half and a little air, or the dot's. */
 .rail {
-    --at: 1rem;
+    --at: 0.75rem;
     --clear: 0.4375rem;
 }
 .rail[data-node="disc"] {
+    --at: 0.875rem;
     --clear: 0.75rem;
 }
 .rail[data-middle] {

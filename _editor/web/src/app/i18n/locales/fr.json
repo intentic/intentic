@@ -16981,7 +16981,6 @@
             "draftNote": "Brouillon de l'agent"
         },
         "historyPanel": {
-            "allFiles": "Afficher {count} fichier | Afficher les {count} fichiers",
             "beforeGoingBack": "Avant de revenir en arrière",
             "currentSavedFirst": "État actuel sauvegardé avant",
             "empty": "Pas encore de changements.",
@@ -16995,14 +16994,17 @@
                 "change": "Modifié"
             },
             "more": "{count} autre modification | {count} autres modifications",
+            "moreFiles": "{count} autre fichier | {count} autres fichiers",
+            "moreModules": "{count} autre module | {count} autres modules",
             "noFileChangesRecorded": "Aucun changement de fichier enregistré.",
             "noRestorePoints": "Pas encore de points de restauration.",
             "older": "Afficher plus ancien",
-            "openChat": "Ouvrir le chat",
             "refresh": "Rafraîchir l'historique",
             "released": "{version} publiée",
             "restorePoints": "Points de restauration",
-            "title": "Historique"
+            "title": "Historique",
+            "updates": "{count} mise à jour | Les {count} mises à jour",
+            "updatesShown": "Mises à jour affichées"
         },
         "htmlPreview": {
             "failed": "Impossible de préparer cette page pour l'aperçu.",

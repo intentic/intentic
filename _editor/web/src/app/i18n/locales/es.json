@@ -16981,7 +16981,6 @@
             "draftNote": "Borrador del agente"
         },
         "historyPanel": {
-            "allFiles": "Mostrar {count} archivo | Mostrar los {count} archivos",
             "beforeGoingBack": "Antes de volver atrás",
             "currentSavedFirst": "Antes se guarda el estado actual",
             "empty": "Todavía no hay cambios.",
@@ -16995,14 +16994,17 @@
                 "change": "Cambiado"
             },
             "more": "{count} cambio más | {count} cambios más",
+            "moreFiles": "{count} archivo más | {count} archivos más",
+            "moreModules": "{count} módulo más | {count} módulos más",
             "noFileChangesRecorded": "No se han registrado cambios de archivos.",
             "noRestorePoints": "Todavía no hay puntos de restauración.",
             "older": "Mostrar anteriores",
-            "openChat": "Abrir chat",
             "refresh": "Actualizar historial",
             "released": "{version} publicada",
             "restorePoints": "Puntos de restauración",
-            "title": "Historial"
+            "title": "Historial",
+            "updates": "{count} actualización | Las {count} actualizaciones",
+            "updatesShown": "Actualizaciones mostradas"
         },
         "htmlPreview": {
             "failed": "No se pudo preparar esta página para la vista previa.",

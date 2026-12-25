@@ -1,5 +1,5 @@
 import type { MergedCommit } from "@intentic/sandbox-contract/schemas/git/merged-work";
-import { type DayFold, type MergedRow, mergedLine, mergedTimeline, plainSubject, type ReleaseMark, type TimelineDay } from "./mergedTimeline";
+import { type DayFold, type MergedRow, mergedTimeline, plainSubject, type ReleaseMark, type TimelineDay, updatesOf } from "./mergedTimeline";
 
 const NOON = new Date(2026, 11, 24, 12).getTime();
 const HOUR = 3_600_000;
@@ -27,23 +27,36 @@ test.each([
     expect(plainSubject(subject)).toBe(line);
 });
 
-test(`a commit says what breaks before what is new, and either before its subject`, () => {
-    expect(mergedLine(commit({ note: `Exports are faster.`, breaking: `The old export is gone.` }))).toBe(`The old export is gone`);
-    expect(mergedLine(commit({ note: `Exports are faster. Large ones most.` }))).toBe(`Exports are faster. Large ones most.`);
-    expect(mergedLine(commit({ subject: `perf: stream exports` }))).toBe(`Stream exports`);
+describe(`the updates of a row`, () => {
+    test(`are its landings: one that reached two repositories counts once`, () => {
+        const landed = [
+            commit({ at: NOON + 9_000, subject: `feat: add exports` }),
+            commit({ at: NOON, subject: `feat: add exports`, repo: `api` }),
+            commit({ at: NOON - HOUR, subject: `feat: add exports` }),
+        ];
+
+        expect(updatesOf(landed).map(({ lead, commits }) => [lead, commits.map(({ repo }) => repo)])).toEqual([
+            [`Add exports`, [`app`, `api`]],
+            [`Add exports`, [`app`]],
+        ]);
+    });
+
+    test(`stay apart where one repository took the same subject twice`, () => {
+        expect(updatesOf([commit({ subject: `fix: a` }), commit({ subject: `fix: a` })])).toHaveLength(2);
+    });
 });
 
 describe(`a row`, () => {
-    test(`is one session's merges of a day, across repositories, led by what a user would notice and named under it`, () => {
+    test(`is one session's merges of a day, across repositories, led by the one a user would notice`, () => {
         const [day, ...others] = mergedTimeline([
             commit({ at: NOON + HOUR, subject: `chore: tidy`, repo: `api`, sessions: [session(`a`, `Speed up exports`)] }),
-            commit({ note: `Exports are faster.`, sessions: [session(`a`, `Speed up exports`)] }),
+            commit({ subject: `perf: stream exports`, note: `Exports are faster.`, sessions: [session(`a`, `Speed up exports`)] }),
         ]);
         const [row, ...more] = rowsOf(day);
 
         expect(others).toEqual([]);
         expect(more).toEqual([]);
-        expect(row).toMatchObject({ lead: `Exports are faster`, by: `Speed up exports`, at: NOON + HOUR });
+        expect(row).toMatchObject({ lead: `Stream exports`, note: `Exports are faster.`, at: NOON + HOUR });
         expect(row?.commits).toHaveLength(2);
     });
 
@@ -53,7 +66,13 @@ describe(`a row`, () => {
         expect(days.map((day) => rowsOf(day).length)).toEqual([1, 1]);
     });
 
-    test(`names the person of a commit no session made, nobody for a session whose name is kept from the reader`, () => {
+    test(`says what breaks before what is new`, () => {
+        const day = mergedTimeline([commit({ note: `Exports are faster.`, breaking: `The old export is gone.` })])[0];
+
+        expect(rowsOf(day)[0]?.note).toBe(`The old export is gone.`);
+    });
+
+    test(`names the person of a commit no session made, nobody for a session's`, () => {
         const day = mergedTimeline([commit({ author: `Ada` }), commit({ at: NOON - HOUR, sessions: [session(`private`)] })])[0];
 
         expect(rowsOf(day).map((row) => row.by)).toEqual([`Ada`, undefined]);
@@ -98,11 +117,11 @@ describe(`a day`, () => {
     test(`of many merges shows the five that matter most, in the order they were made, and folds the rest`, () => {
         const minor = Array.from({ length: 20 }, (_, index) => commit({ at: NOON - index * 60_000, subject: `fix: minor ${String(index)}` }));
         const rewrite = commit({ at: NOON - 9 * HOUR, subject: `refactor: another language`, additions: 300_000, deletions: 120_000 });
-        const breaks = commit({ at: NOON - 8 * HOUR, breaking: `The old API is gone.` });
-        const notes = Array.from({ length: 3 }, (_, index) => commit({ at: NOON - (5 + index) * HOUR, note: `Note ${String(index)}` }));
+        const breaks = commit({ at: NOON - 8 * HOUR, subject: `feat!: drop the old API`, breaking: `The old API is gone.` });
+        const notes = Array.from({ length: 3 }, (_, index) => commit({ at: NOON - (5 + index) * HOUR, subject: `feat: new ${String(index)}`, note: `Note ${String(index)}` }));
         const day = mergedTimeline([...minor, ...notes, breaks, rewrite])[0];
 
-        expect(rowsOf(day).map((row) => row.lead)).toEqual([`Note 0`, `Note 1`, `Note 2`, `The old API is gone`, `Another language`]);
+        expect(rowsOf(day).map((row) => row.lead)).toEqual([`New 0`, `New 1`, `New 2`, `Drop the old API`, `Another language`]);
         expect(foldOf(day)?.rows).toHaveLength(20);
     });
 
