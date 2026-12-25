@@ -2,11 +2,11 @@
 // at its deadline used to leave the worktree registered in the repository, and its directory under the temp dir.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { reportsAt, snapshotPoolOf, sweepSnapshots, withSnapshot } from "./check-snapshot.mjs";
+import { likelyAskedAt, reportsAt, snapshotPoolOf, sweepSnapshots, withSnapshot } from "./check-snapshot.mjs";
 
 // Everything made here, throwaway snapshots and kept checkouts included, goes under one folder removed when the file ends.
 const ownTmp = mkdtempSync(join(tmpdir(), "check-snapshot-test-"));
@@ -184,4 +184,31 @@ process.stdout.write(JSON.stringify(only.map((id) => ({ id, ok: false, measured:
     reportsAt(root, "HEAD", ["x", "extension-kit"]);
     reportsAt(root, "HEAD", ["x", "extension-kit"]);
     assert.deepEqual(readFileSync(process.env.CHECK_SNAPSHOT_ASKED, "utf8").trim().split("\n"), ["x,y", "z", "extension-kit", "extension-kit"]);
+});
+
+test("a check that failed at the last commit asked is likely asked at the next, until that commit has an answer of its own", () => {
+    const { root, commit } = repo({
+        ".gitignore": "node_modules\n",
+        fails: "standing,extension-kit",
+        "_tools/checks/run.mjs": `import { readFileSync } from "node:fs";
+const only = process.argv[process.argv.indexOf("--only") + 1].split(",");
+const fails = readFileSync("fails", "utf8").split(",");
+process.stdout.write(JSON.stringify(only.map((id) => ({ id, ok: !fails.includes(id), measured: true, stdout: "", stderr: "" }))));
+`,
+    });
+    mkdirSync(join(root, "node_modules"));
+    const ids = ["standing", "passing", "unasked", "extension-kit"];
+    assert.deepEqual(likelyAskedAt(root, "HEAD", ids), [], "nobody asked anything yet");
+    reportsAt(root, "HEAD", ["standing", "passing", "extension-kit"]);
+    assert.deepEqual(likelyAskedAt(root, "HEAD", ids), [], "answered here already");
+    commit({ fails: "" });
+    // extension-kit reads beside the repository, so no answer of it is kept.
+    assert.deepEqual(likelyAskedAt(root, "HEAD", ids), ["standing"]);
+    reportsAt(root, "HEAD", ["standing"]);
+    const folder = join(snapshotPoolOf(root), "reports");
+    for (const old of readdirSync(folder).filter((name) => existsSync(join(folder, name, "passing.json")))) {
+        utimesSync(join(folder, old), HOUR_AGO, HOUR_AGO);
+    }
+    commit({ "a.txt": "moved on\n" });
+    assert.deepEqual(likelyAskedAt(root, "HEAD", ids), [], "it passed where it was last asked");
 });

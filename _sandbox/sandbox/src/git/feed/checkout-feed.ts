@@ -150,10 +150,13 @@ export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): Checkou
 
 interface Reading {
     readonly generation: number;
+    readonly taken: number;
     // How long it is served on the count alone, moved on a MAX_AGE_MS each time the feed is found to see every write; and
-    // the end of the age its reader gave.
+    // the end of the longest age any of its readers gave.
     trusted: number;
-    readonly until: number;
+    until: number;
+    // A politeGit run not answered yet, which may be parked behind the bulk cap: no interactive asker waits for it.
+    parked: boolean;
     readonly value: Promise<unknown>;
 }
 
@@ -193,7 +196,8 @@ export const STATUS_AGE_MS = 10 * 60_000;
 
 // Reads `read` once per generation of `dir`'s checkout, for `kind` of reading; readers asking at one generation share
 // it. Only the daemon's own runners are kept: a caller with a runner of its own (a test double, a private index) reads
-// afresh. `maxAgeMs` past the usual minute is given where nothing can change unseen (MAX_AGE_MS).
+// afresh. `maxAgeMs` past the usual minute is given where nothing can change unseen (MAX_AGE_MS). Each asker's own age
+// counts: one reading serves both a reader that takes it ten minutes old and one that takes it a minute old.
 export const readOnFeed = async <T>(kind: string, dir: string, git: GitRunner, read: () => Promise<T>, maxAgeMs: number = MAX_AGE_MS): Promise<T> => {
     const generation = feed === undefined || (git !== defaultGit && git !== politeGit) ? undefined : await feed.generation(dir);
     if (generation === undefined) {
@@ -202,7 +206,8 @@ export const readOnFeed = async <T>(kind: string, dir: string, git: GitRunner, r
     const key = `${kind}\u0000${dir}`;
     const held = readings.get(key);
     const now = Date.now();
-    if (held !== undefined && held.generation === generation && now < held.until) {
+    if (held !== undefined && held.generation === generation && now - held.taken < maxAgeMs && !(held.parked && git === defaultGit)) {
+        held.until = Math.max(held.until, held.taken + maxAgeMs);
         if (now >= held.trusted && (await seesEveryWrite(dir))) {
             held.trusted = now + MAX_AGE_MS;
         }
@@ -212,12 +217,17 @@ export const readOnFeed = async <T>(kind: string, dir: string, git: GitRunner, r
     }
     const value = read();
     sweepReadings(now);
-    readings.set(key, { generation, trusted: now + Math.min(maxAgeMs, MAX_AGE_MS), until: now + maxAgeMs, value });
-    // A failed reading is not kept: the next asker reads again.
-    value.catch(() => {
-        if (readings.get(key)?.value === value) {
+    const reading: Reading = { generation, taken: now, trusted: now + MAX_AGE_MS, until: now + maxAgeMs, parked: git === politeGit, value };
+    readings.set(key, reading);
+    try {
+        const taken = await value;
+        reading.parked = false;
+        return structuredClone(taken);
+    } catch (error) {
+        // A failed reading is not kept: the next asker reads again.
+        if (readings.get(key) === reading) {
             readings.delete(key);
         }
-    });
-    return structuredClone(await value);
+        throw error;
+    }
 };

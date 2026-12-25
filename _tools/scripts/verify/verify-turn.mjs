@@ -5,6 +5,7 @@
 // the whole tree, however long it takes.
 // Compare committed, uncommitted and untracked files with that base (turn-findings.mjs); existing failures are not charged.
 // Exit 1 with added findings on stdout; exit 0 when clean or unable to judge (reason on stderr).
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import { repoRoot } from "../../constants/src/node.mjs";
 import { changesSince, git } from "../lib/git.mjs";
 import { indexWithNewFiles } from "../../checks/lib/new-files-index.mjs";
 import { movedSince } from "../../checks/lib/tree.mjs";
-import { checkVerdictsAsync } from "./check-snapshot.mjs";
+import { checkVerdictsAsync, likelyAskedAt } from "./check-snapshot.mjs";
 import { heldAt, sortJudged } from "./measure-change.mjs";
 import { judgeAgainstBase } from "./turn-findings.mjs";
 
@@ -220,6 +221,24 @@ const verdictsNow = async (root, base, plan, until) => {
     }
 };
 
+/* THE BASE IS ASKED WHILE THE TREE IS (2026-12-25). Main fails a whole-tree check or two of its own most of the time, and
+   moves about four times an hour, so nearly every run asked the base as well, after the tree: the same check twice in a
+   row, 27 s of a new conversation's first turn's end on an idle machine. The ones main failed last are asked of the base
+   at once, and judgeTree finds their answers kept; a guess that proves wrong is kept too, so it is made once a commit. */
+const askBaseAhead = async (root, base, plan, until) => {
+    const likely = plan === undefined ? [] : likelyAskedAt(root, base, plan.whole);
+    const known = likely.length === 0 ? undefined : await checksAt(root, base);
+    const ids = likely.filter((id) => known === undefined || known.has(id));
+    if (ids.length === 0) {
+        return;
+    }
+    const child = spawn(process.execPath, [join(import.meta.dirname, "ask-base.mjs"), root, base, String(until), ...ids], { stdio: "ignore" });
+    await new Promise((resolve) => {
+        child.on("error", resolve);
+        child.on("close", resolve);
+    });
+};
+
 // What the change is charged with, from every check's verdict on the tree as it stands: only a whole-tree check that did
 // not pass is asked again, at the base. When the base could not be asked, what the file rules say is new still stands, and
 // the rest is charged to nobody; undefined when there is nothing else.
@@ -254,7 +273,7 @@ export const run = async (root, args, io = defaultIo) => {
         note(`asked ${plan.rules.length} rule(s) about ${plan.paths?.length ?? "all"} changed file(s) and ${plan.whole.length} whole-tree check(s); ${plan.skipped.length} read nothing this change touched`);
     }
     const until = plan === undefined ? undefined : started + ANSWER_MS;
-    const now = await verdictsNow(root, base, plan, until);
+    const [now] = await Promise.all([verdictsNow(root, base, plan, until), askBaseAhead(root, base, plan, until)]);
     if (now === undefined) {
         note("the checks did not answer (node _tools/checks/run.mjs --json), so nothing is judged");
         return 0;

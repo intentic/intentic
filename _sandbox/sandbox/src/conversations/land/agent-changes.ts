@@ -5,14 +5,17 @@ import type { AddedDependencies, AgentChange, GitChange, ScratchPath, WorkspaceM
 import type { AgentSpan } from "@intentic/sandbox-contract/schemas/agents";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { changesAgainstBase, changesBetweenRefs, feedHeadSha } from "../../git/changes/changes.js";
-import { materializedPaths, parseNumstatZ } from "../../git/changes/changes-porcelain.js";
+import { materializedPaths, parseNumstatZ, type StatusV2 } from "../../git/changes/changes-porcelain.js";
+import { changedPathsOf, checkoutStatus, uncommittedPaths } from "../../git/changes/checkout-status.js";
 import { scratchOf, scratchScopeOf } from "../../git/changes/scratch.js";
 import { ignoredOutputsOf, ignoredSkipOf, NO_IGNORED_OUTPUTS, type IgnoredOutputs } from "../../git/changes/ignored-outputs.js";
 import { refAgainstRef, type Sides, withCodeCounts, worktreeAgainstRef } from "../../git/changes/code-counts.js";
 import { revisionsOf } from "./review/review-revisions.js";
 import { readModules } from "../../workspace/deps/modules.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
-import { branchSha, isAncestor } from "../../git/agent-refs.js";
+import { branchSha } from "../../git/agent-refs.js";
+import { isAncestor, mergeBaseOf, treesOf } from "../../git/feed/ancestry.js";
+import { readBySha } from "../../git/feed/by-sha.js";
 import { addedNames, declaredDependencies, isManifest } from "./manifest-dependencies.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import { UNDERIVED } from "./rederive.js";
@@ -46,24 +49,15 @@ export const checkpointOf = async (
     git: GitRunner = defaultGit,
 ): Promise<string> => {
     const head = await feedHeadSha(main, git);
-    let merged = head === tip ? tip : "";
-    if (head !== undefined && head !== tip) {
-        try {
-            merged = (await git(dir, ["merge-base", head, tip])).stdout.trim();
-            // allow(silent-catch): A missing or stale landed revision falls back to the merge base below.
-        } catch {
-            // Unrelated histories: no merge-base exists.
-        }
-    }
-    const floor = merged === "" ? "" : await mainLineUnder(dir, merged, base, tip, git);
+    // Undefined for an unborn main and for unrelated histories: no commit of the main line sits under the branch. Asked in
+    // the main repo, so what every conversation asks of the same commits is one answer.
+    const merged = head === undefined || head === tip ? head : await mergeBaseOf(main, head, tip, git);
+    const floor = merged === undefined ? undefined : await mainLineUnder(dir, merged, base, tip, git);
     // Valid only while the branch descends from landedTip and the main line sits behind it; otherwise the main line wins.
     if (landedTip !== undefined && (await isAncestor(dir, landedTip, tip, git))) {
-        if (floor === "" || (await isAncestor(dir, floor, landedTip, git))) {
-            return landedTip;
-        }
-        return floor;
+        return floor === undefined || (await isAncestor(dir, floor, landedTip, git)) ? landedTip : floor;
     }
-    return floor === "" ? base : floor;
+    return floor ?? base;
 };
 
 // The anchor for a conversation's own delta, whichever line its branch stands on. A spawned child cut from its parent's
@@ -92,8 +86,8 @@ export const carriesContent = async (dir: string, from: string, tip: string, git
         return false;
     }
     try {
-        const [fromTree, tipTree] = (await git(dir, ["rev-parse", `${from}^{tree}`, `${tip}^{tree}`])).stdout.trim().split("\n");
-        return fromTree === undefined || tipTree === undefined || fromTree !== tipTree;
+        const [fromTree, tipTree] = await treesOf(dir, [from, tip], git);
+        return fromTree !== tipTree;
         // allow(silent-catch): An unreadable revision is treated as changed so landing surfaces the real error.
     } catch {
         // An unresolvable sha is not an emptiness claim; report content as changed and let land surface the real error.
@@ -108,7 +102,7 @@ export const carriesContent = async (dir: string, from: string, tip: string, git
 export const absorbedIn = async (dir: string, from: string, head: string, tip: string, git: GitRunner = defaultGit): Promise<boolean> => {
     try {
         const merged = (await git(dir, ["merge-tree", "--write-tree", `--merge-base=${from}`, head, tip])).stdout.trim().split("\n")[0];
-        const headTree = (await git(dir, ["rev-parse", `${head}^{tree}`])).stdout.trim();
+        const [headTree] = await treesOf(dir, [head], git);
         return merged !== undefined && merged !== "" && merged === headTree;
         // allow(silent-catch): a merge that conflicts, or a revision git cannot read, is no proof the work is there.
     } catch {
@@ -153,10 +147,8 @@ export const agentRepoChanges = async (
     span: AgentSpan,
     git: GitRunner = defaultGit,
 ): Promise<GitChange[]> => {
-    const { dir, attached, from, scratch } = await agentRepoScope(worktrees, entry, composed, span, git);
-    return attached
-        ? changesAgainstBase(dir, from, scratch, git)
-        : changesBetweenRefs(worktrees.mainDir(composed.repo), from, entry.placement.branch, git);
+    const { dir, attached, from, tip, scratch } = await agentRepoScope(worktrees, entry, composed, span, git);
+    return attached ? changesAgainstBase(dir, from, scratch, git) : changesBetweenRefs(worktrees.mainDir(composed.repo), from, tip, git);
 };
 
 // Where a conversation's branch stands, by sha. Read before the anchor (2026-12-22): asked by the branch's name, an
@@ -172,7 +164,8 @@ const measuredIn = async (worktrees: AgentWorktrees, entry: IsolatedAgent, compo
     const attached = await worktrees.attached(entry.id, composed.repo);
     const dir = attached ? worktrees.worktreeDir(entry.id, composed.repo) : main;
     const landedTip = span === "outstanding" ? composed.landedTip : undefined;
-    return { dir, attached, from: await anchorOf(entry.placement, dir, main, await branchTip(main, entry, git), landedTip, composed.base, git) };
+    const tip = await branchTip(main, entry, git);
+    return { dir, attached, tip, from: await anchorOf(entry.placement, dir, main, tip, landedTip, composed.base, git) };
 };
 
 /** The commit a repo's outstanding change is measured from, as the land and the review measure it: for a subagent, the
@@ -185,10 +178,12 @@ export const agentRepoAnchor = async (worktrees: AgentWorktrees, entry: Isolated
 export const agentRepoWholeAnchor = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, git: GitRunner = defaultGit): Promise<string> =>
     (await measuredIn(worktrees, entry, composed, "cumulative", git)).from;
 
-// The same with the scratch held out of the rows. Only a live copy has any: a retired one's went with it.
+// The same with the scratch held out of the rows. Only a live copy has any: a retired one's went with it. Scratch is
+// untracked, so a copy whose status names no untracked file holds none, and the walk that looks for it is not taken.
 const agentRepoScope = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, span: AgentSpan, git: GitRunner) => {
     const measured = await measuredIn(worktrees, entry, composed, span, git);
-    const scratch: ScratchPath[] = measured.attached ? await scratchOf(measured.dir, await scratchScopeOf(composed.repo, worktrees.mainDir("root")), git) : [];
+    const holdsUntracked = measured.attached && (await checkoutStatus(measured.dir, git)).untracked.length > 0;
+    const scratch: ScratchPath[] = holdsUntracked ? await scratchOf(measured.dir, await scratchScopeOf(composed.repo, worktrees.mainDir("root")), git) : [];
     return { ...measured, scratch };
 };
 
@@ -241,10 +236,9 @@ export const agentRepoReview = async (
     composed: RepoRecord,
     git: GitRunner = defaultGit,
 ): Promise<AgentRepoReview> => {
-    const { dir, attached, from, scratch } = await agentRepoScope(worktrees, entry, composed, "cumulative", git);
+    const { dir, attached, from, tip, scratch } = await agentRepoScope(worktrees, entry, composed, "cumulative", git);
     const main = worktrees.mainDir(composed.repo);
     if (!attached) {
-        const tip = entry.placement.branch;
         return {
             changes: await reviewRows(main, await changesBetweenRefs(main, from, tip, git), refAgainstRef(from, tip), [from, tip], git),
             scratch,
@@ -393,11 +387,38 @@ export const presentInMain = async (
     }
     try {
         const attached = await worktrees.attached(entry.id, composed.repo);
+        const main = worktrees.mainDir(composed.repo);
         const dir = attached ? worktrees.worktreeDir(entry.id, composed.repo) : undefined;
-        return await presenceOf(worktrees.mainDir(composed.repo), dir, entry.placement.branch, paths, git);
+        return await presenceOf(main, dir, await branchTip(main, entry, git), paths, git);
     } catch {
         return NOTHING;
     }
+};
+
+// Paths named to one `diff` beyond which the whole tree is compared instead, well under the kernel's argument limit.
+const NAMED_PATHS = 500;
+
+// Which of `paths` read differently in main's index and working tree than in `tip`. A path main holds as its HEAD does
+// differs exactly where HEAD's does, which two commits already say (`vsHead`), so only the ones main holds uncommitted
+// are compared on disk: usually none, where every review compared the whole tree (2026-12-25).
+const differingOnDisk = async (
+    main: string,
+    tip: string,
+    paths: ReadonlySet<string>,
+    status: StatusV2,
+    vsHead: ReadonlySet<string>,
+    git: GitRunner,
+): Promise<ReadonlySet<string>> => {
+    const uncommitted = new Set([...changedPathsOf(status), ...status.untracked].filter((path) => paths.has(path)));
+    const settled = [...vsHead].filter((path) => !uncommitted.has(path));
+    if (uncommitted.size === 0) {
+        return new Set(settled);
+    }
+    const args = ["diff", "--name-only", "--no-renames", "-z", tip];
+    const [separator = "--", whole = ":/", ...except] = UNDERIVED;
+    const named = uncommitted.size > NAMED_PATHS ? [whole] : [...uncommitted];
+    const differing = await pathSet(main, [...args, separator, ...named, ...except], git);
+    return new Set([...settled, ...[...differing].filter((path) => uncommitted.has(path))]);
 };
 
 // The same probe in primitives, for callers that hold the paths rather than a registry row (the sync asks this of the
@@ -412,27 +433,23 @@ export const presenceOf = async (
 ): Promise<MainPresence> => {
     const own = new Set(paths);
     // Not in `tip`: comparisons against it would misread uncommitted work, so mid-write paths stay outstanding.
-    const midWrite =
-        worktree === undefined
-            ? NO_PATHS
-            : new Set([
-                  ...(await pathSet(worktree, ["diff", "--name-only", "--no-renames", "-z", "HEAD"], git)),
-                  ...(await pathSet(worktree, ["ls-files", "--others", "--exclude-standard", "-z"], git)),
-              ]);
-
-    const head = await feedHeadSha(main, git);
+    // Main's HEAD comes off the same status as its uncommitted paths: read apart, a commit falling between the two left
+    // what it took in neither.
+    const [midWrite, status] = await Promise.all([worktree === undefined ? NO_PATHS : uncommittedPaths(worktree, git), checkoutStatus(main, git)]);
+    const { head } = status;
     // `--no-renames`: the rows this joins onto use rename detection and key by destination path, as these do too. A path
     // the repository derives is never told apart: no land carries it, the tree it lands in writes its own (rederive.ts).
-    const [vsHead, vsWorktree] = await Promise.all([
+    const vsHead =
         // Against main's history; an unborn main holds nothing, so nothing can be absorbed yet.
         head === undefined
-            ? Promise.resolve(new Set(paths) as ReadonlySet<string>)
-            : pathSet(main, ["diff", "--name-only", "--no-renames", "-z", head, tip, ...UNDERIVED], git),
-        // Against main's index and working tree, where a land leaves its content.
-        pathSet(main, ["diff", "--name-only", "--no-renames", "-z", tip, ...UNDERIVED], git),
-    ]);
+            ? own
+            : await readBySha("differing", main, [head, tip], git, () =>
+                  pathSet(main, ["diff", "--name-only", "--no-renames", "-z", head, tip, ...UNDERIVED], git),
+              );
+    // Against main's index and working tree, where a land leaves its content.
+    const vsWorktree = await differingOnDisk(main, tip, own, status, vsHead, git);
 
-    const untracked = await pathSet(main, ["ls-files", "--others", "--exclude-standard", "-z"], git);
+    const untracked = new Set(status.untracked);
     const blind = [...vsWorktree].filter((path) => own.has(path) && untracked.has(path));
     const materialized = blind.length === 0 ? NO_PATHS : await untrackedMatches(main, tip, blind, git);
     return verdicts(own, { midWrite, vsHead, vsWorktree, materialized });

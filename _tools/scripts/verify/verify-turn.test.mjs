@@ -242,3 +242,47 @@ process.stdout.write("[]");\n`,
     assert.match(scoped, new RegExp(`--only smell --base ${base} --paths new\\.bad$`, "u"));
     assert.doesNotMatch(all, /--only|--paths/u);
 });
+
+// 2026-12-25: main fails a check of its own most of the time, so nearly every run asked the base after the tree.
+test("a check main failed last is asked of the base while the tree's is still running", async () => {
+    const { root, write, commit, checks } = repo();
+    const asked = join(root, "asked.log");
+    // The tree's own answer waits for the base to have been asked, which one after the other would never come.
+    checks(
+        `{ id: "graph", gate: "tidy" }`,
+        `import { appendFileSync, readFileSync, watch } from "node:fs";
+const at = !process.argv.includes("graph") ? "rules" : process.cwd() === ${JSON.stringify(root)} ? "tree" : "base";
+appendFileSync(${JSON.stringify(asked)}, at + " asked\\n");
+if (at === "tree" && process.env.WAIT_FOR_BASE === "1") {
+    const changed = watch(${JSON.stringify(asked)});
+    await new Promise((resolve) => {
+        const seen = () => readFileSync(${JSON.stringify(asked)}, "utf8").includes("base asked") && resolve();
+        changed.on("change", seen);
+        AbortSignal.timeout(20_000).addEventListener("abort", resolve);
+        seen();
+    });
+    changed.close();
+}
+appendFileSync(${JSON.stringify(asked)}, at + " answered\\n");
+process.stdout.write(JSON.stringify([{ id: "graph", gate: "tidy", ok: false, measured: true, stdout: "  - a.ts: unused\\n", stderr: "" }]));\n`,
+    );
+    write(".gitignore", "asked.log\nnode_modules\n");
+    write("node_modules/.keep", "");
+    const first = commit("checks");
+    write("a.ts", "export const a = 1;\n");
+    assert.equal((await heard((io) => run(root, ["--base", first], io))).code, 0);
+    const second = commit("next");
+    write("b.ts", "export const b = 1;\n");
+    rmSync(asked);
+    process.env.WAIT_FOR_BASE = "1";
+    try {
+        const { code, err } = await heard((io) => run(root, ["--base", second], io));
+        assert.equal(code, 0);
+        assert.match(err, /graph: already failing/u);
+    } finally {
+        delete process.env.WAIT_FOR_BASE;
+    }
+    const said = readFileSync(asked, "utf8").trim().split("\n");
+    assert.equal(said.filter((line) => line === "base asked").length, 1);
+    assert.ok(said.indexOf("base asked") < said.indexOf("tree answered"), said.join(", "));
+});

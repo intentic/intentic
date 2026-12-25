@@ -23,37 +23,31 @@ test("bounded work preserves input order across out-of-order completion", async 
     assert.deepEqual(await reading, [0, 2, 4]);
 });
 
-test("separate invocations contend on the same kernel slot", { skip: process.platform !== "linux" }, async () => {
+test("separate invocations share the machine's slots: any free one is taken, and past them all a run waits", { skip: process.platform !== "linux" }, async () => {
     const dir = mkdtempSync(join(tmpdir(), "check-pool-test-"));
     const env = { ...process.env, INTENTIC_QUEUE_DIR: dir };
-    const first = checkPool(env);
-    const second = checkPool(env);
-    const launch = (pool) => {
-        const script = "const fs = require('node:fs'); const marker = process.argv[1]; fs.closeSync(fs.openSync(marker, 'wx')); process.stdout.write('held\\n'); process.stdin.resume(); process.stdin.on('end', () => { fs.unlinkSync(marker); process.exit(0); });";
-        const [file, args] = pool.command(0, process.execPath, ["-e", script, join(dir, "active")]);
-        const child = spawn(file, args, { stdio: ["pipe", "pipe", "pipe"] });
-        const held = new Promise((resolve, reject) => {
-            child.stdout.once("data", resolve);
-            child.once("error", reject);
-            child.once("exit", (code) => { if (code !== 0) {reject(new Error(`slot child exited ${code}`));} });
-        });
-        const ended = new Promise((resolve) => child.once("exit", resolve));
-        return { child, held, ended };
+    // Each its own invocation, as two conversations' runs are.
+    const launch = () => {
+        const [file, args] = checkPool(env).command("sh", ["-c", "echo held; exec cat >/dev/null"]);
+        const child = spawn(file, args, { stdio: ["pipe", "pipe", "ignore"] });
+        return { child, held: new Promise((resolve) => child.stdout.once("data", () => resolve(child))), ended: new Promise((resolve) => child.once("exit", resolve)) };
     };
-    const a = launch(first);
-    const b = launch(second);
+    const running = Array.from({ length: checkPool(env).size }, launch);
     try {
-        const winner = await Promise.race([a.held.then(() => a), b.held.then(() => b)]);
-        const loser = winner === a ? b : a;
-        // The child atomically creates `active`; overlap makes the other fail instead of passing on timing alone.
-        winner.child.stdin.end();
-        assert.equal(await winner.ended, 0);
-        await loser.held;
-        loser.child.stdin.end();
-        assert.equal(await loser.ended, 0);
+        await Promise.all(running.map(({ held }) => held));
+        const late = launch();
+        running.push(late);
+        assert.equal(await Promise.race([late.held, new Promise((resolve) => setTimeout(resolve, 1_000, "waiting"))]), "waiting");
+        // The last slot given back, not the first, is the one it takes.
+        running.at(-2).child.stdin.end();
+        assert.equal(await late.held, late.child);
+        late.child.stdin.end();
+        assert.equal(await late.ended, 0);
     } finally {
-        a.child.stdin.end(); b.child.stdin.end();
-        await Promise.all([a.ended, b.ended]);
+        for (const { child } of running) {
+            child.stdin.end();
+        }
+        await Promise.all(running.map(({ ended }) => ended));
         rmSync(dir, { recursive: true, force: true });
     }
 });
@@ -63,8 +57,8 @@ test("an edit lane waits for other edit lanes only, never for a whole-tree run's
     const env = { ...process.env, INTENTIC_QUEUE_DIR: dir };
     const pool = checkPool(env);
     // Every whole-tree slot held, as a turn's full run holds them.
-    const holders = Array.from({ length: pool.size }, (_, slot) => {
-        const [file, args] = pool.command(slot, "sh", ["-c", "echo held; exec cat >/dev/null"]);
+    const holders = Array.from({ length: pool.size }, () => {
+        const [file, args] = pool.command("sh", ["-c", "echo held; exec cat >/dev/null"]);
         const child = spawn(file, args, { stdio: ["pipe", "pipe", "ignore"] });
         return { child, held: new Promise((resolve) => child.stdout.once("data", resolve)), ended: new Promise((resolve) => child.once("exit", resolve)) };
     });

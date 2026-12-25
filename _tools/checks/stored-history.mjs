@@ -8,6 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { keptAnswer } from "./lib/kept.mjs";
 import { lastRelease, RELEASE_REF_ENV } from "./lib/last-release.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
 import { git, root } from "./lib/repo.mjs";
@@ -83,7 +84,15 @@ const historiesAt = (rev) => {
     return historiesOf(files);
 };
 
-const base = release === undefined ? undefined : historiesAt(release);
+// What a release shipped never changes, and reading it out of git is most of this check (2026-12-25: 2.2 s of 3.0 s, at
+// each turn's end), so it is kept by the release's commit and the code that reads it.
+const READERS = ["stored-history.mjs", "lib/stored-history.mjs", "lib/code-mask.mjs"];
+const shippedBy = (rev) => {
+    const inputs = [git("rev-parse", `${rev}^{commit}`) ?? rev, ...READERS.map((file) => readFileSync(join(import.meta.dirname, file)))];
+    return { histories: new Map(keptAnswer("stored-history", inputs, () => [...historiesAt(rev).histories])) };
+};
+
+const base = release === undefined ? undefined : shippedBy(release);
 const linesOf = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8").split("\n") : []);
 const changes = base === undefined ? [] : shippedChanges(base, historiesAt(undefined), linesOf);
 const problems = changes.map(

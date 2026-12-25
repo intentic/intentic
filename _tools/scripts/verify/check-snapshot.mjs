@@ -433,6 +433,31 @@ export const reportsAt = (root, rev, ids, { until } = {}) => {
     return fresh === undefined ? undefined : new Map([...kept.reports, ...fresh]);
 };
 
+/**
+ * Of `ids`, those `rev` will likely have to be asked about: they failed at the last commit anyone asked them of, main's own
+ * standing findings as a rule, and nobody has asked them at `rev`. Read before the tree's own answer is there, so the two
+ * can be asked at once (verify-turn.mjs).
+ */
+export const likelyAskedAt = (root, rev, ids) => {
+    const { folder, reports } = keptReports(root, rev, ids);
+    if (folder === undefined || !existsSync(folder)) {
+        return [];
+    }
+    const commits = readdirSync(folder)
+        .map((commit) => ({ commit, at: statSync(join(folder, commit), { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
+        .toSorted((a, b) => b.at - a.at);
+    const failedLast = (id) => {
+        for (const { commit } of commits) {
+            const report = keptReport(folder, commit, id);
+            if (report !== undefined) {
+                return !report.ok;
+            }
+        }
+        return false;
+    };
+    return ids.filter((id) => !BESIDE.has(id) && !reports.has(id) && failedLast(id));
+};
+
 /* WHAT THE CHECKS SAID AT A COMMIT, KEPT. A commit never changes and its own runner judges it, so what a check said there
  * is the same answer for every turn standing on it: each Stop of a conversation, and every conversation on the same main
  * commit, used to ask the base again (measured 2026-12-14: 31 s of a 107 s Stop, re-running the eight tidy checks main
@@ -447,6 +472,16 @@ export const reportsAt = (root, rev, ids, { until } = {}) => {
 const REPORTS_KEPT_MS = 3 * 24 * 3_600_000;
 const BESIDE = new Set(CHECKS.filter((check) => check.beside === true).map(({ id }) => id));
 
+const keptReport = (folder, commit, id) => {
+    try {
+        const { ok, lines, findings, blind } = JSON.parse(readFileSync(join(folder, commit, `${id}.json`), "utf8"));
+        return { ok, lines: new Map(lines), findings: new Map(findings), blind };
+    } catch {
+        // allow(silent-catch): an answer never kept, or one that does not read, is asked of the base again
+        return undefined;
+    }
+};
+
 const keptReports = (root, rev, ids) => {
     const pool = snapshotPoolOf(root);
     const commit = git(root, "rev-parse", "-q", "--verify", `${rev}^{commit}`)?.trim();
@@ -454,20 +489,11 @@ const keptReports = (root, rev, ids) => {
         return { reports: new Map(), keep: () => undefined };
     }
     const folder = join(pool, "reports");
-    const fileOf = (id) => join(folder, commit, `${id}.json`);
-    const reports = new Map();
-    for (const id of ids) {
-        try {
-            const { ok, lines, findings, blind } = JSON.parse(readFileSync(fileOf(id), "utf8"));
-            reports.set(id, { ok, lines: new Map(lines), findings: new Map(findings), blind });
-        } catch {
-            // allow(silent-catch): an answer never kept, or one that does not read, is asked of the base again
-        }
-    }
+    const reports = new Map(ids.map((id) => [id, keptReport(folder, commit, id)]).filter(([, report]) => report !== undefined));
     const keep = (id, report) => {
         try {
             mkdirSync(join(folder, commit), { recursive: true });
-            const file = fileOf(id);
+            const file = join(folder, commit, `${id}.json`);
             const draft = `${file}.${process.pid}.tmp`;
             writeFileSync(draft, JSON.stringify({ ...report, lines: [...report.lines], findings: [...report.findings] }));
             renameSync(draft, file);
@@ -476,7 +502,7 @@ const keptReports = (root, rev, ids) => {
             // allow(silent-catch): an answer that cannot be kept is asked again next time, which is what happened before
         }
     };
-    return { reports, keep };
+    return { folder, reports, keep };
 };
 
 // Commits whose answers nobody wrote for REPORTS_KEPT_MS: the main line has moved past them.

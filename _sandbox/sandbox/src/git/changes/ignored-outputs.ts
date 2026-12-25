@@ -9,8 +9,7 @@ import { IGNORED_OUTPUTS_LISTED, type IgnoredOutput } from "@intentic/sandbox-co
 import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { currentRepos } from "../../workspace/watch/repo-watch.js";
 import { resolveRealWithin, resolveWithin } from "../../workspace/files/workspace-files-paths.js";
-import { readOnFeed } from "../feed/checkout-feed.js";
-import { materializedPaths } from "./changes-porcelain.js";
+import { ignoredRowsOf } from "./checkout-status.js";
 import { isByproductName } from "./scratch.js";
 
 // What a conversation made for its owner that the repository's ignore rules exclude: the render in `out/`, the report as
@@ -101,13 +100,10 @@ const skipped = (path: string, skip: readonly string[]): boolean => skip.some((f
 // seconds, a full status each (2026-12-22: most of the 31,000 git processes a day the review spawned). The rows move only
 // with what the feed counts, an ignored entry made or gone in a folder that is not ignored itself and the ignore files;
 // what a listed folder holds moves uncounted, and is walked afresh on every read below. Only a file made in an ignored
-// folder that also holds tracked ones, which git lists one by one, waits for the feed's own age limit.
-const ignoredRows = (dir: string, git: GitRunner): Promise<string[]> => readOnFeed("ignored-rows", dir, git, () => readIgnoredRows(dir, git));
-
-const readIgnoredRows = async (dir: string, git: GitRunner): Promise<string[]> => {
-    const { stdout } = await git(dir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]);
-    return materializedPaths(stdout).flatMap((record) => (record.startsWith("!! ") ? [record.slice(3)] : []));
-};
+// folder that also holds tracked ones, which git lists one by one, waits for the age limit. The rows come off the status
+// the checkout's other readers share (checkout-status.ts).
+const IGNORED_AGE_MS = 60_000;
+const ignoredRows = (dir: string, git: GitRunner): Promise<readonly string[]> => ignoredRowsOf(dir, git, IGNORED_AGE_MS);
 
 interface FolderEntries {
     readonly folders: string[];

@@ -3,12 +3,13 @@
 // nothing uses or one used without being declared. Each costs a reader the time to learn it is dead. An export kept on
 // purpose for something knip cannot see says so with knip's own `/** @public */` tag on its declaration.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
-import { dropSharedCache, knipCacheOf } from "./lib/knip-cache.mjs";
+import { pathToFileURL } from "node:url";
+import { DECIDING, knipCacheOf, useKnipCache } from "./lib/knip-cache.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
 import { ADOPTING, ratchet } from "./lib/ratchet.mjs";
-import { packages, root } from "./lib/repo.mjs";
+import { packages, root, trackedFiles } from "./lib/repo.mjs";
 
 const KNIP = join(root, "node_modules/knip/bin/knip.js");
 
@@ -17,12 +18,16 @@ if (!existsSync(KNIP)) {
     process.exit(0);
 }
 
-// knip's own cache, one per tree (lib/knip-cache.mjs). A cache file that will not parse is rebuilt.
-const CACHE = knipCacheOf(root);
-dropSharedCache(root);
+// knip's own cache, one for every checkout: lib/knip-cache.mjs keeps it, lib/knip-preload.mjs has knip hold it against
+// the files' content. A cache file that will not parse is rebuilt.
+const CACHE = knipCacheOf(root, trackedFiles(...DECIDING));
+useKnipCache(CACHE);
+// Where each checkout kept its own before that, 90 MB in every overlay.
+rmSync(join(root, `node_modules/.cache/knip`), { recursive: true, force: true });
+const PRELOAD = pathToFileURL(join(import.meta.dirname, `lib/knip-preload.mjs`)).href;
 
 // knip loads prisma.config.ts, which refuses to load without a database URL; nothing connects to it.
-const ran = spawnSync(process.execPath, [KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`, `--cache`, `--cache-location`, CACHE], {
+const ran = spawnSync(process.execPath, [`--import`, PRELOAD, KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`, `--cache`, `--cache-location`, CACHE], {
     cwd: root,
     encoding: `utf8`,
     maxBuffer: 256 * 1024 * 1024,

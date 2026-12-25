@@ -115,13 +115,13 @@ const resultOf = (check, started, { code, stdout, stderr, late }) => ({
 // The whole-tree runs' slots; a `--paths` run takes its own lane instead (`scoped`, below).
 const pool = paths === undefined ? checkPool() : undefined;
 const LATE = { code: 2, stdout: "", stderr: `not finished in the ${within} s this run had\n`, late: true };
-const spawned = (slot, file, argv) =>
+const spawned = (file, argv) =>
     new Promise((resolve) => {
         if (Date.now() >= until) {
             resolve(LATE);
             return;
         }
-        const [command, wrapped] = pool.command(slot, process.execPath, [join(here, file), ...argv]);
+        const [command, wrapped] = pool.command(process.execPath, [join(here, file), ...argv]);
         // A bounded run's child leads a group of its own, so stopping it stops the check behind `flock` too, which would
         // otherwise go on holding the slot every checkout shares.
         const child = spawn(command, wrapped, { stdio: ["ignore", "pipe", "pipe"], detached: within !== undefined });
@@ -147,17 +147,17 @@ const spawned = (slot, file, argv) =>
         child.on("error", (error) => resolve({ code: 2, stdout, stderr: `${stderr}${error.message}\n` }));
         child.on("close", (code) => resolve({ code, stdout, stderr }));
     });
-const run = async (check, slot) => {
+const run = async (check) => {
     const started = Date.now();
-    return [resultOf(check, started, await spawned(slot, check.file, []))];
+    return [resultOf(check, started, await spawned(check.file, []))];
 };
 
 // Some of the file rules of a whole-tree run, in one child: a rule holds the process it runs in, and the other checks'
 // output has to be read meanwhile. A child that died without its verdicts measured nothing.
-const runRules = async (checks, slot) => {
+const runRules = async (checks) => {
     const argv = ["--only", checks.map(({ id }) => id).join(","), ...(base === undefined ? [] : ["--base", base]), ...(every ? ["--standing"] : [])];
     const started = Date.now();
-    const { stdout, stderr, late } = await spawned(slot, "file-rules.mjs", argv);
+    const { stdout, stderr, late } = await spawned("file-rules.mjs", argv);
     try {
         return JSON.parse(stdout);
     } catch {
@@ -177,9 +177,9 @@ const wholeTree = async () => {
     const others = selected
         .filter((check) => check.scoped !== true)
         .toSorted((a, b) => Number(b.slow === true) - Number(a.slow === true))
-        .map((check) => (slot) => run(check, slot));
-    const jobs = [...rules.map((group) => (slot) => runRules(group, slot)), ...others];
-    const verdicts = (await pooledMap(jobs, pool.size, (job, slot) => job(slot))).flat();
+        .map((check) => () => run(check));
+    const jobs = [...rules.map((group) => () => runRules(group)), ...others];
+    const verdicts = (await pooledMap(jobs, pool.size, (job) => job())).flat();
     const place = new Map(selected.map(({ id }, at) => [id, at]));
     return verdicts.toSorted((a, b) => place.get(a.id) - place.get(b.id));
 };

@@ -6,6 +6,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import type { Logger } from "pino";
 import { checkedOutBranch, commonDirOf, gitDirOf, headBranchIn } from "../../store/git/git-dir.js";
 import { headShaFromFiles, refShaFromFiles } from "../../store/git/head-files.js";
+import { checkoutStatus, isClean } from "../../git/changes/checkout-status.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { convergeJoinedRepo } from "../../git/remote/repo-git-dirs.js";
 import { bornIfEmpty } from "../../git/remote/first-commit.js";
@@ -14,7 +15,7 @@ import { reserveCompositionSpace, selectedComposition } from "./composition-spac
 import type { HistorySpace } from "../../system/resources/storage/checkout-space.js";
 import type { PerfTracker } from "../../system/resources/perf.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
-import { adminFor, freshAdminFor, healSharedCheckoutLinks, type LinkHeal, linkOne } from "../../workspace/layout/worktree-links.js";
+import { adminFor, freshAdminFor, hasStaleWorktree, healSharedCheckoutLinks, type LinkHeal, linkOne } from "../../workspace/layout/worktree-links.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
 import { branchSha, dropAgentRef, liveBranchExists, parkAgentRefs, unparkAgentRef } from "../../git/agent-refs.js";
 import { withConversationTrailer } from "../../git-identity.js";
@@ -518,9 +519,9 @@ export const createAgentWorktrees = (
     // Commits what one checkout still holds onto its branch before the checkout goes (retire pass 1 / a leaving repo's
     // first half, and again under the lock in releaseOne); no repo lock needed since this only touches the agent's own
     // worktree.
-    // The porcelain probe covers staged, unstaged and untracked, but the commit itself happens in
-    // commitWorktreeRemainder, not here.
-    const preserveOne = async (id: string, repo: string, title: string | undefined): Promise<void> => {
+    // The status covers staged, unstaged and untracked, but the commit itself happens in commitWorktreeRemainder, not here.
+    // `last`: nothing asks after this one before the checkout goes, so git is asked and no kept reading is (git/feed).
+    const preserveOne = async (id: string, repo: string, title: string | undefined, last: boolean): Promise<void> => {
         const worktree = worktreeDir(id, repo);
         if (!(await pathExists(join(worktree, ".git")))) {
             return; // Never created, or already retired: nothing to preserve.
@@ -532,8 +533,10 @@ export const createAgentWorktrees = (
             logger.warn({ id, repo }, "agents: retiring a checkout whose repository is gone, nothing to preserve");
             return;
         }
-        const { stdout } = await git(worktree, ["status", "--porcelain", "-z"]);
-        if (stdout === "") {
+        const clean = last
+            ? (await git(worktree, ["status", "--porcelain", "-z", "--untracked-files=normal"])).stdout === ""
+            : isClean(await checkoutStatus(worktree, git));
+        if (clean) {
             return;
         }
         await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), workspace.root, git);
@@ -549,7 +552,7 @@ export const createAgentWorktrees = (
     const releaseOne = (id: string, repo: string, title: string | undefined): Promise<void> =>
         withRepoLock(repo, async () => {
             const main = mainDir(repo);
-            await preserveOne(id, repo, title);
+            await preserveOne(id, repo, title, true);
             await keepLocalFiles({ worktree: worktreeDir(id, repo), main, historyRoot, id, repo, logger }, git);
             await removeCheckout(main, worktreeDir(id, repo));
             await parkAgentRefs(main, new Set([id]), git).catch((error: unknown) =>
@@ -742,7 +745,7 @@ export const createAgentWorktrees = (
             // An approved archive hook runs before anything is touched, and one that fails throws with every checkout
             // still standing (checkout-hooks.ts); revoking its approval is how the owner lets the retire go without it.
             await runArchiveHooks(hookPlaces(id, recorded));
-            await Promise.all(recorded.map(({ repo }) => preserveOne(id, repo, title)));
+            await Promise.all(recorded.map(({ repo }) => preserveOne(id, repo, title, false)));
             // Pass 2 needs the repo lock (admin area), but only per repo, so nested repos release concurrently with
             // each other.
             // Root goes last: removing its dir first would delete nested checkouts out from under their own `worktree
@@ -784,8 +787,10 @@ export const createAgentWorktrees = (
                 // touch too.
                 await withRepoLock(repo, async () => {
                     const main = mainDir(repo);
-                    // allow(silent-catch): Pruning stale metadata is optional; the subsequent add or sweep reports its own failure.
-                    await git(main, ["worktree", "prune"]).catch(() => undefined);
+                    if (await hasStaleWorktree(main)) {
+                        // allow(silent-catch): Pruning stale metadata is optional; the subsequent add or sweep reports its own failure.
+                        await git(main, ["worktree", "prune"]).catch(() => undefined);
+                    }
                     // The ref half of the sweep: converges an archive that lost its repo lock to a crash.
                     const parked = await parkAgentRefs(main, new Set(archivedIds()), git).catch((error: unknown) => {
                         logger.warn({ err: error, repo }, "agents: branch park sweep failed");

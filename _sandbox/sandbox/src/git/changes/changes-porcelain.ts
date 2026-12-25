@@ -66,6 +66,8 @@ export const parseRawRows = (stdout: string): RawRow[] => {
     });
 };
 
+const ZERO_OID = /^0+$/;
+
 export type LineStats = Map<string, { additions?: number; deletions?: number }>;
 
 /** The rows with their counts, where one was read. */
@@ -109,6 +111,40 @@ export const parseNumstatZ = (stdout: string): LineStats => {
     return stats;
 };
 
+// The two sides' blob names of a changed path; a side is absent where the file is not there, or where git did not read it
+// (a post-image on disk the index does not match).
+export interface BlobNames {
+    readonly before: string | undefined;
+    readonly after: string | undefined;
+}
+
+export interface Delta {
+    readonly changes: GitChange[];
+    // Keyed by the path a row carries.
+    readonly names: Map<string, BlobNames>;
+}
+
+// Parses `diff --raw --numstat -z --no-abbrev`, one run that says all a review asks of a range: a raw record per row,
+// `:<mode> <mode> <src> <dst> <status>` NUL, then the path, or for a rename or copy its source and then the path; after
+// the last of them the numstat listing.
+export const parseDeltaZ = (stdout: string): Delta => {
+    const fields = stdout.split("\0");
+    const listing: string[] = [];
+    const names = new Map<string, BlobNames>();
+    const nameOf = (oid: string | undefined): string | undefined => (oid === undefined || ZERO_OID.test(oid) ? undefined : oid);
+    let cursor = 0;
+    for (let record = fields[cursor]; record?.startsWith(":") === true; record = fields[cursor]) {
+        const [, , before, after, status = ""] = record.slice(1).split(" ");
+        const next = cursor + (status.startsWith("R") || status.startsWith("C") ? 3 : 2);
+        const paths = fields.slice(cursor + 1, next);
+        listing.push(status, ...paths);
+        names.set(paths.at(-1) ?? "", { before: nameOf(before), after: nameOf(after) });
+        cursor = next;
+    }
+    const changes = parseNameStatusZ(listing.concat("").join("\0"));
+    return { changes: withStats(changes, parseNumstatZ(fields.slice(cursor).join("\0"))), names };
+};
+
 // The one read the whole review is built from: `git status --porcelain=v2 -z --branch`, into three lists plus HEAD.
 // Both staging columns (`XY`) read as independent staged/unstaged changes, not collapsed, so the `MM` case isn't lost.
 // Record kinds: `1` ordinary, `2` rename (origin is the next NUL field), `u` unmerged, `?` untracked, `!` ignored.
@@ -146,6 +182,8 @@ export interface StatusV2 {
     staged: GitChange[];
     unstaged: GitChange[];
     untracked: string[];
+    // Ignored rows, a folder an ignore rule names as one `dir/` row; absent where the read did not ask for them.
+    ignored?: string[];
     // HEAD's and the index's object names per path, free here; code-counts.ts caches on them (same name, same bytes).
     blobs: Map<string, { head?: string; index?: string }>;
     // Paths recorded as another repository (a gitlink), read off the record's `<sub>` field: `S…` for a submodule.
@@ -163,7 +201,6 @@ const recordField = (record: string, index: number): string | undefined => {
 };
 
 // `1`/`2` records place the two object names at fields 6 and 7 either way; all-zero means no blob on that side.
-const ZERO_OID = /^0+$/;
 const blobAt = (record: string, field: number): string | undefined => {
     const oid = recordField(record, field);
     return oid === undefined || ZERO_OID.test(oid) ? undefined : oid;
@@ -188,6 +225,7 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
     const staged: GitChange[] = [];
     const unstaged: GitChange[] = [];
     const untracked: string[] = [];
+    const ignored: string[] = [];
     const blobs = new Map<string, { head?: string; index?: string }>();
     const gitlinks = new Set<string>();
     const unmoved = new Set<string>();
@@ -216,9 +254,13 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
             }
             continue;
         }
+        if (kind === "!") {
+            ignored.push(record.slice(2));
+            continue;
+        }
         const fields = LEADING_FIELDS[kind];
         if (fields === undefined) {
-            // `!` (ignored, never requested here) and the empty trailing record after the final NUL.
+            // The empty trailing record after the final NUL.
             continue;
         }
         const path = recordPath(record, fields);
@@ -245,5 +287,5 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
             unstaged.push(changeAt(worktree, path, from));
         }
     }
-    return { ...present({ branch, head }), conflicted, staged, unstaged, untracked, blobs, gitlinks, unmoved };
+    return { ...present({ branch, head }), conflicted, staged, unstaged, untracked, ignored, blobs, gitlinks, unmoved };
 };

@@ -1,6 +1,7 @@
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { feedHeadSha } from "../../git/changes/changes.js";
+import { uncommittedPaths } from "../../git/changes/checkout-status.js";
 import { readOnFeed } from "../../git/feed/checkout-feed.js";
 import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { checkpointOf } from "./agent-changes.js";
@@ -129,18 +130,6 @@ const unabsorbed = (composed: IsolatedAgent["placement"]["repos"][number]): bool
 // absorbed yet. Every other agent's reading is answered by its record and history, which no file changing can move.
 export const presenceReadsFiles = (entry: IsolatedAgent): boolean => landedInMainTree(entry) && mainTreeRepos(entry.placement).some(unabsorbed);
 
-// The main checkout's uncommitted paths as a landing is counted against them: tracked paths diffed against HEAD (a
-// staged landed path counts, a rename is both its names) and the untracked files beside them. Kept per generation of
-// the checkout (git/feed), which every input here moves: HEAD, the index and the tree.
-const uncommittedPaths = (dir: string, git: GitRunner): Promise<ReadonlySet<string>> =>
-    readOnFeed("landed-dirty", dir, git, async (): Promise<ReadonlySet<string>> => {
-        const [tracked, untracked] = await Promise.all([
-            git(dir, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]),
-            git(dir, ["ls-files", "--others", "--exclude-standard", "-z"]),
-        ]);
-        return new Set([...tracked.stdout.split("\0"), ...untracked.stdout.split("\0")].filter((path) => path !== ""));
-    });
-
 // Pathspecs per `ls-files` call, well under the kernel's argument limit even for long paths. The runner reads each as a
 // literal name (literalPathspecs), so a `[slug]` folder matches only itself.
 const PATHS_PER_CALL = 500;
@@ -234,7 +223,8 @@ export const createLandedPresences = (
             // The window closes here: a note arriving while this reads belongs to the next one.
             const sole = soleRemover([...noted.values(), ...(active ?? [])]);
             noted = new Map();
-            // Read once per repo in a pass, and across passes once per generation of the checkout.
+            // The main checkout's uncommitted paths as a landing is counted against them (a staged landed path counts, a
+            // rename is both its names). Read once per repo in a pass, and across passes once per generation of the checkout.
             const dirtyIn = oncePerRepo((dir) => uncommittedPaths(dir, git));
             const headOf = oncePerRepo((dir) => feedHeadSha(dir, git));
             // One repo's share of an entry's landing: nothing where it never landed through the one door that records

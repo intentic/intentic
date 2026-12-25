@@ -54,6 +54,8 @@
                 "_tools/checks/*.mjs",
                 // CI runs check suites recursively, including integration tests next to the library they cover.
                 "_tools/checks/**/*.test.mjs",
+                // Loaded into knip's own process by --import, by its path (dead-code.mjs).
+                "_tools/checks/lib/knip-preload.mjs",
                 "_tools/scripts/**/*.mjs",
                 "_tools/nav/**/*.mjs",
                 "_tools/oxlint/*.mjs",

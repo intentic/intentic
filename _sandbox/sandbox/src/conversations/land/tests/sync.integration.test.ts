@@ -64,6 +64,30 @@ test("commits the worktree's dirty remainder first, as the daemon's own commit, 
     expect(await sh(cwd, "log", "-1", "--format=%s%n%an")).toBe("Agent: fix the thing\nintentic");
 });
 
+// Committed first, the edits a turn had open were gone from its own `git status`, and the capture and the rebase were six
+// git runs for a branch with nothing to replay.
+test("a branch with no commit of its own goes forward in place, its open edits left open", async () => {
+    const { work, worktrees, cwd } = await setup();
+    await write(cwd, { "app.ts": lines({ 12: "AGENT" }), "new.ts": "brand new\n" });
+    await commitFiles(work, { "other.ts": "moved\n" });
+
+    expect(await sync(worktrees)).toEqual([{ repo: "root", onto: await headOf(work), commits: 1, moved: ["other.ts"], overlap: [] }]);
+    expect(await headOf(cwd)).toBe(await headOf(work));
+    expect(await status(cwd)).toBe("M app.ts\n?? new.ts");
+    expect([await read(cwd, "other.ts"), await read(cwd, "app.ts")]).toEqual(["moved\n", lines({ 12: "AGENT" })]);
+    expect(await sh(cwd, "symbolic-ref", "--short", "HEAD")).toBe("agent/c1");
+});
+
+test("an untracked file the main line now holds stops the way forward, and the rebase says so with the file kept", async () => {
+    const { work, worktrees, cwd } = await setup();
+    await write(cwd, { "same.ts": "the agent's\n" });
+    await commitFiles(work, { "same.ts": "main's\n" });
+
+    expect(await sync(worktrees)).toMatchObject([{ blocked: true, overlap: ["same.ts"] }]);
+    expect(await read(cwd, "same.ts")).toBe("the agent's\n");
+    expect(await ahead(cwd, work)).toBe("Agent: fix the thing");
+});
+
 // A copy moved to a branch of its own (a pull request it was asked to work on) must not be rebased onto the owner's
 // HEAD: that branch would then carry the owner's unpushed commits, plus an "Agent:" commit of whatever was uncommitted.
 test("a copy standing on a branch of its own is left exactly where it stands", async () => {

@@ -580,6 +580,35 @@ test("prune parks the branches of agents that are off the board and keeps refs n
     expect(await sh(work, "rev-parse", "-q", "--verify", "refs/agent/ghost")).toBe(head);
 });
 
+// The sweep runs over every repo for as long as the daemon does, and nearly always finds every record in use.
+test("prune drops the record of a checkout that is gone, and asks git for a prune only then", async () => {
+    const asked: string[] = [];
+    const { work, worktrees } = await setup(undefined, async (dir, args, options) => {
+        if (args.includes("prune")) {
+            asked.push(dir);
+        }
+        return defaultGit(dir, args, options);
+    });
+    await worktrees.ensure("c1", []);
+    const gone = await worktrees.ensure("c2", []);
+    const sweep = (): Promise<void> =>
+        worktrees.prune(
+            () => ["c1", "c2"],
+            () => [],
+        );
+    await sweep();
+    expect(asked).toEqual([]);
+
+    await rm(join(gone.cwd, "intent"), { recursive: true });
+    await sweep();
+    expect(asked).toEqual([join(work, "intent")]);
+    const listed = await sh(join(work, "intent"), "worktree", "list", "--porcelain");
+    expect(listed).toContain("refs/heads/agent/c1");
+    expect(listed).not.toContain("refs/heads/agent/c2");
+    await sweep();
+    expect(asked).toEqual([join(work, "intent")]);
+});
+
 test("remove drops a parked agent's commits, not just its branch", async () => {
     const { work, worktrees } = await setup();
     const created = await worktrees.ensure("c1", []);

@@ -28,20 +28,25 @@ const budget = (env) => {
     return { size, dir, shared };
 };
 
-export const checkPool = (env = process.env) => {
-    const { size, dir, shared } = budget(env);
-    return { size, command: (slot, file, args) => shared ? ["flock", ["--exclusive", join(dir, `slot-${slot}`), file, ...args]] : [file, args] };
-};
-
-// Takes the first free slot of the lane; when every one is taken, waits on each in turn a moment at a time, so the
-// first slot given back is the one taken. `exec cat` then holds the lock until its stdin closes.
-const HOLD = `dir=$1; size=$2; i=0; tries=0
+// Runs the command after it in the first free slot of a lane (`slots` its files, `size` how many, `pause` in seconds):
+// when every one is taken it waits on each in turn a moment at a time, so the first slot given back is the one taken. The
+// command holds the lock by the descriptor it inherits, until it ends.
+const TAKE = `slots=$1; size=$2; pause=$3; shift 3; i=0; tries=0
 while :; do
-    exec 9>"$dir/edit-$i"
-    if [ "$tries" -lt "$size" ]; then wait=--nonblock; else wait="--timeout 0.2"; fi
-    if flock $wait 9; then echo held; exec cat >/dev/null; fi
+    exec 9>"$slots-$i"
+    if [ "$tries" -lt "$size" ]; then wait=--nonblock; else wait="--timeout $pause"; fi
+    if flock $wait 9; then exec "$@"; fi
     i=$(((i + 1) % size)); tries=$((tries + 1))
 done`;
+const inSlot = (slots, size, pause, command) => ["sh", ["-c", TAKE, "sh", slots, String(size), String(pause), ...command]];
+
+// Any free slot, not one per worker of the run (2026-12-25): each run's first worker took slot 0, with the longest check,
+// so runs ending together queued there one behind the other while the other slots stood free. Longer pauses than an
+// edit's: many of these can be waiting at once.
+export const checkPool = (env = process.env) => {
+    const { size, dir, shared } = budget(env);
+    return { size, command: (file, args) => (shared ? inSlot(join(dir, "slot"), size, 0.5, [file, ...args]) : [file, args]) };
+};
 
 // THE LANE OF A RUN THAT JUDGES A FEW FILES (run.mjs --paths, after every edit): slots of its own beside the whole-tree
 // ones, under the same budget. In the shared slots one edit's checks waited out whatever check a turn's or a CI-like
@@ -54,7 +59,9 @@ export const editLane = (env = process.env) => {
         return Promise.resolve(() => {});
     }
     return new Promise((resolve) => {
-        const holder = spawn("sh", ["-c", HOLD, "sh", dir, String(size)], { stdio: ["pipe", "pipe", "ignore"] });
+        // `cat` then holds the slot until its stdin closes.
+        const [command, args] = inSlot(join(dir, "edit"), size, 0.2, ["sh", "-c", "echo held; exec cat >/dev/null"]);
+        const holder = spawn(command, args, { stdio: ["pipe", "pipe", "ignore"] });
         const release = () => holder.stdin.end();
         holder.on("error", () => resolve(() => {}));
         holder.on("exit", () => resolve(() => {}));
@@ -68,10 +75,10 @@ export const editLane = (env = process.env) => {
 export const pooledMap = async (items, size, run) => {
     const results = Array.from({ length: items.length });
     let next = 0;
-    await Promise.all(Array.from({ length: Math.min(size, items.length) }, async (_, slot) => {
+    await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
         while (next < items.length) {
             const at = next++;
-            results[at] = await run(items[at], slot);
+            results[at] = await run(items[at]);
         }
     }));
     return results;

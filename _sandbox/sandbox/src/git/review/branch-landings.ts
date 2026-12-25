@@ -4,7 +4,7 @@ import type { BranchLanding, BranchLandings } from "@intentic/sandbox-contract/s
 import { ORPCError } from "@orpc/server";
 import { CONVERSATION_TRAILER } from "../../git-identity.js";
 import { opt } from "../../opt.js";
-import { isAncestor } from "../agent-refs.js";
+import { isAncestor } from "../feed/ancestry.js";
 import { lockedBranchOf } from "../main-line-lock.js";
 
 const PAGE_SIZE = 50;

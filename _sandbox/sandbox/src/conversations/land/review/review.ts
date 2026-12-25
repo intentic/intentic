@@ -12,6 +12,8 @@ import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { feedHeadSha } from "../../../git/changes/changes.js";
 import { materializedPaths } from "../../../git/changes/changes-porcelain.js";
+import { changedPathsOf, checkoutStatus } from "../../../git/changes/checkout-status.js";
+import { readBySha } from "../../../git/feed/by-sha.js";
 import type { IsolatedAgent, RepoRecord } from "../../registry/agents-store.js";
 import { branchOf } from "../branch/branch-repos.js";
 import { branchLinesOf } from "../branch/branch-land.js";
@@ -21,7 +23,6 @@ import { NO_IGNORED_OUTPUTS, type IgnoredOutputs } from "../../../git/changes/ig
 import { agentIgnoredOutputs, agentRepoChanges, agentRepoModules, agentRepoReview, anchorOf, presentInMain } from "../agent-changes.js";
 import { intoOf, landTargetOf } from "../land-target.js";
 import { outstandingConflicts } from "../patch/outstanding-conflicts.js";
-import { dirtyPaths } from "../patch/classify-delta.js";
 import { commitsCarrying, historySpanStart } from "../landed-history.js";
 import { landingExtensionsOf } from "./review-extensions.js";
 
@@ -86,17 +87,18 @@ const takenByLastLand = async (
     }
     try {
         const main = deps.agentWorktrees.mainDir(composed.repo);
-        const head = await feedHeadSha(main);
+        const status = await checkoutStatus(main);
+        const { head } = status;
         if (head === undefined) {
             return NONE;
         }
-        const [outstanding, committed, dirty] = await Promise.all([
+        const [outstanding, committed] = await Promise.all([
             agentRepoChanges(deps.agentWorktrees, entry, composed, "outstanding"),
-            defaultGit(main, ["diff", "--name-only", "--no-renames", "-z", landedHead, head]).then(
-                ({ stdout }) => new Set(materializedPaths(stdout)),
-            ),
-            dirtyPaths(main, defaultGit),
+            readBySha("moved", main, [landedHead, head], defaultGit, async () =>
+                materializedPaths((await defaultGit(main, ["diff", "--name-only", "--no-renames", "-z", landedHead, head])).stdout),
+            ).then((moved) => new Set(moved)),
         ]);
+        const dirty = new Set([...changedPathsOf(status), ...status.untracked]);
         const remaining = new Set(outstanding.flatMap((change) => (change.from === undefined ? [change.path] : [change.path, change.from])));
         return new Set(paths.filter((path) => !remaining.has(path) && (committed.has(path) || dirty.has(path))));
     } catch (error) {

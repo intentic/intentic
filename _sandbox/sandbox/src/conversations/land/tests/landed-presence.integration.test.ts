@@ -84,7 +84,7 @@ test("a derived file the land leaves to the repository's writers is not counted 
 // The version commit of a hands-off land falls while the card is being read. Whichever read it follows, the work it took is
 // in history or still uncommitted, never neither.
 test.each([
-    { after: "the uncommitted files", follows: (args: readonly string[]) => args[0] === "diff" && args.includes("HEAD") },
+    { after: "the uncommitted files", follows: (args: readonly string[]) => args.includes("status") },
     { after: "HEAD", follows: (args: readonly string[]) => args[0] === "rev-parse" },
 ])("a commit falling right after a reading took $after never reads as work taken out", async ({ follows }) => {
     const { work, entry, presencesOver } = await landedWork();

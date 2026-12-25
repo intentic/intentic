@@ -151,6 +151,9 @@ export const unparkAgentRef = async (main: string, branch: string, git: GitRunne
 // (conversations/worktrees/stray-work.ts); outside `refs/heads/`, so no branch listing shows it.
 export const carriedRef = (branch: string): string => `${CARRIED}${branch.startsWith(AGENT) ? branch.slice(AGENT.length) : branch}`;
 
+/** What the last carry of a conversation's work left its marker at; undefined where nothing was carried. */
+export const carriedSha = async (main: string, id: string, git: GitRunner): Promise<string | undefined> => (await refsUnder(main, [CARRIED], git)).get(carriedRef(id));
+
 // Where a conversation's branch stood before the last catch-up that let commits of it go as landed (land/sync.ts): the
 // work as it was, kept whatever the rebase did, until the branch itself is dropped. Outside `refs/heads/` as the carry
 // marker is.
@@ -172,20 +175,5 @@ export const dropAgentRef = async (main: string, branch: string, git: GitRunner)
             // allow(silent-catch): where the files could not say, most of these were never there to delete.
             await git(main, ["update-ref", "-d", ref]).catch(() => undefined);
         }
-    }
-};
-
-// Whether `ancestor` is reachable from `descendant`, via `git merge-base --is-ancestor`'s exit code; shared by both
-// land-side readers so they cannot disagree about what "reachable" means.
-export const isAncestor = async (dir: string, ancestor: string, descendant: string, git: GitRunner): Promise<boolean> => {
-    // Every commit is its own ancestor; asking git costs a process to hear it.
-    if (ancestor === descendant) {
-        return true;
-    }
-    try {
-        await git(dir, ["merge-base", "--is-ancestor", ancestor, descendant]);
-        return true;
-    } catch {
-        return false;
     }
 };

@@ -4,7 +4,11 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { headSha } from "../../git/changes/changes.js";
 import { rebaseOnto, rebaseSince } from "../../git/changes/changes-commits.js";
 import { AGENT_GIT_AUTHOR, withConversationTrailer } from "../../git-identity.js";
+import { uncommittedPaths } from "../../git/changes/checkout-status.js";
 import { droppedRef } from "../../git/agent-refs.js";
+import { commitsBetween, isAncestor, mergeBaseOf } from "../../git/feed/ancestry.js";
+import { readBySha } from "../../git/feed/by-sha.js";
+import { identity } from "../../git/git.js";
 import { mainLineSha } from "../../git/main-line-tip.js";
 import { mainLineUnder, presenceOf } from "./agent-changes.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
@@ -53,25 +57,6 @@ const pathsOf = async (dir: string, args: readonly string[], git: GitRunner): Pr
     return stdout.split("\0").filter((path) => path !== "");
 };
 
-// Paths the checkout holds uncommitted, tracked or not: the rest of what `clear` counts as this branch's own.
-const dirtyPathsOf = async (dir: string, git: GitRunner): Promise<string[]> => {
-    const [tracked, untracked] = await Promise.all([
-        pathsOf(dir, ["HEAD"], git),
-        git(dir, ["ls-files", "--others", "--exclude-standard", "-z"]).then(({ stdout }) => stdout.split("\0").filter((path) => path !== "")),
-    ]);
-    return [...tracked, ...untracked];
-};
-
-// The newest commit both share, or "" for unrelated histories.
-const mergeBaseOf = async (dir: string, a: string, b: string, git: GitRunner): Promise<string> => {
-    try {
-        return (await git(dir, ["merge-base", a, b])).stdout.trim();
-        // allow(silent-catch): merge-base exits non-zero only when the histories share no commit, which is the answer.
-    } catch {
-        return "";
-    }
-};
-
 // The commit a composed checkout stands on, off its files where they say it (changes.ts headSha). One with no commit of
 // its own to move is a checkout something went wrong in, so it stops this repo's sync as git's own refusal did.
 const standingAt = async (dir: string, git: GitRunner): Promise<string> => {
@@ -82,19 +67,10 @@ const standingAt = async (dir: string, git: GitRunner): Promise<string> => {
     return head;
 };
 
-// How many commits `tip` is behind `head`.
-const commitsBetween = async (dir: string, tip: string, head: string, git: GitRunner): Promise<number> =>
-    Number((await git(dir, ["rev-list", "--count", `${tip}..${head}`])).stdout.trim());
-
-// Whether `tip` already contains `head`, via one `merge-base` spawn.
-const contains = async (dir: string, tip: string, head: string, git: GitRunner): Promise<boolean> => {
-    try {
-        await git(dir, ["merge-base", "--is-ancestor", head, tip]);
-        return true;
-    } catch {
-        return false;
-    }
-};
+// The same between two commits, asked in the main repo: every conversation that catches up over the same stretch of the
+// main line has the one answer.
+const pathsBetween = (main: string, from: string, to: string, git: GitRunner): Promise<string[]> =>
+    readBySha("paths", main, [from, to], git, () => pathsOf(main, [from, to], git));
 
 // Whether the tree the work lands in can still account for every path the prefix about to be dropped carries. `landedTip`
 // is bookkeeping, not evidence: a land copies content into that tree and records the rung, and the user can then discard
@@ -119,7 +95,8 @@ const upstreamAccountsForPrefix = async (
         if (prefix.length === 0) {
             return true;
         }
-        const { inWorkspace } = await presenceOf(upstream, worktree, landedTip, prefix, git);
+        // Through a runner of its own, so git is asked and no kept reading is (git/feed): this decides what is dropped.
+        const { inWorkspace } = await presenceOf(upstream, worktree, landedTip, prefix, (dir, args, options) => git(dir, args, options));
         const edited = new Set(moved);
         for (const path of prefix) {
             if (!inWorkspace.has(path) && !(edited.has(path) && (await pathExists(join(upstream, path))))) {
@@ -145,7 +122,7 @@ const replaySinceLanded = async (
     id: string,
     git: GitRunner,
 ): Promise<boolean | undefined> => {
-    if (landedTip === undefined || !(await contains(worktree, "HEAD", landedTip, git))) {
+    if (landedTip === undefined || !(await isAncestor(worktree, landedTip, "HEAD", git))) {
         return undefined;
     }
     if (!(await upstreamAccountsForPrefix(worktree, upstream, onto, landedTip, moved, git))) {
@@ -184,50 +161,72 @@ const reopenRemainder = async (worktree: string, remainder: string, git: GitRunn
     } catch {}
 };
 
-// How far a branch at `tip` is behind `head`, read before a rebase moves `tip`, and which of that it edited itself.
-// `since` is the commit its own work starts at where the two spans must not be read off the merge-base (syncOne).
+// How far a branch at `tip` is behind `head`, read before a rebase moves `tip`, and which of that it edited itself. `since`
+// is the commit its own work starts at: where the two parted, or `base` where main was rewritten (syncOne); undefined for
+// unrelated histories, which git then refuses to compare.
 const readBehind = async (
-    repo: string,
-    worktree: string,
+    { repo, worktree, main }: { readonly repo: string; readonly worktree: string; readonly main: string },
     tip: string,
     head: string,
     since: string | undefined,
     git: GitRunner,
 ): Promise<{ readonly behind: RepoSync; readonly touched: readonly string[] }> => {
     // Side by side: a land waits on them, and none needs another's answer.
-    const [moved, own, dirty, commits] = await Promise.all([
-        // Main-line movement since divergence (three-dot), or since `since` when main was rewritten.
-        pathsOf(worktree, since === undefined ? [`${tip}...${head}`] : [since, head], git),
-        pathsOf(worktree, since === undefined ? [`${head}...${tip}`] : [since, tip], git),
+    const [moved, own, dirty, gained] = await Promise.all([
+        since === undefined ? pathsOf(worktree, [`${tip}...${head}`], git) : pathsBetween(main, since, head, git),
+        // A branch that stands where the two parted has nothing of its own to name.
+        since === undefined || since === tip ? [] : pathsBetween(main, since, tip, git),
         // What the agent has written and not yet committed is its own work too: mid-turn the likeliest to be open, and at a
         // Stop the files a refused rebase will stop on (agent/run/main-catch-up.ts).
-        dirtyPathsOf(worktree, git),
-        commitsBetween(worktree, tip, head, git),
+        uncommittedPaths(worktree, git),
+        commitsBetween(main, tip, head, git),
     ]);
     const mine = new Set([...own, ...dirty]);
-    return { behind: { repo, onto: head, commits, moved, overlap: moved.filter((path) => mine.has(path)) }, touched: [...moved, ...mine] };
+    return { behind: { repo, onto: head, commits: gained.length, moved, overlap: moved.filter((path) => mine.has(path)) }, touched: [...moved, ...mine] };
 };
 
-// The branch replayed by `replay`: its dirty remainder committed first, since `git rebase` refuses to start on a dirty
-// tree, and what the old ignore files hid settled after. `beforeTip` is the tip `replay` started from, which a refusal
-// rolled the branch back onto.
+// A branch with no commit of its own moved up to `head` in place, its open edits left open: nothing has to be replayed, so
+// nothing has to be committed first either. Git refuses it whole, with nothing touched, where an open edit or an untracked
+// file is in the way, and the rebase below then says what of it clashes.
+const fastForwarded = async (worktree: string, head: string, git: GitRunner): Promise<boolean> => {
+    try {
+        await git(worktree, [...identity(AGENT_GIT_AUTHOR), "merge", "--ff-only", "--no-autostash", "--quiet", head]);
+        return true;
+        // allow(silent-catch): as said above.
+    } catch {
+        return false;
+    }
+};
+
+// The branch moved onto `head`: forward where it has nothing of its own (`forward`), else by `replay`, its dirty remainder
+// committed first, since `git rebase` refuses to start on a dirty tree. What the old ignore files hid is settled after.
+// `beforeTip` is the tip the move started from, which a refusal rolled the branch back onto.
 const replayed = async (
     worktrees: AgentWorktrees,
     { id, repo, title }: { readonly id: string; readonly repo: string; readonly title: string | undefined },
-    touched: readonly string[],
+    { touched, forward }: { readonly touched: readonly string[]; readonly forward: string | undefined },
     replay: () => Promise<boolean>,
     git: GitRunner,
 ): Promise<{ readonly ok: boolean; readonly committed: boolean; readonly beforeTip: string }> => {
     const worktree = worktrees.worktreeDir(id, repo);
-    const committed = await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
-    const beforeTip = await standingAt(worktree, git);
-    // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
-    const beforeIgnored = await ignoredUnderFolders(worktree, touched.filter(isIgnoreFile), git).catch((): readonly string[] => []);
-    const ok = await replay();
-    if (ok) {
-        await settleAfterSync(repo, worktree, beforeIgnored, beforeTip, git);
+    const moved = async (move: () => Promise<boolean>): Promise<{ readonly ok: boolean; readonly beforeTip: string }> => {
+        const beforeTip = await standingAt(worktree, git);
+        // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
+        const beforeIgnored = await ignoredUnderFolders(worktree, touched.filter(isIgnoreFile), git).catch((): readonly string[] => []);
+        const ok = await move();
+        if (ok) {
+            await settleAfterSync(repo, worktree, beforeIgnored, beforeTip, git);
+        }
+        return { ok, beforeTip };
+    };
+    if (forward !== undefined) {
+        const went = await moved(() => fastForwarded(worktree, forward, git));
+        if (went.ok) {
+            return { ...went, committed: false };
+        }
     }
-    return { ok, committed, beforeTip };
+    const committed = await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
+    return { ...(await moved(replay)), committed };
 };
 
 const syncOne = async (
@@ -260,24 +259,25 @@ const syncOne = async (
         return undefined;
     }
     // Where the two parted, which also says whether the branch holds the main line's tip already.
-    const merged = await mergeBaseOf(worktree, tip, head, git);
+    const main = worktrees.mainDir(repo);
+    const merged = await mergeBaseOf(main, head, tip, git);
     if (merged === head) {
         return undefined;
     }
     // Main rewritten behind `base` (mainLineUnder): the commits between the merge-base and `base` are ones main dropped,
     // not this branch's work, so only what follows `base` is replayed and counted as the branch's own. A plain rebase
     // would carry every dropped commit back into the branch, and from there into the owner's tree at the next land.
-    const floor = base === undefined || merged === "" ? merged : await mainLineUnder(worktree, merged, base, tip, git);
+    const floor = base === undefined || merged === undefined ? merged : await mainLineUnder(worktree, merged, base, tip, git);
     const since = floor === merged ? undefined : floor;
-    const { behind, touched } = await readBehind(repo, worktree, tip, head, since, git);
-    if (gate === "clear" && !(await clearOfTurn(worktree, { anchor: since ?? merged, head, tip, overlap: behind.overlap }, git))) {
+    const { behind, touched } = await readBehind({ repo, worktree, main }, tip, head, floor, git);
+    if (gate === "clear" && !(await clearOfTurn(worktree, { anchor: since ?? merged ?? "", head, tip, overlap: behind.overlap }, git))) {
         return { ...behind, held: true };
     }
     const replay = async (): Promise<boolean> => {
         const rebased = since === undefined ? await rebaseOnto(worktree, head, AGENT_GIT_AUTHOR, git) : await rebaseSince(worktree, head, since, AGENT_GIT_AUTHOR, git);
-        return rebased.ok || (await replaySinceLanded(worktree, worktrees.mainDir(repo), head, landedTip, behind.moved, id, git)) === true;
+        return rebased.ok || (await replaySinceLanded(worktree, main, head, landedTip, behind.moved, id, git)) === true;
     };
-    const { ok, committed, beforeTip } = await replayed(worktrees, { id, repo, title }, touched, replay, git);
+    const { ok, committed, beforeTip } = await replayed(worktrees, { id, repo, title }, { touched, forward: merged === tip ? head : undefined }, replay, git);
     // Refused or not: a refusal rolled the branch back onto that same commit.
     if (gate === "clear" && committed) {
         await reopenRemainder(worktree, beforeTip, git);
@@ -310,13 +310,15 @@ const syncOntoCheckout = async (
         return undefined;
     }
     const tip = await standingAt(worktree, git);
-    if (tip === head || (await contains(worktree, tip, head, git))) {
+    const main = worktrees.mainDir(repo);
+    const merged = tip === head ? head : await mergeBaseOf(main, head, tip, git);
+    if (merged === head) {
         return undefined;
     }
-    const { behind, touched } = await readBehind(repo, worktree, tip, head, undefined, git);
+    const { behind, touched } = await readBehind({ repo, worktree, main }, tip, head, merged, git);
     const replay = async (): Promise<boolean> =>
         (await replaySinceLanded(worktree, upstream, head, landedTip, behind.moved, id, git)) ?? (await rebaseSince(worktree, head, base, AGENT_GIT_AUTHOR, git)).ok;
-    const { ok } = await replayed(worktrees, { id, repo, title }, touched, replay, git);
+    const { ok } = await replayed(worktrees, { id, repo, title }, { touched, forward: merged === tip ? head : undefined }, replay, git);
     return ok ? behind : { ...behind, blocked: true };
 };
 

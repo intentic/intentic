@@ -4,6 +4,7 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { OriginAgent } from "@intentic/sandbox-contract/schemas/git/git";
 import type { Logger } from "pino";
 import { headSha } from "../../git/changes/changes.js";
+import { mergeBaseOf } from "../../git/feed/ancestry.js";
 import { mainLineUnder } from "./agent-changes.js";
 import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { opt } from "../../opt.js";
@@ -104,16 +105,10 @@ export const createAgentOrigins = (
         if (hit !== undefined) {
             return hit;
         }
-        let anchor = base;
-        try {
-            const merged = (await git(dir, ["merge-base", head, tip])).stdout.trim();
-            if (merged !== "") {
-                // A main rewritten behind the landing's base must not hand its dropped commits to the landing.
-                anchor = await mainLineUnder(dir, merged, base, tip, git);
-            }
-        } catch {
-            // Unrelated histories: the recorded base is all there is.
-        }
+        const merged = await mergeBaseOf(dir, head, tip, git);
+        // A main rewritten behind the landing's base must not hand its dropped commits to the landing; for unrelated
+        // histories the recorded base is all there is.
+        const anchor = merged === undefined ? base : await mainLineUnder(dir, merged, base, tip, git);
         anchors.set(key, anchor);
         return anchor;
     };

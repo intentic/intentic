@@ -2,7 +2,7 @@ import { lstat, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { writeFileAtomic } from "@intentic/base/fs";
+import { pathExists, writeFileAtomic } from "@intentic/base/fs";
 import type { GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { commonDirOf, gitDirOf, headBranchIn } from "../../store/git/git-dir.js";
@@ -159,6 +159,27 @@ const ownerOf = async (layout: LinkLayout, repo: string, admin: string): Promise
         }
     }
     return undefined;
+};
+
+/** Whether `git worktree prune` has anything to drop in `main`'s repository: a record whose checkout is gone, names none,
+ *  or names one another record names too. Yes where the records cannot be read, which is git's to say. */
+export const hasStaleWorktree = async (main: string): Promise<boolean> => {
+    // allow(silent-catch): as said above.
+    const gitDir = await gitDirOf(main).catch(() => undefined);
+    if (gitDir === undefined) {
+        return true;
+    }
+    const admins = join(await commonDirOf(gitDir), "worktrees");
+    const names = (await readdir(admins).catch(undefinedIfMissing)) ?? [];
+    const checkouts = await Promise.all(
+        names.map(async (name) => {
+            // allow(silent-catch): as said above.
+            const pointer = (await readFile(join(admins, name, "gitdir"), "utf8").catch(() => "")).trim();
+            const checkout = pointer === "" ? undefined : resolve(admins, name, pointer);
+            return checkout !== undefined && (await pathExists(checkout)) ? checkout : undefined;
+        }),
+    );
+    return checkouts.includes(undefined) || new Set(checkouts).size < checkouts.length;
 };
 
 /** The linked worktrees of `main`'s repository that have `branch` checked out, read off git's porcelain listing. */

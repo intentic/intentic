@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { mapPool } from "@intentic/base/async";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { deltaAgainst, deltaBetween } from "../../../git/changes/changes.js";
 import { MAX_FILE_DIFF_BYTES } from "../../../git/changes/diff-partial.js";
 
 // Which version of each review row's diff it is (`revision` on an agent's review and history rows). The reader's
@@ -18,39 +19,7 @@ import { MAX_FILE_DIFF_BYTES } from "../../../git/changes/diff-partial.js";
 // A file past MAX_FILE_DIFF_BYTES, or anything not a plain file, is named by those stat fields instead and never read
 // whole, at the price of reading as changed once when its bytes are committed unchanged.
 
-// Git's name for a side that is not there (an added file's anchor, a deleted file's post-image) or that it did not
-// read (a post-image on disk the index does not match).
-const UNNAMED = /^0+$/u;
 const ABSENT = "-";
-
-interface Names {
-    readonly before: string | undefined;
-    readonly after: string | undefined;
-}
-const nameOf = (id: string): string | undefined => (UNNAMED.test(id) ? undefined : id);
-
-// `diff --raw -z`: `:<mode> <mode> <src> <dst> <status>`, then the path, or for a rename or copy its source and then the
-// path. Keyed by the path a row carries.
-const parseRawZ = (stdout: string): Map<string, Names> => {
-    const parts = stdout.split("\0");
-    const names = new Map<string, Names>();
-    let cursor = 0;
-    while (cursor < parts.length) {
-        const head = parts[cursor] ?? "";
-        if (!head.startsWith(":")) {
-            break;
-        }
-        const [, , before = "", after = "", status = ""] = head.slice(1).split(" ");
-        const paired = status.startsWith("R") || status.startsWith("C");
-        const path = parts[cursor + (paired ? 2 : 1)] ?? "";
-        cursor += paired ? 3 : 2;
-        if (path === "") {
-            break;
-        }
-        names.set(path, { before: nameOf(before), after: nameOf(after) });
-    }
-    return names;
-};
 
 // Hashes taken, by the file and the stat fields they were taken at; FIFO past the limit.
 const HASH_LIMIT = 8_000;
@@ -118,8 +87,9 @@ export const revisionsOf = async (dir: string, range: readonly string[], rows: r
     if (rows.length === 0) {
         return [];
     }
-    // The same rename detection as the rows' own scan, so a renamed row is found under the path it carries.
-    const named = parseRawZ((await git(dir, ["diff", "--raw", "-z", "--no-abbrev", "--find-renames", ...range])).stdout);
+    // The run the rows were read from says these too (changes.ts readDelta).
+    const [from = "", tip] = range;
+    const { names: named } = tip === undefined ? await deltaAgainst(dir, from, git) : await deltaBetween(dir, from, tip, git);
     const onDisk = range.length === 1 ? rows.filter((row) => row.status !== "deleted" && named.get(row.path)?.after === undefined) : [];
     const disk = await diskNames(
         dir,

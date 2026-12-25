@@ -1,35 +1,46 @@
-// WHERE THE DEAD-CODE CHECK KEEPS KNIP'S CACHE: each file's analysis kept against its stat, the glob listing too, so an
-// added, changed or removed file is read again and nothing else is. Measured 2026-12-15 on this repository: 14.6 s cold,
-// 4.8 s warm, the same report byte for byte.
+// WHERE THE DEAD-CODE CHECK KEEPS KNIP'S CACHE: each file's analysis, and the glob listings. Measured 2026-12-25 on this
+// repository: 14.2 s with neither, 4.5 s with both, the same findings.
 //
-// In the checkout's node_modules, which no other checkout shares (each has its own overlay), in a folder of this tree's
-// own. A base snapshot is lent the checkout's node_modules (scripts/verify/check-snapshot.mjs), and through those links
-// its imports of a workspace package land on the checkout's files, which knip then saves as having no imports and no
-// exports, never having parsed them, against their current stat. When both trees shared one cache, the checkout's next
-// run believed those entries, and everything reached only through them (an app's main.ts, a package's index.ts) read as
-// unused: 285 files on 2026-12-15.
+// ONE FOR EVERY CHECKOUT (2026-12-25). It was kept per checkout, in its node_modules, and knip holds an entry against its
+// file's mtime. A conversation's checkout is new, so its first turn's end always paid the 14 s, and so did the base it was
+// compared with. Every conversation's checkout stands at the same path, so what a file said in one is what it says in
+// the next as long as its text is the same: knip-preload.mjs has knip hold entries against the content instead, and the
+// cache lies in this user's own cache folder. Not the shared temp directory, where anyone could plant answers this would
+// trust.
+//
+// An entry also holds where the file's imports lead and what the enabled plugins made of it, which the manifests, the
+// tsconfigs and knip.json decide: all of them are in the folder's name, so a change to one starts a new cache. A base
+// snapshot stands at a path of its own, so it never shares one with a checkout: when they did, what the snapshot had not
+// parsed read as unused in the checkout (285 files on 2026-12-15).
 import { createHash } from "node:crypto";
-import { readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
-const SHARED = `node_modules/.cache/knip`;
+// About 90 MB each. The checkouts' path and the base slots' each need one per set of manifests, which a tenth of the
+// commits change.
+const FOLDERS_KEPT = 12;
 
-/** The folder knip's cache lives in for the tree at `root`. */
-export const knipCacheOf = (root) => join(root, SHARED, createHash(`sha1`).update(root).digest(`hex`).slice(0, 12));
+/** The files, repo-relative, that decide how knip resolves and reads every other one. */
+export const DECIDING = [`*package.json`, `*tsconfig*.json`, `knip.json`, `pnpm-workspace.yaml`];
 
-/** Removes the one cache all trees shared before (files straight in the folder, up to 200 MB), which no run reads now. */
-export const dropSharedCache = (root) => {
-    let entries = [];
-    try {
-        entries = readdirSync(join(root, SHARED), { withFileTypes: true });
-    } catch (error) {
-        // No cache folder yet is nothing to remove; anything else is a fault worth seeing.
-        if (error?.code === `ENOENT`) {
-            return;
-        }
-        throw error;
+/** The folder knip's cache lives in for the tree at `root`, `deciding` being its files that DECIDING matches. */
+export const knipCacheOf = (root, deciding, cacheHome = process.env.XDG_CACHE_HOME || join(homedir(), `.cache`)) => {
+    const hash = createHash(`sha256`).update(root);
+    for (const path of deciding.toSorted()) {
+        const text = readFileSync(join(root, path));
+        hash.update(`\0${path}\0${text.length}\0`).update(text);
     }
-    for (const entry of entries.filter((one) => one.isFile())) {
-        rmSync(join(root, SHARED, entry.name), { force: true });
+    return join(cacheHome, `intentic-knip`, hash.digest(`hex`).slice(0, 16));
+};
+
+/** Makes `folder` and marks it used just now; of the folders beside it, those used longest ago go past FOLDERS_KEPT. */
+export const useKnipCache = (folder, now = new Date()) => {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    utimesSync(folder, now, now);
+    const beside = join(folder, `..`);
+    const used = readdirSync(beside).map((name) => ({ path: join(beside, name), at: statSync(join(beside, name), { throwIfNoEntry: false })?.mtimeMs ?? 0 }));
+    for (const { path } of used.toSorted((a, b) => b.at - a.at).slice(FOLDERS_KEPT)) {
+        rmSync(path, { recursive: true, force: true });
     }
 };

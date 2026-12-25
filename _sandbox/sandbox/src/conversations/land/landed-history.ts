@@ -1,5 +1,5 @@
 import { defaultGit, type GitRunner } from "@intentic/base/git";
-import { isAncestor } from "../../git/agent-refs.js";
+import { isAncestor, mergeBaseOf } from "../../git/feed/ancestry.js";
 
 // Where absorbed agent work landed in the user's own history: once a path's content matches main's HEAD
 // (agent-changes.ts presentInMain), the newest commit in landedHead..HEAD to touch it is reported as the carrier, not
@@ -25,13 +25,8 @@ export const historySpanStart = async (dir: string, landedHead: string, head: st
     if (await isAncestor(dir, landedHead, head, git)) {
         return landedHead;
     }
-    try {
-        const merged = (await git(dir, ["merge-base", landedHead, head])).stdout.trim();
-        return merged === "" ? undefined : merged;
-    } catch {
-        // A pruned object or unrelated history: same verdict origins.ts reaches, so this landing goes unattributed.
-        return undefined;
-    }
+    // A pruned object or unrelated history has none: same verdict origins.ts reaches, so this landing goes unattributed.
+    return mergeBaseOf(dir, head, landedHead, git);
 };
 
 // One `git log` record, NUL-separated header then paths (`-z`); the header must end in NUL too.

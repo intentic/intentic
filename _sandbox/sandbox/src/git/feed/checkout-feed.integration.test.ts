@@ -1,6 +1,6 @@
 import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { defaultGit, type GitRunner, observeGitCommands } from "@intentic/base/git";
+import { defaultGit, type GitRunner, observeGitCommands, politeGit } from "@intentic/base/git";
 import type { FromNode } from "@intentic/sandbox-contract/netd-wire";
 import { statusPaths } from "../changes/changes.js";
 import { gitSlice } from "../git-slice.js";
@@ -137,6 +137,35 @@ test("a runner of the caller's own, a failed read and a checkout nothing counts 
     }
     await expect(readOnFeed("fails", "/repo", defaultGit, () => Promise.reject(new Error("no")))).rejects.toThrow("no");
     expect(await readOnFeed("fails", "/repo", defaultGit, async () => "read")).toBe("read");
+});
+
+test("one reading serves each asker at its own age", async () => {
+    const dir = await tempDir();
+    useCheckoutFeed({ generation: async () => 1 });
+    const [read, start] = [counting(), Date.now()];
+    const at = async (seconds: number, maxAgeMs: number): Promise<number> => {
+        const clock = jest.spyOn(Date, "now").mockReturnValue(start + seconds * 1_000);
+        const answer = await readOnFeed("test", dir, defaultGit, read, maxAgeMs);
+        clock.mockRestore();
+        return answer;
+    };
+    expect(await at(0, 50_000)).toBe(1);
+    expect(await at(30, 20_000)).toBe(2);
+    expect(await at(45, 20_000)).toBe(2);
+    // Past the age its first reader gave it, within this one's.
+    expect(await at(75, 50_000)).toBe(2);
+});
+
+test("nobody interactive waits for a polite run parked behind the bulk cap, and both share its answer once it has one", async () => {
+    const dir = await tempDir();
+    useCheckoutFeed({ generation: async () => 1 });
+    const pending = Promise.withResolvers<string>();
+    const parked = readOnFeed("test", dir, politeGit, () => pending.promise);
+    await Promise.resolve();
+    expect(await readOnFeed("test", dir, defaultGit, async () => "its own")).toBe("its own");
+    pending.resolve("the polite one's");
+    expect(await parked).toBe("the polite one's");
+    expect(await readOnFeed("test", dir, politeGit, async () => "asked twice")).toBe("its own");
 });
 
 test("a longer age is given only to a checkout on this kernel's own disk that records no other repository's commit", async () => {

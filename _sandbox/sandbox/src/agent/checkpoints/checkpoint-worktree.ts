@@ -5,6 +5,7 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { withConversationTrailer } from "../../git-identity.js";
 import { headSha } from "../../git/changes/changes.js";
+import { checkoutStatus, isClean } from "../../git/changes/checkout-status.js";
 import { opt } from "../../opt.js";
 import { latchedMainBranch } from "../../git/main-line-lock.js";
 import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
@@ -166,17 +167,17 @@ export const checkpointWorktree = async (
         const dir = services.agentWorktrees.worktreeDir(conversationId, repo);
         try {
             await offTheMainLine(services, conversationId, repo, dir, git);
-            // Porcelain flags staged, unstaged and untracked changes but over-reports; the index decides what actually
-            // goes in.
-            const { stdout } = await git(dir, ["status", "--porcelain", "-z"]);
-            const zeroed = stdout === "" ? [] : await zeroedOf(services, conversationId, repo, dir, git);
+            // The status flags staged, unstaged and untracked changes but over-reports; the index decides what actually
+            // goes in. A kept reading will do (git/feed): what one missed stays in the tree for the next capture.
+            const clean = isClean(await checkoutStatus(dir, git));
+            const zeroed = clean ? [] : await zeroedOf(services, conversationId, repo, dir, git);
             const refusal = opt("refusal", zeroed.length > 0 ? { repo, files: zeroed } : undefined);
             // Before the commit, so what is left out of it is told even where it fails.
             pinned.set(repo, refusal);
             // Titled as the turn boundary, so `git log` shows where each turn began instead of identical commit
             // names, and trailed with the conversation, since every agent commit has the same author.
             const committed =
-                stdout !== "" && (await commitWorktreeRemainder(
+                !clean && (await commitWorktreeRemainder(
                     repo,
                     dir,
                     withConversationTrailer(title, conversationId),

@@ -4,7 +4,8 @@ import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { gitFailureReason, identity } from "../../git/git.js";
 import { headSha } from "../../git/changes/changes.js";
 import { type GitOperation, operationInProgress } from "../../git/ops/operation.js";
-import { branchSha, branchTips, carriedRef } from "../../git/agent-refs.js";
+import { branchSha, branchTips, carriedRef, carriedSha } from "../../git/agent-refs.js";
+import { atHead, checkoutStatus } from "../../git/changes/checkout-status.js";
 import { opt } from "../../opt.js";
 import type { AgentWorktrees } from "./worktrees.js";
 
@@ -39,16 +40,6 @@ export interface StrayCarry {
     // Why nothing moved: a commit that does not replay onto `agent/<id>`, or a repository git could not read.
     readonly refused?: string;
 }
-
-// What a ref names, undefined when it names nothing.
-const shaOrUndefined = async (dir: string, name: string, git: GitRunner): Promise<string | undefined> => {
-    try {
-        return (await git(dir, ["rev-parse", "-q", "--verify", `${name}^{commit}`])).stdout.trim();
-    } catch {
-        // allow(silent-catch): `--verify -q` exits 1 for a name that resolves to nothing, which is the answer asked for.
-        return undefined;
-    }
-};
 
 // The copy's commits `agent/<id>` does not hold yet, oldest first: right of the symmetric range so a commit already
 // carried under the same patch drops out, merges left out since what they bring is another line's, and everything
@@ -103,7 +94,7 @@ const carryRepo = async (worktrees: AgentWorktrees, id: string, repo: string, br
         return { ...at, carried: 0, refused: head === undefined ? "its copy has no commit to read" : `${own} is gone` };
     }
     const mainHead = await headSha(main, git);
-    const marker = await shaOrUndefined(main, carriedRef(id), git);
+    const marker = await carriedSha(main, id, git);
     const excluded = [...floor, ...(mainHead === undefined ? [] : [mainHead]), ...(marker === undefined ? [] : [marker])];
     let tip = start;
     let carried = 0;
@@ -156,7 +147,9 @@ export const carryStrayWork = async (
 
 // A copy standing off `agent/<id>`, as the review and the fleet's invariant read it: whether what it committed there is
 // carried (the last carry left HEAD exactly here), and whether it holds uncommitted edits to tracked files, which no carry
-// takes. Untracked files are left out: a copy's scratch lives there, and the review lists that on its own.
+// takes. Untracked files are left out: a copy's scratch lives there, and the review lists that on its own. The invariants
+// ask this of every such copy every five minutes for as long as it stands, so it costs a git run only where something
+// moved (2026-12-25: a dozen copies on branches of their own were 19,400 runs in 66 hours).
 export interface StrayStanding {
     readonly repo: string;
     readonly branch?: string;
@@ -179,15 +172,17 @@ export const strayStandings = async (
             const [head, marker, status, operation] = await Promise.all([
                 // allow(silent-catch): a worktree with no readable HEAD has nothing carried, which is what undefined reports.
                 headSha(worktree, git).catch(() => undefined),
-                shaOrUndefined(worktrees.mainDir(repo), carriedRef(id), git),
-                git(worktree, ["status", "--porcelain", "--untracked-files=no"]).catch(() => ({ stdout: "" })),
+                // allow(silent-catch): a marker that cannot be read says nothing was carried, as one that is not there does.
+                carriedSha(worktrees.mainDir(repo), id, git).catch(() => undefined),
+                // allow(silent-catch): a copy git cannot read holds nothing it could say is uncommitted.
+                checkoutStatus(worktree, git).catch(() => undefined),
                 operationInProgress(worktree),
             ]);
             return {
                 repo,
                 ...opt("branch", branch),
                 carried: head !== undefined && head === marker,
-                uncommitted: status.stdout.trim() !== "",
+                uncommitted: status !== undefined && !atHead(status),
                 ...opt("operation", operation),
             };
         }),

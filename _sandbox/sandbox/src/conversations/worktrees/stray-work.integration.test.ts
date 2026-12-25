@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { observeGitCommands } from "@intentic/base/git";
 import { isolatedAgent } from "../registry/agents-store.testing.js";
 import { noIsolation } from "./isolation.testing.js";
 import { ensureRootRepo } from "../../git/remote/root-repo.js";
@@ -10,6 +11,7 @@ import { createLogger } from "../../logger.js";
 import { createPerfTracker } from "../../system/resources/perf.js";
 import { workspacePaths } from "../../workspace/workspace.js";
 import { carriedRef, dropAgentRef } from "../../git/agent-refs.js";
+import { useCheckoutFeed } from "../../git/feed/checkout-feed.js";
 import { landAgent } from "../land/land.js";
 import { carryStrayWork, snapshotRefs, strayStandings } from "./stray-work.js";
 import { checkpointWorktree } from "../../agent/checkpoints/checkpoint-worktree.js";
@@ -30,6 +32,8 @@ const perf = createPerfTracker(logger);
 
 const tempDirs: string[] = [];
 afterEach(async () => {
+    useCheckoutFeed(undefined);
+    observeGitCommands(() => undefined);
     for (const dir of tempDirs.splice(0)) {
         await rm(dir, { recursive: true, force: true });
     }
@@ -166,6 +170,30 @@ test("a copy on its own branch has nothing to carry, and uncommitted edits on an
     await sh(cwd, "checkout", "-q", "-b", "side");
     await carryStrayWork(worktrees, ID, conversation.repos, snapshot);
     expect(await strayStandings(worktrees, ID, conversation.repos)).toEqual([{ repo: "root", branch: "side", carried: true, uncommitted: true }]);
+});
+
+// The fleet's invariants ask this every five minutes of every copy left on a branch of its own.
+test("asked again where nothing moved, a standing costs no git, and an edit or a carry is still said", async () => {
+    let generation = 1;
+    useCheckoutFeed({ generation: async () => generation });
+    const { worktrees, conversation, cwd } = await setup();
+    const snapshot = await snapshotRefs(worktrees, conversation.repos);
+    await sh(cwd, "checkout", "-q", "-b", "side");
+    await writeFile(join(cwd, "a.ts"), "a\n");
+    await commit(cwd, "on side");
+    const standing = { repo: "root", branch: "side", carried: false, uncommitted: false };
+    expect(await strayStandings(worktrees, ID, conversation.repos)).toEqual([standing]);
+
+    const runs: string[] = [];
+    observeGitCommands(({ args }) => runs.push(args.join(" ")));
+    expect(await strayStandings(worktrees, ID, conversation.repos)).toEqual([standing]);
+    expect(runs).toEqual([]);
+
+    await writeFile(join(cwd, "app.ts"), "edited\n");
+    generation = 2;
+    expect(await strayStandings(worktrees, ID, conversation.repos)).toEqual([{ ...standing, uncommitted: true }]);
+    await carryStrayWork(worktrees, ID, conversation.repos, snapshot);
+    expect(await strayStandings(worktrees, ID, conversation.repos)).toEqual([{ ...standing, carried: true, uncommitted: true }]);
 });
 
 test("dropping the conversation's branch drops its carry marker with it", async () => {

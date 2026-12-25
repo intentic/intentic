@@ -6,7 +6,10 @@ import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
 import { readOnFeed, STATUS_AGE_MS } from "../feed/checkout-feed.js";
 import { headShaFromFiles } from "../../store/git/head-files.js";
 import { readWorkspaceFile, statWorkspaceFileSize } from "../../workspace/files/workspace-files.js";
-import { type LineStats, parseNameStatusZ, parseNumstatZ, parseStatusV2, withStats } from "./changes-porcelain.js";
+import { type Delta, type LineStats, parseDeltaZ, withStats } from "./changes-porcelain.js";
+import { readBySha } from "../feed/by-sha.js";
+import { atHead, changedPathsOf, checkoutStatus } from "./checkout-status.js";
+import { countedStaged, countedUnstaged } from "./line-stats.js";
 import { gitlinkKinds } from "../gitlinks/gitlinks.js";
 import { MAX_FILE_DIFF_BYTES } from "./diff-partial.js";
 import { present } from "../../opt.js";
@@ -49,15 +52,6 @@ export const headSha = (dir: string, git: GitRunner = defaultGit): Promise<strin
 export const feedHeadSha = (dir: string, git: GitRunner = defaultGit): Promise<string | undefined> =>
     verifiedHead(() => readOnFeed("head-sha", dir, git, () => readHead(dir, git)));
 
-// Merges per-file +/- counts from `--numstat -z` onto a change list; `scope` matches the name-status list's own diff.
-// No numstat entry (binary, or a skipped conflict) keeps counts undefined; untracked is withUntrackedLineStats's job.
-const withLineStats = async (dir: string, scope: readonly string[], changes: GitChange[], git: GitRunner): Promise<GitChange[]> => {
-    if (changes.length === 0) {
-        return changes;
-    }
-    return withStats(changes, parseNumstatZ((await git(dir, ["diff", "--numstat", "-z", "--find-renames", ...scope])).stdout));
-};
-
 // An untracked file has no blob either side, so numstat never names it; counted the way git counts a file.
 // Read directly, not shelled to `git diff --no-index`: that's one process per file across a whole dropped project.
 const untrackedLineStats = async (dir: string, path: string): Promise<{ additions: number; deletions: number } | undefined> => {
@@ -91,7 +85,7 @@ const withUntrackedLineStats = async (dir: string, untracked: readonly string[],
 // Uncommitted work split as git and VSCode's SCM view model it: conflicted, staged (vs HEAD), unstaged (+ untracked).
 // Staged and unstaged stay separate: a path can hold both with different statuses (a staged rename, then edited).
 // Conflicts are their own list, never staged: an unmerged path has no stage 0, and git refuses to commit one.
-// Three spawns, not seven: --no-optional-locks (skip index.lock), -uall (untracked dirs), --find-renames (renames).
+// The status is the checkout's shared one (checkout-status.ts), with a numstat a side for the rows that moved (line-stats.ts).
 interface ChangedFiles {
     branch?: string;
     head?: string;
@@ -107,8 +101,7 @@ export const changedFiles = (dir: string, git: GitRunner = defaultGit): Promise<
     readOnFeed("changed-files", dir, git, () => readChangedFiles(dir, git), STATUS_AGE_MS);
 
 const readChangedFiles = async (dir: string, git: GitRunner): Promise<ChangedFiles> => {
-    const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "-uall", "--find-renames"]);
-    const { branch, head, conflicted, staged: parsedStaged, unstaged: parsedUnstaged, untracked, blobs, gitlinks, unmoved } = parseStatusV2(stdout);
+    const { branch, head, conflicted, staged: parsedStaged, unstaged: parsedUnstaged, untracked, blobs, gitlinks, unmoved } = await checkoutStatus(dir, git);
     // A row that is another repository says which kind, so the panel can offer the one move that clears it (gitlinks.ts).
     const kinds = await gitlinkKinds(dir, gitlinks, git);
     const kindOf = (change: GitChange): GitChange => {
@@ -124,17 +117,35 @@ const readChangedFiles = async (dir: string, git: GitRunner): Promise<ChangedFil
     const unstagedNames = kinds.size === 0 ? parsedUnstaged : parsedUnstaged.filter(pointerMoved).map(kindOf);
     // On an unborn HEAD the empty tree stands in for a commit, so a first commit in progress reports staged files.
     const base = head ?? EMPTY_TREE;
-    // Untracked files are unstaged by definition; appended at the end so tracked rows keep git's order.
-    for (const path of untracked) {
-        unstagedNames.push({ path, status: "added" });
-    }
     // No numstat for a conflict: line counts have no answer across three stages, so the row shows none.
-    const [staged, unstaged] = await Promise.all([
-        withLineStats(dir, ["--cached", base], stagedNames, git),
-        withLineStats(dir, [], unstagedNames, git).then((changes) => withUntrackedLineStats(dir, untracked, changes, MAX_REPO_CHANGES)),
+    const [staged, tracked] = await Promise.all([
+        countedStaged(dir, base, stagedNames, { blobs, gitlinks }, git),
+        countedUnstaged(dir, unstagedNames, { blobs, gitlinks }, git),
     ]);
+    // Untracked files are unstaged by definition; appended at the end so tracked rows keep git's order.
+    const unstaged = await withUntrackedLineStats(dir, untracked, [...tracked, ...untracked.map((path): GitChange => ({ path, status: "added" }))], MAX_REPO_CHANGES);
     // `head` rides along free from the status read; other readers would each spend a rev-parse for the same sha.
     return { ...present({ branch, head }), conflicted, staged, unstaged, blobs };
+};
+
+// What `range` changed: its rows with their line counts, and each side's blob name. One run for all three, where the rows,
+// their counts and the names a review holds its marks against were a walk of the tree each. --find-renames, or a rename
+// splits into a delete and an add.
+const readDelta = async (dir: string, range: readonly string[], git: GitRunner): Promise<Delta> =>
+    parseDeltaZ((await git(dir, ["diff", "--raw", "--numstat", "-z", "--no-abbrev", "--find-renames", ...range])).stdout);
+
+/** What differs between two commits, or two names of commits. */
+export const deltaBetween = async (dir: string, base: string, tip: string, git: GitRunner = defaultGit): Promise<Delta> =>
+    base === tip ? { changes: [], names: new Map() } : readBySha("delta", dir, [base, tip], git, () => readDelta(dir, [base, tip], git));
+
+/** What the checkout's tracked files hold that `base` does not, committed or not. A tree that reads as its HEAD differs
+ *  from `base` by what the two commits do, and by nothing where they are one: every repository of a conversation that it
+ *  never wrote in. */
+export const deltaAgainst = async (dir: string, base: string, git: GitRunner = defaultGit): Promise<Delta> => {
+    const status = await checkoutStatus(dir, git);
+    return status.head !== undefined && atHead(status)
+        ? deltaBetween(dir, base, status.head, git)
+        : readOnFeed(`delta\u0000${base}`, dir, git, () => readDelta(dir, [base], git));
 };
 
 // Cumulative delta vs a fixed base sha: committed work since base, plus staged/unstaged, merged with untracked files.
@@ -146,39 +157,25 @@ export const changesAgainstBase = (dir: string, base: string, scratch: readonly 
     );
 
 const readChangesAgainstBase = async (dir: string, base: string, scratch: readonly ScratchPath[], git: GitRunner): Promise<GitChange[]> => {
-    // --find-renames on both passes, or a rename splits into delete+add that numstat can only answer half of.
-    const { stdout } = await git(dir, ["diff", "--name-status", "-z", "--find-renames", base]);
-    const changes = new Map(parseNameStatusZ(stdout).map((change) => [change.path, change]));
-    const untrackedOut = (await git(dir, ["ls-files", "--others", "--exclude-standard", "-z"])).stdout.split("\0");
-    const untracked: string[] = [];
-    for (const path of untrackedOut) {
-        if (path !== "" && !changes.has(path) && !isScratch(path, scratch)) {
-            changes.set(path, { path, status: "added" });
-            untracked.push(path);
-        }
-    }
-    // Same numstat pass as the working-tree review; untracked files added above are counted from disk instead.
-    const counted = await withLineStats(dir, [base], [...changes.values()], git);
-    return withUntrackedLineStats(dir, untracked, counted);
+    const { changes } = await deltaAgainst(dir, base, git);
+    const { untracked } = await checkoutStatus(dir, git);
+    const tracked = new Set(changes.map((change) => change.path));
+    // Untracked files have no blob on either side, so they are counted from disk instead.
+    const added = untracked.filter((path) => !tracked.has(path) && !isScratch(path, scratch));
+    return withUntrackedLineStats(dir, added, [...changes, ...added.map((path): GitChange => ({ path, status: "added" }))]);
 };
 
 // Same cumulative delta as changesAgainstBase, from two refs instead of a checkout; what an archived review runs on.
 // No untracked pass needed: archiving commits whatever the worktree held onto the branch first.
-export const changesBetweenRefs = async (dir: string, base: string, tip: string, git: GitRunner = defaultGit): Promise<GitChange[]> => {
-    const { stdout } = await git(dir, ["diff", "--name-status", "-z", "--find-renames", base, tip]);
-    return withLineStats(dir, [base, tip], parseNameStatusZ(stdout), git);
-};
+export const changesBetweenRefs = async (dir: string, base: string, tip: string, git: GitRunner = defaultGit): Promise<GitChange[]> =>
+    (await deltaBetween(dir, base, tip, git)).changes;
 
-// Every path one repo's status names, both names of a rename: the dirty set alone, one spawn, without the two numstat
-// passes `changedFiles` spends on line counts. What the shell-edit tracker reads around every command a turn runs, over
-// every repository of the workspace.
-export const statusPaths = (dir: string, git: GitRunner = defaultGit): Promise<string[]> =>
-    readOnFeed("status-paths", dir, git, () => readStatusPaths(dir, git), STATUS_AGE_MS);
-
-const readStatusPaths = async (dir: string, git: GitRunner): Promise<string[]> => {
-    const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "-uall", "--find-renames"]);
-    const { conflicted, staged, unstaged, untracked } = parseStatusV2(stdout);
-    return [...[...conflicted, ...staged, ...unstaged].flatMap((change) => (change.from === undefined ? [change.path] : [change.path, change.from])), ...untracked];
+// Every path one repo's status names, both names of a rename: the dirty set alone, without the two numstat passes
+// `changedFiles` spends on line counts. What the shell-edit tracker reads around every command a turn runs, over every
+// repository of the workspace.
+export const statusPaths = async (dir: string, git: GitRunner = defaultGit): Promise<string[]> => {
+    const status = await checkoutStatus(dir, git);
+    return [...changedPathsOf(status), ...status.untracked];
 };
 
 // Every path the working trees under `root` have changed, root-relative, across the root repo and each nested one.
