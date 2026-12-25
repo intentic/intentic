@@ -72,6 +72,9 @@ const ListedToolSchema = z.object({
 
 const ToolsListResultSchema = z.object({ tools: z.array(ListedToolSchema) });
 
+// The call's own signal, which the MCP server hands every handler: it ends when the client stops waiting for the answer.
+const CallExtraSchema = z.object({ signal: z.instanceof(AbortSignal) });
+
 const McpCallResultSchema = z.object({
     content: z.array(z.object({ type: z.string() }).passthrough()),
     isError: z.boolean().optional(),
@@ -262,7 +265,7 @@ export const doorReachOf = async (input: DoorReachInput): Promise<DoorReachResul
             {},
             async (_args, extra) => {
                 try {
-                    const listed = await listTools(target, extra?.signal);
+                    const listed = await listTools(target, CallExtraSchema.safeParse(extra).data?.signal);
                     await recordLoaded(notes.get(target.name));
                     const header =
                         target.name === DEVICES_SERVER && hostInfo !== undefined && hostInfo.ids.length > 0
@@ -311,7 +314,7 @@ export const doorReachOf = async (input: DoorReachInput): Promise<DoorReachResul
                 const reply = await callDoor(
                     target,
                     { jsonrpc: "2.0", id: rpcSeq++, method: "tools/call", params: { name: args.tool, arguments: args.arguments ?? {} } },
-                    extra?.signal,
+                    CallExtraSchema.safeParse(extra).data?.signal,
                 );
                 if (reply.error !== undefined) {
                     const message = typeof reply.error === "object" && reply.error !== null && "message" in reply.error ? String((reply.error as { message: unknown }).message) : JSON.stringify(reply.error);
@@ -342,6 +345,8 @@ export const doorReachOf = async (input: DoorReachInput): Promise<DoorReachResul
                 };
             }
         },
+        // Whatever the server's own tool does, a command on the owner's computer among them.
+        { annotations: toolAnnotations("destructive") },
     );
 
     const reachSdk = sdk().createSdkMcpServer({ name: REACH_SERVER, tools: [...loaderTools, callTool] });

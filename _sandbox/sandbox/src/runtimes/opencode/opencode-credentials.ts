@@ -48,31 +48,34 @@ type WorkerReply =
 
 // Runs OpenCode's read-only SQLite open/prepare/query on a worker thread so opening its multi-GB store (which can take
 // ~1-3 s under I/O pressure when recovering a large WAL) never stalls the daemon's main event loop. Reads every
-// integration's credentials in one query instead of reopening the database per provider.
+// integration's credentials in one query instead of reopening the database per provider. It answers only once the
+// database is closed: the answer ends the thread, and one ended while it closes leaves its lock on OpenCode's store.
 const WORKER_SCRIPT = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
 let db;
+let reply;
 try {
     db = new DatabaseSync(workerData.database, { readOnly: true });
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'credential'").get();
     if (table === undefined) {
-        parentPort.postMessage({ kind: "no-table" });
+        reply = { kind: "no-table" };
     } else {
         const rows = db.prepare("SELECT integration_id, value FROM credential ORDER BY active DESC, time_updated DESC").all();
-        parentPort.postMessage({ kind: "rows", rows });
+        reply = { kind: "rows", rows };
     }
 } catch (error) {
     const code = typeof error?.errcode === "number" ? error.errcode : undefined;
     if (code !== undefined && (code % 256 === 5 || code % 256 === 6)) {
-        parentPort.postMessage({ kind: "busy", errcode: code, message: String(error?.message ?? error) });
+        reply = { kind: "busy", errcode: code, message: String(error?.message ?? error) };
     } else {
-        parentPort.postMessage({ kind: "unreadable" });
+        reply = { kind: "unreadable" };
     }
 } finally {
     try { db?.close(); } catch {}
 }
+parentPort.postMessage(reply);
 `;
 
 const readCredentialsOffThread = (database: string): Promise<TableRead> =>

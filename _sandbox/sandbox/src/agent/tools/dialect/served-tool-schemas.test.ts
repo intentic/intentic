@@ -15,8 +15,10 @@ import { createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { createCameraServer } from "../../../hosts/camera/camera-tools.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
 import { createPhonesServer } from "../../../phones/rules/phone-rules-tools.js";
+import { doorReachOf } from "../../../runtimes/daemon-tools/door-reach.js";
 import { gateServer } from "../../../runtimes/daemon-tools/policy-gate-server.js";
 import { sdkServerDoor } from "../../../runtimes/daemon-tools/sdk-door.js";
+import { createTurnRelay } from "../../../runtimes/daemon-tools/turn-relay.js";
 import { contactMountsOf } from "../../../s2s/contacts/contact-mounts.js";
 import type { ContactRow } from "../../../s2s/contacts/contacts-store.js";
 import { terminalHelpServer } from "../../../terminal/terminal-help.js";
@@ -165,6 +167,18 @@ const BUILT = {
     "logs/diagnostics-tools.ts": () => sdkListed(createDiagnosticsServer(unread("diagnostics"))),
     "phones/rules/phone-rules-tools.ts": () =>
         sdkListed(createPhonesServer({ phoneRules: unread("phoneRules"), readers: unread("readers"), raise: unread("raise") })),
+    "runtimes/daemon-tools/door-reach.ts": () =>
+        mounted(async (lease) =>
+            (
+                await doorReachOf({
+                    tools: [{ name: "devices", url: "http://127.0.0.1:1/mcp/devices", token: "" }],
+                    daemonSealed: new Set(),
+                    lease,
+                    relay: createTurnRelay(),
+                    note: { path: undefined, resumed: false },
+                })
+            ).tools,
+        ),
     "runtimes/daemon-tools/policy-gate-server.ts": () => sdkListed(gateServer(unread("gate"))),
     "s2s/contacts/contact-mounts.ts": () =>
         mounted((lease) =>
