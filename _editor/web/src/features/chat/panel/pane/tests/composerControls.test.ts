@@ -1,4 +1,4 @@
-// The composer's row over a real conversation: what puts each control where composerMore.ts's table says, the overflow's
+// The composer's settings over a real conversation: what puts each control where composerMore.ts's table says, the menu's
 // hand-off to the picker that owns the choice, and what an armed edit or a workflow badge takes back.
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
@@ -21,7 +21,6 @@ const { useComposerControls } = await import("../composerControls");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");
 const { useStartFrom } = await import("../../../composer/composerStartFrom");
 
-const element = () => ref<HTMLElement>(document.createElement(`button`));
 let unmount: () => void;
 const rowOf = () => {
     const chat = new Conversation(`c1`);
@@ -31,21 +30,20 @@ const rowOf = () => {
     const runThrough = { open: ref(false), state: computed(() => runState.value), clear: jest.fn() };
     const steered = ref(false);
     const editing = ref<ChatMessage | undefined>();
-    const pills = { mode: element(), placement: element(), startFrom: element(), role: element(), runThrough: element(), more: element() };
     const { provider, model } = chat.selection;
     const { result, stop } = inSetup(() => {
         const startFrom = useStartFrom(() => chat);
-        const row = useComposerControls({ conversation: () => chat, mode, provider, model, runThrough, steered, editing, pills, plain: ref(false), guest: ref(false), startFrom });
+        const row = useComposerControls({ conversation: () => chat, mode, provider, model, runThrough, steered, editing, plain: ref(false), guest: ref(false), startFrom });
         return { row, startFrom };
     });
     const { row, startFrom } = result;
     unmount = stop;
-    /** The controls riding the row, then those waiting in the overflow. */
+    /** The controls that are set, then those at their default. */
     const places = (): string[] => [
         Object.entries(row.inRow.value).filter(([, rides]) => rides).map(([control]) => control).join(` `),
         row.moreRows.value.map(({ key }) => key).join(` `),
     ];
-    return { chat, mode, runState, runThrough, steered, editing, pills, startFrom, row, places };
+    return { chat, mode, runState, runThrough, steered, editing, startFrom, row, places };
 };
 
 afterEach(() => {
@@ -54,7 +52,7 @@ afterEach(() => {
     resetSandboxScope();
 });
 
-it(`brings a control into the row once this chat sets it, and books no later send into a loop`, () => {
+it(`moves a control over the rest once this chat sets it, and books no later send into a loop`, () => {
     const { chat, mode, runState, row, places } = rowOf();
     expect(places()).toEqual([``, `mode startFrom role runThrough land`]);
     mode.value = `plan`;
@@ -82,26 +80,24 @@ it(`offers only what where the chat stands allows`, () => {
     expect(places()).toEqual([`placement`, `mode runThrough`]);
 });
 
-it(`offers a runner to place it on, and shows on the row a chat placed elsewhere, registered or not`, () => {
-    const { chat, pills, row, places } = rowOf();
+it(`offers a runner to place it on, and says a chat placed elsewhere, registered or not`, () => {
+    const { chat, row, places } = rowOf();
     runners.value = [RunnerSummarySchema.parse({ id: `r1`, online: true, parity: `unknown` })];
     expect(places()[1]).toContain(`placement`);
-    expect(row.placementAnchor.value).toBe(pills.more.value);
     chat.runner.value = `r1`;
     expect([places()[0], row.placementLabel.value]).toEqual([`placement`, `r1`]);
-    expect(row.placementAnchor.value).toBe(pills.placement.value);
     chat.registered.value = true;
     expect(places()[0]).toBe(`placement`);
 });
 
-it(`rides the row once a new agent starts from a branch or another agent's copy, but not for a check on one`, () => {
+it(`says so once a new agent starts from a branch or another agent's copy, but not for a check on one`, () => {
     const { chat, places } = rowOf();
     chat.pendingFromBranch.value = { repo: `root`, branch: `feature/login` };
     expect(places()[0]).toBe(`startFrom`);
     chat.pendingFromBranch.value = undefined;
     chat.pendingFreshOf.value = { conversationId: `origin`, kind: `ask` };
     expect(places()[0]).toBe(`startFrom`);
-    // Placed on another computer since, it still rides the first message: still said, still the draft's to drop.
+    // Placed on another computer since, it still goes with the first message: still said, still the draft's to drop.
     chat.runner.value = `r1`;
     expect(places()[0]).toBe(`placement startFrom`);
     chat.runner.value = undefined;
@@ -110,7 +106,7 @@ it(`rides the row once a new agent starts from a branch or another agent's copy,
     expect(places().join(` `)).not.toContain(`startFrom`);
 });
 
-it(`hands an overflow row to the picker that owns it, closing itself first; the voice and landing rows are the press`, () => {
+it(`hands a row at its default to the picker that owns it, closing itself first; the voice and landing rows are the press`, () => {
     const { chat, runThrough, startFrom, row } = rowOf();
     const picks = {
         mode: row.modeOpen, placement: row.placementOpen, startFrom: startFrom.open, role: row.roleOpen,

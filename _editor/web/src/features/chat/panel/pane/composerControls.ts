@@ -21,20 +21,9 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { useSealHouse } from "../../../../models/conversations/seal/useSealHouse";
 
-// The composer's settings for one pane: which stand as chips in its line and which wait in the overflow (where the
-// conversation runs among them: a chip once it is placed elsewhere, an overflow row while it is here), the one open flag
-// per picker, and the precedence between the choices that rewrite what Send means (an armed edit, a workflow badge, the
-// agent's voice). What each chip says is composerSet.ts's.
-
-// Where each picker opens while its own chip stands; the overflow button stands in for it otherwise.
-export interface ControlPills {
-    readonly mode: Readonly<Ref<HTMLElement | undefined>>;
-    readonly placement: Readonly<Ref<HTMLElement | undefined>>;
-    readonly startFrom: Readonly<Ref<HTMLElement | undefined>>;
-    readonly role: Readonly<Ref<HTMLElement | undefined>>;
-    readonly runThrough: Readonly<Ref<HTMLElement | undefined>>;
-    readonly more: Readonly<Ref<HTMLElement | undefined>>;
-}
+// The composer's settings for one pane: which are set and which stand at their default, the one open flag per picker, and
+// the precedence between the choices that rewrite what Send means (an armed edit, a workflow badge, the agent's voice).
+// What each set one says is composerSet.ts's.
 
 // Where the next agent runs: this sandbox (neither), one of its runners, or another box. The two axes are one choice,
 // so each pick clears the other: a runner belongs to the sandbox that paired it, and "that runner in another box" names
@@ -63,7 +52,7 @@ export const placeByHand = (conversation: Conversation, at: Parameters<typeof pl
     return true;
 };
 
-// Back to this sandbox by the chip's ×: undoing a placement, so an offer it answered stands again for another press.
+// Back to this sandbox by its row's ×: undoing a placement, so an offer it answered stands again for another press.
 export const unplace = (conversation: Conversation): void => {
     if (placeConversation(conversation, {})) {
         draftFleet(conversation).by = `person`;
@@ -83,7 +72,6 @@ export interface ControlsHost {
     // A picked workflow takes the composer over: its badge greys the setting pills.
     readonly steered: Readonly<Ref<boolean>>;
     readonly editing: Readonly<Ref<ChatMessage | undefined>>;
-    readonly pills: ControlPills;
     // Plain words (a reader who does not write code) and a guest: what the overflow offers them (composerMore.ts).
     readonly plain: Readonly<Ref<boolean>>;
     readonly guest: Readonly<Ref<boolean>>;
@@ -110,7 +98,7 @@ interface SealReading {
     readonly own: boolean;
 }
 
-// What the row shows vs. what the overflow holds (composerMore.ts owns the rule; this is one pane's reading of it).
+// What is set and what is at its default (composerMore.ts owns the rule; this is one pane's reading of it).
 const situationOf = (host: ControlsHost, facts: PaneFacts): ComposerControlSituation => {
     const conversation = host.conversation();
     return {
@@ -197,10 +185,6 @@ export const useComposerControls = (host: ControlsHost) => {
     const laterOffered = computed(() => supportsRoute(`agent.queueSchedule`) && !remote.value && runThrough.state.value === `idle`);
     const inRow = computed(() => ridesRow(controlSituation.value));
     const moreRows = computed(() => overflowRows(controlSituation.value));
-    // Each picker opens over whichever element it was reached from, so nothing anchors to an element that has gone.
-    const anchorOf = (control: ComposerControl, own: Readonly<Ref<HTMLElement | undefined>>) =>
-        computed(() => (inRow.value[control] ? own.value : host.pills.more.value));
-
     const flags = { mode: modeOpen, placement: placementOpen, startFrom: host.startFrom.open, role: roleOpen, runThrough: runThrough.open, voice: voiceAgent };
 
     // Only one answer to "what does send do" can hold, and an armed edit wins as the most specific act; cleared visibly
@@ -256,13 +240,6 @@ export const useComposerControls = (host: ControlsHost) => {
                 rows: moreRows.value.map((row) => ({ label: row.label, value: row.value })),
             }),
         ),
-        modeAnchor: anchorOf(`mode`, host.pills.mode),
-        placementAnchor: anchorOf(`placement`, host.pills.placement),
-        startFromAnchor: anchorOf(`startFrom`, host.pills.startFrom),
-        roleAnchor: anchorOf(`role`, host.pills.role),
-        runThroughAnchor: anchorOf(`runThrough`, host.pills.runThrough),
-        // Its chip stands at the line's start, More (and the computer's own mode pill) at the row's end: the panel keeps to that side.
-        crossOf: (control: ComposerControl): `start` | `end` => (inRow.value[control] && controlSituation.value.computer !== true ? `start` : `end`),
         // A row hands off to the control that owns the choice, closing the overflow first so the next panel's
         // dismissal never catches the same press; voice, landing and who reads it have nothing to pick, so their rows
         // are the press.

@@ -1232,8 +1232,7 @@
             "from": "from {branch}",
             "fromTitle": "From a branch",
             "fromNote": "Its work lands there uncommitted",
-            "committed": "Landed {name} to {branch}",
-            "howItWorks": "From a branch"
+            "committed": "Landed {name} to {branch}"
         },
         "sealedCard": {
             "open": "Open {name}'s private conversation",
@@ -4287,7 +4286,6 @@
             "escToStop": "Esc to stop",
             "forkWithDraft": "Fork with draft",
             "googleAccountNoAccess": "This Google account has no access to this sandbox, so chat is unavailable.",
-            "itsAccountsOnly": "Its accounts only",
             "keepBothInstead": "Keep both instead",
             "keepTyping": "Keep typing",
             "loadEarlierTurns": "Load earlier turns",
@@ -4295,7 +4293,6 @@
             "message": "This message",
             "moreComposerSettings": "More composer settings",
             "nothingChangedYet": "Nothing changed yet",
-            "role": "Role",
             "providerModel": "Provider and model: {providerName} · {modelLabelText}",
             "replacedSend": "it is replaced when you send.",
             "runMessageThrough": "Run this message through",
@@ -4877,8 +4874,6 @@
         },
         "composerSet": {
             "label": "Set for this chat",
-            "runsOn": "Runs on",
-            "startsFrom": "Starts from",
             "back": "{control}: back to default"
         },
         "composerQuickPick": {

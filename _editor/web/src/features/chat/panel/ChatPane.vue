@@ -35,6 +35,7 @@ import ChatPaneEmpty from "./pane/ChatPaneEmpty.vue";
 import { useComposerSize } from "./pane/composerSize";
 import { useComposerControls } from "./pane/composerControls";
 import { useComposerSet } from "./pane/composerSet";
+import { usePaneLandStrip } from "./landing/paneLandStrip";
 import { usePaneRole } from "./pane/paneRole";
 import { useComposerSend } from "./pane/composerSend";
 import { useLimitResend, useScheduledWays } from "./pane/scheduledSend";
@@ -69,7 +70,7 @@ import ChatRoleMenu from "../roles/ChatRoleMenu.vue";
 import ChatSubagentBar from "./subagent/ChatSubagentBar.vue";
 import ComposerStrips from "../composer/strips/ComposerStrips.vue";
 import ChatUnsentNote from "../composer/unsent/ChatUnsentNote.vue";
-import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
+import { agentDisplayTitle, keptSeparate } from "../../../models/agent-status/agentStatus-meta";
 import { agentSeed } from "../../../models/fleet/useAgents-actions";
 import { summonChat } from "../../../models/conversations/run/summon";
 import { agentTabOf } from "../../../models/conversations/panel/useChat-reveal";
@@ -79,7 +80,7 @@ import ComposerEffort from "../composer/ComposerEffort.vue";
 import ComposerFreshPill from "../composer/fresh/ComposerFreshPill.vue";
 import { useComposerFresh } from "../composer/fresh/composerFresh";
 import ComposerLandPill from "../composer/ComposerLandPill.vue";
-import ComposerSetLine from "../composer/set/ComposerSetLine.vue";
+import ComposerSettingsButton from "../composer/set/ComposerSettingsButton.vue";
 import ComposerStartMenu from "../composer/ComposerStartMenu.vue";
 import { useStartFrom } from "../composer/composerStartFrom";
 import ComposerModelPill from "../composer/ComposerModelPill.vue";
@@ -137,17 +138,15 @@ const input = ref<HTMLTextAreaElement | null>(null);
 const footer = ref<HTMLElement | null>(null);
 // The pill anchors the model panel, so a popped-out window's overlay still lands on it.
 const modelPill = ref<InstanceType<typeof ComposerModelPill>>();
-// The mode's own pill, on the row only for an agent on this computer; elsewhere a set mode is a chip like the rest.
+// The mode's own pill, on the row only for an agent on this computer; elsewhere the mode is one of the settings.
 const modePill = ref<HTMLElement>();
-// What this chat has set to something other than its default, a chip each over the presses; each chip's picker opens over it.
-const setLine = ref<InstanceType<typeof ComposerSetLine>>();
 // Only the menu can show the full refusal. Reading here leaves the receipt for a move that ends with the menu closed.
 const placementMove = computed(() => operationAt(moveHereKey(props.conversation.conversationId)));
-// The "send later" pill, which its panel opens over while it rides the row.
-// The overflow's button; also the anchor three pickers fall back to when their own chip isn't in the row.
-const morePill = ref<HTMLElement>();
-// The box itself: the scratch pad draws no overflow, so a picker reached another way (a `/` command) opens over this.
+// The settings' button, which its menu and every picker a row hands off to open over; or the box itself, where there is no
+// button (the scratch pad with nothing set) and a picker is reached another way (a `/` command).
+const settings = ref<InstanceType<typeof ComposerSettingsButton>>();
 const composerForm = ref<HTMLElement>();
+const settingsAnchor = computed(() => settings.value?.el ?? composerForm.value);
 const mentionPopover = ref<InstanceType<typeof ChatMentionPopover>>();
 const commandPopover = ref<InstanceType<typeof ChatCommandPopover>>();
 // The picker behind the paperclip (useChatAttachments.onPick).
@@ -223,14 +222,6 @@ const controls = useComposerControls({
     editing,
     plain: plainWords,
     guest: isGuest,
-    pills: {
-        mode: computed(() => modePill.value ?? setLine.value?.anchorOf(`mode`)),
-        placement: computed(() => setLine.value?.anchorOf(`placement`)),
-        startFrom: computed(() => setLine.value?.anchorOf(`startFrom`)),
-        role: computed(() => setLine.value?.anchorOf(`role`)),
-        runThrough: computed(() => setLine.value?.anchorOf(`runThrough`)),
-        more: computed(() => morePill.value ?? composerForm.value),
-    },
 });
 const {
     modelOpen,
@@ -253,13 +244,6 @@ const {
     modeIcon,
     inRow,
     moreRows,
-    moreHint,
-    modeAnchor,
-    placementAnchor,
-    startFromAnchor,
-    roleAnchor,
-    runThroughAnchor,
-    crossOf,
     laterOffered,
     openFromMore,
 } = controls;
@@ -299,7 +283,16 @@ const { roles, roleFace, roleName, roleNotice, pickRole } = usePaneRole({
     },
 });
 
-const { chips: setChips } = useComposerSet({
+// The strip over the box says "Kept separate" itself, beside the press that lands the work.
+const landStrip = usePaneLandStrip(chat, streaming);
+const landSaid = computed(() => landStrip.value?.strip.kind === `ready` && keptSeparate(landStrip.value.agent));
+const {
+    set: setControls,
+    said: saidControls,
+    hint: settingsHint,
+    press: pressSet,
+    clear: clearSet,
+} = useComposerSet({
     conversation: () => props.conversation,
     controls,
     mode,
@@ -307,11 +300,10 @@ const { chips: setChips } = useComposerSet({
     runThrough,
     role: { face: roleFace, name: roleName, pick: pickRole },
     move: placementMove,
+    landSaid,
     steered,
     reachable,
 });
-// Its line takes room from the box, which is measured again once it is drawn.
-watch(() => setChips.value.length > 0, () => grow(), { flush: `post` });
 
 const history = useRecallRing(() => props.conversation);
 // This chat's answer to a spent allowance, which a scheduled press sets and a stopped turn's bare press may find set.
@@ -686,9 +678,6 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                     ></textarea>
                                 </div>
 
-                                <!-- Where it runs, who it acts as, what it goes through: whatever is off its default, by name. -->
-                                <ComposerSetLine ref="setLine" :chips="setChips" :flashed="flashed" />
-
                                 <!-- The control row keeps model controls and actions in separate groups. -->
                                 <!-- In a narrow composer the model is its glyph alone, as square as the presses beside it (the name is in its
                                  label and its sheet), and the mic and Send share one slot. The groups can wrap when enlarged text needs
@@ -733,17 +722,19 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                         />
                                     </div>
 
-                                    <!-- How the turn is shaped, and the press that sends it — the group holding the right edge. -->
+                                    <!-- How the turn is shaped, and the press that sends it — the group holding the right edge. In a narrow composer it
+                                         takes the room the model leaves and the settings' name is cut to fit; it wraps only once enlarged text
+                                         leaves less than its basis. -->
                                     <div
-                                        class="ml-auto flex flex-wrap items-center justify-end gap-x-1 gap-y-1.5 @max-md:min-w-0 @max-md:flex-nowrap @max-md:gap-x-0.5"
+                                        class="ml-auto flex flex-wrap items-center justify-end gap-x-1 gap-y-1.5 @max-md:min-w-0 @max-md:flex-1 @max-md:basis-40 @max-md:flex-nowrap @max-md:gap-x-0.5"
                                     >
                                         <!-- What stands on the row by itself, set or not: no box of its own on a wide row, a strip that scrolls
-                                             sideways in a narrow one. What is set away from its default is the line above (ComposerSetLine). -->
+                                             sideways in a narrow one. What is set away from its default is on the settings button (ComposerSettingsButton). -->
                                         <div
                                             class="composer-chips scrollbar-none contents @max-md:flex @max-md:min-w-0 @max-md:items-center @max-md:gap-0.5 @max-md:overflow-x-auto"
                                         >
                                             <!-- With an agent on this computer the mode is a standing control and keeps its word in a narrow row:
-                                                 nothing else says whether the next command asks first. Elsewhere a set mode is a chip above. -->
+                                                 nothing else says whether the next command asks first. Elsewhere the mode is one of the settings. -->
                                             <button
                                                 v-if="inRow.mode && controlSituation.computer"
                                                 ref="modePill"
@@ -787,21 +778,18 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                             @change="staging.onPick"
                                         />
 
-                                        <!-- The overflow lists shaping controls that remain at their defaults. -->
-                                        <button
-                                            v-if="moreRows.length > 0 && !strip"
-                                            ref="morePill"
-                                            type="button"
-                                            class="composer-ghost h-8 w-8 shrink-0 max-md:h-11 max-md:w-10"
-                                            :class="{ 'composer-steered': pickedWorkflow !== undefined }"
-                                            :disabled="pickedWorkflow !== undefined"
+                                        <!-- Where it runs, who it acts as, what it goes through: whatever is off its default by name, and the way to
+                                             all of them. The scratch pad has it only while there is something to say. -->
+                                        <ComposerSettingsButton
+                                            v-if="setControls.length > 0 || (moreRows.length > 0 && !strip)"
+                                            ref="settings"
+                                            :said="saidControls"
+                                            :label="plainWords ? t(`chat.chatPane.plain.moreSettings`) : t(`chat.chatPane.moreComposerSettings`)"
+                                            :hint="settingsHint"
+                                            :expanded="moreOpen"
+                                            :flashed="saidControls.some(({ key }) => key === flashed)"
                                             @click="moreOpen = !moreOpen"
-                                            v-tooltip.top="moreHint"
-                                            :aria-expanded="moreOpen"
-                                            :aria-label="plainWords ? t(`chat.chatPane.plain.moreSettings`) : t(`chat.chatPane.moreComposerSettings`)"
-                                        >
-                                            <Icon name="sliders-h" class="text-xs max-md:text-base" />
-                                        </button>
+                                        />
 
                                         <!-- Hands-free voice: one tap arms it, and the pause is the send (useComposerVoice). A narrow composer gives it
                                              and Send one slot between them, the way a phone's messengers do: the mic while there is nothing to send,
@@ -916,23 +904,23 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <ChatPaneStatus v-if="connected && !strip" :block="subagentOf || readOnly ? undefined : statusBlock" :hint="subagentOf || readOnly ? `` : composerHint" />
 
         <!-- The composer's menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. Over the whole footer while it holds words a stop just handed back, so the picker covers neither them nor the note on them. -->
-        <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="conversation.turn.back.calledBack.value?.here ? (footer ?? undefined) : (modelPill?.el ?? morePill ?? composerForm)" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
+        <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="conversation.turn.back.calledBack.value?.here ? (footer ?? undefined) : (modelPill?.el ?? settingsAnchor)" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
             <ChatModelPicker :conversation="conversation" @selected="modelOpen = false" />
         </ResponsiveOverlay>
-        <ResponsiveOverlay v-model="modeOpen" :anchor="modeAnchor" :cross="crossOf(`mode`)" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">
+        <ResponsiveOverlay v-model="modeOpen" :anchor="modePill ?? settingsAnchor" cross="end" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">
             <ChatModeMenu @selected="modeOpen = false" />
         </ResponsiveOverlay>
-        <ResponsiveOverlay v-model="roleOpen" :anchor="roleAnchor" :cross="crossOf(`role`)" :header="t(`chat.words.acts`)" panel-class="w-80 p-1">
+        <ResponsiveOverlay v-model="roleOpen" :anchor="settingsAnchor" cross="end" :header="t(`chat.words.acts`)" panel-class="w-80 p-1">
             <ChatRoleMenu :picked="conversation.selection.actsAs.value" @picked="pickRole($event)" />
         </ResponsiveOverlay>
-        <ResponsiveOverlay v-model="placementOpen" :anchor="placementAnchor" :cross="crossOf(`placement`)" :header="t(`chat.words.whereRuns`)" panel-class="w-80 p-1">
+        <ResponsiveOverlay v-model="placementOpen" :anchor="settingsAnchor" cross="end" :header="t(`chat.words.whereRuns`)" panel-class="w-80 p-1">
             <ChatPlacementMenu :conversation="conversation" @selected="placementOpen = false" />
         </ResponsiveOverlay>
-        <ComposerStartMenu :start="startFrom" :conversation="conversation" :anchor="startFromAnchor" :cross="crossOf(`startFrom`)" />
+        <ComposerStartMenu :start="startFrom" :conversation="conversation" :anchor="settingsAnchor" />
         <ResponsiveOverlay
             v-model="runThroughOpen"
-            :anchor="runThroughAnchor"
-            :cross="crossOf(`runThrough`)"
+            :anchor="settingsAnchor"
+            cross="end"
             :header="t(`chat.chatPane.runMessageThrough`)"
             panel-class="w-80 p-1"
         >
@@ -967,9 +955,9 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                 @clear="sendNow()"
             />
         </ResponsiveOverlay>
-        <!-- The overflow itself; its rows hand off to the three panels above. -->
-        <ResponsiveOverlay v-model="moreOpen" :anchor="morePill" cross="end" :header="t(`chat.chatPane.message`)" panel-class="w-80 p-1">
-            <ComposerMoreMenu :rows="moreRows" @pick="openFromMore($event)" />
+        <!-- The settings themselves; their rows hand off to the panels above. -->
+        <ResponsiveOverlay v-model="moreOpen" :anchor="settings?.el" cross="end" :header="t(`chat.chatPane.message`)" panel-class="w-80 p-1">
+            <ComposerMoreMenu :set="setControls" :rows="moreRows" :steered="steered" @pick="openFromMore($event)" @press="pressSet($event)" @clear="clearSet($event)" />
         </ResponsiveOverlay>
     </div>
 </template>

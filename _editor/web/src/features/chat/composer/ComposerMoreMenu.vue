@@ -1,35 +1,35 @@
+<!-- The composer's settings, all of them: what is set to something other than its default first, in the order the button
+     names them, then the rest (composerMore.ts). Every row hands off to the picker that owns the choice, or, for a yes or
+     no, is the press itself; none is a setting of its own. -->
 <script setup lang="ts">
-import { Icon } from "@intentic/ui";
-import type { ComposerControl, ComposerMoreRow } from "./composerMore";
+import { computed } from "vue";
+import { type ComposerControl, type ComposerMoreRow, WORKFLOW_LEAVES } from "./composerMore";
+import MoreRow from "./set/MoreRow.vue";
+import type { SetControl } from "./set/setControl";
 
-// The composer's overflow: controls left at default, drawn from composerMore.ts. Every row is a
-// handoff to the picker that owns the choice (or, for the one toggle, the press itself), not a
-// setting of its own; pressing one promotes it out to a chip and off this list.
+const { set, steered } = defineProps<{
+    set: readonly SetControl[];
+    rows: readonly ComposerMoreRow[];
+    /** A workflow is picked, which decides most of these instead of the chat. */
+    steered: boolean;
+}>();
+const emit = defineEmits<{ pick: [control: ComposerControl]; press: [control: SetControl]; clear: [control: SetControl] }>();
 
-defineProps<{ rows: ComposerMoreRow[] }>();
-const emit = defineEmits<{ pick: [control: ComposerControl] }>();
+const seat = computed(() => set.some(({ clear, press }) => clear !== undefined && press !== `turnBack`));
 </script>
 
 <template>
     <div class="flex flex-col p-1">
-        <button
-            v-for="row in rows"
-            :key="row.key"
-            type="button"
-            class="ui-row-select flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-left max-md:py-3 text-sm md:text-xs"
-            @click="emit(`pick`, row.key)"
-        >
-            <Icon :name="row.icon" class="shrink-0 text-xs text-subtle" />
-            <span class="flex min-w-0 flex-1 flex-col">
-                <span class="flex min-w-0 items-baseline gap-2">
-                    <span class="truncate text-sm text-content md:text-xs">{{ row.label }}</span>
-                    <span class="ml-auto flex shrink-0 items-center gap-1 text-2xs text-subtle">
-                        <Icon v-if="row.locked" name="lock" class="text-[0.6rem]" aria-hidden="true" />
-                        {{ row.value }}
-                    </span>
-                </span>
-                <span class="text-2xs text-subtle">{{ row.description }}</span>
-            </span>
-        </button>
+        <MoreRow
+            v-for="control in set"
+            :key="control.key"
+            :row="control.row"
+            :set="control"
+            :off="control.steered === true"
+            :seat="seat"
+            @press="emit(`press`, control)"
+            @clear="emit(`clear`, control)"
+        />
+        <MoreRow v-for="row in rows" :key="row.key" :row="row" :off="steered && !WORKFLOW_LEAVES.has(row.key)" :seat="seat" @press="emit(`pick`, row.key)" />
     </div>
 </template>

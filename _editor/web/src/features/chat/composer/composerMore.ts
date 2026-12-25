@@ -6,11 +6,11 @@ import { t } from "@intentic/ui/i18n";
 import { FULL_ACCESS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { builtInRoleView } from "../../../models/sandbox/roles/builtInRoles";
 
-// One rule for the composer's settings: a control at its default is a named row in the overflow menu; set to anything
-// else, it stands as a lit chip in the line over the presses (set/ComposerSetLine.vue), by name, so what Send does
+// One rule for the composer's settings: they are all rows of the menu behind one button (ComposerMoreMenu), and what is set
+// to anything but its default is said on that button by name (set/ComposerSettingsButton.vue), so what Send does
 // differently is read before it is pressed. A pure, testable table; model and effort aren't here since the row places
 // them itself (effort draws nothing at all under Auto). The rest of the row is presses, not settings: attach, the mic,
-// Send with its caret, and More itself.
+// and Send with its caret.
 //
 // THE READER'S WORDS DECIDE WHAT MORE OFFERS, NEVER WHAT IS SHOWN AS SET (2026-12-25). Plain words kept placement, a role
 // or a loop out of both, so "Start on radarsu-omen" pressed in a hands-off sandbox left a composer that looked untouched
@@ -19,11 +19,21 @@ import { builtInRoleView } from "../../../models/sandbox/roles/builtInRoles";
 // When the message goes is not one of them: it is the send's own caret (ChatPane), beside the press it changes.
 export type ComposerControl = `mode` | `placement` | `startFrom` | `seal` | `role` | `runThrough` | `voice` | `land`;
 
-/**
- * Order the controls read in, line and menu alike, so muscle memory doesn't depend on which half they're on. Whether the
- * work lands by itself comes last, beside the Send it follows.
- */
+/** Order the controls at their default read in, down the menu. */
 export const CONTROL_ORDER: readonly ComposerControl[] = [`mode`, `placement`, `startFrom`, `seal`, `role`, `runThrough`, `voice`, `land`];
+
+/**
+ * Order the set ones are named in: the button has room for the first, and the menu lists them all in this order over the
+ * rest. Where the message goes, then what sending it does, then how the chat is kept; whether its work lands, which is
+ * read once the work is done, comes last.
+ */
+export const NAMED_ORDER: readonly ComposerControl[] = [`placement`, `runThrough`, `voice`, `role`, `startFrom`, `seal`, `mode`, `land`];
+
+/** The ones that change where this message goes or what sending it does, which the button says in full ink. */
+export const CHANGES_SEND: ReadonlySet<ComposerControl> = new Set([`placement`, `runThrough`, `voice`, `role`, `startFrom`]);
+
+/** What a picked workflow leaves to the chat: where it runs, what it starts from, who reads it, and the workflow itself. */
+export const WORKFLOW_LEAVES: ReadonlySet<ComposerControl> = new Set([`placement`, `startFrom`, `seal`, `runThrough`]);
 
 export interface ComposerControlSituation {
     /** The posture the next turn starts in, or the running turn's if the agent has moved itself. */
@@ -93,7 +103,7 @@ export interface ComposerMoreRow {
     readonly key: ComposerControl;
     readonly icon: IconName;
     readonly label: string;
-    /** What it is set to right now. Always the default, since a control set to anything else has left the menu. */
+    /** What it is set to right now. */
     readonly value: string;
     /** One line, and it has to stay one: under 40 characters, since ~45 fit a w-80 panel at text-2xs. */
     readonly description: string;
@@ -101,7 +111,7 @@ export interface ComposerMoreRow {
     readonly locked?: true;
 }
 
-/** One yes or no per control: whether it applies, is set, or stands as a chip. */
+/** One yes or no per control: whether it applies, is set, or is said on the button. */
 export type ControlFlags = Readonly<Record<ComposerControl, boolean>>;
 
 const NOTHING: ControlFlags = { mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false };
@@ -132,9 +142,9 @@ const appliesIn = (situation: ComposerControlSituation): ControlFlags => {
 const PLAIN_OFFERS: ReadonlySet<ComposerControl> = new Set([`mode`, `seal`, `land`]);
 
 // Whether a control is doing something to the next send; the whole rule turns on this predicate. A
-// running loop counts (its badge is also its stop), and so does a mode the agent moved itself into.
+// running loop counts (its row is also its stop), and so does a mode the agent moved itself into.
 const setIn = (situation: ComposerControlSituation): ControlFlags => ({
-    // Always on the row for an agent on this computer: whether it asks before it runs something there is never one of the
+    // Always on the composer's row for an agent on this computer: whether it asks before it runs something there is never one of the
     // details More holds, and it is the way back from having said yes to everything.
     mode: situation.computer === true || situation.mode !== situation.startingMode,
     placement: situation.placed,
@@ -146,7 +156,7 @@ const setIn = (situation: ComposerControlSituation): ControlFlags => ({
     land: situation.landOwn,
 });
 
-/** Controls that stand as chips: this chat's to send with, and set to something other than their default. */
+/** Controls the button says: this chat's to send with, and set to something other than their default. */
 export const ridesRow = (situation: ComposerControlSituation): ControlFlags => {
     const applies = appliesIn(situation);
     const set = setIn(situation);
@@ -162,7 +172,10 @@ export const ridesRow = (situation: ComposerControlSituation): ControlFlags => {
     };
 };
 
-/** One control's row in More: its name in the reader's words, its value there, and the line under it. */
+/**
+ * One control's row in the menu: its name in the reader's words, its value, and the line under it. Where only a set control
+ * knows its value (a computer, a role, a branch), this is the default's, and composerSet.ts puts the set one over it.
+ */
 export const rowFor = (control: ComposerControl, situation: ComposerControlSituation): ComposerMoreRow => {
     switch (control) {
         case `mode`: {
@@ -176,7 +189,6 @@ export const rowFor = (control: ComposerControl, situation: ComposerControlSitua
                 description: situation.plain === true ? t(`chat.composerMore.plain.modeNote`) : t(`chat.composerMore.howMuchMayDo`),
             };
         }
-        // Always this sandbox: a chat placed elsewhere has left the menu for a chip that names where it went.
         // Fixed once the first message went: locked, and the line under it says so before anyone presses it.
         case `placement`:
             return {
@@ -188,7 +200,6 @@ export const rowFor = (control: ComposerControl, situation: ComposerControlSitua
                     ? { description: t(`chat.composerMore.whereRunsFixedNote`), locked: true as const }
                     : { description: t(`chat.composerMore.whereRunsNote`) }),
             };
-        // Always the main line here: a start from a branch or a copy has left the menu for a chip that names it.
         case `startFrom`:
             return {
                 key: control,
@@ -197,7 +208,7 @@ export const rowFor = (control: ComposerControl, situation: ComposerControlSitua
                 value: situation.mainLine ?? t(`workspace.workspaceScopeChip.mainLine`),
                 description: t(`chat.composerMore.startFromNote`),
             };
-        // The press itself, as landing's is: it starts the chat the other way, and the pill it leaves turns it back.
+        // The press itself, as landing's is: it starts the chat the other way, and the same press turns it back.
         case `seal`: {
             const closed = situation.sealPrivate === true;
             return {
@@ -213,7 +224,7 @@ export const rowFor = (control: ComposerControl, situation: ComposerControlSitua
                 key: control,
                 icon: `users`,
                 label: t(`chat.words.acts`),
-                // Offered here only while unset, which is Full access.
+                // Unset is Full access.
                 value: builtInRoleView(FULL_ACCESS_ROLE).label,
                 description: t(`chat.composerMore.oneRolesAccountsOnly`),
             };
@@ -233,7 +244,7 @@ export const rowFor = (control: ComposerControl, situation: ComposerControlSitua
                 value: t(`chat.composerMore.off`),
                 description: t(`chat.composerMore.landsInTranscriptNo`),
             };
-        // The press itself, as voice's is: it turns the answer the other way, and the pill it leaves turns it back.
+        // The press itself, as voice's is: it turns the answer the other way, and the same press turns it back.
         case `land`:
             if (situation.plain === true) {
                 return {
@@ -254,7 +265,7 @@ export const rowFor = (control: ComposerControl, situation: ComposerControlSitua
     }
 };
 
-/** Every control More offers this reader at its default, in the line's own order. */
+/** Every control the menu offers this reader at its default, under the ones that are set. */
 export const overflowRows = (situation: ComposerControlSituation): ComposerMoreRow[] => {
     const applies = appliesIn(situation);
     const set = setIn(situation);

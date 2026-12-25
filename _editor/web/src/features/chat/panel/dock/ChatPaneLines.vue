@@ -12,7 +12,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import ChatDockRow from "./ChatDockRow.vue";
 import ChatLandStrip from "../landing/ChatLandStrip.vue";
 import ChatShipStrip from "../landing/ChatShipStrip.vue";
-import { landStripOf } from "../landing/landStrip";
+import { usePaneLandStrip } from "../landing/paneLandStrip";
 import { shipsFrom } from "../landing/shipStrip";
 import SealAsks from "../seal/SealAsks.vue";
 
@@ -47,19 +47,11 @@ const activeArchived = computed(() => {
 
 // Its finished work still on its branch, its land under way, or its land refused, with the press the board card offers
 // for it (landStrip.ts): said here for the reader who opened the chat rather than landed it from the board.
-const { canShip, canReview } = useTier();
-const landStrip = computed(() => {
-    const agent = agentById(conversation.value.conversationId);
-    const strip = landStripOf(agent, {
-        canAct: canShip.value || canReview.value,
-        streaming: streaming.value,
-        elsewhere: conversation.value.box.value !== undefined,
-    });
-    return agent === undefined || strip === undefined ? undefined : { agent, strip };
-});
+const landStrip = usePaneLandStrip(conversation, streaming);
 
 // Once that work is in the tree, the two presses that take it the rest of the way, commit then push (shipStrip.ts):
 // for a maintainer reading in a developer's words, since a maker's save is never one chat's files alone.
+const { canShip } = useTier();
 const { maker } = useAudience();
 const shipAgent = computed(() => {
     const agent = agentById(conversation.value.conversationId);

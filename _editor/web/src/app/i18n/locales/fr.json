@@ -1232,8 +1232,7 @@
             "from": "depuis {branch}",
             "fromTitle": "Depuis une branche",
             "fromNote": "Son travail y est intégré sans commit",
-            "committed": "{name} intégré dans {branch}",
-            "howItWorks": "Depuis une branche"
+            "committed": "{name} intégré dans {branch}"
         },
         "sealedCard": {
             "open": "Ouvrir la conversation privée de {name}",
@@ -4287,7 +4286,6 @@
             "escToStop": "Échap pour arrêter",
             "forkWithDraft": "Dupliquer avec le brouillon",
             "googleAccountNoAccess": "Ce compte Google n'a pas accès à ce sandbox, le chat est donc indisponible.",
-            "itsAccountsOnly": "Ses comptes seulement",
             "keepBothInstead": "Garder les deux à la place",
             "keepTyping": "Continuez d'écrire",
             "loadEarlierTurns": "Charger les tours précédents",
@@ -4295,7 +4293,6 @@
             "message": "Ce message",
             "moreComposerSettings": "Plus de réglages du compositeur",
             "nothingChangedYet": "Rien n'a encore changé",
-            "role": "Rôle",
             "providerModel": "Fournisseur et modèle : {providerName} · {modelLabelText}",
             "replacedSend": "il est remplacé à l'envoi.",
             "runMessageThrough": "Faire passer ce message par",
@@ -4877,8 +4874,6 @@
         },
         "composerSet": {
             "label": "Réglé pour ce chat",
-            "runsOn": "Tourne sur",
-            "startsFrom": "Part de",
             "back": "{control} : revenir à la valeur par défaut"
         },
         "composerQuickPick": {

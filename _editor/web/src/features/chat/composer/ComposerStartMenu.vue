@@ -1,5 +1,5 @@
-<!-- WHERE A NEW AGENT STARTS, as the list the composer's "Start from" opens (composerStartFrom.ts), over its chip once it is
-     set or over More while it is the main line: the same list the Workspace's scope chip opens (WorkspaceScopePicker), for
+<!-- WHERE A NEW AGENT STARTS, as the list the composer's "Start from" opens (composerStartFrom.ts), over the composer's
+     settings button: the same list the Workspace's scope chip opens (WorkspaceScopePicker), for
      a start rather than a look: the shared workspace's main line, each repository's branches, the copies a new agent can
      start on. -->
 <script setup lang="ts">
@@ -14,11 +14,10 @@ import type { useStartFrom } from "./composerStartFrom";
 
 const t = useT();
 
-const { start, conversation, anchor, cross } = defineProps<{
+const { start, conversation, anchor } = defineProps<{
     start: ReturnType<typeof useStartFrom>;
     conversation: Conversation;
     anchor: HTMLElement | undefined;
-    cross: `start` | `end`;
 }>();
 
 const { mobile } = useDevice();
@@ -42,7 +41,7 @@ const pick = (picked: ViewScope): void => {
     <ResponsiveOverlay
         v-model="start.open.value"
         :anchor="anchor"
-        :cross="cross"
+        cross="end"
         :header="t(`chat.composerMore.startFrom`)"
         panel-class="w-[23rem] max-w-[calc(100vw-1rem)]"
     >

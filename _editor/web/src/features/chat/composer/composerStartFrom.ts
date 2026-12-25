@@ -28,7 +28,7 @@ export const useStartFrom = (conversation: () => Conversation) => {
         open: ref(false),
         mainLine,
         scope,
-        // The branch, or the agent whose copy it is, as the chip says it once it is off the main line.
+        // The branch, or the agent whose copy it is, as the settings button says it once it is off the main line.
         name: computed(() => {
             const { agent, repo, branch } = scope.value;
             if (branch !== undefined) {

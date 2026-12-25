@@ -24,7 +24,7 @@ If one file cannot apply, nothing lands. The card moves to **Attention** with **
 - Landing does not commit, and it leaves your place in the file history. Your commit is what records the work.
 - Checks and reviews report on the work. They never block a land.
 - A hands-off sandbox (**Intentic does**) accepts, saves and backs up clean work by itself. Its button says **Accept**, and that lands the work. **What changed** appears in the workspace only when something did not save by itself.
-- To keep one conversation out of that, turn on **Keep separate** under **More options** beside the message box. Its card says **Kept separate**, and **Accept** still brings the work in.
+- To keep one conversation out of that, turn on **Keep separate** under **More options** beside the message box. That button and its card then say **Kept separate**, and **Accept** still brings the work in.
 - Someone who is not a maintainer sees **Request land** and waits for a maintainer. Full access is what makes someone a maintainer.
 - Finished agents are archived after 3 days. Nothing is deleted, and a new message brings one back. Change the time under **Sandbox ▸ Privacy & safety ▸ Keeping**.
 - **Discard** removes the agent's copy and its work for good.

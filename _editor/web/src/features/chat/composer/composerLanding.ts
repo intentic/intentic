@@ -72,7 +72,7 @@ export const useComposerLanding = (conversation: () => Conversation) => {
     return {
         offered,
         lands,
-        // Whether the answer is the conversation's own rather than the sandbox's: what puts its pill on the row.
+        // Whether the answer is the conversation's own rather than the sandbox's: what puts it on the settings button.
         own: computed(() => own.value !== undefined),
         // A turn is running, so a change now holds or lands that turn's work when it finishes.
         midTurn: computed(() => card.value !== undefined && turnInFlight(card.value)),

@@ -1232,8 +1232,7 @@
             "from": "z {branch}",
             "fromTitle": "Z gałęzi",
             "fromNote": "Praca trafia tam bez commita",
-            "committed": "Przeniesiono {name} do {branch}",
-            "howItWorks": "Z gałęzi"
+            "committed": "Przeniesiono {name} do {branch}"
         },
         "sealedCard": {
             "open": "Otwórz prywatną rozmowę: {name}",
@@ -4287,7 +4286,6 @@
             "escToStop": "Esc, aby zatrzymać",
             "forkWithDraft": "Rozgałęź ze szkicem",
             "googleAccountNoAccess": "To konto Google nie ma dostępu do tego sandboxa, więc czat jest niedostępny.",
-            "itsAccountsOnly": "Tylko jej konta",
             "keepBothInstead": "Zostaw oba",
             "keepTyping": "Pisz dalej",
             "loadEarlierTurns": "Wczytaj wcześniejsze tury",
@@ -4295,7 +4293,6 @@
             "message": "Ta wiadomość",
             "moreComposerSettings": "Więcej ustawień kompozytora",
             "nothingChangedYet": "Nic jeszcze nie zmieniono",
-            "role": "Rola",
             "providerModel": "Dostawca i model: {providerName} · {modelLabelText}",
             "replacedSend": "zostanie zastąpiona przy wysyłce.",
             "runMessageThrough": "Przepuść tę wiadomość przez",
@@ -4877,8 +4874,6 @@
         },
         "composerSet": {
             "label": "Ustawione dla tego czatu",
-            "runsOn": "Działa na",
-            "startsFrom": "Zaczyna od",
             "back": "{control}: wróć do domyślnego"
         },
         "composerQuickPick": {

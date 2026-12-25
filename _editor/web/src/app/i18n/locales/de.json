@@ -1232,8 +1232,7 @@
             "from": "von {branch}",
             "fromTitle": "Von einem Branch",
             "fromNote": "Die Arbeit wird dort uncommittet übernommen",
-            "committed": "{name} nach {branch} übernommen",
-            "howItWorks": "Von einem Branch"
+            "committed": "{name} nach {branch} übernommen"
         },
         "sealedCard": {
             "open": "Private Unterhaltung von {name} öffnen",
@@ -4287,7 +4286,6 @@
             "escToStop": "Esc zum Stoppen",
             "forkWithDraft": "Mit Entwurf abzweigen",
             "googleAccountNoAccess": "Dieses Google-Konto hat keinen Zugriff auf diese Sandbox, deshalb ist der Chat nicht verfügbar.",
-            "itsAccountsOnly": "Nur ihre Konten",
             "keepBothInstead": "Stattdessen beide behalten",
             "keepTyping": "Weiter tippen",
             "loadEarlierTurns": "Frühere Züge laden",
@@ -4295,7 +4293,6 @@
             "message": "Diese Nachricht",
             "moreComposerSettings": "Weitere Composer-Einstellungen",
             "nothingChangedYet": "Noch nichts geändert",
-            "role": "Rolle",
             "providerModel": "Anbieter und Modell: {providerName} · {modelLabelText}",
             "replacedSend": "sie wird beim Senden ersetzt.",
             "runMessageThrough": "Diese Nachricht laufen lassen durch",
@@ -4877,8 +4874,6 @@
         },
         "composerSet": {
             "label": "Für diesen Chat eingestellt",
-            "runsOn": "Läuft auf",
-            "startsFrom": "Startet von",
             "back": "{control}: zurück zum Standard"
         },
         "composerQuickPick": {

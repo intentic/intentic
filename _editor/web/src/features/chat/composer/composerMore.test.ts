@@ -1,6 +1,7 @@
-// The composer's one rule: a control stands as a chip when it affects the next send, and waits in the overflow otherwise.
-// In both places it is two entry points to one choice; in neither, a feature that quietly stopped offering itself.
-import { type ComposerControl, type ComposerControlSituation, overflowRows, ridesRow } from "./composerMore";
+// The composer's one rule: a control set to something else is named on the settings button and leads its menu, and one at its
+// default waits under it. In both places it is two entry points to one choice; in neither, a feature that quietly stopped
+// offering itself.
+import { type ComposerControl, type ComposerControlSituation, CONTROL_ORDER, NAMED_ORDER, overflowRows, ridesRow } from "./composerMore";
 
 // An ordinary isolated chat that has run a turn: nothing set, everything offered but what only a draft has.
 const PLAIN: ComposerControlSituation = {
@@ -43,7 +44,7 @@ it.each<[string, Partial<ComposerControlSituation>, string, string]>([
     [`a chat out of its own starting mode`, { startingMode: `plan` }, `mode`, `placement role runThrough voice land`],
     // Following the sandbox or the house, whichever way that reads, is the default.
     [`a chat following a sandbox that lands and a house that starts private`, { ...DRAFT, lands: true, sealPrivate: true }, ``, ALL],
-    // A role, placement or landing answer set before the chat stopped being offered it gets no chip: the send drops it.
+    // A role, placement or landing answer set before the chat stopped being offered it is not said: the send drops it.
     [
         `a chat offered little`,
         { ...SET, placementOffered: false, roleOffered: false, voiceOffered: false, landOffered: false },
@@ -86,4 +87,9 @@ it(`words the landing answer as keeping a chat separate where the words are plai
 it(`reads placement as locked once the first message fixed it`, () => {
     const placement = (state: Partial<ComposerControlSituation>) => overflowRows({ ...PLAIN, ...state }).find(({ key }) => key === `placement`);
     expect([placement({})?.locked, placement({ placementFixed: true })?.locked]).toEqual([undefined, true]);
+});
+
+// A control missing from the naming order would be set and said nowhere.
+it(`names every control it can hold`, () => {
+    expect(NAMED_ORDER.toSorted()).toEqual(CONTROL_ORDER.toSorted());
 });

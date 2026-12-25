@@ -25,7 +25,7 @@ import { useFreeMemory } from "./freeMemory";
 const t = useT();
 
 const { conversation } = defineProps<{ conversation: Conversation }>();
-// The draft moved to another machine from here, for the pane to light the chip that now names it (ComposerSetLine).
+// The draft moved to another machine from here, for the pane to light the button that now names it (ComposerSettingsButton).
 const emit = defineEmits<{ placed: [] }>();
 
 const { advice, fleet } = useFleetAdvice(() => conversation);

@@ -1,7 +1,7 @@
 <!-- HOW A HOME CONVERSATION'S FINISHED WORK ARRIVES, on the composer's row beside the Send it follows (ChatPane): it lands
      and commits what it merged when a turn ends, or waits on its branch for a maintainer. Nobody's to answer, so it is said
      and never pressed; without it the row said nothing at all about where a home's work goes, so its person could not tell
-     that it reached history. An ordinary chat's own answer is a chip in the line above (composerSet.ts). -->
+     that it reached history. An ordinary chat's own answer is said by the settings button (composerSet.ts). -->
 <script setup lang="ts">
 import { Icon, type Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
