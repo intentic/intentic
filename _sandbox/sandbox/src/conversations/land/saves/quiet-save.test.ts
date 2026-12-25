@@ -1,6 +1,6 @@
 import type { Rule, SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { createQuietSave, QUIET_SAVE_MS, quietSaveRefusal, type QuietSaveDeps, type RepoSaved, repoOfPath } from "./quiet-save.js";
+import { createQuietSave, LONGEST_WAIT_MS, QUIET_SAVE_MS, quietSaveRefusal, type QuietSaveDeps, type RepoSaved, repoOfPath } from "./quiet-save.js";
 
 // The quiet save's decisions over stand-in repos: when a quiet moment comes, which repos it saves, and what holds one
 // back. What a repo's save commits is quiet-save.integration.test.ts's.
@@ -54,6 +54,47 @@ test("saves once the main tree has had no write for the whole window, each write
     saver.stop();
 });
 
+test("each repo waits out its own writes: one still being written holds back no other", async () => {
+    const { world, saver } = harness();
+    saver.changed(["notes.md"]);
+    for (let waited = 0; waited < QUIET_SAVE_MS; waited += 30_000) {
+        saver.changed(["site/build/out.js"]);
+        await advanceTimersByTimeAsync(30_000);
+    }
+    expect(world.tried).toEqual(["root"]);
+    await advanceTimersByTimeAsync(QUIET_SAVE_MS - 30_000);
+    expect(world.tried).toEqual(["root", "site"]);
+    saver.stop();
+});
+
+test("a repo that never goes quiet is saved once its first write has waited long enough, then waits as long again", async () => {
+    const { world, saver } = harness();
+    const saves: number[] = [];
+    const began = Date.now();
+    world.answer = () => {
+        saves.push(Date.now() - began);
+        return { kind: "saved" };
+    };
+    for (let waited = 0; waited < LONGEST_WAIT_MS * 2; waited += 30_000) {
+        saver.changed([`site/build/${String(waited)}.js`]);
+        await advanceTimersByTimeAsync(30_000);
+    }
+    expect(world.tried).toEqual(["site", "site"]);
+    expect(saves[0]).toBe(LONGEST_WAIT_MS);
+    saver.stop();
+});
+
+test("a write nobody named counts against every repo's longest wait", async () => {
+    const { world, saver } = harness();
+    for (let waited = 0; waited < LONGEST_WAIT_MS; waited += 60_000) {
+        saver.changed([]);
+        expect(world.tried).toEqual([]);
+        await advanceTimersByTimeAsync(60_000);
+    }
+    expect(world.tried).toEqual(["root", "site", "site/vendor"]);
+    saver.stop();
+});
+
 test("saves the repos the writes fell in, the deepest that holds each, and every repo for a write nobody named", async () => {
     expect(repoOfPath("site/vendor/lib.js", ["site", "site/vendor"])).toBe("site/vendor");
     expect(repoOfPath("site/index.html", ["site", "site/vendor"])).toBe("site");
@@ -94,6 +135,23 @@ test("never saves while a main-tree turn runs, and saves a quiet window after it
     await advanceTimersByTimeAsync(QUIET_SAVE_MS);
     expect(world.tried).toEqual([]);
 
+    world.turn = false;
+    saver.turnSettled();
+    await advanceTimersByTimeAsync(QUIET_SAVE_MS - 1);
+    expect(world.tried).toEqual([]);
+    await advanceTimersByTimeAsync(1);
+    expect(world.tried).toEqual(["root"]);
+    saver.stop();
+});
+
+test("a turn longer than the longest wait still leaves a quiet window after it", async () => {
+    const { world, saver } = harness();
+    world.turn = true;
+    saver.changed(["notes.md"]);
+    await advanceTimersByTimeAsync(LONGEST_WAIT_MS * 2);
+    // Its last write opened a window that closes just after it settles.
+    saver.changed(["notes.md"]);
+    await advanceTimersByTimeAsync(QUIET_SAVE_MS - 1);
     world.turn = false;
     saver.turnSettled();
     await advanceTimersByTimeAsync(QUIET_SAVE_MS - 1);

@@ -40,7 +40,7 @@ const sameBooking = (held: Booking | undefined, booked: Booking): boolean =>
 
 // Lets one conversation's due scheduled sends go, and only those: every other booking keeps its time. One that waited on
 // another conversation's land first waits out that land's version commit (version-landed.ts), so the turn it starts reads
-// that work committed under its own subject, rather than sweeping it into the "Your edits" commit an isolated turn makes
+// that work committed under its own subject, rather than sweeping it into the commit of the owner's edits an isolated turn makes
 // of the main tree before it starts (versionMainTree). Each message's booking is read again after that wait, and only one
 // still booked the same goes.
 const letGo = async (services: Services, conversationId: string, due: readonly Booked[], now: number): Promise<void> => {

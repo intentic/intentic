@@ -3,7 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { MERGED_WORK_PAGE, type MergedCommit, type MergedSession, type MergedWork } from "@intentic/sandbox-contract/schemas/git/merged-work";
 import { isGeneratedPath } from "@intentic/sandbox-contract/text/path-refs";
 import type { Logger } from "pino";
-import { AGENT_GIT_AUTHOR, CONVERSATION_TRAILER } from "../../git-identity.js";
+import { AGENT_GIT_AUTHOR, CONVERSATION_TRAILER, OWN_EDITS_TRAILER } from "../../git-identity.js";
 import { opt } from "../../opt.js";
 import { mapBounded } from "./scan-repos.js";
 
@@ -16,7 +16,7 @@ const US = "\x1f";
 const LIST = "\x1d";
 
 const trailer = (key: string): string => `%(trailers:key=${key},valueonly,unfold,separator=%x1d)`;
-const FORMAT = [`${RS}%H`, "%at", "%an", "%ae", "%D", trailer(CONVERSATION_TRAILER), trailer("Release-Note"), trailer("Breaking-Note"), "%s", "%b"].join(US);
+const FORMAT = [`${RS}%H`, "%at", "%an", "%ae", "%D", trailer(CONVERSATION_TRAILER), trailer("Release-Note"), trailer("Breaking-Note"), trailer(OWN_EDITS_TRAILER), "%s", "%b"].join(US);
 
 // A program of the forge's signs with this in its name or its address ("dependabot[bot]"); an agent never does.
 const BOT = "[bot]";
@@ -28,7 +28,7 @@ type Unsized = Omit<MergedCommit, "files" | "additions" | "deletions" | "session
 const listOf = (value: string | undefined): string[] => (value ?? "").split(LIST).map((each) => each.trim()).filter((each) => each !== "");
 
 const parse = (repo: string, record: string): Unsized | undefined => {
-    const [sha, at, author = "", email = "", decorations = "", conversations, notes, breaking, subject = "", ...body] = record.split(US);
+    const [sha, at, author = "", email = "", decorations = "", conversations, notes, breaking, own, subject = "", ...body] = record.split(US);
     if (sha === undefined || sha === "") {
         return undefined;
     }
@@ -43,6 +43,7 @@ const parse = (repo: string, record: string): Unsized | undefined => {
         ...opt("note", listOf(notes)[0]),
         ...opt("breaking", listOf(breaking)[0]),
         ...opt("bot", author.includes(BOT) || email.includes(BOT) ? true : undefined),
+        ...opt("own", listOf(own).length > 0 ? true : undefined),
         ...opt("tags", tags.length === 0 ? undefined : tags),
         ...opt("reverts", REVERTS.exec(body.join(US))?.[1]),
     };

@@ -129,6 +129,21 @@ describe(`a day`, () => {
         expect(foldOf(day)?.rows).toHaveLength(20);
     });
 
+    test(`never folds the reader's own edits, nor lets them take another's place`, () => {
+        const own = (index: number) => commit({ at: NOON - index * HOUR, subject: `Edit ${String(index)}.png`, own: true, additions: 0 });
+        const notes = Array.from({ length: 12 }, (_, index) => commit({ at: NOON - 6 * HOUR - index, subject: `feat: new ${String(index)}`, note: `Note` }));
+
+        const busy = mergedTimeline([own(0), own(1), ...notes])[0];
+        expect(rowsOf(busy).map((row) => row.lead)).toEqual([`Edit 0.png`, `Edit 1.png`, `New 0`, `New 1`, `New 2`, `New 3`, `New 4`]);
+        expect(foldOf(busy)?.rows).toHaveLength(7);
+
+        // Named after a file whose name cannot head a commit, it reads as a chore and still is not one.
+        const chores = Array.from({ length: 3 }, (_, index) => commit({ at: NOON - HOUR - index, subject: `chore: ${String(index)}` }));
+        const quiet = mergedTimeline([commit({ subject: `chore: update the commit message.txt`, own: true }), ...chores])[0];
+        expect(rowsOf(quiet).map((row) => [row.lead, row.weight])).toEqual([[`Update the commit message.txt`, `plain`]]);
+        expect(foldOf(quiet)?.rows).toHaveLength(3);
+    });
+
     test(`joins the releases left side by side`, () => {
         const day = mergedTimeline([commit({ tags: [`v2`], note: `Two.` }), commit({ at: NOON - HOUR, tags: [`v1`] })])[0];
         expect(releasesOf(day).map((mark) => mark.tags)).toEqual([[`v2`], [`v1`]]);

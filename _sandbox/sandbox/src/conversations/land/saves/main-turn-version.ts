@@ -9,7 +9,7 @@ import { conversationCommit, pendingClaims, versionRuleOf } from "../version-lan
 
 // A MAIN-TREE CONVERSATION'S WORK, COMMITTED AT ITS TURN'S END. A conversation without a checkout of its own writes
 // straight into the main tree and never lands, so nothing committed its work: it waited for the owner's next save and went
-// into history as "Your edits", with no word of the conversation it came from. In a hands-off sandbox (and while its
+// into history as the owner's own edits, with no word of the conversation it came from. In a hands-off sandbox (and while its
 // version rule stands, as for the quiet save) each such turn now commits what it changed as it ends, whether it finished,
 // failed or was stopped, since nothing else will: under the conversation's title, with its trailer and the person who
 // answers for it named as the owner's policy says, the way a land's commit is made (version-landed.ts conversationCommit).

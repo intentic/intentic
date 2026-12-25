@@ -41,6 +41,13 @@ export const conversationTrailer = (conversationId: string): string => `${CONVER
 
 export const withConversationTrailer = (message: string, conversationId: string): string => withTrailers(message, [conversationTrailer(conversationId)]);
 
+// The trailer on a commit of the owner's own edits (conversations/land/saves/main-tree-dirt.ts), which no conversation
+// made. The sandbox signs those as it signs everything it commits by itself, so nothing else tells the owner's work from
+// its housekeeping; the History panel reads it to keep their work in sight.
+export const OWN_EDITS_TRAILER = "Edits-By";
+
+export const withOwnEditsTrailer = (message: string): string => withTrailers(message, [`${OWN_EDITS_TRAILER}: owner`]);
+
 // Who signs a daemon commit: `name`/`email` commit it, and author it too unless `author` names someone else (git's
 // `author.*` config, which outranks `user.*` for the author alone).
 export interface CommitSigner {

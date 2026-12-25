@@ -1,24 +1,24 @@
 import type { Logger } from "pino";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../../../composition.js";
-import { scratchOf, scratchScopeOf } from "../../../git/changes/scratch.js";
 import { type GitOperation, operationInProgress } from "../../../git/ops/operation.js";
-import { ownEditsSubject } from "../../../git/ops/own-edits-subject.js";
-import { commitWorktreeRemainder } from "../../../git/remote/root-repo.js";
 import { batchMatters, gitMatters } from "../../../workspace/watch/batch-relevance.js";
 import { currentRepos } from "../../../workspace/watch/repo-watch.js";
 import { subscribeWorkspaceChanges } from "../../../workspace/watch/workspace-watch.js";
 import { liveTurnConversations } from "../../actor/conversation-holdings.js";
 import { isIsolated } from "../../registry/agents-store.js";
-import { committableDirt, dirtyFiles, editedPathOf } from "./main-tree-dirt.js";
-import { folderSubject, pendingClaims, projectFolders, versionRuleOf, versionSettling } from "../version-landed.js";
+import { commitOwnRemainder, pendingClaims, projectFolders, versionRuleOf, versionSettling } from "../version-landed.js";
 
 // THE OWNER'S OWN EDITS, SAVED AFTER A QUIET MOMENT. A hands-off sandbox's person never commits, and their edits (typed
 // in the editor, uploaded, synced from their desktop, written in a terminal) used to reach history only when the next
-// isolated turn started (versionMainTree's "Your edits"): a sandbox nobody sent a message to kept them uncommitted, so
-// never backed up, for as long as it stayed quiet. Now every write the workspace watcher hears opens a quiet window, and
-// once the main tree has had no write for QUIET_SAVE_MS the repos those writes fell in are committed, each under a subject
-// naming what changed. The back-up engine pushes the commit by itself (git/remote/), so this only commits.
+// isolated turn started (versionMainTree): a sandbox nobody sent a message to kept them uncommitted, so never backed up,
+// for as long as it stayed quiet. Now every write the workspace watcher hears opens its repo's quiet window, and once
+// that repo has had no write for QUIET_SAVE_MS it is committed, under a subject naming what changed. The back-up engine
+// pushes the commit by itself (git/remote/), so this only commits.
+//
+// A repo that never goes quiet is saved LONGEST_WAIT_MS after its first unsaved write all the same (2026-12-25). The
+// watcher hears what git ignores too, and there was one window for the whole tree: a build writing its objects into one
+// checkout held back every repo's save, and in this workspace none had been made by a quiet moment in two days.
 //
 // Nothing is committed while a main-tree turn runs (its files move under it; its own end commits its work,
 // main-turn-version.ts), in a repo halted in a merge, rebase or pick (a whole-index commit would conclude it), or in a
@@ -26,6 +26,7 @@ import { folderSubject, pendingClaims, projectFolders, versionRuleOf, versionSet
 // tried again: after the turn settles, at the next quiet moment, once the land's commit is made.
 
 export const QUIET_SAVE_MS = 90_000;
+export const LONGEST_WAIT_MS = 5 * 60_000;
 
 // Past this many distinct paths in one window, every repo is looked at rather than the ones they fall in.
 const NAMED_PATHS_MAX = 2_000;
@@ -55,11 +56,11 @@ export interface QuietSaveDeps {
 }
 
 export interface QuietSave {
-    // Writes the watcher heard; none named means anywhere. Opens the quiet window again.
+    // Writes the watcher heard; none named means anywhere. Opens the quiet window of the repos they fell in again.
     readonly changed: (paths?: readonly string[]) => void;
     // A turn settled: a save it held off is owed a quiet window of its own.
     readonly turnSettled: () => void;
-    // The quiet moment's work, now; what the timer runs.
+    // Everything owed saved now, whatever is left of its window.
     readonly save: () => Promise<QuietSaveOutcome>;
     readonly stop: () => void;
 }
@@ -86,40 +87,80 @@ export const repoOfPath = (path: string, repos: readonly string[]): string => {
 
 const NOTHING_SAVED = { saved: [], held: [] } as const;
 
-// What the next quiet moment owes: the paths written since the last one, every repo, and repos held back from it.
+// When something still owed was first and last written.
+interface Span {
+    readonly first: number;
+    readonly last: number;
+}
+
+const joined = (span: Span | undefined, other: Span): Span =>
+    span === undefined ? other : { first: Math.min(span.first, other.first), last: Math.max(span.last, other.last) };
+
+const dueAt = (span: Span): number => Math.min(span.last + QUIET_SAVE_MS, span.first + LONGEST_WAIT_MS);
+
+// What is owed a save, and since when. Writes are kept by path, since telling whose they are takes the repos the tree
+// holds, which is a walk of it: done when a save is due rather than at every batch the watcher hears.
 const owedWork = () => {
-    const named = new Set<string>();
-    const repos = new Set<string>();
-    let everything = false;
+    const named = new Map<string, Span>();
+    const repos = new Map<string, Span>();
+    let anywhere: Span | undefined;
+    const attribute = (known: readonly string[]): void => {
+        if (anywhere !== undefined) {
+            for (const repo of ["root", ...known]) {
+                repos.set(repo, joined(repos.get(repo), anywhere));
+            }
+            anywhere = undefined;
+        }
+        for (const [path, span] of named) {
+            const repo = repoOfPath(path, known);
+            repos.set(repo, joined(repos.get(repo), span));
+        }
+        named.clear();
+    };
     return {
-        written: (paths: readonly string[] | undefined): void => {
+        written: (paths: readonly string[] | undefined, at: number): void => {
+            const now = { first: at, last: at };
             if (paths === undefined || paths.length === 0 || named.size + paths.length > NAMED_PATHS_MAX) {
-                everything = true;
+                anywhere = [...named.values()].reduce(joined, joined(anywhere, now));
                 named.clear();
-            } else if (!everything) {
-                for (const path of paths) {
-                    named.add(path);
-                }
+                return;
+            }
+            for (const path of paths) {
+                named.set(path, joined(named.get(path), now));
             }
         },
-        held: (held: readonly string[]): void => {
+        // Repos owed a save whose window starts at `at`, whatever they had waited before.
+        waitFrom: (held: readonly string[], at: number): void => {
             for (const repo of held) {
-                repos.add(repo);
+                repos.set(repo, { first: at, last: at });
             }
+        },
+        // Everything owed waits a window of its own from `at`.
+        restart: (at: number): void => {
+            const now = { first: at, last: at };
+            for (const spans of [named, repos]) {
+                for (const key of spans.keys()) {
+                    spans.set(key, now);
+                }
+            }
+            anywhere &&= now;
         },
         forget: (): void => {
             named.clear();
             repos.clear();
-            everything = false;
+            anywhere = undefined;
         },
-        // The repos owed, by the repos the main tree holds now; what is taken is owed no longer.
-        take: (known: readonly string[]): string[] => {
-            const taken = everything ? ["root", ...known] : [...repos, ...[...named].map((path) => repoOfPath(path, known))];
-            named.clear();
-            repos.clear();
-            everything = false;
-            return [...new Set(taken)];
+        // The repos owed that `ripe` takes, by the repos the main tree holds now; what is taken is owed no longer.
+        take: (known: readonly string[], ripe: (span: Span) => boolean): string[] => {
+            attribute(known);
+            const taken = [...repos].flatMap(([repo, span]) => (ripe(span) ? [repo] : []));
+            for (const repo of taken) {
+                repos.delete(repo);
+            }
+            return taken;
         },
+        // When the first of the repos left unripe is due.
+        nextDue: (): number | undefined => (repos.size === 0 ? undefined : Math.min(...[...repos.values()].map(dueAt))),
     };
 };
 
@@ -128,7 +169,7 @@ const owedWork = () => {
 const saveEach = async (
     deps: QuietSaveDeps,
     repos: readonly string[],
-    heldUntil: (settled: Promise<void>) => void,
+    heldUntil: (repo: string, settled: Promise<void>) => void,
 ): Promise<QuietSaveOutcome & { readonly interrupted: readonly string[] }> => {
     const saved: string[] = [];
     const held: QuietSaveOutcome["held"][number][] = [];
@@ -143,7 +184,7 @@ const saveEach = async (
             held.push({ repo, reason: result.kind });
         }
         if (result.kind === "land-pending") {
-            heldUntil(result.settled);
+            heldUntil(repo, result.settled);
         }
     }
     return { saved, held, interrupted: [] };
@@ -152,23 +193,32 @@ const saveEach = async (
 export const createQuietSave = (deps: QuietSaveDeps): QuietSave => {
     const owed = owedWork();
     let awaitingTurn = false;
-    let timer: NodeJS.Timeout | undefined;
+    let timer: { readonly at: number; readonly handle: NodeJS.Timeout } | undefined;
     let stopped = false;
     let running: Promise<unknown> = Promise.resolve();
 
-    const arm = (): void => {
-        if (stopped) {
+    // Looks again at `at`, unless it looks sooner already: a write only ever moves a repo's save later, so the look that
+    // finds nothing due yet asks for the next one.
+    const lookAt = (at: number): void => {
+        if (stopped || (timer !== undefined && timer.at <= at)) {
             return;
         }
-        clearTimeout(timer);
-        timer = setTimeout(() => {
+        clearTimeout(timer?.handle);
+        const handle = setTimeout(() => {
             timer = undefined;
-            save().catch((error: Error) => deps.logger.warn({ err: error }, "quiet save: saving the owner's edits failed"));
-        }, QUIET_SAVE_MS);
-        timer.unref();
+            queued((span) => dueAt(span) <= Date.now()).catch((error: Error) => deps.logger.warn({ err: error }, "quiet save: saving the owner's edits failed"));
+        }, Math.max(0, at - Date.now()));
+        handle.unref();
+        timer = { at, handle };
     };
 
-    const saveOnce = async (): Promise<QuietSaveOutcome> => {
+    const waitAgain = (repos: readonly string[]): void => {
+        const now = Date.now();
+        owed.waitFrom(repos, now);
+        lookAt(now + QUIET_SAVE_MS);
+    };
+
+    const saveOnce = async (ripe: (span: Span) => boolean): Promise<QuietSaveOutcome> => {
         const refused = quietSaveRefusal(await deps.settings());
         if (refused !== undefined) {
             owed.forget();
@@ -178,10 +228,18 @@ export const createQuietSave = (deps: QuietSaveDeps): QuietSave => {
             awaitingTurn = true;
             return { skipped: "turn-running", ...NOTHING_SAVED };
         }
-        const { saved, held, interrupted } = await saveEach(deps, owed.take(await deps.repos()), (settled) => void settled.then(arm));
-        owed.held([...held.map((entry) => entry.repo), ...interrupted]);
+        const { saved, held, interrupted } = await saveEach(deps, owed.take(await deps.repos(), ripe), (repo, settled) => void settled.then(() => waitAgain([repo])));
         if (saved.length > 0) {
             deps.logger.info({ repos: saved }, "quiet save: the owner's edits saved");
+        }
+        // One a land still owes its commit in is looked at again once that is made (above).
+        const again = [...held.flatMap(({ repo, reason }) => (reason === "operation-open" ? [repo] : [])), ...interrupted];
+        if (again.length > 0) {
+            waitAgain(again);
+        }
+        const next = owed.nextDue();
+        if (next !== undefined) {
+            lookAt(next);
         }
         if (interrupted.length > 0) {
             awaitingTurn = true;
@@ -190,9 +248,12 @@ export const createQuietSave = (deps: QuietSaveDeps): QuietSave => {
         return { saved, held };
     };
 
-    // One at a time: a window that closes while the last one's commits run waits for them.
-    const save = (): Promise<QuietSaveOutcome> => {
-        const next = running.then(saveOnce, saveOnce);
+    // One at a time: a look that comes due while the last one's commits run waits for them.
+    const queued = (ripe: (span: Span) => boolean): Promise<QuietSaveOutcome> => {
+        const next = running.then(
+            () => saveOnce(ripe),
+            () => saveOnce(ripe),
+        );
         // allow(silent-catch): only the chain's order is kept here; whoever asked for this save hears its failure.
         running = next.catch(() => undefined);
         return next;
@@ -200,19 +261,22 @@ export const createQuietSave = (deps: QuietSaveDeps): QuietSave => {
 
     return {
         changed: (paths) => {
-            owed.written(paths);
-            arm();
+            const now = Date.now();
+            owed.written(paths, now);
+            lookAt(now + QUIET_SAVE_MS);
         },
         turnSettled: () => {
             if (awaitingTurn) {
                 awaitingTurn = false;
-                arm();
+                const now = Date.now();
+                owed.restart(now);
+                lookAt(now + QUIET_SAVE_MS);
             }
         },
-        save,
+        save: () => queued(() => true),
         stop: () => {
             stopped = true;
-            clearTimeout(timer);
+            clearTimeout(timer?.handle);
         },
     };
 };
@@ -225,13 +289,6 @@ const mainTreeTurnRunning = (services: Pick<Services, "conversations" | "agents"
         return entry === undefined || !isIsolated(entry);
     });
 
-// The subject a repo's save goes under, read off what it is about to commit: its dirty files but scratch and the paths
-// left for a land's commit.
-const editsSubjectOf = async (repo: string, dir: string, workspaceRoot: string, leave: readonly string[]): Promise<string> => {
-    const scratch = await scratchOf(dir, await scratchScopeOf(repo, workspaceRoot, dir));
-    return ownEditsSubject(committableDirt(await dirtyFiles(dir), scratch, leave).map(editedPathOf));
-};
-
 // One repo's save in the main tree, under its lock so a land or a turn's opening queues behind it. A project folder
 // keeps its own subject; the paths a land still owes its version commit stay out, as they do at a turn's start.
 export const saveOwnEdits = async (services: Services, repo: string): Promise<RepoSaved> => {
@@ -240,7 +297,6 @@ export const saveOwnEdits = async (services: Services, repo: string): Promise<Re
         return { kind: "land-pending", settled };
     }
     const dir = services.agentWorktrees.mainDir(repo);
-    const workspaceRoot = services.agentWorktrees.mainDir("root");
     try {
         return await services.agentWorktrees.withRepoLock(repo, async (): Promise<RepoSaved> => {
             const operation = await operationInProgress(dir);
@@ -249,9 +305,7 @@ export const saveOwnEdits = async (services: Services, repo: string): Promise<Re
             }
             const leave = (await pendingClaims(services, [repo])).get(repo) ?? [];
             const folder = (await projectFolders(services, [repo])).length > 0;
-            const subject = folder ? folderSubject(repo) : await editsSubjectOf(repo, dir, workspaceRoot, leave);
-            const did = await commitWorktreeRemainder(repo, dir, subject, workspaceRoot, undefined, leave);
-            return { kind: did ? "saved" : "clean" };
+            return { kind: (await commitOwnRemainder(services, repo, folder, leave)) ? "saved" : "clean" };
         });
     } catch (error) {
         services.logger.warn({ err: error, repo }, "quiet save: committing the owner's edits failed");

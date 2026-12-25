@@ -227,6 +227,7 @@ export type RemainderCapture = "clean" | "committed" | "kept";
 // gitlinks and newly staged generated skills dropped between staging and commit, no commit hook consulted. `workspaceRoot` is the main tree's root.
 // `leave` names paths that stay out of the commit as they are in the tree: a land's, whose own commit is still to come
 // (version-landed.ts), so this one cannot take them under another subject.
+// `message` may be read off what is about to be committed: it is asked for only once there is something to commit.
 // A conversation's copy also keeps every declared submodule whose folder is merely gone from it (gitlinks.ts
 // absentSubmodules). On 2026-12-21 a landed child's idle checkout was retired: the nested checkout at `integra` went
 // first, the capture of the root checkout around it committed the submodule as deleted, and the child's branch carried
@@ -235,7 +236,7 @@ export type RemainderCapture = "clean" | "committed" | "kept";
 export const captureWorktreeRemainder = async (
     repo: string,
     dir: string,
-    message: string,
+    message: string | (() => Promise<string>),
     workspaceRoot: string,
     git: GitRunner = defaultGit,
     leave: readonly string[] = [],
@@ -248,6 +249,7 @@ export const captureWorktreeRemainder = async (
     if (await nothingToCapture(dir, git)) {
         return "clean";
     }
+    const said = typeof message === "string" ? message : await message();
     const scratch = await scratchOf(dir, await scratchScopeOf(repo, workspaceRoot, dir), git);
     await stageAll(dir, scratch, git).catch(skippedPaths);
     const kept = resolve(dir) === resolve(main) ? [] : await absentSubmodules(dir, git);
@@ -260,7 +262,7 @@ export const captureWorktreeRemainder = async (
         }
     }
     // commitIndex: the index already holds the removal staging alone wouldn't commit.
-    return (await commitIndex(dir, message, AGENT_GIT_AUTHOR, git, "skip")) ? "committed" : "kept";
+    return (await commitIndex(dir, said, AGENT_GIT_AUTHOR, git, "skip")) ? "committed" : "kept";
 };
 
 /** captureWorktreeRemainder, for a caller that asks only whether it committed anything. */

@@ -7,7 +7,7 @@ import { AgentDomainRefusedError } from "../../workload/agent-execution.js";
 import { commitOnly } from "../../git/changes/changes-index.js";
 import { headSha } from "../../git/changes/changes.js";
 import { committableSubject, commitSubjectFlaw, markSubjectBreaking } from "../../git/ops/commit-message.js";
-import { type CommitSigner, withConversationTrailer, withTrailers } from "../../git-identity.js";
+import { type CommitSigner, withConversationTrailer, withOwnEditsTrailer, withTrailers } from "../../git-identity.js";
 import { attributionFor, memberOfConversation } from "../../git/attribution/commit-attribution.js";
 import { isProjectFolderRepo } from "../../git/remote/project-repo.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
@@ -18,6 +18,7 @@ import { pushLanded } from "./settle/push-landed.js";
 import { conversationTrailers, describeLanding } from "./message/landed-subject.js";
 import { rederiveSettled, withRederivedRepo } from "./rederive.js";
 import { claimedPaths } from "./origins.js";
+import { ownEditsMessage } from "./saves/main-tree-dirt.js";
 
 // The `version-landed` built-in at `agent.landed`: keeps the main tree committed for a person who never commits.
 // Worktrees are cut from HEAD (worktrees.ts `snapshot`) and the pre-turn sync rebases onto HEAD, so a land left
@@ -329,7 +330,7 @@ const settleQuietly = async (services: Services, id: string, unhold: () => void,
 
 // THE VERSION COMMITS A RESTART CUT. A land's version commit runs off the land's own clock (the subject is drafted by a
 // model first), so a daemon that died between the land and that commit left the landed paths uncommitted in the main
-// tree, and the next isolated turn took them into the owner's remainder ("Your edits") with no conversation trailer.
+// tree, and the next isolated turn took them into the owner's remainder with no conversation trailer.
 // Every land into the main tree marks its record as owing the commit (registry/land-marks.ts); the boot settles each
 // marked one again, holding its repos from that moment as a fresh land does, so a land or a turn opening there waits for
 // its commit (versionCommitsSettled), and the remainder leaves its paths alone until then (versionMainTree). A boot step
@@ -363,11 +364,16 @@ export const pendingClaims = async (services: Services, repos: readonly string[]
     return left;
 };
 
-// The subject of the owner's own remainder, committed before an isolated turn reads the tree.
-const REMAINDER_SUBJECT = "Your edits";
-
 // A project folder's remainder: what file sync delivered since the last boundary, and any land not committed since.
-export const folderSubject = (repo: string): string => `Your ${repo} folder as it stands`;
+const folderMessage = (repo: string): string => withOwnEditsTrailer(`Your ${repo} folder as it stands`);
+
+// The owner's own remainder in one repo's main tree, committed under what it holds; the caller holds the repo's lock.
+// `left` stays out of it. Answers whether there was anything to commit.
+export const commitOwnRemainder = (services: Pick<Services, "agentWorktrees">, repo: string, folder: boolean, left: readonly string[]): Promise<boolean> => {
+    const dir = services.agentWorktrees.mainDir(repo);
+    const root = services.agentWorktrees.mainDir("root");
+    return commitWorktreeRemainder(repo, dir, folder ? folderMessage(repo) : () => ownEditsMessage(repo, dir, root, left), root, undefined, left);
+};
 
 type VersionDeps = Pick<Services, "agentWorktrees" | "logger">;
 
@@ -376,22 +382,13 @@ type VersionDeps = Pick<Services, "agentWorktrees" | "logger">;
 const commitRemainders = async (
     services: VersionDeps,
     repos: readonly string[],
-    subjectOf: (repo: string) => string,
+    folders: readonly string[],
     left: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Promise<string[]> => {
     const committed: string[] = [];
     for (const repo of repos) {
         try {
-            const did = await services.agentWorktrees.withRepoLock(repo, () =>
-                commitWorktreeRemainder(
-                    repo,
-                    services.agentWorktrees.mainDir(repo),
-                    subjectOf(repo),
-                    services.agentWorktrees.mainDir("root"),
-                    undefined,
-                    left.get(repo) ?? [],
-                ),
-            );
+            const did = await services.agentWorktrees.withRepoLock(repo, () => commitOwnRemainder(services, repo, folders.includes(repo), left.get(repo) ?? []));
             if (did) {
                 committed.push(repo);
             }
@@ -424,8 +421,10 @@ export const projectFolders = async (services: VersionDeps, repos: readonly stri
 // was at the first boot, and every land is judged against edits that read as the owner's work in progress, so it is
 // refused on any file both touched. Committed at each boundary instead, a land is judged against what the folder holds,
 // and a file both touched is a merge rather than a wall.
-export const versionProjectFolders = async (services: VersionDeps, repos: readonly string[]): Promise<string[]> =>
-    commitRemainders(services, await projectFolders(services, repos), folderSubject);
+export const versionProjectFolders = async (services: VersionDeps, repos: readonly string[]): Promise<string[]> => {
+    const folders = await projectFolders(services, repos);
+    return commitRemainders(services, folders, folders);
+};
 
 // Commits whatever is dirty in the main tree of each repo a turn is about to span, when the version rule stands;
 // otherwise only the project folders' (above), since an uncommitted tree is the developer's review boundary.
@@ -438,7 +437,7 @@ export const versionMainTree = async (services: Services, repos: readonly string
     const folders = await projectFolders(services, repos);
     const left = await pendingClaims(services, repos);
     if (versionRuleOf(rules) === undefined) {
-        return commitRemainders(services, folders, folderSubject, left);
+        return commitRemainders(services, folders, folders, left);
     }
-    return commitRemainders(services, repos, (repo) => (folders.includes(repo) ? folderSubject(repo) : REMAINDER_SUBJECT), left);
+    return commitRemainders(services, repos, folders, left);
 };

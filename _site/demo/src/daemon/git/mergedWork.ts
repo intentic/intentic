@@ -27,6 +27,7 @@ const mergedCommit = (repo: Repo, commit: Commit): MergedCommit => {
         subject: commit.subject,
         ...(note === undefined ? {} : { note }),
         ...(commit.email === AGENT_AUTHOR.email ? {} : { author: commit.author }),
+        ...(trailersOf(commit.body, `Edits-By`).length === 0 ? {} : { own: true }),
         sessions: trailersOf(commit.body, `Conversation-Id`).map(sessionOf),
         files: files.length,
         additions: files.reduce((sum, file) => sum + (file.additions ?? 0), 0),

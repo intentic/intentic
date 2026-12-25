@@ -75,9 +75,11 @@ and Back up stand on whatever a setting says. Switching back changes no rule.
    held with it. The switch can change mid-conversation and counts when the turn ends. It covers the conversation's own
    copy only, not what a turn does elsewhere (accounts, devices, messages).
 2. **A conversation working in the shared workspace** has its turn's changes saved as the turn ends, under its title.
-3. **The owner's own edits** (editor, upload, desktop sync, terminal) are saved once the workspace has had no change
-   for about 90 seconds ("Edit index.html", "Your edits: 7 files"), never while a conversation works in the shared
-   workspace, in a repository halted mid-merge, or over a land still being saved.
+3. **The owner's own edits** (editor, upload, desktop sync, terminal) are saved once their repository has had no change
+   for about 90 seconds, or 5 minutes after the first of them where it never goes quiet (a build writing into it), and
+   before an agent's turn starts. The subject names what changed ("Edit index.html", "Your edits: 7 files"), and
+   **History** always shows them, however busy the day. Never while a conversation works in the shared workspace, in a
+   repository halted mid-merge, or over a land still being saved.
 4. **Every saved version is backed up**: a repository ahead of its remote branch is pushed after about 20 seconds with
    no new commit, a minute after the sandbox starts, and at once after keeping up brought something in. A branch with
    no remote branch is published and tracked. Keep up with the remote is on. Pushes never force. **Back up** and

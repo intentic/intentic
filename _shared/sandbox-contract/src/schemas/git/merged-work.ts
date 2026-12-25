@@ -34,6 +34,7 @@ export const MergedCommitSchema = z.object({
     breaking: z.string().optional().describe("What stops working for them: its Breaking-Note trailer."),
     author: z.string().optional().describe("The person or program it names as its author. Absent where that is the sandbox itself, which is who an agent commits as."),
     bot: z.boolean().optional().describe("The author is a program of the forge's (a formatter, a dependency bump), not a person or an agent."),
+    own: z.boolean().optional().describe("The owner's own edits to the workspace, which the sandbox saved for them: no session made these."),
     sessions: z
         .array(MergedSessionSchema)
         .describe("The sessions whose work it carries: one for a session's own merge, several where one commit took in several, none for a commit nobody's session made."),

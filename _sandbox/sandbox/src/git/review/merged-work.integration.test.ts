@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { GitRunner } from "@intentic/base/git";
 import { defaultGit } from "@intentic/base/git";
-import { withTrailers } from "../../git-identity.js";
+import { withOwnEditsTrailer, withTrailers } from "../../git-identity.js";
 import { createMergedWork } from "./merged-work.js";
 
 const roots: string[] = [];
@@ -76,6 +76,18 @@ test("lists what each commit says of itself, newest first across repositories", 
         { repo: "web", sha: first, at: DAY * 1000, subject: "Scaffold the shop", author: "Ada", files: 1, additions: 1, deletions: 0, sessions: [] },
     ]);
     expect(await read({ repos, limit: 2, sessionOf })).toEqual({ commits: commits.slice(0, 2), hasMore: true });
+});
+
+test("says which commits are the owner's own edits, apart from the sandbox's housekeeping", async () => {
+    const dir = repoAt();
+    const sandbox = "intentic <agent@intentic.dev>";
+    commit(dir, DAY, "Settings: agent settings", { "a.json": "{}\n" }, sandbox);
+    commit(dir, DAY + 1, withOwnEditsTrailer("Edit notes.md"), { "notes.md": "mine\n" }, sandbox);
+    const { commits } = await createMergedWork(logger)({ repos: [{ repo: "root", dir }], sessionOf });
+    expect(commits.map(({ subject, own, author }) => [subject, own, author])).toEqual([
+        ["Edit notes.md", true, undefined],
+        ["Settings: agent settings", undefined, undefined],
+    ]);
 });
 
 test("leaves out work still on a branch and the merge that brings it in, and names what a revert takes back", async () => {

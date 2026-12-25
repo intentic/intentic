@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { defaultGit } from "@intentic/base/git";
 import type { ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
-import type { EditedPath } from "../../../git/ops/own-edits-subject.js";
+import { withOwnEditsTrailer } from "../../../git-identity.js";
+import { scratchOf, scratchScopeOf } from "../../../git/changes/scratch.js";
+import { type EditedPath, ownEditsSubject } from "../../../git/ops/own-edits-subject.js";
 
 // What is uncommitted in one of the main tree's repos, file by file, as the saves that commit work nobody landed read it
-// (quiet-save.ts, main-turn-version.ts): every changed, deleted and untracked file, untracked folders listed file by file.
+// (quiet-save.ts, main-turn-version.ts, ../version-landed.ts): every changed, deleted and untracked file, untracked folders listed file by file.
 
 // How many dirty files are signed closely enough to see a second edit to a file already dirty; past it a file is told
 // apart only by being dirty at all.
@@ -28,7 +30,7 @@ export const dirtyFiles = async (dir: string): Promise<DirtyFile[]> => {
         .map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
 };
 
-export const editedPathOf = (file: DirtyFile): EditedPath => {
+const editedPathOf = (file: DirtyFile): EditedPath => {
     if (file.code.includes("D")) {
         return { path: file.path, change: "deleted" };
     }
@@ -42,6 +44,13 @@ export const committableDirt = (files: readonly DirtyFile[], scratch: readonly S
     return files.filter(
         (file) => !file.path.endsWith("/") && !left.has(file.path) && !scratchDirs.some((dir) => file.path === dir || file.path.startsWith(`${dir}/`)),
     );
+};
+
+// The message the owner's own edits in a repo are committed under, read off what is about to be committed: its dirty
+// files but scratch and the paths left for a land's commit.
+export const ownEditsMessage = async (repo: string, dir: string, workspaceRoot: string, leave: readonly string[]): Promise<string> => {
+    const scratch = await scratchOf(dir, await scratchScopeOf(repo, workspaceRoot, dir));
+    return withOwnEditsTrailer(ownEditsSubject(committableDirt(await dirtyFiles(dir), scratch, leave).map(editedPathOf)));
 };
 
 // Each dirty file with what it is now: its code, size and modification time, so a file edited again while already dirty

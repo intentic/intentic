@@ -3,11 +3,11 @@ import { write } from "./land-workspace.testing.js";
 import { LANDED, versionedTree } from "./version-daemon.testing.js";
 
 // A land's version commit is made off the land's own clock, after a model drafts its subject. A daemon that died in
-// between left the landed paths uncommitted, and the next isolated turn took them into the owner's "Your edits" with no
+// between left the landed paths uncommitted, and the next isolated turn took them into the owner's own edits with no
 // conversation trailer.
 
 const LAND = { message: LANDED.message, files: ["NOTES.md"] };
-const OWN = { message: "Your edits", files: ["scratch.md"] };
+const OWN = { message: "Add scratch.md\n\nEdits-By: owner", files: ["scratch.md"] };
 
 test("the boot makes the version commit a restart cut, under the land's subject and trailer, before a turn's remainder", async () => {
     const { work, boot, landThenDie, history } = await versionedTree();

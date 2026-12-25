@@ -156,12 +156,17 @@ const noticed = (commits: readonly MergedCommit[]): boolean => commits.some((com
 const housekeeping = (commit: MergedCommit): boolean =>
     commit.bot === true || commit.subject.startsWith(SETTINGS) || INTERNAL.has(typeOf(commit) ?? ``);
 
+// What the reader wrote in the workspace themselves. They look for it here and know when they made it, while nothing the
+// day is ranked by speaks for it: no note, no type, and no lines at all for a picture. So it is never folded, and takes
+// no place from the work that is ranked (2026-12-25: two wallpapers saved that evening were one of 63 rows behind the line).
+const isOwn = ({ commits }: Pick<MergedRow, "commits">): boolean => commits.some((commit) => commit.own === true);
+
 const weightOf = (commits: readonly MergedCommit[], lines: number): RowWeight => {
     const written = commits.some((commit) => commit.bot !== true);
     if (written && (noticed(commits) || lines >= BIG_LINES)) {
         return `headline`;
     }
-    return commits.every(housekeeping) ? `small` : `plain`;
+    return commits.every(housekeeping) && !isOwn({ commits }) ? `small` : `plain`;
 };
 
 const rowOf = (key: string, commits: readonly MergedCommit[], home: string | undefined, takenBack: ReadonlySet<string>): MergedRow | undefined => {
@@ -230,14 +235,17 @@ const joinReleases = (entries: readonly (MergedRow | ReleaseMark)[]): (MergedRow
 };
 
 // The rows a day shows. A quiet one shows them all, but for a few or more of housekeeping; a busy one the handful that
-// mattered most, since what a reader brings to a day of a hundred merges is which of them to know about.
+// mattered most, since what a reader brings to a day of a hundred merges is which of them to know about, and with them
+// whatever the reader did themselves.
 const shownOf = (rows: readonly MergedRow[]): ReadonlySet<MergedRow> => {
-    const small = rows.filter((row) => row.weight === `small`);
-    const told = small.length === rows.length ? rows : rows.filter((row) => row.weight !== `small`);
-    if (rows.length > BUSY_DAY) {
-        return new Set(told.toSorted((one, other) => crucial(other) - crucial(one)).slice(0, HEADLINES_A_DAY));
+    const own = rows.filter(isOwn);
+    const others = rows.filter((row) => !isOwn(row));
+    const small = others.filter((row) => row.weight === `small`);
+    const told = small.length === rows.length ? others : others.filter((row) => row.weight !== `small`);
+    if (others.length > BUSY_DAY) {
+        return new Set([...own, ...told.toSorted((one, other) => crucial(other) - crucial(one)).slice(0, HEADLINES_A_DAY)]);
     }
-    return new Set(small.length >= FOLD_FROM ? told : rows);
+    return new Set(small.length >= FOLD_FROM ? [...own, ...told] : rows);
 };
 
 const dayEntries = (rows: readonly MergedRow[], releases: readonly ReleaseMark[], day: number): TimelineDay[`entries`] => {
