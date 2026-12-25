@@ -926,6 +926,27 @@ test("a limit refusal filed after a reading's contradiction holds the pool it pi
     expect(serviceStates(accounts, [claudeSince], flash, SOON).get("a")).toEqual({ kind: "ready", room: 0, renewsAt: 9_000 });
 });
 
+// 2026-12-25: Kimi refused on its month while the reading measured only five hours at 75%. That room answered each refusal
+// within a second of it, and the held turn was re-run into the same refusal every few seconds.
+test("a refusal that names its pool by length is answered only by a reading of a pool that long", () => {
+    const MONTH = 30 * 86_400;
+    const model = { id: "kimi-k3.1-pro" };
+    const monthly = refusal({ kind: "limit", account: "a", model: model.id, at: 1_000, poolPeriodSeconds: MONTH });
+    const fiveHours = meter({ group: PLAN, periodSeconds: 18_000, utilization: 75, resetsAt: 9_000 });
+    const month = (utilization: number, periodSeconds = MONTH) => meter({ group: PLAN, periodSeconds, utilization, resetsAt: 90_000 });
+    const stateWith = (...meters: MeterSpec[]) => serviceStates([{ account: "a", usage: at(2_000, ...meters) }], [monthly], model, SOON).get("a");
+    // No month in the reading: it says nothing of the refusal, and the five hours' reset is not when it ends.
+    expect(stateWith(fiveHours)?.kind).toBe("spent");
+    expect(stateWith(fiveHours)).not.toMatchObject({ reopensAt: 9_000 });
+    expect(refusedPoolReset(monthly, [{ account: "a", usage: at(500, fiveHours) }])).toBeUndefined();
+    // The month itself, of whatever 28 to 31 days the provider states: full it stands, and with room it is over.
+    expect(refusedPoolReset(monthly, [{ account: "a", usage: at(500, fiveHours, month(60)) }])).toBe(90_000);
+    expect(stateWith(fiveHours, month(100))).toMatchObject({ kind: "spent", reopensAt: 90_000 });
+    expect(stateWith(fiveHours, month(40, 31 * 86_400))?.kind).toBe("ready");
+    // A window whose length nothing states may be the one named.
+    expect(stateWith(meter({ group: PLAN, utilization: 40, resetsAt: 9_000 }))?.kind).toBe("ready");
+});
+
 test("a pool the provider stopped reporting is dropped once its window closes, not kept at a floor", () => {
     const missing = meter({ group: GEMINI, label: "Gemini models", periodSeconds: WEEK, utilization: 60, resetsAt: 1_000, missingSince: 500 });
     const live = meter({ group: THIRD_PARTY, label: "Claude and GPT models", periodSeconds: WEEK, utilization: 20, resetsAt: 9_000 });

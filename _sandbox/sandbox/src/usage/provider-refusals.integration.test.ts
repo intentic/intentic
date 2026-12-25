@@ -196,6 +196,22 @@ test("files a spent allowance that named its instant with the pool that instant 
     ]);
 });
 
+// 2026-12-25: Kimi's month ran out while the reading showed only its five hours, whose reset was stamped as the refusal's end.
+test("files a spent allowance with the pool its words name, and never another pool's reset", async () => {
+    const reading: AccountUsage = {
+        measuredAt: Date.now() - 60_000,
+        groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 75, resetsAt: Math.floor(Date.now() / 1000) + 3_600 }]),
+    };
+    const store = memoryProviderRefusalStore({}, { accountsOf: async () => [{ account: "k.json", usage: reading }] });
+    const month = refusal({ account: "k.json", model: "kimi-k3.1-pro", message: "You've reached your monthly usage limit for this billing cycle." });
+    await store.record("kimi", month);
+    expect((await store.onFile())[`kimi`]).toEqual([served(month, { poolPeriodSeconds: 30 * 86_400 })]);
+    // Nothing else ends it, so one naming a short pool is believed no longer than that pool runs.
+    const short = refusal({ account: "k.json", model: "kimi-k2.6", message: "You've reached your 5-hour usage limit." });
+    await store.record("kimi", short);
+    expect((await store.onFile())[`kimi`]?.find((filed) => filed.model === "kimi-k2.6")?.until).toBe(short.at + 5 * HOUR);
+});
+
 test("files a refusal unstamped when the accounts cannot be read, to stand until a reading answers it", async () => {
     const path = join(mkdtempSync(join(tmpdir(), "provider-refusals-")), "provider-refusals.json");
     const store = fileProviderRefusalStore(path, { accountsOf: async () => { throw new Error("translator down"); } });

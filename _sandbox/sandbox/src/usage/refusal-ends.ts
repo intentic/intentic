@@ -93,7 +93,9 @@ const believedFor = (provider: string, refusal: Omit<LedgerRefusal, "until">): n
     // SAFETY: a provider id is a string on the wire and in this file; reportsPlanLimits only tests membership.
     const unread = refusal.unmetered === true || !reportsPlanLimits(provider as AgentProvider);
     if (refusal.kind === "limit" && refusal.resetsAt === undefined) {
-        return unread ? unreadFor(refusal) : WEEK_MS;
+        // A pool its words name reopens within its own length, whether or not a reading measures it.
+        const period = namedPeriod(refusal.message);
+        return unread ? unreadFor(refusal) : period === undefined ? WEEK_MS : Math.min(WEEK_MS, period * 1000);
     }
     const named = refusal.kind === "limit" && refusal.resetsAt !== undefined ? refusal.resetsAt * 1000 - refusal.at : 0;
     return Math.max(WEEK_MS, named);

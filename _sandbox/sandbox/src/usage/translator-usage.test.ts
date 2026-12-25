@@ -146,6 +146,19 @@ test("names a Kimi throttle this vocabulary has no shared kind for", () => {
     ).toEqual([{ id: "plan:12h", label: "12-hour window", utilization: 20, periodSeconds: 43_200, gates: "all" }]);
 });
 
+// 2026-12-25: Kimi names a month and no week any more, while `usage` goes on reading untouched beside a spent five hours.
+test("files Kimi's fuller month, and no week an answer stopped naming", () => {
+    const usage = kimiUsageFromPayload({
+        usage: { limit: "100", remaining: "100", resetTime: "2027-01-01T07:16:02Z" },
+        limits: [{ window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" }, detail: { limit: "100", used: "75", remaining: "25" } }],
+        usages: { limit_5h: { used_ratio: 0.75 }, limit_month_total: { used_ratio: 0.9 }, limit_month_code: { used_ratio: 1, reset_time: "2026-12-31T07:17:34Z" } },
+    });
+    expect(windowsOf(usage).map(({ id, utilization, resetsAt }) => [id, utilization, resetsAt])).toEqual([
+        ["plan:1mo", 100, Date.parse("2026-12-31T07:17:34Z") / 1000],
+        ["plan:5h", 75, undefined],
+    ]);
+});
+
 // No usable window returns undefined, not zero; a Kimi pool with a zero limit is unmetered, not exhausted.
 test("returns nothing when a payload carries no usable window", () => {
     expect(codexUsageFromPayload({ rate_limit: null })).toBeUndefined();

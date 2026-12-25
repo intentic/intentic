@@ -49,6 +49,15 @@ test.each<[string, () => AccountUsage | undefined, ReturnType<typeof placed>]>([
     expect(placed(read())).toEqual(windows);
 });
 
+// Kimi's first answer with a month in it, filed as the fuller of its two shares, and with every count of zero left out.
+test("Kimi Code reads its month, and an untouched pool as empty rather than missing", () => {
+    expect(placed(kimiUsageFromPayload(answer("kimi.usages.2026-12-22.json")))).toEqual([
+        ["plan:1mo", undefined, 75, 2_592_000],
+        ["plan:7d", "plan:1mo", 0, WEEK],
+        ["plan:5h", "plan:7d", 0, FIVE_HOURS],
+    ]);
+});
+
 // A file that is not an endpoint's answer, or that holds something an account could be identified by, never lands here.
 test("every filed answer is named endpoint.date and carries nothing of the account's own", () => {
     for (const name of readdirSync(ANSWERS)) {

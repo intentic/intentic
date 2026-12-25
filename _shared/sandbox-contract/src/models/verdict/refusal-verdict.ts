@@ -1,7 +1,8 @@
 import type { AccountUsage, ModelCooldown, ProviderRefusal, UsageWindow } from "../../schemas/providers/plan-limits.js";
 import { factsAt } from "./current-windows.js";
 import { windowFor } from "../allowances/flat-readings.js";
-import { bindingWindow, gatingWindows, SPENT_UTILIZATION } from "./pool-gates.js";
+import { bindingWindow, gatingWindows, SPENT_UTILIZATION, windowOfPeriod } from "./pool-gates.js";
+import type { ModelRef } from "../allowances/scope.js";
 import { windowPeriod } from "./window-period.js";
 
 // Which refusals on file still speak, and over which account: the half of the serviceability rule plan-pools.ts runs
@@ -33,6 +34,15 @@ export interface ServiceFacts {
 /** Every refusal on file for one provider: what its accounts are judged against, each standing until something answers it. */
 export type RefusalsOnFile = readonly ProviderRefusal[];
 
+/**
+ * The window a spent allowance is read against: the one its words named by length (`poolPeriodSeconds`), else the fullest
+ * its model spends (`model`, the one asked about, where it named none). Undefined where the reading measures neither.
+ */
+export const refusedWindow = (refusal: ProviderRefusal, usage: AccountUsage | undefined, model?: ModelRef): UsageWindow | undefined => {
+    const spent = refusal.model === undefined ? model : { id: refusal.model };
+    return refusal.poolPeriodSeconds === undefined ? bindingWindow(usage, spent) : windowOfPeriod(usage, refusal.poolPeriodSeconds, spent);
+};
+
 // A spent allowance is over once a reading with room in the pool its model spends lands after it; a refused credential
 // once any reading does (the token worked). Nothing a reading says answers an entitlement refusal: a seatless account
 // authenticates and reads fine. Nor does the refused account's own reading answer an allowance it does not measure
@@ -48,7 +58,7 @@ const answers = (refusal: ProviderRefusal, facts: ServiceFacts, measured: boolea
     if (refusal.kind === "auth") {
         return facts.needsReauth !== true;
     }
-    const binding = bindingWindow(facts.usage, refusal.model === undefined ? undefined : { id: refusal.model });
+    const binding = refusedWindow(refusal, facts.usage);
     return binding !== undefined && binding.utilization < SPENT_UTILIZATION;
 };
 
@@ -65,11 +75,10 @@ export const refusedPoolReset = (refusal: ProviderRefusal, accounts: readonly Se
     if (refusal.kind !== "limit" || refusal.resetsAt !== undefined || refusal.unmetered === true || refusal.byHand === true) {
         return undefined;
     }
-    const model = refusal.model === undefined ? undefined : { id: refusal.model };
     const resets = accounts
         .filter((facts) => refusal.account === undefined || facts.account === refusal.account)
         .flatMap((facts) => {
-            const reset = bindingWindow(facts.usage, model)?.resetsAt;
+            const reset = refusedWindow(refusal, facts.usage)?.resetsAt;
             return reset !== undefined && reset * 1000 > refusal.at ? [reset] : [];
         });
     return resets.length === 0 ? undefined : Math.min(...resets);
@@ -250,7 +259,7 @@ const renewedSince = (refusal: ProviderRefusal, usage: AccountUsage | undefined)
  */
 const verdictOn = (refusal: ProviderRefusal, facts: ServiceFacts, accounts: number, now: number): "standing" | "answered" => {
     const over = refusal.resetsAt ?? refusal.poolResetsAt;
-    const measures = bindingWindow(facts.usage, refusal.model === undefined ? undefined : { id: refusal.model }) !== undefined;
+    const measures = refusedWindow(refusal, facts.usage) !== undefined;
     const readSince = over !== undefined && measures && (facts.usage?.measuredAt ?? 0) > over * 1000;
     if (refusal.kind === "limit" && over !== undefined && over * 1000 <= now && (refusal.resetsAt !== undefined || !readSince)) {
         return "answered";

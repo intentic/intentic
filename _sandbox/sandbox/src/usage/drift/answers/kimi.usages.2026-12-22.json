@@ -1,0 +1,38 @@
+{
+    "usage": {
+        "limit": "100",
+        "remaining": "100",
+        "resetTime": "2026-12-25T07:16:02.549855Z"
+    },
+    "limits": [
+        {
+            "window": {
+                "duration": 300,
+                "timeUnit": "TIME_UNIT_MINUTE"
+            },
+            "detail": {
+                "limit": "100",
+                "remaining": "100",
+                "resetTime": "2026-12-22T11:16:02.549855Z"
+            }
+        }
+    ],
+    "usages": {
+        "limit_5h": {
+            "used_ratio": 0,
+            "reset_time": "2026-12-22T11:16:02Z"
+        },
+        "limit_7d": {
+            "used_ratio": 0,
+            "reset_time": "2026-12-25T07:16:02Z"
+        },
+        "limit_month_total": {
+            "used_ratio": 0.7501,
+            "reset_time": "2026-12-31T07:17:34Z"
+        },
+        "limit_month_code": {
+            "used_ratio": 0.6021,
+            "reset_time": "2026-12-31T07:17:34Z"
+        }
+    }
+}

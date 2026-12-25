@@ -15,6 +15,7 @@ import {
     type RefusalReport,
     stillBelieved,
 } from "./refusal-ends.js";
+import { namedPeriod } from "./reset-sentences.js";
 
 /* EVERY TIME A PROVIDER SAID NO, IN ONE LEDGER, at <historyRoot>/provider-refusals.json, outside the agent's reach.
    account-usage.ts holds polled headroom; this holds the moments a plan actually refused, which polling can't produce: a
@@ -162,6 +163,7 @@ const described = (refusal: LedgerRefusal): Record<string, unknown> => ({
     ...(refusal.model === undefined ? {} : { model: refusal.model }),
     ...(refusal.resetsAt === undefined ? {} : { resetsAt: new Date(refusal.resetsAt * 1000).toISOString() }),
     ...(refusal.poolResetsAt === undefined ? {} : { poolResetsAt: new Date(refusal.poolResetsAt * 1000).toISOString() }),
+    ...opt("poolPeriodSeconds", refusal.poolPeriodSeconds),
     ...opt("pool", refusal.pool),
     ...opt("poolUnpublished", refusal.poolUnpublished),
     ...(refusal.byHand === true ? { byHand: true } : {}),
@@ -225,7 +227,9 @@ const stamped = async (accountsOf: ProviderRefusalStoreOptions["accountsOf"], pr
 // What a writer reported as the ledger keeps it: an account or model it said it does not know left off, and the end the
 // refusal is believed to written on it, now and never again.
 const entryOf = (provider: string, { account, model, ...said }: RefusalReport): LedgerRefusal => {
-    const entry = { ...said, ...opt("account", account), ...opt("model", model) };
+    // The pool its words name, for one that gives no time: what a later reading has to measure to answer it.
+    const period = said.kind === "limit" && said.resetsAt === undefined ? namedPeriod(said.message) : undefined;
+    const entry = { ...said, ...opt("account", account), ...opt("model", model), ...opt("poolPeriodSeconds", period) };
     return { ...entry, until: refusalEnds(provider, entry) };
 };
 

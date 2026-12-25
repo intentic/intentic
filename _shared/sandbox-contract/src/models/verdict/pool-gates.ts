@@ -1,4 +1,5 @@
 import type { AccountUsage, UsageWindow } from "../../schemas/providers/plan-limits.js";
+import { periodToken } from "../allowances/ids.js";
 import { windowsOf } from "../allowances/walk.js";
 import { gatesModel, type ModelRef, nameMatches, wordsOf } from "../allowances/scope.js";
 
@@ -58,6 +59,20 @@ const tighter = (candidate: UsageWindow, current: UsageWindow): boolean => {
 
 const fullest = (windows: readonly UsageWindow[]): UsageWindow | undefined =>
     windows.reduce<UsageWindow | undefined>((worst, window) => (worst === undefined || tighter(window, worst) ? window : worst), undefined);
+
+/**
+ * The window a pool named by its length is: the fullest that long among those this model spends, else the fullest whose
+ * length nothing states, since that may be it. Undefined where every window states another length: the reading does not
+ * measure the pool, and says nothing of it.
+ */
+export const windowOfPeriod = (usage: AccountUsage | undefined, periodSeconds: number, model?: ModelRef): UsageWindow | undefined => {
+    const windows = gatingWindows(usage, model);
+    const token = periodToken(periodSeconds);
+    return (
+        fullest(windows.filter((window) => window.periodSeconds !== undefined && periodToken(window.periodSeconds) === token)) ??
+        fullest(windows.filter((window) => window.periodSeconds === undefined))
+    );
+};
 
 // The window that gates the next turn: the fullest of the windows this model spends. Undefined means nothing gates it
 // (or nothing was measured) — distinct from a measured 0%.

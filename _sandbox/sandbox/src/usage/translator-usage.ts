@@ -364,8 +364,10 @@ const kimiWindowMeta = (seconds: number | undefined): { readonly id?: string; re
 
 const appendKimiPool = (meters: MeterSpec[], value: unknown, seconds: number | undefined): void => {
     const pool = asRecord(value);
-    const used = asNumber(pool?.[`used`]);
     const limit = asNumber(pool?.[`limit`]);
+    const remaining = asNumber(pool?.[`remaining`]);
+    // Kimi leaves a count of zero out: an untouched pool states only what remains, a spent one only what was used.
+    const used = asNumber(pool?.[`used`]) ?? (limit === undefined || remaining === undefined ? undefined : limit - remaining);
     // A zero limit means unmetered, not spent; dividing by it would read as permanently exhausted.
     if (used === undefined || limit === undefined || limit <= 0) {
         return;
@@ -384,14 +386,36 @@ const appendKimiPool = (meters: MeterSpec[], value: unknown, seconds: number | u
     });
 };
 
+const KIMI_MONTH_SECONDS = 30 * 86_400;
+
+/* The month, which only the named `usages` block carries, as the share used: the whole membership's and Kimi Code's part
+   of it. Every turn spends both, so they are filed as one window, the fuller of the two. Kimi began sending them on
+   2026-12-22 and refuses on them; unread until 2026-12-25, a spent month showed as the five hours' 25% left, and that
+   room answered each refusal, so a held turn was re-run into the same refusal every few seconds. */
+const kimiMonth = (usages: Record<string, unknown> | undefined): MeterSpec | undefined => {
+    const months = [`limit_month_total`, `limit_month_code`].flatMap((key): MeterSpec[] => {
+        const pool = asRecord(usages?.[key]);
+        const ratio = asNumber(pool?.[`used_ratio`]);
+        return ratio === undefined
+            ? []
+            : [{ group: PLAN, utilization: clampPercent(ratio * 100), resetsAt: resetFromIso(pool?.[`reset_time`]), ...statedPeriod(KIMI_MONTH_SECONDS) }];
+    });
+    return months.toSorted((left, right) => right.utilization - left.utilization)[0];
+};
+
 export const kimiUsageFromPayload = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {
     const body = asRecord(payload);
     if (body === undefined) {
         return undefined;
     }
-    const meters: MeterSpec[] = [];
-    // The plan pool has no window in the payload; it is the weekly one the subscription is sold by.
-    appendKimiPool(meters, body[`usage`], 604_800);
+    const usages = asRecord(body[`usages`]);
+    const month = kimiMonth(usages);
+    const meters: MeterSpec[] = month === undefined ? [] : [month];
+    // `usage` states no window; it is the week the subscription is sold by. An answer that names a month and no week has
+    // none to file: Kimi stopped naming it by 2026-12-25 while `usage` went on reading untouched.
+    if (month === undefined || usages?.[`limit_7d`] !== undefined) {
+        appendKimiPool(meters, body[`usage`], 604_800);
+    }
     for (const entry of Array.isArray(body[`limits`]) ? body[`limits`] : []) {
         const limit = asRecord(entry);
         appendKimiPool(meters, limit?.[`detail`], kimiWindowSeconds(limit?.[`window`]));

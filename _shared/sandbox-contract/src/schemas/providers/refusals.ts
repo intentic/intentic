@@ -43,6 +43,14 @@ export const ProviderRefusalSchema = z.object({
         ),
     // Stamped by the daemon's ledger as it files a spent allowance naming no instant (plan-pools.ts refusedPoolReset).
     poolResetsAt: z.number().optional().describe("Epoch seconds the refused pool reopens, for a spent allowance naming no time: it ends then."),
+    // Stamped by the daemon's ledger from the provider's words as it files a spent allowance naming no instant
+    // (provider-refusals.ts). 2026-12-25: Kimi refused on its month while the reading showed only five hours with room.
+    poolPeriodSeconds: z
+        .number()
+        .optional()
+        .describe(
+            "How long the pool that ran out runs, in seconds, for a spent allowance that named its pool (\"your monthly usage limit\") and no time. Only a reading of a pool that long answers it.",
+        ),
     // Stamped by the daemon's ledger as it files a spent allowance naming its instant (refusal-verdict.ts refusedPoolOf),
     // from the refused account's reading then: which pool that instant is the reset of. Before 2026-11-19 every judgement
     // worked it out again from whatever reading it held, by matching resets within half an hour, and a Codex refusal on

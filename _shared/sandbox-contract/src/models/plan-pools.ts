@@ -2,7 +2,7 @@ import type { AccountState, AccountUsage, AllowanceGroup, ProviderRefusal, Usage
 import { humanizeModelId } from "./model-label.js";
 import { bindingWindow, gatesModel, gatingWindows, type ModelRef, pinnedFull, provenFull, SPENT_UTILIZATION } from "./verdict/pool-gates.js";
 import { factsAt, usageLapsesAt } from "./verdict/current-windows.js";
-import { type RefusalsOnFile, refusedInstant, type ServiceFacts, standingOver } from "./verdict/refusal-verdict.js";
+import { type RefusalsOnFile, refusedInstant, refusedWindow, type ServiceFacts, standingOver } from "./verdict/refusal-verdict.js";
 import { windowPeriod } from "./verdict/window-period.js";
 import { groupOfWindow, mapWindows, withWindows } from "./allowances/walk.js";
 import { windowFor } from "./allowances/flat-readings.js";
@@ -31,6 +31,7 @@ export {
     refusalVerdict,
     refusedPoolOf,
     refusedPoolReset,
+    refusedWindow,
     type RefusalsOnFile,
     type ServiceFacts,
     stampedRefusal,
@@ -177,7 +178,7 @@ const refusedIn = (usage: AccountUsage | undefined, refusal: ProviderRefusal, mo
     if (resolved !== undefined) {
         return resolved;
     }
-    const binding = bindingWindow(usage, refusal.model === undefined ? model : { id: refusal.model });
+    const binding = refusedWindow(refusal, usage, model);
     // A refusal resolved to a pool the reading no longer names (retired or renamed) only pins a replacement pool that
     // still resets at its instant; otherwise it holds the refused model alone rather than hijacking a renewed pool.
     if (refusal.pool !== undefined) {

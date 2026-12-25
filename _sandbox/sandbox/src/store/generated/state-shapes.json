@@ -1177,6 +1177,10 @@
     {
       "type": "{ account?: string; at: number; byHand?: true; kind: \"limit\" | \"auth\" | \"entitlement\" | \"plan\"; message: string; model?: string; pool?: string; poolResetsAt?: number; poolUnpublished?: true; resetsAt?: number; source?: \"another-sandbox\"; unmetered?: true; until?: number }",
       "since": "v1.471.0"
+    },
+    {
+      "type": "{ account?: string; at: number; byHand?: true; kind: \"limit\" | \"auth\" | \"entitlement\" | \"plan\"; message: string; model?: string; pool?: string; poolPeriodSeconds?: number; poolResetsAt?: number; poolUnpublished?: true; resetsAt?: number; source?: \"another-sandbox\"; unmetered?: true; until?: number }",
+      "since": "unreleased"
     }
   ],
   "history:push.json": [
