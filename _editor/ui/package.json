@@ -38,6 +38,10 @@
             "types": "./src/components/charts/dagLayout.ts",
             "default": "./src/components/charts/dagLayout.ts"
         },
+        "./line-chart": {
+            "types": "./src/components/charts/lineChart.ts",
+            "default": "./src/components/charts/lineChart.ts"
+        },
         "./brand-color": {
             "types": "./src/lib/brandColor.ts",
             "default": "./src/lib/brandColor.ts"

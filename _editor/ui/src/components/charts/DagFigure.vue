@@ -1,8 +1,9 @@
 <!-- Renders a ```dag fence as a graph canvas (Vue Flow + dagre); loaded lazily by <MarkdownFigure> since the canvas is heavy and most documents hold none. -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { useNarrow } from "../../composables/useNarrow.js";
 import type { DagFigure } from "../../markdown/figures.js";
-import type { DagEdge, DagNode } from "./dagLayout.js";
+import type { DagEdge, DagExtent, DagNode } from "./dagLayout.js";
 import DagGraph from "./DagGraph.vue";
 import { seriesColor } from "./seriesAccent.js";
 
@@ -26,16 +27,38 @@ const nodes = computed<DagNode<NodeData>[]>(() =>
 
 const edges = computed<DagEdge[]>(() => figure.edges.map((edge) => ({ from: edge.from, to: edge.to, dashed: edge.dashed })));
 
-/* DagGraph owns the fixed-height pannable canvas. */
-const height = computed(() => Math.min(30, Math.max(12, figure.nodes.length * 3.5)));
+/* A chain side by side in a narrow column is too small to read, so there it runs downwards. */
+const NARROW_REM = 30;
+const canvas = ref<HTMLElement>();
+const isNarrow = useNarrow(canvas, NARROW_REM);
+const direction = computed(() => (isNarrow.value && figure.nodes.length > 2 ? `TB` : figure.direction));
+
+/* The frame is as tall as the picture is once it fits the width, never drawn larger than it is, and pannable past 30rem. */
+const INSET = 1.2;
+const placed = ref<DagExtent>();
+const frame = computed(() => {
+    const { width, height } = placed.value ?? { width: 1, height: 1 };
+    const tall = height * INSET + 24;
+    return { aspectRatio: `${width * INSET} / ${tall}`, maxHeight: `min(30rem, ${tall}px)` };
+});
 </script>
 
 <template>
     <figure class="my-4 flex flex-col gap-2">
         <figcaption v-if="figure.title !== undefined" class="text-xs font-medium text-content">{{ figure.title }}</figcaption>
-        <!-- DagGraph requires its parent to size it (single root, h-full w-full). -->
-        <div class="w-full rounded-lg bg-content/[0.04]" :style="{ height: `${height}rem` }">
-            <DagGraph :nodes="nodes" :edges="edges" :direction="figure.direction" :node-height="56" :wheel-zoom="false">
+        <!-- DagGraph requires its parent to size it (single root, h-full w-full). One a direction: Vue Flow leaves the boxes of a
+             graph it already holds where they stood when all of them turn. -->
+        <div ref="canvas" class="min-h-20 w-full rounded-lg bg-content/[0.04]" :style="frame">
+            <DagGraph
+                :key="direction"
+                :nodes="nodes"
+                :edges="edges"
+                :direction="direction"
+                :node-height="56"
+                :magnify="false"
+                :wheel-zoom="false"
+                @placed="placed = $event"
+            >
                 <template #node="{ node }">
                     <div class="flex h-full items-center gap-2 px-2.5">
                         <!-- The node identity swatch is separate from the text color for contrast. -->

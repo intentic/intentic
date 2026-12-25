@@ -1,6 +1,6 @@
 import type { McpServerConfig as CursorMcpServer, SDKCustomTool, SDKCustomToolResult, ToolName } from "@cursor/sdk";
 import { z } from "zod";
-import { PAGE_TOOL_NAMES } from "../../agent/pages/page-names.js";
+import { DOCUMENT_TOOL_NAME, PAGE_TOOL_NAMES } from "../../agent/pages/page-names.js";
 import type { AgentRequest, TurnTools } from "../../agent/providers/agent-request.js";
 import type { InProcessServer } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
@@ -37,7 +37,9 @@ const ListingSchema = z.object({
             name: z.string(),
             description: z.string().optional(),
             inputSchema: JsonRecordSchema,
-            annotations: z.object({ title: z.string().exactOptional(), readOnlyHint: hint, destructiveHint: hint, idempotentHint: hint, openWorldHint: hint }).optional(),
+            annotations: z
+                .object({ title: z.string().exactOptional(), readOnlyHint: hint, destructiveHint: hint, idempotentHint: hint, openWorldHint: hint })
+                .optional(),
         }),
     ),
 });
@@ -53,7 +55,12 @@ const CalledSchema = z.object({ content: z.array(ContentSchema), isError: z.bool
 const RefusalSchema = z.object({ message: z.string() });
 
 // One request to a server in this process; its error is thrown in its own words, which Cursor hands the model.
-const requested = async (server: InProcessServer, method: "tools/list" | "tools/call", params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> => {
+const requested = async (
+    server: InProcessServer,
+    method: "tools/list" | "tools/call",
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+): Promise<unknown> => {
     // The id is this one exchange's: the server renumbers what it is sent (daemon-tools/sdk-door.ts).
     const answer = await server.handle({ jsonrpc: "2.0", id: 1, method, params }, signal);
     if (answer === undefined || answer.error !== undefined) {
@@ -65,14 +72,17 @@ const requested = async (server: InProcessServer, method: "tools/list" | "tools/
 // The tools a `default`-mode turn never puts to the person before running: the ones that ask them something, or show
 // them something, themselves; a child's report to its parent; and the script runner, which asks once the owner's rules
 // have read the script and only where they put up no card of their own (turn-relay.ts `consult`).
-const UNASKED: ReadonlySet<string> = new Set([...ASK_TOOL_NAMES, ...PAGE_TOOL_NAMES, "mcp__subagents__result", JS_TOOL_NAME]);
+const UNASKED: ReadonlySet<string> = new Set([...ASK_TOOL_NAMES, ...PAGE_TOOL_NAMES, DOCUMENT_TOOL_NAME, "mcp__subagents__result", JS_TOOL_NAME]);
 
 /**
  * The daemon's servers this loop serves itself, as Cursor's custom tools, each under the name every other runtime knows it
  * by. `owner` is the person a `default`-mode turn puts each call that changes something to: Cursor runs custom tools past
  * every hook and never asks about one itself (options.d.ts), so its handler is the one place a card can stand.
  */
-export const cursorCustomTools = async (servers: NonNullable<TurnTools["inProcess"]>, owner?: CursorOwner): Promise<Record<string, SDKCustomTool>> => {
+export const cursorCustomTools = async (
+    servers: NonNullable<TurnTools["inProcess"]>,
+    owner?: CursorOwner,
+): Promise<Record<string, SDKCustomTool>> => {
     const listed = await Promise.all(
         servers.map(async ({ name, server }) =>
             ListingSchema.parse(await requested(server, "tools/list", {})).tools.map(({ name: tool, description, inputSchema, annotations }) => {
@@ -89,7 +99,9 @@ export const cursorCustomTools = async (servers: NonNullable<TurnTools["inProces
                             if (answer?.allow === false) {
                                 return answer.reason;
                             }
-                            const { content, isError } = CalledSchema.parse(await requested(server, "tools/call", { name: tool, arguments: args }, context.signal));
+                            const { content, isError } = CalledSchema.parse(
+                                await requested(server, "tools/call", { name: tool, arguments: args }, context.signal),
+                            );
                             return { content, ...opt("isError", isError) };
                         },
                     } satisfies SDKCustomTool,
@@ -106,7 +118,11 @@ export const cursorMcpServers = (request: Pick<AgentRequest, "tools">): Record<s
     Object.fromEntries(
         (request.tools.remote ?? []).map((tool) => [
             tool.name,
-            { type: "http", url: tool.url, ...(tool.token !== undefined ? { headers: { Authorization: `Bearer ${tool.token}` } } : {}) } satisfies CursorMcpServer,
+            {
+                type: "http",
+                url: tool.url,
+                ...(tool.token !== undefined ? { headers: { Authorization: `Bearer ${tool.token}` } } : {}),
+            } satisfies CursorMcpServer,
         ]),
     );
 

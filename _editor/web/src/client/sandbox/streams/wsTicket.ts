@@ -1,4 +1,5 @@
 import { useSandboxSession } from "../../session/sandboxSession";
+import { fetchAs } from "../../session/sessionCall";
 import { currentSandboxTarget, type SandboxTarget } from "../sandboxTarget";
 
 // Mints the query string for a WebSocket upgrade to this daemon. Browsers can't set an Authorization header on
@@ -15,10 +16,7 @@ const params = async (target: SandboxTarget): Promise<URLSearchParams | undefine
         return undefined;
     }
     try {
-        const response = await fetch(`${target.base}/system/ws-ticket`, {
-            method: `POST`,
-            headers: { authorization: `Bearer ${bearer.token}`, ...(connect === undefined ? {} : { "x-intentic-connect": connect }) },
-        });
+        const response = await fetchAs(target, bearer, `/system/ws-ticket`, { method: `POST` });
         if (response.ok) {
             const { ticket } = (await response.json()) as { ticket?: unknown };
             if (typeof ticket === `string`) {

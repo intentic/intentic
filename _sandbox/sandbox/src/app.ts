@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { HttpBindings } from "@hono/node-server";
+import { SESSION_PROOF_HEADER } from "@intentic/sandbox-contract/policy/session-proof";
+import { presentedBy, SessionProofError } from "./auth/proofs/session-proof.js";
 import { CONNECT_TOKEN_HEADER, REQUEST_ID_HEADER, UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { PUBLIC_DOOR_POW_CALLER_HEADER, PUBLIC_DOOR_POW_HEADER } from "@intentic/sandbox-contract/extension-protocol";
 import type { RouteMeta } from "@intentic/sandbox-contract/protocol/route-meta";
@@ -62,37 +64,39 @@ const routedPath = (path: string): string => path.replace(/\/+$/u, "") || "/";
 // Also where a request gets its id: the browser's own when it sent one, so a report matches a log line by id, and
 // one made here otherwise (the CLI, an extension, curl), so every line of one request still shares a key. Either
 // way it is echoed on the answer, which is how a caller that sent none learns what to grep for.
-const timedRequests = (services: Services): MiddlewareHandler<AppEnv> => async (c, next) => {
-    const path = c.req.path;
-    // Every answer, streams included: a body shorter than its declared length hangs the browser behind a 200.
-    // SAFETY: the daemon is served by @hono/node-server (netd-door.ts), whose binding this is; absent under `app.request`.
-    const outgoing = (c.env as Partial<HttpBindings> | undefined)?.outgoing;
-    watchResponseLength(outgoing, c.req.method, (mismatch) =>
-        services.logger.warn({ method: c.req.method, path, ...mismatch }, "http: an answer's body did not match the length it declared"),
-    );
-    const route = sandboxRouteFor(c.req.method, path);
-    // Git a request runs is counted under its route (gitRunCallers), a stream's too: what it starts runs as long as it.
-    if (route?.meta.stream === true) {
-        return withGitCaller(gitCallerOfRequest(route), next);
-    }
-    const from = process.hrtime.bigint();
-    const requestId = c.req.header(REQUEST_ID_HEADER) ?? randomUUID();
-    // Git the request runs is counted under its route (gitRunCallers); a span inside it names a narrower caller.
-    await logContext.run({ requestId }, () => withGitCaller(gitCallerOfRequest(route), next));
-    c.header(REQUEST_ID_HEADER, requestId);
-    // A turn's MCP call (`/mcp/<mount>`, agent/tools/turn-mounts.routes.ts) lasts as long as the tool it runs: a
-    // device's command, a browser's page load, seconds to minutes by design. Under http.request those topped every
-    // ranking and buried the reads a person waits on, so they are their own op with their own budget.
-    const mount = /^\/mcp\/([^/]+)/u.exec(path)?.[1];
-    services.perf.record(mount === undefined ? "http.request" : "mcp.call", Number(process.hrtime.bigint() - from) / 1e6, {
-        method: c.req.method,
-        path,
-        // What the rollups file it under (perf-rollup.ts); an MCP call's own path names its mount, which its route does not.
-        ...opt("route", mount === undefined ? (route?.path ?? UNROUTED) : undefined),
-        status: c.res.status,
-        requestId,
-    });
-};
+const timedRequests =
+    (services: Services): MiddlewareHandler<AppEnv> =>
+    async (c, next) => {
+        const path = c.req.path;
+        // Every answer, streams included: a body shorter than its declared length hangs the browser behind a 200.
+        // SAFETY: the daemon is served by @hono/node-server (netd-door.ts), whose binding this is; absent under `app.request`.
+        const outgoing = (c.env as Partial<HttpBindings> | undefined)?.outgoing;
+        watchResponseLength(outgoing, c.req.method, (mismatch) =>
+            services.logger.warn({ method: c.req.method, path, ...mismatch }, "http: an answer's body did not match the length it declared"),
+        );
+        const route = sandboxRouteFor(c.req.method, path);
+        // Git a request runs is counted under its route (gitRunCallers), a stream's too: what it starts runs as long as it.
+        if (route?.meta.stream === true) {
+            return withGitCaller(gitCallerOfRequest(route), next);
+        }
+        const from = process.hrtime.bigint();
+        const requestId = c.req.header(REQUEST_ID_HEADER) ?? randomUUID();
+        // Git the request runs is counted under its route (gitRunCallers); a span inside it names a narrower caller.
+        await logContext.run({ requestId }, () => withGitCaller(gitCallerOfRequest(route), next));
+        c.header(REQUEST_ID_HEADER, requestId);
+        // A turn's MCP call (`/mcp/<mount>`, agent/tools/turn-mounts.routes.ts) lasts as long as the tool it runs: a
+        // device's command, a browser's page load, seconds to minutes by design. Under http.request those topped every
+        // ranking and buried the reads a person waits on, so they are their own op with their own budget.
+        const mount = /^\/mcp\/([^/]+)/u.exec(path)?.[1];
+        services.perf.record(mount === undefined ? "http.request" : "mcp.call", Number(process.hrtime.bigint() - from) / 1e6, {
+            method: c.req.method,
+            path,
+            // What the rollups file it under (perf-rollup.ts); an MCP call's own path names its mount, which its route does not.
+            ...opt("route", mount === undefined ? (route?.path ?? UNROUTED) : undefined),
+            status: c.res.status,
+            requestId,
+        });
+    };
 
 // The HTTP API the browser drives directly; when services.auth is set, every route but a declared door verifies the
 // caller's session.
@@ -138,7 +142,9 @@ export const createApp = (services: Services): Hono<AppEnv> => {
         originAgentCluster: false,
     });
     // Chromium's DevTools for a page (browser/devtools/) is framed by the editor from another origin too, behind a ticket.
-    app.use("*", (c, next) => (c.req.path.startsWith(PREVIEW_PATH) || c.req.path.startsWith(DEVTOOLS_PATH) ? previewHardened(c, next) : hardened(c, next)));
+    app.use("*", (c, next) =>
+        c.req.path.startsWith(PREVIEW_PATH) || c.req.path.startsWith(DEVTOOLS_PATH) ? previewHardened(c, next) : hardened(c, next),
+    );
 
     // Inside the hardening, outside everything that writes an answer, so every JSON body leaves compressed when the
     // browser accepts it, error bodies included.
@@ -179,7 +185,13 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                 }
                 // Reflect only a match; the first entry for a foreign origin would hide a misconfig. null means no
                 // header. The desktop app's own bundled page is a match on the loopback port alone (browser-origins.ts).
-                return originAllowed(origin) || desktopBundleOnLoopback(origin, listenerOf((name) => c.req.header(name))) ? origin : null;
+                return originAllowed(origin) ||
+                    desktopBundleOnLoopback(
+                        origin,
+                        listenerOf((name) => c.req.header(name)),
+                    )
+                    ? origin
+                    : null;
             },
             allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             // REQUEST_ID_HEADER must be allow-listed too, or the preflight drops it and the correlation stays empty.
@@ -194,6 +206,7 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                 "x-intentic-base-hash",
                 REQUEST_ID_HEADER,
                 UNDERTAKING_HEADER,
+                SESSION_PROOF_HEADER,
                 PUBLIC_DOOR_POW_HEADER,
                 PUBLIC_DOOR_POW_CALLER_HEADER,
             ],
@@ -237,8 +250,9 @@ export const createApp = (services: Services): Hono<AppEnv> => {
             try {
                 const caller = await authorize(bearerFrom(c.req.header("authorization")), c.req.header(CONNECT_TOKEN_HEADER) ?? undefined, {
                     enrolment: policy.enrolment === true,
-                    // A session the machine minted stands on its loopback port alone (auth/proofs/proof-methods.ts).
-                    listener: listenerOf((name) => c.req.header(name)),
+                    // A session the machine minted stands on its loopback port alone (auth/proofs/proof-methods.ts), and one
+                    // bound to a device on a proof its key signed for this request (auth/proofs/session-proof.ts).
+                    ...presentedBy((name) => c.req.header(name)),
                 });
                 c.set("identity", caller);
                 // The tier floor (sandbox-contract protocol/member-reach.ts) applies here, after authentication, in one place: a member below
@@ -265,6 +279,11 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                 // platform's identity key yet, so the editor retries rather than asking for another sign-in.
                 if (error instanceof OwnerUnreadableError || error instanceof PlatformKeyUnknownError) {
                     return c.json({ error: "unauthorized", reason: error.reason }, 401);
+                }
+                // A bound session whose request was not signed, or by a clock that is off: with this clock beside the
+                // reason, so the device that has the key signs again and nobody is asked to sign in.
+                if (error instanceof SessionProofError) {
+                    return c.json({ error: "unauthorized", reason: error.reason, now: Date.now() }, 401);
                 }
                 return c.json({ error: "unauthorized" }, 401);
             }

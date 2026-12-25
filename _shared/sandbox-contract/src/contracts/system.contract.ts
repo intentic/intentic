@@ -24,6 +24,7 @@ import { OkSchema } from "../schemas/shared.js";
 import { ScreenAppLaunchSchema, ScreenAppsSchema } from "../schemas/screen-apps.js";
 import {
     DaemonSessionSchema,
+    SessionRequestSchema,
     InfoSchema,
     ManifestProblemsSchema,
     ManifestRepairSchema,
@@ -156,11 +157,12 @@ export const systemContract = {
             path: "/system/session",
             summary: "Trade a sign-in for a session",
             description:
-                "Exchanges a verified sign-in, or a session that has not expired yet, for a fresh session the daemon minted. That session is the credential every other call carries, and calling this again with a live one renews it.",
+                "Exchanges a verified sign-in, or a session that has not expired yet, for a fresh session the daemon minted. That session is the credential every other call carries. Name a device key and the session is bound to it: it works only on requests that key signed, and calling this again renews it. Without a key the session is good for a month and is not renewed: sign in again, or name a key.",
         })
         // Staying signed in and on the roster is identity, not power, and needs nothing the boot chain builds.
         // The session it answers is a credential: never a panel process's.
         .meta({ beforeBoot: true, floor: "viewer", guest: true, panel: false })
+        .input(SessionRequestSchema.optional())
         .output(DaemonSessionSchema),
     events: procedure
         .route({

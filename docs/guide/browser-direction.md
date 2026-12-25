@@ -7,10 +7,10 @@ a cookie. Intentic Browser should be handed content, and do the drawing, the kee
 
 | Today's web | What we build towards | So far |
 | --- | --- | --- |
-| A bundle of HTML, CSS and JavaScript | Typed parts the browser draws with its own controls | Any article can be read this way |
+| A bundle of HTML, CSS and JavaScript | Typed parts the browser draws with its own controls | Any article can be read this way. Agents show documents and apps made of parts |
 | One window with tabs in it | Every open thing is a window of one system, found by one search | Tabs become windows and go back. The address field finds sandboxes and every window's tabs. It is what Intentic OS starts with, its strip the bar of that screen |
 | State in a page's memory | State on this computer's disk | A sleeping tab uses no memory and comes back where it was |
-| Cookies and login forms | Keys that stay in the device's hardware | Passkeys sign you in. Sessions are still tokens |
+| Cookies and login forms | Keys that stay in the device's hardware | Passkeys sign you in. A copied session is worth nothing, for a sandbox and for websites that offer it |
 
 ## Where we differ from the plain idea
 
@@ -23,13 +23,13 @@ a cookie. Intentic Browser should be handed content, and do the drawing, the kee
 - A document runs no code of its site's and sends no cookie. Its parts are a closed list
   ([readingDoc.ts](../../_editor/web/src/local/browser/reading/readingDoc.ts)), so new content is a new part, never HTML let
   through.
+- An app is a WebAssembly module that is given nothing. It asks for each file or site by name, and its reader allows each
+  ([document-app.ts](../../_shared/sandbox-contract/src/text/document-app.ts)).
 - Ask a site for Markdown before HTML. Some already answer with it.
 - A tab may sleep only if it can come back as it was. When that is in doubt, it stays awake.
 - Passwords and card numbers are never written down with a tab's state.
 
 ## Next
 
-1. A sandbox's session is tied to a key in the device, so a copied token is worth nothing.
-2. The same for websites that offer it, where the browser runs on our own Chromium.
-3. Agents show typed parts in a tab in place of an HTML page.
-5. Apps as sandboxed Wasm with a permission for each thing they touch. Nothing needs it yet, so it comes last.
+1. Session keys move from the browser's profile into the device's security chip.
+2. The phone app's session is tied to a key too.

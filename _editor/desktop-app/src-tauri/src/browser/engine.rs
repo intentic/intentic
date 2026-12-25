@@ -28,6 +28,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 #[derive(Default)]
@@ -256,6 +257,31 @@ impl Sheet {
         protocol::call(&self.app, id, protocol::PAGE, method, given)
             .heard()
             .await
+    }
+}
+
+/// How long the engine may take to say which keys it holds.
+const LISTS_WITHIN: Duration = Duration::from_secs(5);
+
+impl Sheet {
+    /// The sign-ins sites tied to a key of the browser's, in the session this page is in, as the engine writes them down
+    /// (`Network.DeviceBoundSession`).
+    pub async fn bound_sessions(&self) -> Result<Vec<Value>, String> {
+        let id = self.id.ok_or("That page has none of it.")?;
+        let (say, heard) = tokio::sync::oneshot::channel();
+        with_page(&self.app, id, |page| page.bound = Some(say));
+        let method = "Network.enableDeviceBoundSessions";
+        self.call(method, json!({ "enable": true })).await?;
+        let said = tokio::time::timeout(LISTS_WITHIN, heard).await;
+        // It would tell of every one that comes and goes, for as long as the page is there.
+        self.call(method, json!({ "enable": false })).await?;
+        let Ok(Ok(mut said)) = said else {
+            return Err("The browser did not say which sign-ins it holds a key for.".into());
+        };
+        match said["sessions"].take() {
+            Value::Array(sessions) => Ok(sessions),
+            _ => Ok(Vec::new()),
+        }
     }
 }
 

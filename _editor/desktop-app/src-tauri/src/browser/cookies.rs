@@ -138,16 +138,53 @@ pub async fn keep(to: &View, cookies: Vec<Cookie>) -> Result<usize, String> {
     Ok(cookies.iter().filter(is_there).count())
 }
 
+/// All a site keeps but its cookies' keys: `all` would take the keys of every other site along, and so sign the person out
+/// there.
+#[cfg(target_os = "linux")]
+const KEPT: &str =
+    "cookies,file_systems,indexeddb,local_storage,shader_cache,service_workers,cache_storage";
+
+/// Whether the sign-in `session` is tied to a key for (`Network.DeviceBoundSession`) is one the site at `url` uses: its
+/// own, or the whole site's it is a part of. Left there, it would fetch the cookies again that were just forgotten. Pure.
+#[cfg(target_os = "linux")]
+fn binds(url: &Url, session: &serde_json::Value) -> bool {
+    let its = |said: &serde_json::Value| said.as_str().and_then(|said| Url::parse(said).ok());
+    let rules = &session["inclusionRules"];
+    if its(&rules["origin"]).is_some_and(|origin| origin.origin() == url.origin()) {
+        return true;
+    }
+    let whole = its(&session["key"]["site"]).filter(|_| rules["includeSite"] == true);
+    whole.is_some_and(|whole| {
+        let (Some(host), Some(over)) = (url.host_str(), whole.host_str()) else {
+            return false;
+        };
+        let is_under = || {
+            host.strip_suffix(over)
+                .is_some_and(|rest| rest.ends_with('.'))
+        };
+        url.scheme() == whole.scheme() && (host == over || is_under())
+    })
+}
+
 /// Forgets everything `site` keeps in the session `sheet` is in.
 #[cfg(target_os = "linux")]
 pub async fn clear(sheet: &super::engine::Sheet, site: &str) -> Result<(), String> {
     let url = Url::parse(site).map_err(|error| error.to_string())?;
+    // The keys first: with one still there, the cookie it is for comes back.
+    for mut session in sheet.bound_sessions().await? {
+        if binds(&url, &session) {
+            let given = serde_json::json!({ "key": session["key"].take() });
+            sheet
+                .call("Network.deleteDeviceBoundSession", given)
+                .await?;
+        }
+    }
     let mut its = engine::all(sheet).await?;
     its.retain(|cookie| sent_to(&url, cookie));
     for cookie in &its {
         engine::forget(sheet, cookie).await?;
     }
-    let given = serde_json::json!({ "origin": site, "storageTypes": "all" });
+    let given = serde_json::json!({ "origin": site, "storageTypes": KEPT });
     sheet.call("Storage.clearDataForOrigin", given).await?;
     Ok(())
 }
@@ -488,6 +525,64 @@ mod tests {
                 sent_to(&url, &cookie(domain, path, true)),
                 sent,
                 "{domain}{path}"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_key_goes_with_the_sites_whose_sign_in_it_is_for() {
+        let session = |origin: &str, whole: bool| {
+            serde_json::json!({
+                "key": { "site": "https://example.co.uk", "id": "a session" },
+                "inclusionRules": { "origin": origin, "includeSite": whole }
+            })
+        };
+        for (site, origin, whole, bound) in [
+            (
+                "https://app.example.co.uk",
+                "https://app.example.co.uk",
+                false,
+                true,
+            ),
+            (
+                "https://app.example.co.uk",
+                "https://example.co.uk",
+                true,
+                true,
+            ),
+            ("https://example.co.uk", "https://example.co.uk", true, true),
+            // A neighbour's own, the parent's alone, another site's that only ends alike, and one over a plain connection.
+            (
+                "https://app.example.co.uk",
+                "https://mail.example.co.uk",
+                false,
+                false,
+            ),
+            (
+                "https://app.example.co.uk",
+                "https://example.co.uk",
+                false,
+                false,
+            ),
+            (
+                "https://anexample.co.uk",
+                "https://example.co.uk",
+                true,
+                false,
+            ),
+            (
+                "http://app.example.co.uk",
+                "https://example.co.uk",
+                true,
+                false,
+            ),
+        ] {
+            let url = Url::parse(site).unwrap();
+            assert_eq!(
+                binds(&url, &session(origin, whole)),
+                bound,
+                "{site} {origin} {whole}"
             );
         }
     }

@@ -20,8 +20,9 @@ import { floatingWindowPanel } from "../../workbench/window/floating";
 import { type Chime, ringOnce } from "../../workbench/browser-tab/chimes";
 import { showDesktopBadge } from "./desktopBadge";
 import { readerBack, settleDesktop, tellDesktop } from "./desktopSignal";
+import { ownTitle } from "../../workbench/browser-tab/ownTitle";
 import { readerHere } from "../../workbench/browser-tab/readerHere";
-import { setTabLogo, setTabMark } from "./tabTitle";
+import { setOwnTitle, setTabLogo, setTabMark } from "./tabTitle";
 import { chimeAsks, chimeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { newsItemsBetween, type TabFrame, tabMark, tabOffline } from "./tabSignal";
 import { justSetUp } from "../../models/sandbox/live/justSetUp";
@@ -53,7 +54,9 @@ const askKeys = (agents: readonly FleetAgent[], reader: Reader): ReadonlySet<str
 // parent is on the board to hear how it went, and one they took part in or follow (agent-people.ts heardBy).
 const awaited = (agent: FleetAgent, ids: ReadonlySet<string>, reader: Reader): boolean => {
     const parent = parentOf(agent.startedBy);
-    return agent.origin === undefined && agent.workflow === undefined && (parent === undefined || !ids.has(parent)) && heardBy(agent, reader, `finished`);
+    return (
+        agent.origin === undefined && agent.workflow === undefined && (parent === undefined || !ids.has(parent)) && heardBy(agent, reader, `finished`)
+    );
 };
 
 // The turns awaited in this sandbox, split into those running and those settled in Finished.
@@ -98,9 +101,7 @@ export const startBrowserTab = (): void => {
     const { active, connection } = useSandbox();
     // Answered before, here or anywhere: a sandbox still being set up has never announced, and is not "Offline".
     // One /setup opened moments ago counts as still being set up until it answers here (justSetUp.ts).
-    const seen = computed(
-        () => connection.value.everOnline || ((active.value?.lastSeenAt ?? null) !== null && !justSetUp(active.value?.id)),
-    );
+    const seen = computed(() => connection.value.everOnline || ((active.value?.lastSeenAt ?? null) !== null && !justSetUp(active.value?.id)));
     // A turn finished while the reader was elsewhere; over the moment they are back in any window of the app.
     const doneAway = ref(false);
     watch(
@@ -164,6 +165,7 @@ export const startBrowserTab = (): void => {
         return mark?.kind === `asks` && plate.value !== undefined ? { ...mark, plate: plate.value } : mark;
     });
     watch(shown, (mark) => setTabMark(mark), { immediate: true });
+    watch(ownTitle, (title) => setOwnTitle(title), { immediate: true });
     // The open sandbox's logo stands in for the lotus whether or not the tab shows the fleet's marks, on the tab and on
     // the desktop app's icon alike.
     const logo = computed(() => active.value?.image ?? undefined);
@@ -184,5 +186,6 @@ export const startBrowserTab = (): void => {
     onScopeDispose(() => {
         setTabLogo(undefined);
         setTabMark(undefined);
+        setOwnTitle(undefined);
     });
 };

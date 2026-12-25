@@ -83,7 +83,11 @@ const USERS_ROUTE_AFTER = `export const deleteUser = async (id: string) => {
 // The row a background job's start leaves, from the same job the roster reports live (fleet.ts).
 const jobRow = (id: string): TranscriptRow => {
     const job = SOFT_DELETES_JOBS(Date.now()).find((entry) => entry.id === id)!;
-    return { role: `notice`, text: `Background job: ${job.label}`, backgroundJob: { id, label: job.label, command: job.command, startedAt: job.startedAt } };
+    return {
+        role: `notice`,
+        text: `Background job: ${job.label}`,
+        backgroundJob: { id, label: job.label, command: job.command, startedAt: job.startedAt },
+    };
 };
 
 // Where the soft-deletes run's second act starts: the owner asking Claude Code's reviewer over the branch.
@@ -435,10 +439,10 @@ const PRIYA_PAYOUTS: AgentTranscript = {
             tools: [
                 {
                     id: `tc_priya_page`,
-                    name: `Show page`,
+                    name: `Show document`,
                     category: `other`,
                     status: `completed`,
-                    content: [{ type: `text`, text: `Shown to the user inline as "${PAYOUTS_PAGE.title}".` }],
+                    content: [{ type: `text`, text: `Shown to the user as "${PAYOUTS_PAGE.title}".` }],
                 },
             ],
             page: PAYOUTS_PAGE,
@@ -487,7 +491,9 @@ const SEPTEMBER_TEMPLATE: AgentTranscript = {
                     status: `completed`,
                     target: `newsletter/september.md`,
                     locations: [{ path: `newsletter/september.md`, line: 1 }],
-                    content: [{ type: `text`, text: `17 lines · five paragraphs, no headings; the ceramics, the Harbour Market, the pottery evenings.` }],
+                    content: [
+                        { type: `text`, text: `17 lines · five paragraphs, no headings; the ceramics, the Harbour Market, the pottery evenings.` },
+                    ],
                 },
             ],
         },
@@ -737,7 +743,15 @@ export const transcriptFor = (id: string, sandbox: HomeSandbox): SandboxHandlerO
         const story = homeStoryOf(sandbox);
         return story === undefined
             ? { messages: [], from: 0, more: false }
-            : { sessionId: `ses_demo_home_${sandbox}`, provider: `claude`, harness: `claude-code`, account: `acc_claude_demo`, messages: story.history, from: 0, more: false };
+            : {
+                  sessionId: `ses_demo_home_${sandbox}`,
+                  provider: `claude`,
+                  harness: `claude-code`,
+                  account: `acc_claude_demo`,
+                  messages: story.history,
+                  from: 0,
+                  more: false,
+              };
     }
     const transcript = TRANSCRIPTS[id];
     return { ...(transcript === undefined ? { messages: [] } : quietly(id, transcript)), from: 0, more: false };

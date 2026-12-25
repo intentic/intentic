@@ -5,14 +5,15 @@ import { type TabMark, tabTitle } from "./tabSignal";
 // The one writer of document.title and the tab's icon in a main window. The router names the page (setPageTitle) and
 // the fleet the mark (browserTab.ts); a popped-out panel's window names itself (FloatingSection.vue).
 
-// The page the router last named, the mark last shown and the open sandbox's logo: plain, since nothing reads them but
+// The page the router last named, what that page calls itself, the mark last shown and the open sandbox's logo: plain, since nothing reads them but
 // the writer below.
 let page: string | undefined;
+let own: string | undefined;
 let mark: TabMark | undefined;
 let logo: string | undefined;
 
 const write = (): void => {
-    const title = tabTitle(page, mark, t(`shell.browserTab.offline`));
+    const title = tabTitle(own ?? page, mark, t(`shell.browserTab.offline`));
     // Only a real change: a browser marks a background tab whose title was set, even to what it already said.
     if (document.title !== title) {
         document.title = title;
@@ -23,6 +24,12 @@ const write = (): void => {
 /** The router's half: the page's own name, in the reader's language, or undefined for the bare brand. */
 export const setPageTitle = (title: string | undefined): void => {
     page = title;
+    write();
+};
+
+/** The page's own half (workbench/browser-tab/ownTitle.ts), which stands over the router's while it is there. */
+export const setOwnTitle = (title: string | undefined): void => {
+    own = title;
     write();
 };
 

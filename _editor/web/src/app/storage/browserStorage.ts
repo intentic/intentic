@@ -69,6 +69,8 @@ export const closedDraftsKey = sandboxKeys(`intentic.closedDrafts.`);
 export const outboxKey = sandboxKeys(`intentic.outbox.`);
 // A half-answered question card, per request (features/chat/drafts/questionDraft.ts).
 export const questionDraftKey = accountKeys(`intentic.questionDraft.`);
+// What each app an agent showed was allowed, and what it kept, per sandbox (features/chat/transcript/document/app/appGrants.ts).
+export const documentAppsKey = sandboxKeys(`intentic.documentApps.`);
 // The commit message being written, per sandbox (features/workspace/changes/commit/commitMessage.ts).
 export const commitMessageKey = sandboxKeys(`intentic.commitMessage.`);
 // How long the last commit messages took to draft, for the field's progress ring (features/workspace/changes/commit/draftPace.ts).
@@ -115,6 +117,10 @@ export const TRANSCRIPT_DATABASE = `intentic.chat`;
 // The loading placeholders' imprints (lib/skeletonPersistence.ts): the shapes of the account's sandboxes' views, how many
 // secrets, rows and agents each one held, so the account's too.
 export const SKELETON_DATABASE = `intentic.skeletons`;
+// This browser's key for each of the account's sandboxes (client/session/deviceKey.ts): a session is bound to it, so it goes
+// with the sessions, and a new sign-in makes another.
+export const DEVICE_KEY_DATABASE = `intentic.deviceKeys`;
 
+onAccountCleared((account) => deleteAccountDatabases(DEVICE_KEY_DATABASE, account));
 onAccountCleared((account) => deleteAccountDatabases(TRANSCRIPT_DATABASE, account));
 onAccountCleared((account) => deleteAccountDatabases(SKELETON_DATABASE, account));

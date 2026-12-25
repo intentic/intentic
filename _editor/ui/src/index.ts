@@ -67,6 +67,8 @@ export { type Cross, placeAnchored, type Placement, type Side } from "./lib/anch
 export { holdTooltips, type Tip, type TipRow, type TipTone, type TooltipValue, tipOnHover, vTooltip } from "./lib/tooltip.js";
 export { isTip, tipText } from "./lib/tipText.js";
 export { default as BarChart } from "./components/charts/BarChart.vue";
+export { default as LineChart } from "./components/charts/LineChart.vue";
+export { figureNumber } from "./components/charts/figureNumber.js";
 export { type BarItem } from "./components/charts/barChart.js";
 export { default as BottomSheet } from "./components/layout/BottomSheet.vue";
 // A phone screen's one creating press, floating over its bottom-right corner.
@@ -226,14 +228,7 @@ export { default as SandboxResourcesDialog } from "./components/sandbox/SandboxR
 // The sandbox's switcher logo: picture, monogram, or server glyph, with no plate behind it.
 export { default as SandboxLogo } from "./components/sandbox/SandboxLogo.vue";
 // The Stylize logo's glyphs in the Glaze look, saved as an SVG data URL any logo surface draws, and read back from one.
-export {
-    LOGO_ICONS,
-    type LogoIcon,
-    type LogoStyle,
-    logoSilhouette,
-    logoStyleImage,
-    readLogoStyle,
-} from "./components/sandbox/logoStyle.js";
+export { LOGO_ICONS, type LogoIcon, type LogoStyle, logoSilhouette, logoStyleImage, readLogoStyle } from "./components/sandbox/logoStyle.js";
 export { askFrom, type EngineFacts, type ResourcesAsk, type ResourcesForm, runningShape } from "./components/sandbox/sandboxResources.js";
 // Verb row (buttons, order, labels, which one is destructive) for one sandbox's line; shared by the desktop
 // manager and the web Devices tab.

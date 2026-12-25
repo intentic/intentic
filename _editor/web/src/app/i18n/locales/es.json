@@ -6193,6 +6193,26 @@
             "hours": "en {hours} h",
             "hoursMinutes": "en {hours} h {minutes} min",
             "minutes": "en {minutes} min"
+        },
+        "documents": {
+            "openTab": "Abrir en una pestaña",
+            "allRows": "Mostrar la única fila | Mostrar las {count} filas",
+            "step": {
+                "done": "Hecho",
+                "doing": "En curso",
+                "todo": "Pendiente",
+                "failed": "Falló"
+            },
+            "app": {
+                "asks": "Esta aplicación pide",
+                "read": "Leer {path}",
+                "write": "Escribir {path}",
+                "site": "Enviar datos a {site} y leer sus respuestas",
+                "start": "Iniciar",
+                "permissions": "Permisos",
+                "stopped": "Esta aplicación se ha detenido",
+                "again": "Volver a iniciar"
+            }
         }
     },
     "common": {

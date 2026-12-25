@@ -18,6 +18,7 @@ See what protects your sandbox, and tighten it before you share it or hand agent
 
 ## Good to know
 
+- Being signed in is tied to the browser you signed in with. Its key signs every request, so a copied sign-in token opens nothing. Someone who can read that browser's own files can still copy the key.
 - The owner and people with Full access are fully trusted. Full access makes someone a maintainer. Their agents run with the sandbox's full control and can read every secret.
 - Agents of people with less access run with limits. This is not a hard wall: they share the sandbox's network.
 - Whoever controls the machine that runs the sandbox can read all of it. If we run it, that machine and its disk are ours.

@@ -6,8 +6,10 @@
 // Needs Xvfb and xdotool, or Weston: presses and what is seen are only checked on X11, where a test can do both. Run
 // as root it starts the program as nobody, or the page sandbox would have to be off.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createHash, createPublicKey, type JsonWebKey, type KeyObject, verify, X509Certificate } from "node:crypto";
 import { chownSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -75,6 +77,8 @@ interface Word {
 
 interface Answer {
     readonly id?: number;
+    readonly method?: string;
+    readonly params?: unknown;
     readonly result?: { readonly result?: { readonly value?: unknown } };
     readonly error?: { readonly message: string };
 }
@@ -89,11 +93,19 @@ class App {
     private readonly wire: Duplex;
     private readonly waits = new Set<(word: Word) => void>();
     private readonly protocol = new Map<number, (answer: Answer) => void>();
+    private readonly told = new Map<string, (given: unknown) => void>();
     private left = Buffer.alloc(0);
     private next = 1;
 
     constructor(env: Record<string, string>) {
-        const args = ["--wire=3", `--home=${join(home, "profile")}`, "--name=intentic-browser", "--disable-gpu", "--disable-dev-shm-usage"];
+        const args = [
+            "--wire=3",
+            `--home=${join(home, "profile")}`,
+            "--name=intentic-browser",
+            "--disable-gpu",
+            "--disable-dev-shm-usage",
+            `--ignore-certificate-errors-spki-list=${OWN_KEY}`,
+        ];
         this.program = start(resolve(folder, "intentic-browser"), args, env, true);
         this.wire = this.program.stdio[3] as Duplex;
         this.ended = new Promise((done) =>
@@ -132,6 +144,9 @@ class App {
         if (word.say === "protocol") {
             const answer = JSON.parse(word.bytes.toString()) as Answer;
             this.protocol.get(answer.id ?? 0)?.(answer);
+            const told = `${word.page} ${answer.method}`;
+            this.told.get(told)?.(answer.params);
+            this.told.delete(told);
             return;
         }
         if (word.about === "file") {
@@ -177,7 +192,24 @@ class App {
               });
     }
 
-    run(page: number, expression: string): Promise<unknown> {
+    async run(page: number, expression: string): Promise<unknown> {
+        const params = { expression, awaitPromise: true, returnByValue: true, userGesture: true };
+        return (await this.ask(page, "Runtime.evaluate", params))?.result?.value;
+    }
+
+    /** What a page's DevTools tell next under `method`, which nobody asked for. */
+    happens(page: number, method: string): Promise<unknown> {
+        return new Promise((done, failed) => {
+            const late = setTimeout(() => failed(new Error(`waited for ${method}`)), ANSWER_MS);
+            this.told.set(`${page} ${method}`, (given) => {
+                clearTimeout(late);
+                done(given);
+            });
+        });
+    }
+
+    /** Asks a page's DevTools for one thing. */
+    ask(page: number, method: string, params: object): Promise<Answer["result"]> {
         const id = this.next++;
         return new Promise((done, failed) => {
             const late = setTimeout(() => failed(new Error(`page ${page} does not answer`)), ANSWER_MS);
@@ -185,13 +217,12 @@ class App {
                 clearTimeout(late);
                 this.protocol.delete(id);
                 if (error === undefined) {
-                    done(result?.result?.value);
+                    done(result);
                 } else {
                     failed(new Error(error.message));
                 }
             });
-            const params = { expression, awaitPromise: true, returnByValue: true, userGesture: true };
-            this.send({ do: "protocol", page }, JSON.stringify({ id, method: "Runtime.evaluate", params }));
+            this.send({ do: "protocol", page }, JSON.stringify({ id, method, params }));
         });
     }
 
@@ -226,6 +257,118 @@ const STRIP = `<!doctype html><title>strip</title><style>html,body{margin:0;heig
 /** What came with each request for `/other`, a picture of another site's. */
 const sent: { readonly cookie: boolean; readonly told: boolean }[] = [];
 
+/**
+ * A site whose sign-in is bound to a key of the browser's (Device Bound Session Credentials): its cookie lasts a moment,
+ * and only an answer signed with the key it was given at the start brings the next one.
+ */
+class BoundSite {
+    /** Whether each request for `/bound/page` came with a cookie that is good now. */
+    readonly signedIn: boolean[] = [];
+    /** How often a new cookie was asked for, and how often with the right signature. */
+    asked = 0;
+    proven = 0;
+    private key: KeyObject | undefined;
+    private given = 0;
+    private readonly good = new Set<string>();
+
+    answer(request: IncomingMessage, response: ServerResponse, origin: string): void {
+        response.setHeader("cache-control", "no-store");
+        const said = String(request.headers["secure-session-response"] ?? "").replaceAll('"', "");
+        switch (request.url) {
+            case "/bound/begin": {
+                response.setHeader("secure-session-registration", '(ES256);path="/bound/start";challenge="begin"');
+                response.end();
+                return;
+            }
+            case "/bound/start": {
+                this.key = keyIn(said);
+                this.give(response, this.isSigned(said, "begin"), origin);
+                return;
+            }
+            case "/bound/again": {
+                this.asked += 1;
+                if (!this.isSigned(said, "again")) {
+                    response.writeHead(403, { "secure-session-challenge": '"again";id="session"' });
+                    response.end();
+                    return;
+                }
+                this.proven += 1;
+                this.give(response, true, origin);
+                return;
+            }
+            default: {
+                const cookie = /bound=(\w+)/u.exec(request.headers.cookie ?? "")?.[1];
+                this.signedIn.push(cookie !== undefined && this.good.has(cookie));
+                response.end();
+            }
+        }
+    }
+
+    private isSigned(token: string, challenge: string): boolean {
+        const [head = "", body = "", signature = ""] = token.split(".");
+        return (
+            this.key !== undefined &&
+            signature !== "" &&
+            (JSON.parse(Buffer.from(body, "base64url").toString()) as { jti?: string }).jti === challenge &&
+            // allow(crypto-primitives): the site's half of a Device Bound Session, whose keys Chromium makes for ES256
+            verify("sha256", Buffer.from(`${head}.${body}`), { key: this.key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url"))
+        );
+    }
+
+    private give(response: ServerResponse, isGood: boolean, origin: string): void {
+        if (!isGood) {
+            response.writeHead(401);
+            response.end();
+            return;
+        }
+        this.given += 1;
+        const cookie = `c${this.given}`;
+        this.good.add(cookie);
+        setTimeout(() => this.good.delete(cookie), BOUND_S * 1000).unref();
+        response.setHeader("set-cookie", `bound=${cookie}; Max-Age=${BOUND_S}; Path=/bound; SameSite=Lax`);
+        response.setHeader("content-type", "application/json");
+        response.end(
+            JSON.stringify({
+                session_identifier: "session",
+                refresh_url: "/bound/again",
+                scope: { origin, include_site: false, scope_specification: [{ type: "include", domain: "*", path: "/bound/page" }] },
+                credentials: [{ type: "cookie", name: "bound", attributes: "Path=/bound; SameSite=Lax" }],
+            }),
+        );
+    }
+}
+
+/** The key a browser offers at the start, which its signed word carries in its head. */
+const keyIn = (token: string): KeyObject | undefined => {
+    const head = JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString() || "{}") as { jwk?: JsonWebKey };
+    return head.jwk === undefined ? undefined : createPublicKey({ key: head.jwk, format: "jwk" });
+};
+
+// Longer than a page takes to ask, shorter than a check may.
+const BOUND_S = 2;
+/** One of its own by each name of this computer, which are two sites to the engine. */
+const bound = new BoundSite();
+const neighbour = new BoundSite();
+
+/** A certificate for `localhost` nobody signed: the engine binds no sign-in over a plain connection. */
+const certificate = (): { readonly key: string; readonly cert: string } => {
+    const [key, cert] = [join(home, "key.pem"), join(home, "cert.pem")];
+    const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2",
+        "-keyout", key, "-out", cert, "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"]); // prettier-ignore
+    if (made.status !== 0) {
+        throw new Error(`openssl made no certificate: ${made.stderr.toString()}`);
+    }
+    return { key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8") };
+};
+const own = certificate();
+const OWN_KEY = createHash("sha256")
+    .update(new X509Certificate(own.cert).publicKey.export({ type: "spki", format: "der" }))
+    .digest("base64");
+const boundSite = createSecureServer(own, (request, response) => {
+    const host = request.headers.host ?? "";
+    (host.startsWith("localhost") ? bound : neighbour).answer(request, response, `https://${host}`);
+});
+
 const site = createServer((request, response) => {
     if (request.url === "/other") {
         sent.push({ cookie: request.headers.cookie !== undefined, told: request.headers["sec-gpc"] === "1" });
@@ -251,7 +394,7 @@ const check = async (name: string, look: () => Promise<boolean>): Promise<void> 
     console.log(`${good ? "pass" : "FAIL"}  ${screen}  ${name}${reason}`);
 };
 
-const checks = async (app: App, at: string, env: Record<string, string>): Promise<void> => {
+const checks = async (app: App, at: string, boundAt: string, env: Record<string, string>): Promise<void> => {
     const press = async (x: number, y: number): Promise<void> => {
         spawnSync("xdotool", ["mousemove", String(AREA.x + x), String(AREA.y + y), "click", "1"], { env: { ...process.env, ...env } });
         await pause(400);
@@ -407,6 +550,41 @@ const checks = async (app: App, at: string, env: Record<string, string>): Promis
     await check("but of a site's pages that need them", async () => (await fetched())?.cookie === true);
     app.send({ do: "judge", on: true });
     await check("a request takes along what the app gives it", async () => (await fetched())?.told === true);
+    const visit = async (page: number, there: BoundSite): Promise<boolean | undefined> => {
+        await app.run(page, `fetch("/bound/page").then((said) => said.status)`);
+        return there.signedIn.at(-1);
+    };
+    await check("a site can tie its sign-in to a key of the browser's", async () => {
+        await app.open(10, `${boundAt}/bound/begin`);
+        await app.open(11, `${boundAt.replace("localhost", "127.0.0.1")}/bound/begin`);
+        await pause(1000);
+        const isIn = await visit(10, bound);
+        await pause((BOUND_S + 1) * 1000);
+        const isStill = await visit(10, bound);
+        if (isIn !== true || isStill !== true || bound.proven === 0) {
+            throw new Error(`${String(isIn)}, then ${String(isStill)}, ${bound.proven} of ${bound.asked} proven`);
+        }
+        return true;
+    });
+    // As the app does it (browser/cookies.rs): what is asked of the engine by a site's address alone takes every site's keys.
+    await check("and a site forgotten takes its key along, and no other's", async () => {
+        const told = app.happens(10, "Network.deviceBoundSessionsAdded");
+        await app.ask(10, "Network.enableDeviceBoundSessions", { enable: true });
+        const { sessions } = (await told) as { readonly sessions: readonly { readonly key: { readonly site: string } }[] };
+        const its = sessions.filter(({ key }) => key.site === "https://localhost");
+        for (const { key } of its) {
+            await app.ask(10, "Network.deleteDeviceBoundSession", { key });
+        }
+        await app.ask(10, "Network.enableDeviceBoundSessions", { enable: false });
+        await app.ask(10, "Storage.clearDataForOrigin", { origin: boundAt, storageTypes: "cookies,local_storage" });
+        const proven = bound.proven;
+        await pause((BOUND_S + 1) * 1000);
+        const [isIn, isNeighbourIn] = [await visit(10, bound), await visit(11, neighbour)];
+        if (sessions.length !== 2 || isIn !== false || bound.proven !== proven || isNeighbourIn !== true) {
+            throw new Error(`${sessions.length} sessions, ${String(isIn)}, the neighbour ${String(isNeighbourIn)}`);
+        }
+        return true;
+    });
     await app.open(9, `${OWN}/files/local`, "files", OWN);
     await check("a page on a file is the app's, and calls nothing of it", async () => {
         const called = app.called.length;
@@ -473,7 +651,9 @@ const checks = async (app: App, at: string, env: Record<string, string>): Promis
 try {
     const env = await openScreen();
     await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
-    await checks(new App(env), `http://127.0.0.1:${(site.address() as AddressInfo).port}`, env);
+    await new Promise<void>((done) => boundSite.listen(0, "127.0.0.1", done));
+    const [plain, secure] = [site, boundSite].map((server) => (server.address() as AddressInfo).port);
+    await checks(new App(env), `http://127.0.0.1:${plain}`, `https://localhost:${secure}`, env);
 } catch (error) {
     failures += 1;
     console.log(`FAIL  ${screen}  ${String(error)}`);
@@ -485,6 +665,7 @@ for (const child of started.toReversed()) {
     child.kill();
 }
 site.close();
+boundSite.close();
 await pause(500);
 rmSync(home, { recursive: true, force: true });
 process.exit(failures === 0 ? 0 : 1);

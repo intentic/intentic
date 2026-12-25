@@ -65,6 +65,9 @@ pub struct Page {
     lists: u32,
     pub next: i64,
     pub calls: HashMap<i64, oneshot::Sender<Result<Value, String>>>,
+    /// Who waits to be told which sites tied their sign-in to a key: the engine says so once it is asked to, and answers
+    /// the call itself with nothing.
+    pub bound: Option<oneshot::Sender<Value>>,
     /// The looks' script as the engine calls it, in each session it was put in.
     looks: HashMap<String, Option<String>>,
     /// And the disguise.
@@ -124,6 +127,7 @@ pub fn open(app: &AppHandle, window: &str, id: u32, kind: Kind, url: &str) {
             lists: 0,
             next: 0,
             calls: HashMap::new(),
+            bound: None,
             looks: HashMap::new(),
             disguise: HashMap::new(),
             before: HashMap::new(),
@@ -727,6 +731,12 @@ fn happened(app: &AppHandle, id: u32, session: &str, method: &str, given: Value)
     };
     match method {
         "Runtime.bindingCalled" => said(app, id, session, given),
+        "Network.deviceBoundSessionsAdded" if session == PAGE => {
+            let waits = with_page(app, id, |page| page.bound.take()).flatten();
+            if let Some(waits) = waits {
+                let _ = waits.send(given);
+            }
+        }
         "Page.frameNavigated" => {
             let frame = &given["frame"];
             if session == PAGE && frame["parentId"].is_null() {

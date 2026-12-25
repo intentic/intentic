@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BootProgressSchema } from "../events/system-events.js";
+import { DeviceKeySchema } from "../policy/session-proof.js";
 import { AnnounceStateSchema } from "./platform-link.js";
 import { StatePlanSchema, StateStatusSchema } from "./state-plan.js";
 import { AutoUpdateSchema, UpdateOutcomeSchema, WithdrawnReleaseSchema } from "./updates.js";
@@ -38,7 +39,9 @@ export const StagedUpdateSchema = z.object({
     plan: StatePlanSchema.partial()
         .extend({ ok: StatePlanSchema.shape.ok })
         .optional()
-        .describe("What the downloaded build's first boot would convert in this sandbox's stored files. Absent when no plan could be had, which says nothing either way."),
+        .describe(
+            "What the downloaded build's first boot would convert in this sandbox's stored files. Absent when no plan could be had, which says nothing either way.",
+        ),
 });
 export type StagedUpdate = z.infer<typeof StagedUpdateSchema>;
 // A download of the next update running on the machine right now, with how far it has got. `ic sandbox prepare` writes
@@ -58,7 +61,12 @@ export const PreparingUpdateSchema = z.object({
         .describe(
             "What it is doing: download (pulling the new image), build (building this sandbox's environment on it), or check (checking this sandbox's stored files against it).",
         ),
-    percent: z.number().min(0).max(100).optional().describe("How far through the download it is, from 0 to 100. Absent for a step with no measure of its own."),
+    percent: z
+        .number()
+        .min(0)
+        .max(100)
+        .optional()
+        .describe("How far through the download it is, from 0 to 100. Absent for a step with no measure of its own."),
 });
 export type PreparingUpdate = z.infer<typeof PreparingUpdateSchema>;
 // What answers (state/sandbox-build.ts RunningSandbox): the build this container runs and when its daemon started.
@@ -221,8 +229,33 @@ export const DaemonSessionSchema = z.object({
     token: z.string().describe("The credential every other call carries. Present it as a bearer token."),
     expiresAt: z.number().describe("When it stops working, in milliseconds, so a caller can renew ahead of it without reading the token."),
     email: z.string().describe("Who the sandbox verified you as."),
+    bound: z
+        .literal(true)
+        .optional()
+        .describe(
+            "The session works only on requests signed with the device key it was asked for with. Absent: whoever holds the token holds the session.",
+        ),
+    now: z
+        .number()
+        .optional()
+        .describe("The sandbox's clock as it answered, in milliseconds: what a client signs its requests' proofs by, whatever its own clock says."),
 });
 export type DaemonSession = z.infer<typeof DaemonSessionSchema>;
+
+// What POST /system/session may be asked for besides the bearer it exchanges. No body at all, from a client that has no
+// key, is a session without one, minted for a fresh sign-in only.
+export const SessionRequestSchema = z.object({
+    key: DeviceKeySchema.optional().describe(
+        "The public half of a P-256 key this device keeps. The session answered is bound to it: every request with it carries a proof signed by the key.",
+    ),
+    handover: z
+        .literal(true)
+        .optional()
+        .describe(
+            "Ask for a session to hand to another place on the same device, which has a key of its own: bound to none, good for an hour, and traded there for a bound one.",
+        ),
+});
+export type SessionRequest = z.infer<typeof SessionRequestSchema>;
 
 // (2026-11-09) The owner's name for the sandbox and its switcher logo, as the sandbox last heard them from the platform,
 // which holds them. The sandbox keeps a copy so a client that reaches it while the platform is down still shows both.
@@ -482,13 +515,22 @@ export const DaemonHealthReadingSchema = z.object({
     ready: z.boolean().optional().catch(undefined),
     sandboxId: z.string().optional().catch(undefined),
     profile: z.string().optional().catch(undefined),
-    boot: z.object({ ready: z.boolean().optional().catch(undefined) }).optional().catch(undefined),
-    state: z.object({ journal: z.string().optional().catch(undefined) }).optional().catch(undefined),
+    boot: z
+        .object({ ready: z.boolean().optional().catch(undefined) })
+        .optional()
+        .catch(undefined),
+    state: z
+        .object({ journal: z.string().optional().catch(undefined) })
+        .optional()
+        .catch(undefined),
     announce: AnnounceStateSchema.optional().catch(undefined),
     reach: ReachStateSchema.optional().catch(undefined),
     reachedBy: z.string().optional().catch(undefined),
     build: BuildStampSchema.optional().catch(undefined),
-    atRestEncryption: z.object({ active: z.boolean(), stores: z.array(z.string()) }).optional().catch(undefined),
+    atRestEncryption: z
+        .object({ active: z.boolean(), stores: z.array(z.string()) })
+        .optional()
+        .catch(undefined),
     // Proof names this build may not know are kept as text, so a newer daemon's list still reads.
     signIn: z
         .object({ proofs: z.array(z.string()).catch([]) })

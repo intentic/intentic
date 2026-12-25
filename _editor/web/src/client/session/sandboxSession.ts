@@ -19,6 +19,8 @@ import { accountWaysIn, emailOnly, signsInByEmail } from "../auth/signInMethods"
 import { useGoogleIdentity } from "../auth/useGoogleIdentity";
 import { healthAnswers, sandboxIdOf } from "../endpoint/endpoint";
 import { removalRequest } from "./accessRemoval";
+import { deviceSignerFor } from "./deviceKey";
+import { fetchAs, noteDaemonClock, type SandboxBearer } from "./sessionCall";
 import { type DaemonDoor, readDaemonDoor, takesEmailProof } from "./daemonDoor";
 import { passkeyOffered } from "./passkeySignIn";
 import {
@@ -40,6 +42,11 @@ import { currentSandboxTarget, type SandboxTarget } from "../sandbox/sandboxTarg
 // state no longer means an hourly Google reauth. Sessions are per sandbox, persisted, and renewed in the background near
 // expiry; only a call somebody is waiting on may prompt for a sign-in.
 //
+// A session is asked for with this browser's key for the sandbox (deviceKey.ts), and is then bound to it: what is kept in
+// storage opens nothing without a signature that key makes per request (sessionCall.ts). One that came unbound (a passkey's,
+// one the phone app or this computer handed over, one from before keys) is traded for a bound one at its first use. A
+// daemon from before keys answers unbound ones, which work as they always did.
+//
 // THE PROOF CHAIN, in order: a live daemon session; a cached Google token; the platform's identity assertion (only for a
 // call somebody waits on, only where the daemon's /health lists `email` and the account has `email` among its ways in);
 // the owner ticket (a hosted machine's owner, for daemons from before the assertion); then the sign-in wall. An account
@@ -51,14 +58,13 @@ interface StoredSession {
     readonly expiresAt: number;
     // Who the daemon verified, the identity the gates name when access is denied.
     readonly email: string;
+    // It answers only to requests this browser's key signed.
+    readonly bound?: true | undefined;
 }
 
-// What was presented, carried with the token instead of re-derived on a 401: re-reading storage after the fact
-// can race a renewal or another window's invalidate that already replaced it.
-export interface SandboxBearer {
-    readonly token: string;
-    readonly kind: "session" | "google";
-}
+const bearerOf = (session: StoredSession): SandboxBearer => ({ token: session.token, kind: `session`, bound: session.bound });
+// A fresh sign-in's proof (a Google token, an assertion, a ticket), presented once for a session.
+type Presented = Pick<SandboxBearer, `token` | `bound`>;
 
 // Each account's own (browserStorage.ts `daemonSessionKey`): two accounts that can both open a sandbox each hold the
 // session minted for them, and neither ever presents the other's.
@@ -85,6 +91,9 @@ const pressing = new SingleFlight<string, SandboxBearer | undefined>();
 const polling = new SingleFlight<string, SandboxBearer | undefined>();
 const establishing = (sandboxId: string): Promise<SandboxBearer | undefined> | undefined => pressing.joined(sandboxId) ?? polling.joined(sandboxId);
 const renewals = new SingleFlight<string, void>();
+// A renewal that failed, or a session a daemon from before keys left unbound, is not asked for again on every call.
+const RENEW_AGAIN_MS = 10 * 60_000;
+const renewedAt = new Map<string, number>();
 // Cooldown before re-asking a sandbox that just failed; a foreground press is never held back by it.
 const ESTABLISH_COOLDOWN_MS = 30_000;
 const failedAt = new Map<string, number>();
@@ -181,7 +190,12 @@ interface StepUp {
     readonly stepUp: PasskeyRequired;
 }
 
-const storedOf = (session: DaemonSession): StoredSession => ({ token: session.token, expiresAt: session.expiresAt, email: session.email });
+const storedOf = (session: DaemonSession): StoredSession => ({
+    token: session.token,
+    expiresAt: session.expiresAt,
+    email: session.email,
+    ...(session.bound === true ? { bound: true } : {}),
+});
 
 // Every exchange's answer that is a session, told apart from the refusals and the step-up beside it.
 const isSession = (answer: StoredSession | `unauthorized` | StepUp | Refused): answer is StoredSession =>
@@ -197,14 +211,30 @@ const refusalReason = async (response: Response): Promise<string | undefined> =>
 
 // The minted session off the exchange's body, or a throw for a daemon answering with something else.
 const mintedFrom = (body: unknown): StoredSession => {
-    const fields = typeof body === `object` && body !== null ? (body as { token?: unknown; expiresAt?: unknown; email?: unknown }) : {};
-    if (typeof fields.token !== `string` || fields.token === `` || typeof fields.expiresAt !== `number` || !Number.isFinite(fields.expiresAt) || typeof fields.email !== `string`) {
+    const fields =
+        typeof body === `object` && body !== null ? (body as { token?: unknown; expiresAt?: unknown; email?: unknown; bound?: unknown }) : {};
+    if (
+        typeof fields.token !== `string` ||
+        fields.token === `` ||
+        typeof fields.expiresAt !== `number` ||
+        !Number.isFinite(fields.expiresAt) ||
+        typeof fields.email !== `string`
+    ) {
         throw new Error(t(`sandbox.sandboxSession.invalidSession`));
     }
     if (Date.now() >= fields.expiresAt - EXPIRY_MARGIN_MS) {
         throw new Error(t(`sandbox.sandboxSession.expiredSession`));
     }
-    return { token: fields.token, expiresAt: fields.expiresAt, email: fields.email };
+    return { token: fields.token, expiresAt: fields.expiresAt, email: fields.email, ...(fields.bound === true ? { bound: true } : {}) };
+};
+
+// The daemon's clock off an answer that names it, for the proofs to come.
+const ClockSchema = z.object({ now: z.number() });
+const noteClockOf = (sandboxId: string | undefined, body: unknown): void => {
+    const clock = ClockSchema.safeParse(body);
+    if (clock.success && sandboxId !== undefined) {
+        noteDaemonClock(sandboxId, clock.data.now);
+    }
 };
 
 // The step-up off a 428: a body that isn't the contract's still means the step-up, with `enrolled` false walking through
@@ -214,17 +244,19 @@ const stepUpFrom = (body: unknown): StepUp => {
     return { stepUp: required.success ? required.data : { error: `this sandbox requires a passkey`, requires: `passkey`, enrolled: false } };
 };
 
-// Exchanges a verified bearer for a fresh session. A raw fetch on purpose: routing through sandboxRpc would
+// Exchanges a verified bearer for a fresh session, bound to this browser's key where it can keep one. A raw fetch on purpose: routing through sandboxRpc would
 // recurse back into this module's own headers hook.
-const exchange = async (target: SandboxTarget, bearer: string, signal: AbortSignal): Promise<StoredSession | `unauthorized` | StepUp | Refused> => {
+const exchange = async (
+    target: SandboxTarget,
+    bearer: Presented,
+    signal: AbortSignal,
+): Promise<StoredSession | `unauthorized` | StepUp | Refused> => {
     try {
+        const key = target.sandboxId === undefined ? undefined : (await deviceSignerFor(target.sandboxId))?.key;
         // allow(contract-paths): the exchange mints the session sandboxRpc's headers hook asks this module for, so the typed client would recurse
-        const response = await fetch(`${target.base}/system/session`, {
+        const response = await fetchAs(target, { ...bearer, kind: `session` }, `/system/session`, {
             method: `POST`,
-            headers: {
-                authorization: `Bearer ${bearer}`,
-                ...(target.connectToken !== undefined ? { "x-intentic-connect": target.connectToken } : {}),
-            },
+            ...(key === undefined ? {} : { headers: { "content-type": `application/json` }, body: JSON.stringify({ key }) }),
             signal: anySignal(AbortSignal.timeout(10_000), signal),
         });
         // An identity assertion's refusals carry a reason: a daemon that has not learned the platform's key yet (401), a
@@ -241,7 +273,9 @@ const exchange = async (target: SandboxTarget, bearer: string, signal: AbortSign
         if (!response.ok) {
             throw new SandboxSessionError(response.status, t(`sandbox.sandboxSession.exchangeRefused`, { status: response.status }));
         }
-        return mintedFrom(await response.json());
+        const body: unknown = await response.json();
+        noteClockOf(target.sandboxId, body);
+        return mintedFrom(body);
     } catch (error) {
         if (error instanceof Error && error.name === `TimeoutError`) {
             throw new Error(t(`sandbox.sandboxSession.signInTimeout`), { cause: error });
@@ -300,8 +334,8 @@ const chooseSignIn = async (target: SandboxTarget, signal: AbortSignal, email?: 
     }
     const withoutGoogle = email?.withoutGoogle === true;
     const choice: SignInPrompt = { kind: `choose`, target, passkey: false, email: email?.road, withoutGoogle: withoutGoogle ? true : undefined };
-    const viaPrompt = raiseSignIn(choice).then(
-        (session): SignInChoice | undefined => (session === undefined ? undefined : { kind: `session`, session: storedOf(session) }),
+    const viaPrompt = raiseSignIn(choice).then((session): SignInChoice | undefined =>
+        session === undefined ? undefined : { kind: `session`, session: storedOf(session) },
     );
     void passkeyOffered(target)
         .then((offered) => offerPasskey(target, offered))
@@ -335,7 +369,7 @@ const settleExchange = async (
     retry: boolean,
     signal: AbortSignal,
 ): Promise<StoredSession | undefined> => {
-    const minted = await exchange(target, idToken, signal);
+    const minted = await exchange(target, { token: idToken }, signal);
     if (signal.aborted) {
         return undefined;
     }
@@ -398,12 +432,14 @@ const spendAssertion = async (target: ScopedTarget, signal: AbortSignal): Promis
         console.warn(`[session] the platform minted no identity assertion:`, error);
         return { refused: error instanceof ORPCError && error.code === `NOT_FOUND` ? NOT_A_MEMBER : `unavailable` };
     }
-    const minted = await exchange(target, assertion, signal);
+    const minted = await exchange(target, { token: assertion }, signal);
     if (minted === `unauthorized`) {
         return { refused: `rejected` };
     }
     // The assertion this exchange took is spent; each call of the step-up that follows mints its own.
-    return `stepUp` in minted ? { stepUp: minted.stepUp, bearer: () => mintAssertion(target.sandboxId, AbortSignal.timeout(STEP_UP_MINT_MS)) } : minted;
+    return `stepUp` in minted
+        ? { stepUp: minted.stepUp, bearer: () => mintAssertion(target.sandboxId, AbortSignal.timeout(STEP_UP_MINT_MS)) }
+        : minted;
 };
 
 // The last refusal an email sign-in met, per sandbox, and when: the no-access gate names it, and the one only the owner
@@ -431,19 +467,17 @@ const ownerRefusalHolds = (sandboxId: string): boolean => {
 const refusedByOwner = (): SandboxSessionError => new SandboxSessionError(403, t(`sandbox.sandboxSession.emailSignInOff`), EMAIL_SIGN_IN_OFF);
 
 // "Continue as" on the wall: a fresh assertion, its refusal thrown in the words the wall shows.
-const spendForWall =
-    (target: ScopedTarget) =>
-    async (): Promise<EmailAnswer> => {
-        const outcome = await spendAssertion(target, retirementOf(target.sandboxId));
-        if (isSession(outcome)) {
-            return { session: outcome };
-        }
-        if (`stepUp` in outcome) {
-            return { stepUp: outcome.stepUp, bearer: outcome.bearer };
-        }
-        noteEmailRefusal(target.sandboxId, outcome.refused);
-        throw outcome.refused === EMAIL_SIGN_IN_OFF ? refusedByOwner() : new Error(emailRefusalText(outcome.refused));
-    };
+const spendForWall = (target: ScopedTarget) => async (): Promise<EmailAnswer> => {
+    const outcome = await spendAssertion(target, retirementOf(target.sandboxId));
+    if (isSession(outcome)) {
+        return { session: outcome };
+    }
+    if (`stepUp` in outcome) {
+        return { stepUp: outcome.stepUp, bearer: outcome.bearer };
+    }
+    noteEmailRefusal(target.sandboxId, outcome.refused);
+    throw outcome.refused === EMAIL_SIGN_IN_OFF ? refusedByOwner() : new Error(emailRefusalText(outcome.refused));
+};
 
 // The account's email road on the wall: offered where the daemon takes the assertion, a named gap where it does not
 // and the account has no other way in. An account that also signs in with Google has Google there instead.
@@ -468,7 +502,7 @@ const emailRoadFor = (target: ScopedTarget, door: DaemonDoor, refusal: EmailRefu
 
 // The owner ticket for an account with no Google sign-in: its refusal goes to the wall, never to Google's prompt.
 const ticketWithoutGoogle = async (target: ScopedTarget, ticket: string, signal: AbortSignal): Promise<StoredSession | undefined> => {
-    const minted = await exchange(target, ticket, signal);
+    const minted = await exchange(target, { token: ticket }, signal);
     if (signal.aborted) {
         return undefined;
     }
@@ -580,7 +614,7 @@ const establish = async (target: ScopedTarget, background: boolean): Promise<San
             return undefined;
         }
         write(target.sandboxId, minted);
-        return { token: minted.token, kind: `session` };
+        return bearerOf(minted);
     } catch (error) {
         if (retired.aborted) {
             return undefined;
@@ -590,12 +624,19 @@ const establish = async (target: ScopedTarget, background: boolean): Promise<San
     }
 };
 
+const nearEnd = (session: StoredSession): boolean => Date.now() >= session.expiresAt - RENEW_UNDER_MS;
+
 // One renewal per sandbox at a time; a caller meanwhile joins it. A failed renewal changes nothing: the session works
 // until expiry, a real rejection re-establishes next call.
-const renew = (target: ScopedTarget, sessionToken: string): Promise<void> =>
+const renew = (target: ScopedTarget, session: StoredSession): Promise<void> =>
     renewals.run(target.sandboxId, async () => {
+        renewedAt.set(target.sandboxId, Date.now());
+        // An unbound session is due at once to be bound, which takes a key; a browser that keeps none has nothing to ask.
+        if (!nearEnd(session) && (await deviceSignerFor(target.sandboxId)) === undefined) {
+            return;
+        }
         const retired = retirementOf(target.sandboxId);
-        const minted = await exchange(target, sessionToken, retired);
+        const minted = await exchange(target, session, retired);
         if (isSession(minted) && !retired.aborted) {
             write(target.sandboxId, minted);
         }
@@ -608,8 +649,12 @@ const googleBearer = async (background: boolean): Promise<SandboxBearer | undefi
     return token === undefined ? undefined : { token, kind: `google` };
 };
 
+// Whether a session is due another: close enough to its end, or bound to no key yet. Not again within a while of the last.
+const dueRenewal = (sandboxId: string, session: StoredSession): boolean =>
+    (session.bound !== true || nearEnd(session)) && Date.now() - (renewedAt.get(sandboxId) ?? 0) >= RENEW_AGAIN_MS;
+
 // A stored session still good past the guard, hydrated into the reactive mirror on first read this window, and
-// slid forward in the background once close enough to expiry.
+// slid forward in the background once it is due.
 const servedSession = (target: ScopedTarget): SandboxBearer | undefined => {
     const sandboxId = target.sandboxId;
     const stored = heldSession(sandboxId);
@@ -619,10 +664,10 @@ const servedSession = (target: ScopedTarget): SandboxBearer | undefined => {
     if (!sessions.value.has(sandboxId)) {
         sessions.value = new Map(sessions.value).set(sandboxId, stored);
     }
-    if (Date.now() >= stored.expiresAt - RENEW_UNDER_MS) {
-        void renew(target, stored.token).catch(() => undefined);
+    if (dueRenewal(sandboxId, stored)) {
+        void renew(target, stored).catch(() => undefined);
     }
-    return { token: stored.token, kind: `session` };
+    return bearerOf(stored);
 };
 
 // One establishment per sandbox at a time, and one per cooldown for background readers; an in-flight background
@@ -671,7 +716,10 @@ watch(activeSandboxId, (id, previous) => {
 
 // Stores a session another ceremony minted for this browser: registering a passkey upgrades the session that asked,
 // and keeping the upgraded one is what lets the owner switch the passkey rule on without being asked for it at once.
-const adoptSession = (sandboxId: string, session: DaemonSession): void => write(sandboxId, storedOf(session));
+const adoptSession = (sandboxId: string, session: DaemonSession): void => {
+    renewedAt.delete(sandboxId);
+    write(sandboxId, storedOf(session));
+};
 
 // Drops the active sandbox's session (a 401, a rotated secret, an account switch); the next call re-establishes
 // from a fresh Google proof.
@@ -710,6 +758,7 @@ const clearSessions = (broadcast = true): void => {
     retirements.clear();
     // The next account in this tab is not refused, nor held back, by what the last one met.
     failedAt.clear();
+    renewedAt.clear();
     emailRefusals.value = new Map();
     sessions.value = new Map();
     for (const key of storedKeys(SESSION_KEY_PREFIX)) {
@@ -739,18 +788,18 @@ if (channel !== undefined) {
 // The proof to retire access with when this browser holds no live session there: Google's own for an account that has
 // it, and for one with no Google sign-in a fresh session from the platform's identity assertion (the assertion opens
 // only POST /system/session, so it is exchanged first rather than sent as the removal's bearer).
-const removalProof = async (sandbox: SandboxSummary, base: string): Promise<string> => {
+const removalProof = async (sandbox: SandboxSummary, base: string): Promise<SandboxBearer> => {
     if (!emailOnly(accountWaysIn.value?.methods)) {
         const idToken = await getIdToken();
         if (idToken === undefined) {
             throw new Error(t(`sandbox.sandboxSession.googleCanceled`));
         }
-        return idToken;
+        return { token: idToken, kind: `google` };
     }
     const target: ScopedTarget = { sandboxId: sandbox.id, base: base.replace(/\/$/, ``), connectToken: sandbox.token ?? undefined };
     const outcome = await spendAssertion(target, retirementOf(sandbox.id));
     if (isSession(outcome)) {
-        return outcome.token;
+        return bearerOf(outcome);
     }
     throw new Error(`stepUp` in outcome ? t(`sandbox.sandboxSession.passkeyFirst`) : emailRefusalText(outcome.refused));
 };
@@ -764,9 +813,9 @@ const retireSandboxAccess = async (sandbox: SandboxSummary): Promise<void> => {
         return;
     }
     const held = heldSession(sandbox.id);
-    let bearer = held?.token ?? (await removalProof(sandbox, base));
+    let bearer = held === undefined ? await removalProof(sandbox, base) : bearerOf(held);
     let response = await removalRequest(sandbox, base, bearer);
-    if (response.status === 401 && held?.token === bearer) {
+    if (response.status === 401 && held?.token === bearer.token) {
         invalidateSession(sandbox.id);
         bearer = await removalProof(sandbox, base);
         response = await removalRequest(sandbox, base, bearer);
@@ -782,7 +831,9 @@ const retireSandboxAccess = async (sandbox: SandboxSummary): Promise<void> => {
 // members remove their own grant); one offline machine must not block the rest.
 const retireAccountAccess = async (sandboxes: readonly SandboxSummary[]): Promise<void> => {
     const results = await Promise.allSettled(sandboxes.map((sandbox) => retireSandboxAccess(sandbox)));
-    const failed = results.flatMap((result, index) => (result.status === `rejected` ? [sandboxes[index]?.name ?? t(`sandbox.sandboxSession.unknownSandbox`)] : []));
+    const failed = results.flatMap((result, index) =>
+        result.status === `rejected` ? [sandboxes[index]?.name ?? t(`sandbox.sandboxSession.unknownSandbox`)] : [],
+    );
     if (failed.length > 0) {
         throw new Error(t(`sandbox.sandboxSession.accountNotDeleted`, { names: failed.join(`, `) }, failed.length));
     }

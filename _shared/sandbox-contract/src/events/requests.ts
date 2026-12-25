@@ -29,7 +29,10 @@ export type AskQuestion = z.infer<typeof AskQuestionSchema>;
  * question's included, whose own words read as an ordinary answer. The daemon says it once to the model and the card
  * draws it once, so neither repeats one message under every question.
  */
-export const sharedOwnWords = (questions: readonly AskQuestion[], answers: Readonly<Record<string, readonly string[]>> | undefined): string | undefined => {
+export const sharedOwnWords = (
+    questions: readonly AskQuestion[],
+    answers: Readonly<Record<string, readonly string[]>> | undefined,
+): string | undefined => {
     const first = answers?.[questions[0]?.question ?? ""];
     const words = first?.length === 1 ? first[0] : undefined;
     if (answers === undefined || words === undefined || questions.length < 2) {
@@ -64,7 +67,9 @@ export const ProgramAskSchema = z.object({
     in: z
         .string()
         .optional()
-        .describe('The environment on that computer it would run in, as the call named it: `wsl` or `wsl:<distro>` on a Windows PC, `windows` from inside a WSL distro. Absent for the computer itself.'),
+        .describe(
+            "The environment on that computer it would run in, as the call named it: `wsl` or `wsl:<distro>` on a Windows PC, `windows` from inside a WSL distro. Absent for the computer itself.",
+        ),
 });
 export type ProgramAsk = z.infer<typeof ProgramAskSchema>;
 
@@ -77,7 +82,9 @@ export const ChildRunSchema = z.object({
     account: z
         .string()
         .optional()
-        .describe("Which of that provider's connected accounts pays for it. Absent is the sandbox's pick when it starts: the one whose allowance renews first among those not nearly out, then the most room."),
+        .describe(
+            "Which of that provider's connected accounts pays for it. Absent is the sandbox's pick when it starts: the one whose allowance renews first among those not nearly out, then the most room.",
+        ),
     effort: z.string().optional().describe("How hard it thinks, where the model offers a choice. Absent is the model's own default."),
     thinking: z.boolean().optional().describe("Whether it reasons before it answers, where the model offers the choice."),
     fast: z.boolean().optional().describe("Whether it asks for the faster rate, at the higher price."),
@@ -102,7 +109,9 @@ export const ChildAgentAskSchema = ChildRunSchema.extend({
     headings: z
         .array(z.string())
         .optional()
-        .describe("The section names of the parent's whole words, in order, when they are a document of two sections or more: what the clipped message leaves out still shows by name."),
+        .describe(
+            "The section names of the parent's whole words, in order, when they are a document of two sections or more: what the clipped message leaves out still shows by name.",
+        ),
     on: z.string().optional().describe('Which machine it runs on, when one is named: a runner, or "here" for this sandbox.'),
     proposed: ChildRunSchema.optional().describe(
         "What the agent asked to start it on, when the owner started it on something else instead. Present only once the request has settled that way.",
@@ -236,7 +245,9 @@ export const CredentialOfferSchema = z.object({
     detail: z
         .string()
         .optional()
-        .describe("Where it would go: the start of the command, the site, or what is being mounted. Never a value: the command still reads as a reference at this point."),
+        .describe(
+            "Where it would go: the start of the command, the site, or what is being mounted. Never a value: the command still reads as a reference at this point.",
+        ),
     // The agent's one-line case, the only prose on the request that is the model's.
     why: z.string().optional().describe("The agent's case for using it, and the only words on this request that are the agent's."),
     approvers: z.array(z.string()).describe("Who may release it. A click from anyone else is refused and leaves the request standing."),
@@ -372,12 +383,26 @@ export const PageSchema = z.object({
         .positive()
         .optional()
         .describe("The page's height at the chat's column width, as the sandbox's own browser laid it out, so its room is held before it loads."),
-    source: z.string().optional().describe("The workspace file the page was built from, when the agent showed a file rather than writing the page inline."),
-    revision: z.number().int().nonnegative().optional().describe("How many times the agent redrew this page; each redraw is a new file at a new path."),
+    source: z
+        .string()
+        .optional()
+        .describe("The workspace file the page was built from, when the agent showed a file rather than writing the page inline."),
+    revision: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe("How many times the agent redrew this page; each redraw is a new file at a new path."),
     superseded: z
         .boolean()
         .optional()
         .describe("A later redraw of this page stands further down the conversation, so this one is drawn folded to a line."),
+    document: z
+        .boolean()
+        .optional()
+        .describe(
+            "It is made of typed parts (`show_document`), which the stored page holds as data beside a plain copy of itself: drawn by the reader's app, not in a frame.",
+        ),
     app: z
         .object({
             server: z.string().min(1).describe("The connected MCP server whose app it is, by its capability id."),

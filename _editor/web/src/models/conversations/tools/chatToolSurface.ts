@@ -2,6 +2,7 @@ import type { SubagentSession } from "@intentic/sandbox-contract/schemas/termina
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import type { MarkdownDecorator } from "@intentic/ui/markdown";
 import { inject, type InjectionKey } from "vue";
+import type { ViewScope } from "../../../app/workspaceScope";
 
 // What a card can reach beyond itself, injected rather than imported, so a published conversation renders the
 // same card with nothing to click instead of a second copy. Absent capabilities offer nothing; they never throw.
@@ -18,6 +19,9 @@ export interface ChatSurface {
     readonly imageUrl: (path: string) => string | undefined;
     // Open a workspace file, at a line where known; absent means paths render as text, not buttons.
     readonly openFile?: (path: string, line?: number) => void;
+    // The copy of the workspace the conversation works in, for an app it showed (transcript/document/app) to read and write
+    // in. Absent where its reader has no workspace (a published page), and there no app runs.
+    readonly files?: () => ViewScope;
     // Put words in the conversation's composer for the reader to send (a review's Fix); never sends them. Absent where
     // there is no composer (a published page), which then offers nothing to write.
     readonly draftMessage?: (text: string) => void;

@@ -11,6 +11,8 @@ import { draftInOrigin } from "../../../../models/fleet/freshSession";
 import { useSubagentRoster } from "../../../../models/fleet/subagentRoster";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { paneSurface } from "../../panel/pane/paneSurface";
+import { useOwnTitle } from "../../../../workbench/browser-tab/ownTitle";
+import ChatDocument from "../document/ChatDocument.vue";
 import ChatPageFrame from "./ChatPageFrame.vue";
 import { usePageScreen } from "./pageScreen";
 
@@ -19,8 +21,8 @@ import { usePageScreen } from "./pageScreen";
 // the chat's theme, no network, an opaque origin), given the whole screen. A page that asks is answered here exactly as
 // on its card in the chat: through the conversation's one reply. A deep link opens it in any browser; the Android app
 // opens it in its WebView (app/environments/nativeApp.ts), which keeps the address rather than handing it over. What is
-// drawn and answered is pageScreen.ts's; it is read when the screen opens and again when it comes back into view,
-// since nothing streams to it.
+// drawn and answered is pageScreen.ts's; it is read when the screen opens, when it comes back into view, and when its
+// conversation did something, since nothing streams to it.
 
 const t = useT();
 const route = useRoute();
@@ -68,6 +70,18 @@ const onVisible = (): void => {
 onMounted(() => document.addEventListener(`visibilitychange`, onVisible));
 onBeforeUnmount(() => document.removeEventListener(`visibilitychange`, onVisible));
 
+// It is a tab of its own as often as not, found by its name among the others.
+useOwnTitle(() => page.value?.title);
+// A page its agent draws again is drawn again here too, while it is being looked at.
+watch(
+    () => agentById(conversationId.value)?.updatedAt,
+    (now, before) => {
+        if (before !== undefined && now !== before) {
+            onVisible();
+        }
+    },
+);
+
 // Words the page offers for the composer (`intentic.send`) go to the conversation's own: the app's, inside the app;
 // otherwise its chat here, opened with them after whatever was already written, as a fresh session's findings are.
 const toComposer = (text: string): void => {
@@ -103,12 +117,23 @@ const back = (): void => {
                 <Icon name="arrow-left" class="text-base" />
             </button>
             <h1 v-if="!named" class="min-w-0 flex-1 truncate text-sm font-medium">{{ title }}</h1>
-            <Button v-if="asked?.status === `pending`" tier="quiet" size="small" :disabled="settling" :label="t(`chat.chatPages.dismiss`)" @click="void dismiss()" />
+            <Button
+                v-if="asked?.status === `pending`"
+                tier="quiet"
+                size="small"
+                :disabled="settling"
+                :label="t(`chat.chatPages.dismiss`)"
+                @click="void dismiss()"
+            />
         </header>
         <p v-if="asked?.status === `pending`" class="shrink-0 px-3.5 pt-2 text-xs text-muted">{{ t(`chat.chatPages.askHint`) }}</p>
         <!-- Inset as in the chat, where the page lines up with the prose around it, so it reads as the same page. -->
         <div class="relative min-h-0 flex-1 px-3.5 pt-2">
-            <ChatPageFrame v-if="page" :key="page.path" :page="page" :submit="submit" :message="toComposer" fill />
+            <!-- A document's parts stand in the column prose is read in, and scroll in the whole width. -->
+            <div v-if="page?.document" class="absolute inset-0 overflow-y-auto px-3.5">
+                <ChatDocument :key="page.id" :page="page" :message="toComposer" fill class="mx-auto w-full max-w-4xl py-6" />
+            </div>
+            <ChatPageFrame v-else-if="page" :key="page.path" :page="page" :submit="submit" :message="toComposer" fill />
             <p v-else-if="reading === `reading`" class="py-1 text-xs text-muted">{{ t(`chat.chatPages.opening`) }}</p>
             <p v-else-if="reading === `gone`" class="py-1 text-xs text-muted">{{ t(`chat.chatPages.conversationGone`) }}</p>
             <div v-else-if="reading === `failed`" class="flex flex-col items-start gap-2 py-1">

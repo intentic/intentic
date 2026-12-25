@@ -105,6 +105,7 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | whether work is on its remote, or a person asking to push or back up | `backup status`, `backup now [--repo <repo>] [--wait]` |
 | Land, Accept, Save, Back up, Rebuild, and their order | `references/land-save-rebuild.md` |
 | what a page, card or button does, or where a setting is | `references/editor.md` |
+| something to try values in or fill in, shown in the chat | `mcp__ui__show_document` with an `app` (`references/document-apps.md`) |
 | agents renamed, told apart, tagged | `references/agents-board.md` (there are no tags) |
 | instructions, when the owner is away (once night hours), proceeding without asking, broken turns, what needs a restart | `references/instructions-and-settings.md` |
 | the workspace from a phone, letting someone in, private conversations | `references/remote-access.md` |

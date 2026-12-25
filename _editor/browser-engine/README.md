@@ -25,7 +25,7 @@ The browser's windows are in a program of their own, `window/`. The app starts i
 
 ## Not covered yet
 
-Hardware decoding, protected video, extensions, find in page, Windows and macOS.
+Hardware decoding, protected video, extensions, find in page, a hardware chip for the keys sites tie sign-ins to (they are in the profile's folder), Windows and macOS.
 
 ## Key files
 

@@ -39,6 +39,7 @@ export const paneSurface = (conversation: () => Conversation, router: Router, su
         // The daemon's re-encoded view rather than the file, in the conversation's own scope like `openFile`.
         imageUrl: (path) => picture(agentScope(agent()), path, `view`)?.url,
         openFile: (path, line) => openWorkspaceRef(path, line, agentScope(agent())),
+        files: () => agentScope(agent()),
         // After what the reader already wrote, never over it.
         draftMessage: (text) => {
             const draft = conversation().draft.value.trim();

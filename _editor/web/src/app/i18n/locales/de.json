@@ -6193,6 +6193,26 @@
             "hours": "in {hours} h",
             "hoursMinutes": "in {hours} h {minutes} min",
             "minutes": "in {minutes} min"
+        },
+        "documents": {
+            "openTab": "In einem Tab öffnen",
+            "allRows": "Die einzige Zeile anzeigen | Alle {count} Zeilen anzeigen",
+            "step": {
+                "done": "Erledigt",
+                "doing": "In Arbeit",
+                "todo": "Zu erledigen",
+                "failed": "Fehlgeschlagen"
+            },
+            "app": {
+                "asks": "Diese App möchte",
+                "read": "{path} lesen",
+                "write": "{path} schreiben",
+                "site": "Daten an {site} senden und die Antworten lesen",
+                "start": "Starten",
+                "permissions": "Berechtigungen",
+                "stopped": "Diese App wurde angehalten",
+                "again": "Neu starten"
+            }
         }
     },
     "common": {

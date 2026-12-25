@@ -9,7 +9,7 @@ import type { CapabilityInstanceLike } from "@intentic/capability-catalog";
 import { contributionDiscriminator, extensionIdOf } from "@intentic/extension-manifest";
 import { forkedExec } from "@intentic/base/git";
 import { authorizeMaintainer, bearerFrom } from "../auth/auth.js";
-import { listenerIn } from "../auth/proofs/listener.js";
+import { presentedAgain } from "../auth/proofs/session-proof.js";
 import { callingExtension } from "../auth/grants.js";
 import { provenTurnOrRefuse } from "../auth/scope/proven-turn.js";
 import type { Services } from "../composition.js";
@@ -296,7 +296,11 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             // tier.
             if (input.kind === "extension" && services.auth !== undefined) {
                 try {
-                    await authorizeMaintainer(services.auth, bearerFrom(context.headers.get("authorization") ?? undefined), listenerIn(context.headers));
+                    await authorizeMaintainer(
+                        services.auth,
+                        bearerFrom(context.headers.get("authorization") ?? undefined),
+                        presentedAgain(context.headers),
+                    );
                 } catch {
                     throw new ORPCError("FORBIDDEN", { message: "only a sandbox maintainer can install extensions" });
                 }
@@ -417,10 +421,18 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
         // An hour of access for a card signed in through the platform's own client: same callers as oauthToken.
         oauthAccess: i.oauthAccess.handler(async ({ input, context }) => {
             const caller = extensionCaller(services, context);
-            return mintPlatformAccess(services.capabilities, await contributionRegistry(services), platformDoor(services.config), input.id, caller?.id);
+            return mintPlatformAccess(
+                services.capabilities,
+                await contributionRegistry(services),
+                platformDoor(services.config),
+                input.id,
+                caller?.id,
+            );
         }),
         // An extension's backend about to send with one of its cards: the owner's rule decided here (broker/outward-door.ts).
-        outwardAction: i.outwardAction.handler(async ({ input, context }) => askOutward(outwardDoorOf(services), backendCaller(services, context), input)),
+        outwardAction: i.outwardAction.handler(async ({ input, context }) =>
+            askOutward(outwardDoorOf(services), backendCaller(services, context), input),
+        ),
         outwardActionOutcome: i.outwardActionOutcome.handler(async ({ input, context }) => {
             await recordOutward(outwardDoorOf(services), backendCaller(services, context), input);
             return { ok: true } as const;
@@ -555,7 +567,10 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             // (credential-reach.ts), which would mint a code past the reach of the people its turn acts for.
             const conversationId = provenTurnOrRefuse(context.headers);
             if (conversationId === undefined && context.headers.get("x-intentic-agent") !== null) {
-                throw new ORPCError("FORBIDDEN", { message: "Refused: this shell names no conversation (INTENTIC_TURN_OWNER is unset), so no code was made. Run it from the turn's own shell." });
+                throw new ORPCError("FORBIDDEN", {
+                    message:
+                        "Refused: this shell names no conversation (INTENTIC_TURN_OWNER is unset), so no code was made. Run it from the turn's own shell.",
+                });
             }
             const verdict = await services.credentialGate.check({
                 subject: input.id,

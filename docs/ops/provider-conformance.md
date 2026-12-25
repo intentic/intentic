@@ -21,12 +21,12 @@ With `INTENTIC_E2E_PROVIDERS=1` (the package script sets it) a missing CLI fails
 
 ## Opening request sizes
 
-What a loop sends before the first word, in tokens, measured 2026-12-05 (Claude Code strong and standard on 2026-12-15).
+What a loop sends before the first word, in tokens, measured 2026-12-05 (Claude Code strong and standard on 2026-12-15, OpenCode on 2026-12-25).
 
 | Loop | Strong | Standard | Lean |
 | --- | ---: | ---: | ---: |
 | Claude Code | 12,993 | 20,551 | 4,975 |
-| OpenCode | 20,111 | 19,487 | 4,397 |
+| OpenCode | 25,840 | 25,168 | 7,579 |
 | Pi | 13,494 | 12,787 | 2,162 |
 | Codex | 18,332 | 18,558 | 5,276 |
 

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { writeFileAtomic } from "@intentic/base/fs";
+import { type DeviceKey, DeviceKeySchema } from "@intentic/sandbox-contract/policy/session-proof";
 import { ProofMethodSchema } from "@intentic/sandbox-contract/schemas/system";
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
@@ -7,6 +8,8 @@ import { loadOrMintKey } from "../store/plain-files/minted-key.js";
 import type { Proof } from "./auth.js";
 
 // Daemon-minted HMAC session: the steady-state browser credential once a Google ID token or a passkey verifies identity.
+// One asked for with a device's key names that key (`cnf`, RFC 7800), and is worth nothing without a proof the key signed
+// on each request (proofs/session-proof.ts); one asked for without is a plain bearer, and is not renewed (system.routes.ts).
 // Owner/member enforcement stays per-request in auth.ts, so a live session cannot outlive a revoked grant; the session
 // carries HOW it was proven (`amr`) so the require-passkey policy is re-read per request too.
 
@@ -16,6 +19,9 @@ const SESSION_TTL_MS = 30 * DAY_MS;
 // and `ic`, and stands on its loopback port alone (proofs/proof-methods.ts). A week bounds what a copy of it is worth;
 // both its keepers renew a day or an hour ahead.
 const HOST_SESSION_TTL_MS = 7 * DAY_MS;
+// A session handed from one place on a device to another, which has a key of its own and trades this for a bound one at
+// once (the phone app's core to its web view). Bound to no key meanwhile, so it is short.
+const HANDOVER_SESSION_TTL_MS = 60 * 60 * 1000;
 // Pins the issuer so no other JWT sharing this secret can pass as a session, and vice versa.
 const ISSUER = "intentic-sandbox-session";
 const SECRET_BYTES = 32;
@@ -24,13 +30,24 @@ export interface MintedSession {
     readonly token: string;
     // Epoch ms; lets the browser renew ahead of expiry without parsing the token.
     readonly expiresAt: number;
+    readonly bound?: true;
+}
+
+export interface MintOptions {
+    readonly handover?: boolean;
 }
 
 // The proof claims a session carries: the methods that established it, and the passkey it came from when one did.
-const ProofClaimsSchema = z.object({ amr: z.array(ProofMethodSchema).min(1), cid: z.string().optional() });
+const ProofClaimsSchema = z.object({
+    amr: z.array(ProofMethodSchema).min(1),
+    cid: z.string().optional(),
+    // A token that names a key this build cannot read is refused whole: read as unbound it would open to anybody.
+    cnf: z.object({ jwk: DeviceKeySchema }).optional(),
+});
 
 export interface Sessions {
-    mint(proof: Proof): Promise<MintedSession>;
+    // A proof that names a device key mints a session bound to it, unless it is one to hand over.
+    mint(proof: Proof, options?: MintOptions): Promise<MintedSession>;
     // Returns the proof a valid session was minted for; throws on signature/claim failure.
     verify(token: string): Promise<Proof>;
     // Re-keys the signing secret: every previously minted session, owner and members alike, stops verifying at once.
@@ -63,13 +80,17 @@ export const createSessions = (secretPath: string): Sessions => {
         return fresh;
     };
     return {
-        mint: async (proof) => {
-            const expiresAt = Date.now() + (proof.methods.includes("host") ? HOST_SESSION_TTL_MS : SESSION_TTL_MS);
+        mint: async (proof, options = {}) => {
+            const handover = options.handover === true;
+            const key: DeviceKey | undefined = handover ? undefined : proof.key;
+            const lives = proof.methods.includes("host") ? HOST_SESSION_TTL_MS : SESSION_TTL_MS;
+            const expiresAt = Date.now() + (handover ? HANDOVER_SESSION_TTL_MS : lives);
             const token = await new SignJWT({
                 ...(proof.name !== undefined ? { name: proof.name } : {}),
                 ...(proof.picture !== undefined ? { picture: proof.picture } : {}),
                 amr: [...proof.methods],
                 ...(proof.credentialId !== undefined ? { cid: proof.credentialId } : {}),
+                ...(key === undefined ? {} : { cnf: { jwk: key } }),
             })
                 .setProtectedHeader({ alg: "HS256" })
                 .setSubject(proof.email)
@@ -77,7 +98,7 @@ export const createSessions = (secretPath: string): Sessions => {
                 .setIssuedAt()
                 .setExpirationTime(Math.floor(expiresAt / 1000))
                 .sign(await loadSecret());
-            return { token, expiresAt };
+            return { token, expiresAt, ...(key === undefined ? {} : { bound: true as const }) };
         },
         verify: async (token) => {
             // 60s clockTolerance, matching the Google verifier, so a fast container clock doesn't reject a fresh token.
@@ -97,6 +118,7 @@ export const createSessions = (secretPath: string): Sessions => {
                 ...(typeof payload["picture"] === "string" ? { picture: payload["picture"] } : {}),
                 methods: claims.data.amr,
                 ...(claims.data.cid !== undefined ? { credentialId: claims.data.cid } : {}),
+                ...(claims.data.cnf === undefined ? {} : { key: claims.data.cnf.jwk }),
             };
         },
         // Cache is replaced before awaiting the write, so a verify racing rotation uses the new secret, not the

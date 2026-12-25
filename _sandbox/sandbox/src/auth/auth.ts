@@ -27,7 +27,8 @@ import { holdsAt } from "../store/record-revision.js";
 import { tokenEquals } from "./token-equals.js";
 import { memberRow } from "./members/member-row.js";
 import { memberCaller } from "./members/member-caller.js";
-import type { Listener } from "./proofs/listener.js";
+import type { DeviceKey } from "@intentic/sandbox-contract/policy/session-proof";
+import type { Presented, SessionProofs } from "./proofs/session-proof.js";
 import { assertChannel, meetsPasskeyPolicy } from "./proofs/proof-methods.js";
 import type { AssertionVerifier } from "./platform/platform-proofs.js";
 
@@ -45,6 +46,8 @@ export interface Proof extends VerifiedIdentity {
     readonly credentialId?: string;
     // The bearer was a session this daemon minted, not a fresh sign-in: what the audit trail tells a renewal by.
     readonly renewal?: true;
+    // The device key a session is bound to, or is to be: a request with it needs a proof the key signed.
+    readonly key?: DeviceKey;
 }
 
 // Verifies a Google ID token and returns its identity; throws on any signature/issuer/audience/email failure.
@@ -354,12 +357,10 @@ export interface PasskeyPolicy {
     readonly exists: (credentialId: string) => Promise<boolean>;
 }
 
-export interface AuthorizeOptions {
+export interface AuthorizeOptions extends Presented {
     // The two registration routes: a proof with no passkey may pass the policy there, but only for an identity that
     // holds none yet. With one held, only that passkey opens the door, so a stolen Google account cannot add its own.
     readonly enrolment?: boolean;
-    // Which way the request came in (listener.ts), for a proof bound to one; absent is any but netd's loopback port.
-    readonly listener?: Listener;
 }
 
 export interface Authorizer {
@@ -371,21 +372,21 @@ export interface Authorizer {
     // Enforces access for a proof this daemon verified itself with no bearer (a passkey assertion, a recovery code):
     // the roster and the policy, never first-bind, since no passkey can exist before an owner does.
     authorizeProven(proof: Proof): Promise<ProvenCaller>;
-    // Verifies the bearer and asserts the caller is the bound owner, not merely a member; throws otherwise. `listener`
-    // here and below is AuthorizeOptions' own.
-    authorizeOwner(bearer: string, listener?: Listener): Promise<void>;
+    // Verifies the bearer and asserts the caller is the bound owner, not merely a member; throws otherwise. `presented`
+    // here and below is what came with the bearer (proofs/session-proof.ts).
+    authorizeOwner(bearer: string, presented?: Presented): Promise<void>;
     // The account-deletion endpoint's idempotent check; usable even after access is disabled, to disable it again.
-    authorizeRetirement(bearer: string, listener?: Listener): Promise<void>;
+    authorizeRetirement(bearer: string, presented?: Presented): Promise<void>;
     // The recovery-code door: the bearer must be the owner, and the policy is not asked, since this is how an owner
     // with no passkey left gets back to registering one.
-    authorizeRecovery(bearer: string, listener?: Listener): Promise<ProvenCaller>;
+    authorizeRecovery(bearer: string, presented?: Presented): Promise<ProvenCaller>;
 }
 
 // The highest revokable grant carries the owner's operating authority, but ownership stays a separate fact.
 // Only authorizeOwner can change the roster or retire the sandbox; a maintainer can be revoked but never revoke or
 // replace the owner.
-export const authorizeMaintainer = async (authorizer: Authorizer, bearer: string, listener?: Listener): Promise<void> => {
-    const caller = await authorizer.authorize(bearer, undefined, { listener });
+export const authorizeMaintainer = async (authorizer: Authorizer, bearer: string, presented?: Presented): Promise<void> => {
+    const caller = await authorizer.authorize(bearer, undefined, presented);
     if (!tierAtLeast(caller.tier, "maintainer")) {
         throw new ForbiddenError("not a sandbox maintainer");
     }
@@ -393,7 +394,6 @@ export const authorizeMaintainer = async (authorizer: Authorizer, bearer: string
 
 // Compare emails case-insensitively because roster writes normalize them.
 const sameEmail = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
-
 
 // Whether this person holds the operating tier right now: the bound owner, or a maintainer on the roster. Read fresh on
 // every ask, like authorize, so a removal or a re-grade answers no on the very next one.
@@ -411,6 +411,9 @@ export const createAuthorizer = (deps: {
     readonly verify: IdTokenVerifier;
     // Local verify for daemon-minted sessions (no JWKS round trip); optional for a session-less composition.
     readonly session?: (bearer: string) => Promise<Proof>;
+    // What a session bound to a device's key is held to; required wherever sessions are, since one bound to a key and
+    // checked against nothing would open to whoever holds the token. Absent, every bound session is refused.
+    readonly sessionProofs?: SessionProofs;
     // The require-passkey policy and roster of passkeys; optional for a composition with no passkey routes.
     readonly passkeys?: PasskeyPolicy;
     readonly owner: OwnerStore;
@@ -447,8 +450,9 @@ export const createAuthorizer = (deps: {
     };
     // The bearer's verified proof: the platform's identity assertion, its own session if the token parses as one, else a
     // Google ID token. A session from a passkey that has since been removed is refused: the session outlived the
-    // credential behind it. So is one whose proof stands on another channel than this request's (listener.ts).
-    const identify = async (bearer: string, listener: Listener): Promise<Proof> => {
+    // credential behind it. So is one whose proof stands on another channel than this request's (listener.ts),
+    // and one bound to a device whose key did not sign this request.
+    const identify = async (bearer: string, presented: Presented): Promise<Proof> => {
         const assertion = await assertionProof(bearer);
         if (assertion !== undefined) {
             return assertion;
@@ -460,13 +464,22 @@ export const createAuthorizer = (deps: {
         if (session.credentialId !== undefined && deps.passkeys !== undefined && !(await deps.passkeys.exists(session.credentialId))) {
             throw new Error("the passkey this session came from has been removed");
         }
-        assertChannel(session.methods, listener);
+        assertChannel(session.methods, presented.listener);
+        if (session.key !== undefined) {
+            if (deps.sessionProofs === undefined) {
+                throw new Error("this session is bound to a device, and nothing here checks its proof");
+            }
+            deps.sessionProofs.check(session.key, bearer, presented);
+        }
         return { ...session, renewal: true };
     };
     // Whether only the platform's word stands behind this proof: an assertion, or a session minted from one, with no
     // passkey or recovery code of this daemon's own added since. Those need the person's opt-in off a hosted machine.
     const vouchedOnly = (proof: Proof): boolean =>
-        deps.assertionsForAnyone !== true && proof.methods.includes("email") && !proof.methods.includes("passkey") && !proof.methods.includes("recovery");
+        deps.assertionsForAnyone !== true &&
+        proof.methods.includes("email") &&
+        !proof.methods.includes("passkey") &&
+        !proof.methods.includes("recovery");
     // The owner's half of the opt-in: an owner who bound with Google is never opened by the platform's word alone.
     const requireOwnerOptIn = async (proof: Proof): Promise<void> => {
         if (vouchedOnly(proof) && !((await deps.owner.emailSignIn?.()) ?? false)) {
@@ -504,11 +517,11 @@ export const createAuthorizer = (deps: {
     };
     // The owner's proof from a bearer, for the two doors that stay open to an owner the policy would otherwise hold
     // out: retiring access and spending a recovery code. Neither adds power the bearer did not already have.
-    const ownerProof = async (bearer: string, listener: Listener): Promise<Proof> => {
+    const ownerProof = async (bearer: string, presented: Presented): Promise<Proof> => {
         if (bearer === "") {
             throw new Error("missing bearer token");
         }
-        const proof = await identify(bearer, listener);
+        const proof = await identify(bearer, presented);
         const owner = await deps.owner.read();
         if (owner === undefined || !sameEmail(proof.email, owner)) {
             throw new ForbiddenError("not the sandbox owner");
@@ -554,9 +567,14 @@ export const createAuthorizer = (deps: {
             const ticket = ticketProof(bearer);
             if (owner === undefined) {
                 const assertion = ticket === undefined ? await assertionProof(bearer) : undefined;
-                return bind(bearer, firstBind, ticket ?? assertion, ticket !== undefined || (assertion !== undefined && deps.assertionsForAnyone === true));
+                return bind(
+                    bearer,
+                    firstBind,
+                    ticket ?? assertion,
+                    ticket !== undefined || (assertion !== undefined && deps.assertionsForAnyone === true),
+                );
             }
-            const caller = await enforce(ticket ?? (await identify(bearer, options.listener)), owner);
+            const caller = await enforce(ticket ?? (await identify(bearer, options)), owner);
             await requirePasskey(caller, options.enrolment === true);
             return caller;
         },
@@ -570,24 +588,24 @@ export const createAuthorizer = (deps: {
             await requirePasskey(caller, false);
             return caller;
         },
-        authorizeOwner: async (bearer, listener) => {
+        authorizeOwner: async (bearer, presented = {}) => {
             await requireBrowserAccess();
             if (bearer === "") {
                 throw new Error("missing bearer token");
             }
-            const proof = await identify(bearer, listener);
+            const proof = await identify(bearer, presented);
             const owner = await deps.owner.read();
             if (owner === undefined || !sameEmail(proof.email, owner)) {
                 throw new ForbiddenError("not the sandbox owner");
             }
             await requireOwnerOptIn(proof);
         },
-        authorizeRetirement: async (bearer, listener) => {
-            await ownerProof(bearer, listener);
+        authorizeRetirement: async (bearer, presented = {}) => {
+            await ownerProof(bearer, presented);
         },
-        authorizeRecovery: async (bearer, listener) => {
+        authorizeRecovery: async (bearer, presented = {}) => {
             await requireBrowserAccess();
-            return { ...(await ownerProof(bearer, listener)), tier: "owner" };
+            return { ...(await ownerProof(bearer, presented)), tier: "owner" };
         },
     };
 };

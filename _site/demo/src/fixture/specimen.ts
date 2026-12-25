@@ -12,9 +12,8 @@ import { seatsOff } from "../mode";
 import { SUPPORT_SWEEP_PATH } from "./browserShots";
 import { KEY_EXPIRE_PROGRAM, SOFT_DELETES_JOBS, SOFT_E2E_JOB, SOFT_TYPECHECK_JOB } from "./fleet";
 import { queuedCard, queuedDelete } from "./needs";
-import { PAYOUTS_PAGE } from "./pages";
+import { SPECIMEN_APP_PAGE, SPECIMEN_PAGE } from "./pages";
 import { SPECIMEN_PAGES_TURN } from "./specimenPages";
-
 
 // THE TRANSCRIPT SPECIMEN: one conversation holding every row, card, notice and fold the chat column can draw, in an
 // order a real session could have produced, so the column's rhythm, type and colour are judged on one page against
@@ -23,8 +22,7 @@ import { SPECIMEN_PAGES_TURN } from "./specimenPages";
 export const SPECIMEN_CHAT_ID = `cnv_transcript_specimen`;
 
 // A runner's refusal word for word as runner-dispatch.ts says it, the one that sent four subagents home on 2026-11-26.
-const OMEN_TOO_OLD =
-    `Preparing the runner's workspace failed: the runner "omen" runs an older build (0.0.0), whose sync can lose a turn's uncommitted work, so nothing was sent there. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.`;
+const OMEN_TOO_OLD = `Preparing the runner's workspace failed: the runner "omen" runs an older build (0.0.0), whose sync can lose a turn's uncommitted work, so nothing was sent there. Update it (Devices, its Update button), or move this conversation here to go on in this sandbox.`;
 export const SPECIMEN_SESSION = `ses_01j9specimen`;
 
 const HOUR = 3_600_000;
@@ -111,9 +109,21 @@ const fleetBurst = (at: number): TranscriptRow[] => {
 const SLICE_REPORTS = [
     [`simd`, `A: SIMD normalize`, false, `omen-runner`, `**Keep.** 2.1× faster on the hot path, bit-identical across 10k random vectors.`],
     [`inv`, `B: Mat4 inverse`, false, `omen-runner`, `**Drop.** 0.98–1.02× across three runs; not worth the unsafe block.`],
-    [`slerp`, `C: Quat slerp`, true, `z440`, "`cargo test` exited 101: 2 tests failed.\n\n```\nquat::slerp::tests::shortest_path\nquat::slerp::tests::unit_length\n```"],
+    [
+        `slerp`,
+        `C: Quat slerp`,
+        true,
+        `z440`,
+        "`cargo test` exited 101: 2 tests failed.\n\n```\nquat::slerp::tests::shortest_path\nquat::slerp::tests::unit_length\n```",
+    ],
     [`aabb`, `D: AABB merge`, false, `omen-runner`, `**Keep.** 1.3× faster on scenes over 5k boxes, unchanged below.`],
-    [`mul`, `E: Quat::mul calm native verdict run (fix only if it truly lands)`, false, `omen-runner`, `**Keep.** 1.8× faster with the native path; the fallback stays for wasm.`],
+    [
+        `mul`,
+        `E: Quat::mul calm native verdict run (fix only if it truly lands)`,
+        false,
+        `omen-runner`,
+        `**Keep.** 1.8× faster with the native path; the fallback stays for wasm.`,
+    ],
 ] as const;
 const sliceFleet = (at: number): TranscriptRow[] =>
     SLICE_REPORTS.map(([slug, title, failed, machine, report], index) => ({
@@ -370,9 +380,19 @@ const messages: TranscriptRow[] = [
     ...sliceFleet(Date.now() - 3 * HOUR),
     // A long run with nothing to say yet, compacting its context between rows of thought and calls: each compaction is
     // counted on the turn's receipt rather than drawn where it stands, so the rows around it stand as one band.
-    { role: `assistant`, text: ``, thinking: `Five reports, one with failing tests. Read C's diff before deciding whether it can be kept at all.`, tools: [read, grep] },
+    {
+        role: `assistant`,
+        text: ``,
+        thinking: `Five reports, one with failing tests. Read C's diff before deciding whether it can be kept at all.`,
+        tools: [read, grep],
+    },
     compactedRow(),
-    { role: `assistant`, text: ``, thinking: `The slerp tests fail on the boundary case C rewrote. Run them alone to be sure it is C and not the base.`, tools: [bash] },
+    {
+        role: `assistant`,
+        text: ``,
+        thinking: `The slerp tests fail on the boundary case C rewrote. Run them alone to be sure it is C and not the base.`,
+        tools: [bash],
+    },
     compactedRow(),
     { role: `assistant`, text: ``, tools: [...repeatedReads] },
     {
@@ -407,7 +427,11 @@ const messages: TranscriptRow[] = [
     { role: `notice`, text: `Switched to Claude: next message starts a fresh session.` },
     { role: `notice`, text: `Sent again on the switched account, same session.` },
     { role: `notice`, text: `Continued in the same session, re-reading all of it.` },
-    { role: `notice`, text: `Context is 81% full; older tool output will be trimmed first.`, agentNotice: { level: `warning`, source: `context-guard` } },
+    {
+        role: `notice`,
+        text: `Context is 81% full; older tool output will be trimmed first.`,
+        agentNotice: { level: `warning`, source: `context-guard` },
+    },
     { role: `notice`, text: `The hook "pre-commit" exited 1: lint found 2 problems.`, agentNotice: { level: `error` } },
     {
         role: `assistant`,
@@ -544,9 +568,15 @@ const messages: TranscriptRow[] = [
     },
     {
         role: `assistant`,
-        text: `The report, as a page. The numbers are the ones the hunt recorded.`,
-        tools: [{ id: `tc_spec_page`, name: `Show page`, category: `other`, status: `completed` }, screenshot, docx],
-        page: { ...PAYOUTS_PAGE },
+        text: `The report. The numbers are the ones the hunt recorded.`,
+        tools: [{ id: `tc_spec_page`, name: `Show document`, category: `other`, status: `completed` }, screenshot, docx],
+        page: { ...SPECIMEN_PAGE },
+    },
+    {
+        role: `assistant`,
+        text: `Try your own numbers. Saving writes them to the report.`,
+        tools: [{ id: `tc_spec_app`, name: `Show document`, category: `other`, status: `completed` }],
+        page: { ...SPECIMEN_APP_PAGE },
     },
     ...SPECIMEN_PAGES_TURN,
     {
@@ -793,7 +823,14 @@ const messages: TranscriptRow[] = [
         need: {
             id: `need-spec-change`,
             conversationId: SPECIMEN_CHAT_ID,
-            subject: { kind: `capability`, entry: `windows`, name: `Windows PC`, mode: `change`, instance: `ada-pc`, changes: { control: `on`, write: `on` } },
+            subject: {
+                kind: `capability`,
+                entry: `windows`,
+                name: `Windows PC`,
+                mode: `change`,
+                instance: `ada-pc`,
+                changes: { control: `on`, write: `on` },
+            },
             title: `Change Windows PC ("ada-pc")`,
             why: `Read the Windows GitHub runner diagnostic logs to explain two jobs that lost communication before producing step logs.`,
             status: `met`,
@@ -943,7 +980,10 @@ const messages: TranscriptRow[] = [
         [`sub-moon-4rfr`, `#2 Targeted memory reclaim instead of global drop_caches`],
         [`sub-tuna-25dq`, `#1 Propose a WSL VM size that fits the PC (card)`],
         [`sub-beaver-rhst`, `#6 Sleep idle local sandboxes when their PC is short of memory`],
-    ].map(([child, title]) => ({ ...unspokenPromptRow(movedHereWords({ child: child!, title }, `omen`, OMEN_TOO_OLD))!, openedAt: Date.now() - 49 * 60_000 })),
+    ].map(([child, title]) => ({
+        ...unspokenPromptRow(movedHereWords({ child: child!, title }, `omen`, OMEN_TOO_OLD))!,
+        openedAt: Date.now() - 49 * 60_000,
+    })),
     {
         ...unspokenPromptRow(
             childReportPrompt({
@@ -967,11 +1007,22 @@ const messages: TranscriptRow[] = [
     },
     // News that says different things, back to back: one block, each subagent with its own word and tone.
     {
-        ...unspokenPromptRow(stoppedWords({ child: `sub-kite-2m9d`, title: `#5 Trim the WSL page cache on idle` }, `its allowance never reopened. Send it again to run it.`))!,
+        ...unspokenPromptRow(
+            stoppedWords(
+                { child: `sub-kite-2m9d`, title: `#5 Trim the WSL page cache on idle` },
+                `its allowance never reopened. Send it again to run it.`,
+            ),
+        )!,
         openedAt: Date.now() - 47 * 60_000,
     },
-    { ...unspokenPromptRow(landedWords({ child: `sub-wren-7c1a`, title: `#7 Memory card copy` }, [`intentic`]))!, openedAt: Date.now() - 47 * 60_000 },
-    { ...unspokenPromptRow(restartedWords({ child: `sub-fox-81aa`, title: `#3 Report stranded VM memory in the host reading` }))!, openedAt: Date.now() - 47 * 60_000 },
+    {
+        ...unspokenPromptRow(landedWords({ child: `sub-wren-7c1a`, title: `#7 Memory card copy` }, [`intentic`]))!,
+        openedAt: Date.now() - 47 * 60_000,
+    },
+    {
+        ...unspokenPromptRow(restartedWords({ child: `sub-fox-81aa`, title: `#3 Report stranded VM memory in the host reading` }))!,
+        openedAt: Date.now() - 47 * 60_000,
+    },
     // A long report nothing checked, folded to a screenful: the card the owner sees most (2026-12-03).
     {
         ...unspokenPromptRow(
@@ -1009,12 +1060,16 @@ const messages: TranscriptRow[] = [
     { role: `assistant`, text: ``, tools: [grep] },
     // Two subagents one runner turned away with the agent working between them (2026-12-01): a block each.
     {
-        ...unspokenPromptRow(movedHereWords({ child: `sub-mirror-qgb8`, title: `Catch @intentic/sandbox up with audio listening commit` }, `omen`, OMEN_TOO_OLD))!,
+        ...unspokenPromptRow(
+            movedHereWords({ child: `sub-mirror-qgb8`, title: `Catch @intentic/sandbox up with audio listening commit` }, `omen`, OMEN_TOO_OLD),
+        )!,
         openedAt: Date.now() - 46 * 60_000,
     },
     { role: `assistant`, text: ``, tools: [read] },
     {
-        ...unspokenPromptRow(movedHereWords({ child: `sub-jar-rzxq`, title: `Catch web and demo up with audio listening commit` }, `omen`, OMEN_TOO_OLD))!,
+        ...unspokenPromptRow(
+            movedHereWords({ child: `sub-jar-rzxq`, title: `Catch web and demo up with audio listening commit` }, `omen`, OMEN_TOO_OLD),
+        )!,
         openedAt: Date.now() - 46 * 60_000 + 8_000,
     },
     { role: `assistant`, text: ``, tools: [grep] },
@@ -1022,9 +1077,11 @@ const messages: TranscriptRow[] = [
     // (2026-12-15, drawn then as six lines of the owner's own bubble): its name over what blocks it, by that sibling's title.
     {
         role: `user`,
-        text: waitingWords({ child: `sub-pale-wren-6t2v`, title: `Bill the new plans from the billing tables` }, [`sub-quiet-fern-2x7c`], [
-            { child: `sub-quiet-fern-2x7c`, stands: `failed` },
-        ]),
+        text: waitingWords(
+            { child: `sub-pale-wren-6t2v`, title: `Bill the new plans from the billing tables` },
+            [`sub-quiet-fern-2x7c`],
+            [{ child: `sub-quiet-fern-2x7c`, stands: `failed` }],
+        ),
         speaker: { kind: `sandbox`, source: `subagents` },
         sentAt: Date.now() - 45 * 60_000,
     },
@@ -1080,7 +1137,11 @@ const messages: TranscriptRow[] = [
                     header: `Order`,
                     multiSelect: false,
                     options: [
-                        { label: `sh kit (Recommended)`, description: `Breaks every dry run today.`, preview: `scripts/install.sh:88\n-   fi\n+   fi  # closes the if on line 71` },
+                        {
+                            label: `sh kit (Recommended)`,
+                            description: `Breaks every dry run today.`,
+                            preview: `scripts/install.sh:88\n-   fi\n+   fi  # closes the if on line 71`,
+                        },
                         { label: `ps1 kit`, description: `Only bites when the target already exists.` },
                     ],
                 },
@@ -1135,7 +1196,11 @@ const REFUSED_ACCOUNT = `acc_claude_demo_2`;
 const MOVED_TO = `acc_claude_demo`;
 
 const accessWallMessages = (): TranscriptRow[] => [
-    ...[unspokenPromptRow(peerMessagePrompt({ from: `stout-raven-owob`, title: `Investigate chat 502 errors`, message: `Can you check the 502s on /chat?` }))].flatMap((row) => row ?? []),
+    ...[
+        unspokenPromptRow(
+            peerMessagePrompt({ from: `stout-raven-owob`, title: `Investigate chat 502 errors`, message: `Can you check the 502s on /chat?` }),
+        ),
+    ].flatMap((row) => row ?? []),
     { role: `notice`, text: `Rebased onto your latest 53 commits while this agent waited.`, noticeCode: { code: `synced`, params: { commits: 53 } } },
     ...(seatsOff
         ? refusalIncident(Date.now()).slice(0, 3)
@@ -1208,7 +1273,10 @@ export const workspaceBrokenTranscript = () => ({
             role: `assistant`,
             text: `Added \`withBackoff\` around \`uploadChunk\`: three tries, 250 ms doubling, and a 4xx is never retried. The upload tests pass.`,
         },
-        { role: `user`, text: `Now cover the timeout path with a test: a chunk that never answers is retried, then the upload fails with a clear error.` },
+        {
+            role: `user`,
+            text: `Now cover the timeout path with a test: a chunk that never answers is retried, then the upload fails with a clear error.`,
+        },
         failedRow({ kind: `error`, code: `workspace-broken`, message: WORKSPACE_BROKEN, own: true, held: { ran: false } }),
     ] satisfies TranscriptRow[],
 });

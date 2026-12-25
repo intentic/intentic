@@ -2,14 +2,19 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { formatCount, formatFixed } from "../../lib/format.js";
 import type { BarItem } from "./barChart.js";
+import { figureNumber } from "./figureNumber.js";
 import { seriesColor } from "./seriesAccent.js";
 
 // `grow`: the bars extend from their baseline as the chart is drawn, top to bottom, and glide to a new value (motion.css
 // `ui-grow-x`). For a chart that is the point of its page (the usage view's costs); a figure standing in a document
 // leaves it off and is simply there.
-const { items, title, labelWidth = 9, grow = false } = defineProps<{ items: readonly BarItem[]; title?: string; labelWidth?: number; grow?: boolean }>();
+const {
+    items,
+    title,
+    labelWidth = 9,
+    grow = false,
+} = defineProps<{ items: readonly BarItem[]; title?: string; labelWidth?: number; grow?: boolean }>();
 
 // Non-finite or negative measurements draw no bar rather than emitting an invalid negative width that stretches full-track.
 const magnitude = (value: number): number => (Number.isFinite(value) && value > 0 ? value : 0);
@@ -17,16 +22,8 @@ const magnitude = (value: number): number => (Number.isFinite(value) && value > 
 const max = computed(() => Math.max(...items.map((item) => magnitude(item.value)), 0) || 1);
 const percent = (value: number): number => (magnitude(value) / max.value) * 100;
 
-// The authored tip label, else the number thousands-separated: a bare 18400 in a document about code is read
-// slower than 18,400, and the author only writes `display` when the raw number is not the point. Separators are the
-// app's language's, not the browser's; a fraction keeps the decimals it was written with, up to three.
-const tip = (item: BarItem): string => {
-    if (item.display !== undefined) {
-        return item.display;
-    }
-    const decimals = Math.min(3, (String(item.value).split(`.`)[1] ?? ``).length);
-    return decimals === 0 ? formatCount(item.value) : formatFixed(item.value, decimals);
-};
+// The authored tip label, else the number: the author only writes `display` when the raw number is not the point.
+const tip = (item: BarItem): string => item.display ?? figureNumber(item.value);
 </script>
 
 <template>

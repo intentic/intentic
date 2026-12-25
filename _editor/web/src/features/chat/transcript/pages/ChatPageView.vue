@@ -4,6 +4,7 @@ import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
+import ChatDocument from "../document/ChatDocument.vue";
 import ChatPageFrame from "./ChatPageFrame.vue";
 import { usePageActions } from "./usePageActions";
 
@@ -45,13 +46,14 @@ const askFix = (): void => {
         </div>
         <template v-else>
             <div class="px-3.5">
-                <ChatPageFrame :page="page" :message="actions.message" @fault="onFault" />
+                <ChatDocument v-if="page.document" :page="page" :message="actions.message" />
+                <ChatPageFrame v-else :page="page" :message="actions.message" @fault="onFault" />
             </div>
             <!-- The caption: what it is, where it came from, and the two things to do with it beside using it: open it full size,
                  and Share it (the one Share dialog, hanging off the press). -->
             <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 text-2xs text-subtle">
                 <span class="flex min-w-0 items-center gap-1.5">
-                    <Icon name="globe" class="shrink-0 text-2xs" />
+                    <Icon :name="page.document ? `file` : `globe`" class="shrink-0 text-2xs" />
                     <span class="min-w-0 truncate" v-tooltip.top.overflow="page.title">{{ page.title }}</span>
                 </span>
                 <button
@@ -82,7 +84,7 @@ const askFix = (): void => {
                     class="touch-target cursor-pointer font-medium hover:text-content"
                     @click="actions.expand"
                 >
-                    {{ t(`chat.chatPages.expand`) }}
+                    {{ t(page.document ? `chat.documents.openTab` : `chat.chatPages.expand`) }}
                 </button>
                 <button type="button" class="touch-target cursor-pointer font-medium hover:text-content" @click="actions.share">
                     {{ t(`chat.chatPages.share`) }}

@@ -1,14 +1,15 @@
 import { noteAudit } from "../../audit/audit-http.js";
 import { holdsRight, peopleChangeRefusal } from "@intentic/sandbox-contract/schemas/members";
 import { passkeysContract } from "@intentic/sandbox-contract/contracts/passkeys.contract";
-import { PasskeyAssertRequestSchema, PasskeyRecoverRequestSchema } from "@intentic/sandbox-contract/schemas/system";
+import { type DaemonSession, PasskeyAssertRequestSchema, PasskeyRecoverRequestSchema } from "@intentic/sandbox-contract/schemas/system";
 import { implement, ORPCError } from "@orpc/server";
 import type { Context } from "hono";
 import type { z } from "zod";
 import type { AppEnv, OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { bearerFrom, type Caller, ForbiddenError, OWNER_UNREADABLE, OwnerUnreadableError, type Proof } from "../auth.js";
-import { listenerOf } from "../proofs/listener.js";
+import { presentedBy } from "../proofs/session-proof.js";
+import type { MintedSession } from "../session.js";
 import { ensureOwner } from "../owner-gates.js";
 import { mintRecoveryCodes, PasskeyError, type StoredCredential, summaryOf } from "./passkey-store.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
@@ -45,10 +46,12 @@ const denied = (c: Context, error: unknown): Response => {
         return c.json({ error: error.message }, 403);
     }
     // A passkey sign-in refused by an owner file nobody can read says so, as every other door does (app.ts).
-    return error instanceof OwnerUnreadableError ? c.json({ error: "unauthorized", reason: OWNER_UNREADABLE }, 401) : c.json({ error: "unauthorized" }, 401);
+    return error instanceof OwnerUnreadableError
+        ? c.json({ error: "unauthorized", reason: OWNER_UNREADABLE }, 401)
+        : c.json({ error: "unauthorized" }, 401);
 };
 
-const sessionOf = (minted: { readonly token: string; readonly expiresAt: number }, email: string) => ({ token: minted.token, expiresAt: minted.expiresAt, email });
+const sessionOf = (minted: MintedSession, email: string): DaemonSession => ({ ...minted, email });
 
 // Why this caller may not remove a passkey that is not their own, or undefined when they may. Resetting a locked-out
 // member is part of running people and access; the owner's own passkeys are the owner's door, which nobody else touches.
@@ -75,7 +78,9 @@ const visiblePasskeys = async (services: PasskeyRoutesDeps, caller: Caller, all:
     }
     const owner = await services.ownerEmail();
     const others = holdsRight(caller, "people");
-    return all.filter((credential) => sameEmail(credential.email, caller.email) || (others && (owner === undefined || !sameEmail(credential.email, owner))));
+    return all.filter(
+        (credential) => sameEmail(credential.email, caller.email) || (others && (owner === undefined || !sameEmail(credential.email, owner))),
+    );
 };
 
 const unspentRecovery = async (services: PasskeyRoutesDeps): Promise<number> =>
@@ -122,12 +127,19 @@ export const createPasskeysRoutes = (services: PasskeyRoutesDeps) => {
         }),
         registerOptions: i.registerOptions.handler(({ context }) => {
             const { identity } = signedIn(services, context, "no verified identity to register a passkey for");
-            return orCeremonyRefusal(() => services.passkeyCeremonies.registrationOptions({ identity, origin: context.headers.get("origin") ?? undefined }));
+            return orCeremonyRefusal(() =>
+                services.passkeyCeremonies.registrationOptions({ identity, origin: context.headers.get("origin") ?? undefined }),
+            );
         }),
         register: i.register.handler(async ({ input, context }) => {
             const { auth, identity } = signedIn(services, context, "no verified identity to register a passkey for");
             const credential = await orCeremonyRefusal(() =>
-                services.passkeyCeremonies.register({ identity, origin: context.headers.get("origin") ?? undefined, response: input.response, label: input.label }),
+                services.passkeyCeremonies.register({
+                    identity,
+                    origin: context.headers.get("origin") ?? undefined,
+                    response: input.response,
+                    label: input.label,
+                }),
             );
             if (identity.methods.includes("passkey")) {
                 return { passkey: summaryOf(credential) };
@@ -247,7 +259,10 @@ export const passkeyRawRoutes = defineRawRoutes((services: PasskeyRoutesDeps) =>
             return c.json({ error: "a recovery code is required" }, 400);
         }
         try {
-            const caller = await services.auth.authorizeRecovery(bearerFrom(c.req.header("authorization")), listenerOf((name) => c.req.header(name)));
+            const caller = await services.auth.authorizeRecovery(
+                bearerFrom(c.req.header("authorization")),
+                presentedBy((name) => c.req.header(name)),
+            );
             noteAudit({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier }, details: { method: "recovery" } });
             if (!(await services.passkeyCeremonies.spendRecoveryCode(request.code))) {
                 return c.json({ error: "that recovery code is not one of yours, or was already used" }, 403);

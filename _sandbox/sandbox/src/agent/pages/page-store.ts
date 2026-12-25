@@ -32,7 +32,7 @@ const latestRevision = async (folder: string, id: string): Promise<number | unde
 
 export class PageNotFoundError extends Error {
     constructor(readonly id: string) {
-        super(`There is no page "${id}" in this conversation to redraw. Call show_page without \`replaces\` to show a new one.`);
+        super(`There is no page "${id}" in this conversation to redraw. Leave out \`replaces\` to show a new one.`);
     }
 }
 
@@ -49,6 +49,8 @@ export interface PublishPageInput {
     readonly height?: number | undefined;
     readonly measured?: number | undefined;
     readonly source?: string | undefined;
+    // Its typed parts are inside it (typed-document.ts), for the reader's app to draw in place of its markup.
+    readonly document?: boolean | undefined;
     // The id of a page this conversation already showed, to draw again in its place.
     readonly replaces?: string | undefined;
 }
@@ -79,7 +81,9 @@ export const publishPage = async (input: PublishPageInput): Promise<Page> => {
         throw new Error("a page that streams media needs the key its manifest is signed under");
     }
     const html =
-        media.length === 0 || input.mediaKey === undefined ? input.html : intoHead(input.html, pageMediaScript(await signPageMedia(input.mediaKey, PAGES(folder, name), media)));
+        media.length === 0 || input.mediaKey === undefined
+            ? input.html
+            : intoHead(input.html, pageMediaScript(await signPageMedia(input.mediaKey, PAGES(folder, name), media)));
     await writeFile(join(absolute, name), standalonePage(html), "utf8");
     const title = input.title.trim().slice(0, PAGE_TITLE_MAX) || "Page";
     return {
@@ -90,5 +94,6 @@ export const publishPage = async (input: PublishPageInput): Promise<Page> => {
         ...(input.measured === undefined || input.measured <= 0 ? {} : { measured: Math.round(input.measured) }),
         ...(input.source === undefined ? {} : { source: input.source }),
         ...(revision === 0 ? {} : { revision }),
+        ...(input.document === true ? { document: true } : {}),
     };
 };

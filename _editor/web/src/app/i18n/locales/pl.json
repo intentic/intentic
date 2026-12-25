@@ -6193,6 +6193,26 @@
             "hours": "za {hours} h",
             "hoursMinutes": "za {hours} h {minutes} min",
             "minutes": "za {minutes} min"
+        },
+        "documents": {
+            "openTab": "Otwórz w karcie",
+            "allRows": "Pokaż jedyny wiersz | Pokaż wszystkie {count} wiersze | Pokaż wszystkie {count} wierszy",
+            "step": {
+                "done": "Zrobione",
+                "doing": "W toku",
+                "todo": "Do zrobienia",
+                "failed": "Nie udało się"
+            },
+            "app": {
+                "asks": "Ta aplikacja prosi o zgodę na",
+                "read": "Odczyt pliku {path}",
+                "write": "Zapis pliku {path}",
+                "site": "Wysyłanie danych do {site} i odczyt odpowiedzi",
+                "start": "Uruchom",
+                "permissions": "Uprawnienia",
+                "stopped": "Ta aplikacja się zatrzymała",
+                "again": "Uruchom ponownie"
+            }
         }
     },
     "common": {

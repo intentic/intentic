@@ -3254,6 +3254,9 @@ importers:
       jose:
         specifier: 'catalog:'
         version: 6.2.13
+      marked:
+        specifier: 'catalog:'
+        version: 18.1.0
       mysql2:
         specifier: 3.27.0
         version: 3.27.0(@types/node@24.19.5)

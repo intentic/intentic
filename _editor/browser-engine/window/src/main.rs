@@ -79,8 +79,15 @@ fn switches() -> Vec<(&'static str, Option<String>)> {
         ("disable-backgrounding-occluded-windows", None),
         // Its folder is the person's alone to read, as WebKit's is; the system's keyring would ask for a password first.
         ("password-store", Some("basic".to_string())),
+        ("enable-features", Some(BOUND_SESSIONS.to_string())),
     ]
 }
+
+/// A site may tie its sign-in to a key of this browser's (Device Bound Session Credentials), so that a cookie copied from
+/// here is worth nothing once it runs out. On Linux Chromium leaves that off, having no hardware there to keep the key in.
+/// Here the key is in the profile's folder, beside the cookies: whoever copies the whole folder has it too.
+const BOUND_SESSIONS: &str =
+    "DeviceBoundSessions,EnableBoundSessionCredentialsSoftwareKeysForManualTesting";
 
 wrap_browser_process_handler! {
     struct Starts;

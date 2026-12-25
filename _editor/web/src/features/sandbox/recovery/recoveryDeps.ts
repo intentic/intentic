@@ -3,7 +3,9 @@ import { RelinkAnswerSchema, type RelinkAnswer, type RelinkRequest } from "@inte
 import { z } from "zod";
 import { apiClient } from "../../../lib/useApi";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import type { SandboxTarget } from "../../../client/sandbox/sandboxTarget";
 import { useSandboxSession } from "../../../client/session/sandboxSession";
+import { fetchAs, type SandboxBearer } from "../../../client/session/sessionCall";
 import { forgetSandbox, missingSandboxes, type RememberedSandbox } from "../../../client/directory/deviceDirectory";
 import { sandboxAt } from "./directMode";
 import type { RecoveryDeps } from "./useRecovery";
@@ -35,11 +37,14 @@ const health = async (daemonUrl: string): Promise<{ readonly sandboxId: string |
     }
 };
 
-const relink = async (entry: RememberedSandbox, bearer: string, request: RelinkRequest): Promise<RelinkAnswer> => {
+// Keyed by the row id the platform last listed it under, which is what this browser keeps its session and key by.
+const targetOf = (entry: RememberedSandbox): SandboxTarget => ({ sandboxId: entry.id, base: entry.daemonUrl, connectToken: undefined });
+
+const relink = async (entry: RememberedSandbox, bearer: SandboxBearer, request: RelinkRequest): Promise<RelinkAnswer> => {
     // allow(contract-paths): a sandbox no list holds, reached with the session just minted there; sandboxRaw calls the one on screen
-    const response = await fetch(`${entry.daemonUrl}/platform/relink`, {
+    const response = await fetchAs(targetOf(entry), bearer, `/platform/relink`, {
         method: `POST`,
-        headers: { authorization: `Bearer ${bearer}`, "content-type": `application/json` },
+        headers: { "content-type": `application/json` },
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(RELINK_BUDGET_MS),
     });
@@ -65,7 +70,7 @@ export const liveRecoveryDeps = (email: string, url: string | undefined): Recove
         lookup: async (sandboxIds) => (await apiClient.sandbox.lookup({ sandboxIds: [...sandboxIds] })).sandboxes,
         ticket: (sandboxId) => apiClient.sandbox.adoptionTicket({ sandboxId }),
         // Keyed by the row id the platform last listed it under, so a session this browser still holds is spent first.
-        bearer: async (entry) => (await getSessionToken({ sandboxId: entry.id, base: entry.daemonUrl, connectToken: undefined }))?.token,
+        bearer: (entry) => getSessionToken(targetOf(entry)),
         relink,
         attach: async (entry) => {
             const row = await create(entry.name);

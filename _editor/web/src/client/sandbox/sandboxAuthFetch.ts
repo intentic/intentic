@@ -1,6 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import { noteEdgeVerdict } from "./edgeVerdict";
-import { type SandboxBearer, useSandboxSession } from "../session/sandboxSession";
+import { useSandboxSession } from "../session/sandboxSession";
+import { bearerHeaders, provenAgain, type SandboxBearer } from "../session/sessionCall";
 import { currentSandboxTarget, type SandboxTarget } from "./sandboxTarget";
 import { useEndpoint } from "../endpoint/useEndpoint";
 import { useSandbox } from "./useSandbox";
@@ -133,13 +134,11 @@ const waitOn = (base: string) => {
     };
 };
 
-const authenticated = (request: Request, target: SandboxTarget, token: string): Request => {
+const authenticated = async (request: Request, target: SandboxTarget, bearer: SandboxBearer): Promise<Request> => {
     const headers = new Headers(request.headers);
-    headers.set(`authorization`, `Bearer ${token}`);
-    if (target.connectToken !== undefined) {
-        headers.set(`x-intentic-connect`, target.connectToken);
-    } else {
-        headers.delete(`x-intentic-connect`);
+    headers.delete(`x-intentic-connect`);
+    for (const [name, value] of Object.entries(await bearerHeaders(target, bearer))) {
+        headers.set(name, value);
     }
     return new Request(request, { headers });
 };
@@ -192,11 +191,11 @@ export const sandboxAuthenticatedFetch = async (
     const signal = lost === undefined ? bounded(request, deadline.signal) : AbortSignal.any([bounded(request, deadline.signal), lost.signal]);
     // Cloned before the first fetch consumes the body, so the retry has its own independent copy.
     const retrySource = request.clone();
-    const send = async (outgoing: Request, token: string): Promise<Response> => {
+    const send = async (outgoing: Request, as: SandboxBearer): Promise<Response> => {
         try {
             // On the window's socket where it reaches the daemon over HTTP/1.1 and the call rides it, else fetch itself
             // (client/transport/muxCarrier.ts).
-            const answer = await carriedFetch(new Request(authenticated(outgoing, target, token), { signal }));
+            const answer = await carriedFetch(new Request(await authenticated(outgoing, target, as), { signal }));
             // The one place every daemon call passes through, and the only place the edge's own verdict is still a
             // response rather than an oRPC error. Noted here so the connection machine can read it.
             noteEdgeVerdict(target.sandboxId, answer);
@@ -215,7 +214,11 @@ export const sandboxAuthenticatedFetch = async (
     };
     // One deadline for the call, retry included; released on the way out, once the answer's headers are in.
     try {
-        const response = await send(request, bearer.token);
+        let response = await send(request, bearer);
+        // Only its proof was refused (this browser's clock is off, or the request reached the daemon twice): signed again.
+        if (await provenAgain(target, bearer, response)) {
+            response = await send(retrySource.clone(), bearer);
+        }
         if (!bearerRefused(response.status)) {
             return response;
         }
@@ -227,7 +230,7 @@ export const sandboxAuthenticatedFetch = async (
             return response;
         }
         await response.body?.cancel().catch(() => undefined);
-        return await send(retrySource, replacement.token);
+        return await send(retrySource, replacement);
     } finally {
         deadline.release();
         lost?.release();

@@ -11,6 +11,7 @@ import { inWorktree, type WorktreeMapping } from "../../workload/worktree-paths.
 import { withRegularFile } from "../../store/plain-files/regular-file.js";
 import { carryPage, type CarriedPage, PAGE_CDN_HOSTS } from "./page-assets.js";
 import { checkPage, type PageCheck } from "./page-check.js";
+import { showDocumentTool } from "./document-tools.js";
 import { ASK_PAGE_TOOL, SHOW_PAGE_TOOL } from "./page-names.js";
 import { PageNotFoundError, publishPage } from "./page-store.js";
 import { insideRel } from "@intentic/base/contained";
@@ -77,6 +78,27 @@ export interface PageToolsDeps {
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 const text = (value: string): Content => ({ type: "text", text: value });
 
+/** A file the agent names to show what is in it: its text as it is now, and the folder its own references are read from. */
+export const readShownFile = async (
+    path: string,
+    deps: Pick<PageToolsDeps, "cwd" | "placement">,
+): Promise<{ readonly text: string; readonly baseDir: string; readonly agentPath: string } | { readonly refused: string }> => {
+    const agentPath = isAbsolute(path) ? path : resolve(deps.cwd, path);
+    const file = inWorktree(agentPath, deps.placement);
+    // Its type, its size and its text asked of one descriptor, so a name swapped in between cannot pass the checks for
+    // another file.
+    const read = await withRegularFile(file, {}, async (handle, info) =>
+        info.size > MAX_INLINE_CHARS * 2 ? { tooLarge: info.size } : { text: await handle.readFile("utf8") },
+    ).catch(undefinedIfMissing);
+    if (read === undefined) {
+        return { refused: `There is no file at ${path}.` };
+    }
+    if ("tooLarge" in read) {
+        return { refused: `${path} is ${Math.round(read.tooLarge / 1024)} KB, too large to show as a page.` };
+    }
+    return { text: read.text, baseDir: dirname(file), agentPath };
+};
+
 // The page's markup and where its relative references are read from, as the agent named it.
 const sourceOf = async (args: PageArgs, deps: PageToolsDeps): Promise<{ html: string; baseDir: string; source?: string } | { refused: string }> => {
     if ((args.html === undefined) === (args.path === undefined)) {
@@ -86,29 +108,16 @@ const sourceOf = async (args: PageArgs, deps: PageToolsDeps): Promise<{ html: st
     if (args.html !== undefined) {
         return { html: args.html, baseDir: inWorktree(deps.cwd, deps.placement) };
     }
-    const agentPath = isAbsolute(args.path!) ? args.path! : resolve(deps.cwd, args.path!);
-    const file = inWorktree(agentPath, deps.placement);
-    // Its type, its size and its text asked of one descriptor, so a name swapped in between cannot pass the checks for
-    // another file.
-    const read = await withRegularFile(file, {}, async (handle, info) =>
-        info.size > MAX_INLINE_CHARS * 2 ? { tooLarge: info.size } : { html: await handle.readFile("utf8") },
-    ).catch(undefinedIfMissing);
-    if (read === undefined) {
-        return { refused: `There is no file at ${args.path}.` };
+    const read = await readShownFile(args.path!, deps);
+    if ("refused" in read) {
+        return read;
     }
-    if ("tooLarge" in read) {
-        return { refused: `${args.path} is ${Math.round(read.tooLarge / 1024)} KB, too large to show as a page.` };
-    }
-    const source = insideRel(agentRoot, agentPath);
-    return {
-        html: read.html,
-        baseDir: dirname(file),
-        ...(source === undefined ? {} : { source }),
-    };
+    const source = insideRel(agentRoot, read.agentPath);
+    return { html: read.text, baseDir: read.baseDir, ...(source === undefined ? {} : { source }) };
 };
 
 // What carrying left out, said so the agent fixes it now rather than the reader finding a hole.
-const carriedNotes = (carried: CarriedPage): string[] => [
+export const carriedNotes = (carried: CarriedPage): string[] => [
     ...(carried.fetched.length === 0 ? [] : [`Carried in from the CDN: ${carried.fetched.join(", ")}.`]),
     ...(carried.mediaNamed.length === 0
         ? []
@@ -256,5 +265,5 @@ const askPageTool = (deps: PageToolsDeps) =>
         { annotations: toolAnnotations("write") },
     );
 
-// The two tools, for the `ui` server's list.
-export const pageTools = (deps: PageToolsDeps) => [showPageTool(deps), askPageTool(deps)];
+// The tools, for the `ui` server's list.
+export const pageTools = (deps: PageToolsDeps) => [showPageTool(deps), showDocumentTool(deps), askPageTool(deps)];

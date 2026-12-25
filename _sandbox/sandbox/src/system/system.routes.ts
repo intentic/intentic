@@ -10,7 +10,13 @@ import type { HeldPresentation } from "./presentation/presentation-store.js";
 import type { UsageAccount } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { ROUTE_ADDRESSES, SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import { systemContract } from "@intentic/sandbox-contract/contracts/system.contract";
-import { AGENT_SESSION_PREFIX, agentSessionName, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX, WEB_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
+import {
+    AGENT_SESSION_PREFIX,
+    agentSessionName,
+    JOB_SESSION_PREFIX,
+    PANEL_SESSION_PREFIX,
+    WEB_SESSION_PREFIX,
+} from "@intentic/sandbox-contract/session-names";
 import { errorMessage } from "@intentic/base/errors";
 import { implement, ORPCError } from "@orpc/server";
 import { cachedAsync } from "@intentic/base/held";
@@ -187,7 +193,9 @@ async function* systemEvents(
         }, services.logger),
         // Account plan limits or a provider refusal changed, so every open window's usage ring agrees without polling.
         subscribeUsageFrames(services, send, capacity === true),
-        services.providerRefusals.onChange((provider, refusals, switchOffs) => send({ kind: "providerRefusal", provider, refusals: [...refusals], switchOffs })),
+        services.providerRefusals.onChange((provider, refusals, switchOffs) =>
+            send({ kind: "providerRefusal", provider, refusals: [...refusals], switchOffs }),
+        ),
     );
     // Each provider's judged capacity, for a window that asked (capacity-frames.ts).
     if (capacity === true) {
@@ -381,7 +389,16 @@ export const createSystemRoutes = (services: Services) => {
                 ...(shown.length > 0 ? { updateNotes: shown } : {}),
                 ...(notes.length > shown.length ? { moreUpdateNotes: notes.length - shown.length } : {}),
                 ...(breaking.length > 0 ? { breakingNotes: breaking } : {}),
-                ...present({ runtimes: runtimeHealth(), staged, preparing, lastUpdate, withdrawn: withdrawnRelease(info.version), skippedVersion, autoUpdate, standby: standbyInfo() }),
+                ...present({
+                    runtimes: runtimeHealth(),
+                    staged,
+                    preparing,
+                    lastUpdate,
+                    withdrawn: withdrawnRelease(info.version),
+                    skippedVersion,
+                    autoUpdate,
+                    standby: standbyInfo(),
+                }),
             };
         }),
         // The sandbox's copy of its name and logo (presentation-mirror.ts), read from /history on every ask: small, and
@@ -437,23 +454,38 @@ export const createSystemRoutes = (services: Services) => {
                 });
             }
             if (refusal === "no such key") {
-                throw new ORPCError("CONFLICT", { message: `"${input.key}" is not in ${input.path} any more — it looks like it has already been fixed` });
+                throw new ORPCError("CONFLICT", {
+                    message: `"${input.key}" is not in ${input.path} any more — it looks like it has already been fixed`,
+                });
             }
             if (refusal === "name taken") {
-                throw new ORPCError("CONFLICT", { message: `${input.path} already has a "${input.to}" — remove "${input.key}" instead of renaming it` });
+                throw new ORPCError("CONFLICT", {
+                    message: `${input.path} already has a "${input.to}" — remove "${input.key}" instead of renaming it`,
+                });
             }
             return { ok: true };
         }),
         // Exchanges a verified bearer for a daemon session; loopback and token-scoped callers mint nothing. A renewal
         // carries the proof of the session it renews: a passkey-proven session stays one, a Google one does not become one.
-        session: i.session.handler(async ({ context }) => {
+        // It carries the device key too, unless the request names another: the gate took a proof from the key it has.
+        session: i.session.handler(async ({ input, context }) => {
             if (services.auth === undefined || context.identity === undefined) {
                 throw new ORPCError("UNAUTHORIZED", { message: "no verified identity to mint a session for" });
             }
             // A renewal is the same sign-in carrying on; only a fresh proof is a sign-in the audit trail records.
-            noteAudit(context.identity.renewal === true ? { skip: true } : { details: { methods: [...context.identity.methods] } });
-            const { token, expiresAt } = await services.auth.mintSession(context.identity);
-            return { token, expiresAt, email: context.identity.email };
+            const { renewal, email, methods } = context.identity;
+            const key = input?.key ?? context.identity.key;
+            // A plain bearer that renewed itself would never end, and neither would a copy of it. A client that keeps no
+            // key signs in again when its month is over.
+            if (renewal === true && key === undefined) {
+                throw new ORPCError("UNAUTHORIZED", { message: "a session bound to no device key is not renewed: sign in again, or name a key" });
+            }
+            noteAudit(renewal === true ? { skip: true } : { details: { methods: [...methods] } });
+            const minted = await services.auth.mintSession(
+                { ...context.identity, ...(key === undefined ? {} : { key }) },
+                { handover: input?.handover === true },
+            );
+            return { ...minted, email, now: Date.now() };
         }),
         events: i.events.handler(({ input, context, signal }) => systemEvents(services, signal, context.identity, input, context.principal)),
         // A tab's self-report, accepted only for its own live connection; identity-less callers update nothing.

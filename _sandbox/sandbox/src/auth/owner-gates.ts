@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { Services } from "../composition.js";
 import { ManifestUnreadableError } from "../store/json-file.js";
 import { authorizeMaintainer, bearerFrom, type Caller, ForbiddenError } from "./auth.js";
-import { type Listener, listenerIn, listenerOf } from "./proofs/listener.js";
+import { type Presented, presentedAgain } from "./proofs/session-proof.js";
 
 /* The answers a privileged route asks for before it does anything, as a plain-Hono refusal and as an oRPC one, plus
  * whether the bearer holds an answer for a route that refuses nobody and only turns on it, and the answer a plain
@@ -21,20 +21,20 @@ import { type Listener, listenerIn, listenerOf } from "./proofs/listener.js";
 type AuthDeps = Pick<Services, "auth">;
 type Auth = NonNullable<Services["auth"]>;
 
-// The bearer, and the way the request came in that a channel-bound proof is checked against (listener.ts), with the
-// tier the check holds it to: named in the refusal (`floor`), as the tier floor names its own, so the editor reads
+// The bearer, and what came with it that a bound proof is checked against (proofs/session-proof.ts), with the tier the
+// check holds it to: named in the refusal (`floor`), as the tier floor names its own, so the editor reads
 // which tier was wanted instead of matching the sentence.
 interface Check {
     readonly floor: "maintainer" | "owner";
-    readonly run: (auth: Auth, bearer: string, listener: Listener) => Promise<void>;
+    readonly run: (auth: Auth, bearer: string, presented: Presented) => Promise<void>;
 }
 const maintainer: Check = { floor: "maintainer", run: authorizeMaintainer };
-const owner: Check = { floor: "owner", run: (auth, bearer, listener) => auth.authorizeOwner(bearer, listener) };
+const owner: Check = { floor: "owner", run: (auth, bearer, presented) => auth.authorizeOwner(bearer, presented) };
 // The owner, Full access, or a member given this part of the sandbox: floored at maintainer, as the route declares it.
 const given = (right: ManageRight): Check => ({
     floor: "maintainer",
-    run: async (auth, bearer, listener) => {
-        const caller = await auth.authorize(bearer, undefined, { listener });
+    run: async (auth, bearer, presented) => {
+        const caller = await auth.authorize(bearer, undefined, presented);
         if (!holdsRight(caller, right)) {
             throw new ForbiddenError(`not given ${right} on this sandbox`);
         }
@@ -49,7 +49,7 @@ const denied = async (services: AuthDeps, c: Context, check: Check): Promise<Res
         return undefined;
     }
     try {
-        await check.run(services.auth, bearerFrom(c.req.header("authorization")), listenerOf((name) => c.req.header(name)));
+        await check.run(services.auth, bearerOf(c.req.raw.headers), presentedAgain(c.req.raw.headers));
         return undefined;
     } catch (error) {
         return error instanceof ForbiddenError ? c.json({ error: error.message, floor: check.floor }, 403) : c.json({ error: "unauthorized" }, 401);
@@ -66,7 +66,7 @@ export const requireMaintainer = async (services: AuthDeps, headers: Headers, re
         return;
     }
     try {
-        await authorizeMaintainer(services.auth, bearerOf(headers), listenerIn(headers));
+        await authorizeMaintainer(services.auth, bearerOf(headers), presentedAgain(headers));
     } catch {
         throw new ORPCError("FORBIDDEN", { message: refusal, data: { floor: maintainer.floor } });
     }
@@ -78,7 +78,7 @@ const refused = async (services: AuthDeps, headers: Headers, check: Check): Prom
         return;
     }
     try {
-        await check.run(services.auth, bearerOf(headers), listenerIn(headers));
+        await check.run(services.auth, bearerOf(headers), presentedAgain(headers));
     } catch (error) {
         if (error instanceof ForbiddenError) {
             throw new ORPCError("FORBIDDEN", { message: error.message, data: { floor: check.floor } });
@@ -98,7 +98,7 @@ export const ensureRight = (services: AuthDeps, headers: Headers, right: ManageR
 
 /** Who is asking, by email, refusing nobody; undefined on a loopback daemon, whose one person has none, and for a machine credential. */
 export const callerEmail = async (services: AuthDeps, headers: Headers): Promise<string | undefined> =>
-    services.auth?.authorize(bearerOf(headers), undefined, { listener: listenerIn(headers) }).then(
+    services.auth?.authorize(bearerOf(headers), undefined, presentedAgain(headers)).then(
         (caller: Caller) => caller.email,
         () => undefined,
     );
@@ -110,7 +110,7 @@ export const holdsRightBearer = async (services: AuthDeps, headers: Headers, rig
     if (services.auth === undefined) {
         return true;
     }
-    return services.auth.authorize(bearerOf(headers), undefined, { listener: listenerIn(headers) }).then(
+    return services.auth.authorize(bearerOf(headers), undefined, presentedAgain(headers)).then(
         (caller: Caller) => holdsRight(caller, right),
         () => false,
     );
@@ -123,7 +123,7 @@ export const isMaintainerBearer = async (services: AuthDeps, headers: Headers): 
     if (services.auth === undefined) {
         return true;
     }
-    return authorizeMaintainer(services.auth, bearerOf(headers), listenerIn(headers)).then(
+    return authorizeMaintainer(services.auth, bearerOf(headers), presentedAgain(headers)).then(
         () => true,
         () => false,
     );
@@ -135,7 +135,7 @@ export const isOwnerBearer = async (services: AuthDeps, headers: Headers): Promi
     if (services.auth === undefined) {
         return true;
     }
-    return services.auth.authorizeOwner(bearerOf(headers), listenerIn(headers)).then(
+    return services.auth.authorizeOwner(bearerOf(headers), presentedAgain(headers)).then(
         () => true,
         () => false,
     );

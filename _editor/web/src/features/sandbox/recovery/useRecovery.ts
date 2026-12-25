@@ -5,6 +5,7 @@ import { sandboxIdOfDaemonUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { ORPCError } from "@orpc/client";
 import { computed, ref } from "vue";
 import type { RememberedSandbox } from "../../../client/directory/deviceDirectory";
+import type { SandboxBearer } from "../../../client/session/sessionCall";
 import { t } from "@intentic/ui/i18n";
 
 // THE RECOVERY SCREEN'S WORK (Recover.vue, README.md): the sandboxes this device remembers and the account's list
@@ -37,9 +38,9 @@ export interface RecoveryDeps {
     readonly lookup: (sandboxIds: readonly string[]) => Promise<SandboxLookup[`sandboxes`]>;
     readonly ticket: (sandboxId: string) => Promise<AdoptionTicket>;
     // A daemon bearer for this sandbox, signing in with Google if need be; undefined when the reader declined.
-    readonly bearer: (entry: RememberedSandbox) => Promise<string | undefined>;
+    readonly bearer: (entry: RememberedSandbox) => Promise<SandboxBearer | undefined>;
     // The daemon's answer to a Reconnect.
-    readonly relink: (entry: RememberedSandbox, bearer: string, request: RelinkRequest) => Promise<RelinkAnswer>;
+    readonly relink: (entry: RememberedSandbox, bearer: SandboxBearer, request: RelinkRequest) => Promise<RelinkAnswer>;
     // Records the sandbox by its address alone (the setup screen's attach): the fallback on a platform that vouches for none.
     readonly attach: (entry: RememberedSandbox) => Promise<void>;
     readonly refreshList: () => Promise<readonly SandboxSummary[]>;
@@ -116,7 +117,7 @@ export const useRecovery = (deps: RecoveryDeps) => {
     };
 
     // The adoption, once the platform handed over a ticket: the daemon registers, after having the platform make its row.
-    const relinkWith = async (entry: RememberedSandbox, sandboxId: string, bearer: string, ticket: string): Promise<CandidateState> => {
+    const relinkWith = async (entry: RememberedSandbox, sandboxId: string, bearer: SandboxBearer, ticket: string): Promise<CandidateState> => {
         // The name and logo this device remembers, since only the platform held them and it has lost them.
         const request: RelinkRequest = { ticket, name: entry.name };
         if (entry.image !== null) {

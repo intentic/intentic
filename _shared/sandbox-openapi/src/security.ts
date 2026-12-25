@@ -12,7 +12,7 @@ export const securitySchemes = (): Record<string, unknown> => ({
         type: "http",
         scheme: "bearer",
         description:
-            "A signed-in person's session, minted by `POST /system/session` and presented as `authorization: Bearer …`. It reaches everything the owner reaches.",
+            "A signed-in person's session, minted by `POST /system/session` and presented as `authorization: Bearer …`. One asked for with a device key also needs, on every request, an `x-intentic-proof` header that key signed. It reaches everything the owner reaches.",
     },
     control: {
         type: "apiKey",

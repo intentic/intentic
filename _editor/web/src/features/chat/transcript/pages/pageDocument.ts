@@ -1,5 +1,15 @@
 import { BoundedMap } from "@intentic/base/held";
-import { type McpAppData, pageHead, type PageTheme, placePageMedia, readMcpAppData, readPageMedia, sealedPagePolicy } from "@intentic/sandbox-contract/text/pages";
+import {
+    type McpAppData,
+    pageHead,
+    type PageTheme,
+    placePageMedia,
+    readMcpAppData,
+    readPageMedia,
+    sealedPagePolicy,
+} from "@intentic/sandbox-contract/text/pages";
+import { type FiledApp, readApp } from "@intentic/sandbox-contract/text/document-app";
+import { readDocument, type TypedDocument } from "@intentic/sandbox-contract/text/typed-document";
 import type { Page } from "@intentic/sandbox-contract/events/requests";
 import { watch } from "vue";
 import { sandboxBlob, sandboxRequest } from "../../../../client/sandbox/sandboxClient";
@@ -32,6 +42,24 @@ const pageSource = (path: string): Promise<string> => {
     sources.set(path, reading);
     return reading;
 };
+
+// The parts of a page made of them (typed-document.ts), kept like its text, so one drawn again is there at once.
+const documents = new BoundedMap<string, TypedDocument>(48);
+
+/** What is known already of the parts of the page at `path`. */
+export const heldDocument = (path: string): TypedDocument | undefined => documents.get(path);
+
+/** The parts of the page at `path`; undefined for one with parts this app does not know, which has a plain copy to show. */
+export const readPageParts = async (path: string): Promise<TypedDocument | undefined> => {
+    const document = readDocument(await pageSource(path));
+    if (document !== undefined) {
+        documents.set(path, document);
+    }
+    return document;
+};
+
+/** The app filed with the page at `path`; undefined for one that is none. Read each time: its module is most of the file. */
+export const readPageApp = async (path: string): Promise<FiledApp | undefined> => readApp(await pageSource(path));
 
 // What a file beside the page reads as: everything was carried in when the page was shown, so this reaches only a page
 // built from a file (`source`), whose own relative links still name files beside it.

@@ -49,11 +49,16 @@ export interface BarsFigure {
     readonly items: readonly BarsFigureItem[];
 }
 
+/** What a figure means to its reader, where it means something: 3 refunds missing is not one more count. */
+export const STAT_TONES = [`good`, `warning`, `bad`] as const;
+export type StatTone = (typeof STAT_TONES)[number];
+
 export interface StatsFigureItem {
     readonly label: string;
     // Authored as text, not a number ("18.2k", "3 of 42"): avoids guessing units and locale here.
     readonly value: string;
     readonly note?: string;
+    readonly tone?: StatTone;
 }
 
 // Orientation strip of standalone counts at the top of a page. Not a chart: a handful of unrelated numbers as a
@@ -189,7 +194,7 @@ const statsFigure = (body: Record<string, unknown>): StatsFigure | undefined => 
         if (label === undefined || value === undefined) {
             return [];
         }
-        return [{ label, value, note: text(item[`note`]) }];
+        return [{ label, value, note: text(item[`note`]), tone: STAT_TONES.find((tone) => tone === item[`tone`]) }];
     });
     return items.length === 0 ? undefined : { kind: `stats`, items };
 };

@@ -11,6 +11,7 @@ import { reasonOfAnswer } from "./access/accessReason";
 import { accessWords } from "./access/accessWords";
 import { refusedUnforeseen } from "./access/forecast";
 import { useSandboxSession } from "../session/sandboxSession";
+import { bearerHeaders, mayProveAgain, type SandboxBearer } from "../session/sessionCall";
 import { currentSandboxTarget, type SandboxTarget, targetFor } from "./sandboxTarget";
 import { encodedPart, type SentPart } from "../../lib/files/uploadEncoding";
 
@@ -68,7 +69,12 @@ export async function sandboxJson<T>(path: string, init?: RequestInit): Promise<
 // The same, on another of the reader's sandboxes by id, under the reader's own session there: what pairing two of their
 // sandboxes reads and writes on the far one. A refusal there says the far daemon's words, never a drift reading of this one.
 // Read with the route's own answer schema, the one boundary this answer crosses.
-export async function sandboxJsonAt<Answer extends ZodType>(sandboxId: string, path: string, answer: Answer, init?: RequestInit): Promise<output<Answer>> {
+export async function sandboxJsonAt<Answer extends ZodType>(
+    sandboxId: string,
+    path: string,
+    answer: Answer,
+    init?: RequestInit,
+): Promise<output<Answer>> {
     const response = await requestTo(targetFor(sandboxId), path, init);
     if (!response.ok) {
         throw await sandboxError(response);
@@ -149,7 +155,7 @@ export async function sandboxUpload(
         const url = opts?.whole === true ? `${target.base}${path}` : `${target.base}${path}&offset=${offset}`;
         const { part, sent } = await encodedPart(body, offset, partBytes, opts?.encoding);
         try {
-            answer = await sendPart(url, part, sent, bearer.token, target.connectToken, opts);
+            answer = await sendProven(url, part, sent, target, bearer, opts);
         } catch (error) {
             if (!(error instanceof SandboxHttpError) || error.status !== 401) {
                 throw error;
@@ -159,27 +165,50 @@ export async function sandboxUpload(
             if (bearer === undefined) {
                 throw error;
             }
-            answer = await sendPart(url, part, sent, bearer.token, target.connectToken, opts);
+            answer = await sendProven(url, part, sent, target, bearer, opts);
         }
     }
     return answer;
 }
 
-const sendPart = (
+type SendOptions = { onProgress?: (loaded: number) => void; signal?: AbortSignal };
+
+// A part refused only for its proof: what the daemon said of it, which holds the clock the next one is signed by.
+class ProofRefused extends SandboxHttpError {
+    constructor(
+        readonly body: unknown,
+        message: string,
+    ) {
+        super(401, message);
+    }
+}
+
+// One part as `bearer`, sent once more where only its proof was refused.
+const sendProven = async (
     url: string,
     part: Blob,
     sent: SentPart,
-    token: string,
-    connectToken: string | undefined,
-    opts?: { onProgress?: (loaded: number) => void; signal?: AbortSignal },
+    target: SandboxTarget,
+    bearer: SandboxBearer,
+    opts?: SendOptions,
 ): Promise<string> => {
+    try {
+        return await sendPart(url, part, sent, await bearerHeaders(target, bearer), opts);
+    } catch (error) {
+        if (!(error instanceof ProofRefused) || !(await mayProveAgain(target, bearer, error.body))) {
+            throw error;
+        }
+        return sendPart(url, part, sent, await bearerHeaders(target, bearer), opts);
+    }
+};
+
+const sendPart = (url: string, part: Blob, sent: SentPart, headers: Readonly<Record<string, string>>, opts?: SendOptions): Promise<string> => {
     const signal = opts?.signal;
     return new Promise<string>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open(`POST`, url);
-        xhr.setRequestHeader(`authorization`, `Bearer ${token}`);
-        if (connectToken !== undefined) {
-            xhr.setRequestHeader(`x-intentic-connect`, connectToken);
+        for (const [name, value] of Object.entries(headers)) {
+            xhr.setRequestHeader(name, value);
         }
         if (sent.encoding !== undefined) {
             xhr.setRequestHeader(`content-encoding`, sent.encoding);
@@ -211,7 +240,8 @@ const sendPart = (
                 return;
             }
             const detail = parseJsonOr(xhr.responseText, undefined) as { error?: string } | null | undefined;
-            reject(new SandboxHttpError(xhr.status, detail?.error ?? t(`sandbox.sandboxClient.requestFailed`, { status: xhr.status })));
+            const said = detail?.error ?? t(`sandbox.sandboxClient.requestFailed`, { status: xhr.status });
+            reject(xhr.status === 401 ? new ProofRefused(detail, said) : new SandboxHttpError(xhr.status, said));
         });
         xhr.addEventListener(`error`, () => reject(new Error(t(`sandbox.sandboxClient.uploadUnreachable`))));
         // Fires from the caller's abort or the stall watchdog; only the first reject on a promise ever counts.

@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { Services } from "../composition.js";
 import type { AppEnv, OrpcContext } from "../app-env.js";
 import { bearerFrom, ForbiddenError } from "./auth.js";
-import { listenerOf } from "./proofs/listener.js";
+import { presentedBy } from "./proofs/session-proof.js";
 import { ensureMaintainer } from "./owner-gates.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
@@ -33,7 +33,10 @@ const createAccessRoutes = (services: AccessRoutesDeps) => ({
     disable: async (c: Context<AppEnv>): Promise<Response> => {
         if (services.auth !== undefined) {
             try {
-                await services.auth.authorizeRetirement(bearerFrom(c.req.header("authorization")), listenerOf((name) => c.req.header(name)));
+                await services.auth.authorizeRetirement(
+                    bearerFrom(c.req.header("authorization")),
+                    presentedBy((name) => c.req.header(name)),
+                );
             } catch (error) {
                 return error instanceof ForbiddenError ? c.json({ error: error.message }, 403) : c.json({ error: "unauthorized" }, 401);
             }

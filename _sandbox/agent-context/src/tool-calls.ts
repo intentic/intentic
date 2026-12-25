@@ -26,6 +26,7 @@ const DISPLAY_NAMES: Record<string, string> = {
     skill: "Skill",
     // The page tools a chat draws from (the sandbox's agent/pages), named for a reader rather than by their server.
     mcp__ui__show_page: "Show page",
+    mcp__ui__show_document: "Show document",
     mcp__ui__ask_page: "Ask on a page",
 };
 
@@ -281,7 +282,9 @@ export const toolPathsUnder = (input: unknown, root: string): { readonly path: s
             continue;
         }
         const rel = isAbsolute(value) ? relative(root, value) : value;
-        return rel === "" || rel === "." || rel === ".." || rel.startsWith("../") || isAbsolute(rel) ? undefined : [{ path: rel.split("\\").join("/") }];
+        return rel === "" || rel === "." || rel === ".." || rel.startsWith("../") || isAbsolute(rel)
+            ? undefined
+            : [{ path: rel.split("\\").join("/") }];
     }
     return undefined;
 };

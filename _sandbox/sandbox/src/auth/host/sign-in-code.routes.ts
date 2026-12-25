@@ -54,13 +54,15 @@ export const signInCodeRawRoutes = defineRawRoutes((services: SignInCodeDeps, co
             const caller = await services.auth.authorizeProven(proof);
             noteAudit({ actor: { kind: "member", email: caller.email.toLowerCase(), role: caller.tier } });
             const minted = await services.auth.mintSession(caller);
-            return c.json({ token: minted.token, expiresAt: minted.expiresAt, email: caller.email });
+            return c.json({ ...minted, email: caller.email });
         } catch (error) {
             // Refused for the owner it was made for: 403 for somebody who is no longer the owner, 401 for anything else.
             if (error instanceof ForbiddenError) {
                 return c.json({ error: error.message }, 403);
             }
-            return error instanceof OwnerUnreadableError ? c.json({ error: "unauthorized", reason: OWNER_UNREADABLE }, 401) : c.json({ error: "unauthorized" }, 401);
+            return error instanceof OwnerUnreadableError
+                ? c.json({ error: "unauthorized", reason: OWNER_UNREADABLE }, 401)
+                : c.json({ error: "unauthorized" }, 401);
         }
     },
 }));

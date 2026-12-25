@@ -33,7 +33,8 @@ import type { OrgPolicyHolder } from "../org/org-policy.js";
 import { createPlatformIdentityKey, fileIdentityKey, type PlatformIdentityKey } from "./platform/platform-identity-key.js";
 import { createPlatformHybridKey, fileHybridKey, type PlatformHybridKey } from "./platform/platform-hybrid-key.js";
 import { platformProofsOf } from "./platform/platform-proofs.js";
-import { createSessions, type MintedSession } from "./session.js";
+import { createSessionProofs } from "./proofs/session-proof.js";
+import { createSessions, type MintedSession, type MintOptions } from "./session.js";
 import { type ControlTokens, controlTokensDocument, fileControlTokens, minterBound } from "./tokens/control-tokens.js";
 import { type DoorTokens, doorTokensDocument, fileDoorTokens } from "./tokens/door-tokens.js";
 import { createMediaTickets, type MediaTickets } from "./tokens/media-tickets.js";
@@ -105,7 +106,7 @@ export interface AuthSlice {
               readonly authorizeOwner: Authorizer["authorizeOwner"];
               readonly authorizeRetirement: Authorizer["authorizeRetirement"];
               readonly authorizeRecovery: Authorizer["authorizeRecovery"];
-              readonly mintSession: (proof: Proof) => Promise<MintedSession>;
+              readonly mintSession: (proof: Proof, options?: MintOptions) => Promise<MintedSession>;
               // Re-keys the session signer, signing every browser out at once; backs 'sign out everywhere'.
               readonly rotateSessions: () => Promise<void>;
               readonly disableBrowserAccess: () => Promise<void>;
@@ -224,20 +225,21 @@ export const createAuthSlice = (
     const platformHybridKey = createPlatformHybridKey(config.platform.identityKeyPq, { stored: fileHybridKey(config.historyRoot), logger });
     const authorizer = authEnabled(config)
         ? createAuthorizer({
-                  verify: config.google.clientId !== "" ? createGoogleVerifier(config.google.clientId) : noGoogle,
-                  session: sessions.verify,
-                  owner: ownerStore,
-                  members,
-                  passkeys: passkeyPolicy,
-                  browserAccess,
-                  ...(config.connectToken !== "" ? { connectToken: config.connectToken } : {}),
-                  ...(config.owner.email !== "" ? { expectedOwner: config.owner.email } : {}),
-                  // The platform's owner ticket (hosted machines only) and identity assertion: on a hosted machine for anyone on
-                  // the roster, elsewhere only for the owner who bound with one and the members the owner opted in (auth.ts
-                  // `assertionsForAnyone`).
-                  ...platformProofsOf(config, { identity: platformIdentityKey, hybrid: platformHybridKey }),
-                  assertionsForAnyone: config.sandbox.vm,
-              })
+              verify: config.google.clientId !== "" ? createGoogleVerifier(config.google.clientId) : noGoogle,
+              session: sessions.verify,
+              sessionProofs: createSessionProofs(),
+              owner: ownerStore,
+              members,
+              passkeys: passkeyPolicy,
+              browserAccess,
+              ...(config.connectToken !== "" ? { connectToken: config.connectToken } : {}),
+              ...(config.owner.email !== "" ? { expectedOwner: config.owner.email } : {}),
+              // The platform's owner ticket (hosted machines only) and identity assertion: on a hosted machine for anyone on
+              // the roster, elsewhere only for the owner who bound with one and the members the owner opted in (auth.ts
+              // `assertionsForAnyone`).
+              ...platformProofsOf(config, { identity: platformIdentityKey, hybrid: platformHybridKey }),
+              assertionsForAnyone: config.sandbox.vm,
+          })
         : undefined;
     const auth = authorizer
         ? {
@@ -269,7 +271,8 @@ export const createAuthSlice = (
         accessProfiles: fileAccessProfiles({
             path: join(config.historyRoot, accessProfilesDocument.path),
             orgPolicy,
-            onInvalid: (id, reason) => logger.warn(`access profiles: skipping unreadable profile "${id}" (${reason}); whoever holds it reaches nothing until it parses`),
+            onInvalid: (id, reason) =>
+                logger.warn(`access profiles: skipping unreadable profile "${id}" (${reason}); whoever holds it reaches nothing until it parses`),
         }),
         services: fileServices(join(config.historyRoot, servicesDocument.path), (id, reason) =>
             logger.warn(`services: skipping unreadable service "${id}" (${reason}); whatever runs as it is skipped until it parses`),

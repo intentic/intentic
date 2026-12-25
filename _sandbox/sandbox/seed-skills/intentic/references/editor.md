@@ -31,6 +31,10 @@ page by name.
 
 - Question cards (`AskUserQuestion`), plan approval, connection and secret asks and payment approvals render in the
   chat. A need stays pinned above the composer until answered.
+- **Documents in chat**: `mcp__ui__show_document` shows typed parts (figures, charts, sortable tables, steps, graphs,
+  Markdown), which the reader's app draws with its own controls, in the chat and in a tab of its own (**Open in a tab**).
+  No HTML, no script. One can be an app, a WebAssembly module with a permission for each file and site it uses
+  (`references/document-apps.md`).
 - **Pages in chat**: `mcp__ui__show_page` draws a self-contained HTML page inline (a chart, a table, a mock-up) in the
   chat's theme. `mcp__ui__ask_page` draws one as a card and waits for what it sends with
   `window.intentic.submit(value)`. Pages run sealed: scripts yes, network no. Files they name on disk and libraries on

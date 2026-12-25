@@ -83,7 +83,7 @@ import { subagentInParentTree, subagentHooks, type SubagentTurn } from "../../su
 import { endTurnSubagents, recordInto } from "../../subagents/subagent-transcript.js";
 import { ASK_TOOL_NAMES } from "../../../sessions/vocabulary/question-answers.js";
 import { uiServer } from "../../pages/ui-server.js";
-import { PAGE_TOOL_NAMES } from "../../pages/page-names.js";
+import { DOCUMENT_TOOL_NAME, PAGE_TOOL_NAMES } from "../../pages/page-names.js";
 import { McpAppHost } from "../../pages/mcp-apps.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { CLAUDE_INSTRUCTION_FILES } from "../../providers/claude/claude-builtins.js";
@@ -410,8 +410,16 @@ const commandGate = (request: HarnessRequest, push: (event: AgentEvent) => void,
         outwardCommands: request.policy.outwardCommands,
     });
 
-const landableHooks = (request: HarnessRequest, push: (event: AgentEvent) => void, quiet: () => Promise<boolean>, typeCheck: EditDiagnostics["turnEnd"]) => [
-    namedHooks("turn-checks", turnCheckHooks(request.hooks.turnChecks, ownWorktree(request.spec.isolation), push, stopCatchUp(request.hooks.catchUp, push), typeCheck)),
+const landableHooks = (
+    request: HarnessRequest,
+    push: (event: AgentEvent) => void,
+    quiet: () => Promise<boolean>,
+    typeCheck: EditDiagnostics["turnEnd"],
+) => [
+    namedHooks(
+        "turn-checks",
+        turnCheckHooks(request.hooks.turnChecks, ownWorktree(request.spec.isolation), push, stopCatchUp(request.hooks.catchUp, push), typeCheck),
+    ),
     namedHooks("main-catch-up", catchUpHooks(request.hooks.catchUp, quiet, push)),
 ];
 
@@ -473,21 +481,28 @@ const baseOptions = (
                 namedHooks("command-guard", commandGate(request, push, taint)),
                 // tmux wrapper carries the secret exit so the rewrites compose in order; without tmux the exit stands
                 // alone.
-                namedHooks("terminal", tmuxEnabled
-                    ? bashTmuxHooks({
-                          envKeys: Object.keys(request.tools.cliEnv ?? {}),
-                          isolation: request.spec.isolation,
-                          owner: request.spec.conversationId,
-                          secrets: request.tools.secrets,
-                          heavy: request.tools.heavyCommands,
-                          offload: request.tools.offloadCommands,
-                          jobs: withTerminalHandoff(request.hooks.backgroundJobs, terminalMounted(tmuxEnabled, request.spec.harnessProfile), request.policy.toolSearch === true),
-                          learned: request.tools.learnedPeaks,
-                          maxTimeoutMs: bashMaxTimeoutMs(request.spec.spawnDepth, request.policy.unattended === true),
-                      })
-                    : request.tools.secrets !== undefined
-                      ? secretCommandHooks(request.tools.secrets)
-                      : {}),
+                namedHooks(
+                    "terminal",
+                    tmuxEnabled
+                        ? bashTmuxHooks({
+                              envKeys: Object.keys(request.tools.cliEnv ?? {}),
+                              isolation: request.spec.isolation,
+                              owner: request.spec.conversationId,
+                              secrets: request.tools.secrets,
+                              heavy: request.tools.heavyCommands,
+                              offload: request.tools.offloadCommands,
+                              jobs: withTerminalHandoff(
+                                  request.hooks.backgroundJobs,
+                                  terminalMounted(tmuxEnabled, request.spec.harnessProfile),
+                                  request.policy.toolSearch === true,
+                              ),
+                              learned: request.tools.learnedPeaks,
+                              maxTimeoutMs: bashMaxTimeoutMs(request.spec.spawnDepth, request.policy.unattended === true),
+                          })
+                        : request.tools.secrets !== undefined
+                          ? secretCommandHooks(request.tools.secrets)
+                          : {},
+                ),
                 namedHooks("tool-results", toolResultHooks(request, taint)),
                 namedHooks("meter-line", request.hooks.meterLine?.hooks() ?? {}),
                 ...policyBoundaryHooks(request.policy),
@@ -506,12 +521,15 @@ const baseOptions = (
                 namedHooks("search-probes", searchProbeHooks(request.spec.isolation, undefined, request.spec.conversationId)),
                 // Registers a watchable session the moment a browser call launches Chromium; the MCP owns its lifecycle.
                 request.tools.browserPorts !== undefined
-                    ? namedHooks("browser-sessions", browserSessionHooks(
-                          request.tools.browserPorts,
-                          request.tools.browserPasskeys ?? {},
-                          request.tools.browserAccounts ?? {},
-                          request.spec.conversationId,
-                      ))
+                    ? namedHooks(
+                          "browser-sessions",
+                          browserSessionHooks(
+                              request.tools.browserPorts,
+                              request.tools.browserPasskeys ?? {},
+                              request.tools.browserAccounts ?? {},
+                              request.spec.conversationId,
+                          ),
+                      )
                     : {},
                 // Pairs this turn's in-process children with their meta files (type, ask, model, report) and appends what
                 // checked their work to each delegation's result.
@@ -523,7 +541,10 @@ const baseOptions = (
                 namedHooks("edit-diagnostics", diagnostics.hooks),
                 // Flags a failing test/build caused by a genuinely missing package, checked first; asked of the main
                 // checkout.
-                namedHooks("deps-notice", depsNoticeHooks(request.hooks.dependencyIssue ?? (async () => undefined), request.policy.dependencyInstallAllowed === true)),
+                namedHooks(
+                    "deps-notice",
+                    depsNoticeHooks(request.hooks.dependencyIssue ?? (async () => undefined), request.policy.dependencyInstallAllowed === true),
+                ),
             ),
             request.hooks.hookTimed,
         ),
@@ -623,7 +644,7 @@ const askServer = (
     });
 
 // Tools that must never raise a permission card: asking a question and entering plan mode are both deferring to the user.
-const UNGATED = new Set([...ASK_TOOL_NAMES, ...PAGE_TOOL_NAMES, "EnterPlanMode"]);
+const UNGATED = new Set([...ASK_TOOL_NAMES, ...PAGE_TOOL_NAMES, DOCUMENT_TOOL_NAME, "EnterPlanMode"]);
 
 // The only tools a planning turn is stopped from using: the ones that write a file (rules/edit-tools.ts).
 const PLAN_WRITE_TOOLS = new Set<string>(EDIT_TOOL_NAMES);
@@ -714,14 +735,19 @@ const permissionGate = (
     posture: TurnPosture,
     approval: PlanApprovalContext,
 ): CanUseTool => {
-    const decidePlan = planApprovalDecision(request, push, () => planRequest(documents, prose), async (feedback) => {
-        approval.accept(feedback);
-        posture.mode = POST_PLAN_MODE;
-        push({ kind: "mode", mode: POST_PLAN_MODE });
-        // Rebase before execution builds on the approved plan.
-        await syncOnAnswer(conversations, request, push, shell, true);
-        return POST_PLAN_MODE;
-    });
+    const decidePlan = planApprovalDecision(
+        request,
+        push,
+        () => planRequest(documents, prose),
+        async (feedback) => {
+            approval.accept(feedback);
+            posture.mode = POST_PLAN_MODE;
+            push({ kind: "mode", mode: POST_PLAN_MODE });
+            // Rebase before execution builds on the approved plan.
+            await syncOnAnswer(conversations, request, push, shell, true);
+            return POST_PLAN_MODE;
+        },
+    );
     // The CLI keeps an always as a session rule, and still asks past it for what its own safety checks hold.
     const person = personOfTurn(request, { keepsAlways: true });
     return async (toolName, input, options) => {
@@ -748,14 +774,20 @@ const permissionGate = (
         // The bridge's own prompt sentence, button label and reason, passed through rather than re-derived. The card always
         // offers an always: a tool-wide rule can be written for any tool, whether or not the SDK suggested one of its own.
         const { title, displayName, description, decisionReason: reason, blockedPath, suggestions = [] } = options;
-        const answer = await person.approve({ toolName, title, displayName, description, reason, path: relativePath(blockedPath, request.spec.cwd) }, { push });
+        const answer = await person.approve(
+            { toolName, title, displayName, description, reason, path: relativePath(blockedPath, request.spec.cwd) },
+            { push },
+        );
         return answer.allow ? allowDecision(toolName, input, answer.always, suggestions) : { behavior: "deny", message: answer.reason };
     };
 };
 
 // What the stream reads of the turn's credential: whose allowance a routed turn spends, the translator endpoint a retry
 // storm can ask whether it is refusing this model rather than having a bad minute.
-const streamCredentialOf = (credential: HarnessCredential, model: string | undefined): Pick<Parameters<typeof streamSdk>[0], "allowance" | "routed"> => ({
+const streamCredentialOf = (
+    credential: HarnessCredential,
+    model: string | undefined,
+): Pick<Parameters<typeof streamSdk>[0], "allowance" | "routed"> => ({
     allowance: credential.kind === "routed" ? credential.allowance : undefined,
     routed: routedEndpointOf(credential, model),
 });
@@ -814,7 +846,20 @@ export async function* runAgent(
     const onDemand = await startingServersOf(request, session);
     const prune = contextPruneOf(conversations, request);
     const options: Options = {
-        ...withPruneHooks(prune, request, baseOptions(request, abortController, permissionMode, tmuxEnabled, subagents, push, turnQuiet(conversations, request, shell), posture.approval)),
+        ...withPruneHooks(
+            prune,
+            request,
+            baseOptions(
+                request,
+                abortController,
+                permissionMode,
+                tmuxEnabled,
+                subagents,
+                push,
+                turnQuiet(conversations, request, shell),
+                posture.approval,
+            ),
+        ),
         // Either built-in base plus this harness's guidance, or the owner's own prompt alone; SDK sends an empty prompt if omitted.
         systemPrompt,
         // Legalizes bypassPermissions without activating it; a plan approval can switch into bypass mid-turn.
@@ -848,12 +893,15 @@ export async function* runAgent(
             ...(request.tools.jsExecution === undefined
                 ? {}
                 : {
-                      code: jsExecutionServer({
-                          plan: request.tools.jsExecution,
-                          placement: request.spec.isolation,
-                          signal: request.signal,
-                          ...(request.tools.secrets === undefined ? {} : { secrets: request.tools.secrets }),
-                      }, toolLoadingOf(request.policy.toolHotSet)),
+                      code: jsExecutionServer(
+                          {
+                              plan: request.tools.jsExecution,
+                              placement: request.spec.isolation,
+                              signal: request.signal,
+                              ...(request.tools.secrets === undefined ? {} : { secrets: request.tools.secrets }),
+                          },
+                          toolLoadingOf(request.policy.toolHotSet),
+                      ),
                   }),
             ...opt(CONTEXT_SERVER, prune?.server),
             ...onDemand.sdk,
@@ -891,22 +939,26 @@ export async function* runAgent(
     const unlink = whenAborted(request.signal, () => abortController.abort());
     const pump = (async () => {
         try {
-            for await (const event of turnStream(prune, {
-                queryFn,
-                session,
-                options,
-                cwd: request.spec.cwd,
-                tmuxEnabled,
-                browserOutputDir: request.tools.browserOutputDir,
-                steering: request.spec.steering,
-                redeliver,
-                ...streamCredentialOf(credential, request.spec.model),
-                subagents,
-                checklistSeed,
-                carriedCostUsd,
-                posture,
-                meter: request.hooks.meterLine,
-            }, commandWire(request.spec).prompt)) {
+            for await (const event of turnStream(
+                prune,
+                {
+                    queryFn,
+                    session,
+                    options,
+                    cwd: request.spec.cwd,
+                    tmuxEnabled,
+                    browserOutputDir: request.tools.browserOutputDir,
+                    steering: request.spec.steering,
+                    redeliver,
+                    ...streamCredentialOf(credential, request.spec.model),
+                    subagents,
+                    checklistSeed,
+                    carriedCostUsd,
+                    posture,
+                    meter: request.hooks.meterLine,
+                },
+                commandWire(request.spec).prompt,
+            )) {
                 // Turn's shell is named after this frame's session id (tmux session), so cards learn it here.
                 if (event.kind === "session") {
                     shell.sessionId = event.sessionId;

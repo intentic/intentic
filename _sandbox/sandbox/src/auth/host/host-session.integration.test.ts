@@ -66,7 +66,10 @@ test("the bound owner gets an ordinary daemon session proven by `host`, with the
     expect(answer.expiresAt).toBeGreaterThan(Date.now() + 6.9 * 86_400_000);
     expect(answer.expiresAt).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
     // The daemon's own verifier takes it, under the secret it signs every session with, created 0600.
-    await expect(createSessions(join(root, "session-secret")).verify(answer.token)).resolves.toEqual({ email: "Owner@Example.com", methods: ["host"] });
+    await expect(createSessions(join(root, "session-secret")).verify(answer.token)).resolves.toEqual({
+        email: "Owner@Example.com",
+        methods: ["host"],
+    });
     expect(((await stat(join(root, "session-secret"))).mode & 0o777).toString(8)).toBe("600");
     expect((await mintHostSession({ historyRoot: root })).platformId).toBeNull();
 });
@@ -82,15 +85,37 @@ test("each mint leaves one note for the audit trail, which the daemon's tick rec
     const recorded: AuditEvent[] = [];
     const warned: string[] = [];
     await writeFile(join(root, AUDIT_INBOX_DIR, "0-junk.json"), "not an event");
-    expect(await drainAuditInbox(root, (event) => recorded.push(event), (message) => warned.push(message))).toBe(1);
+    expect(
+        await drainAuditInbox(
+            root,
+            (event) => recorded.push(event),
+            (message) => warned.push(message),
+        ),
+    ).toBe(1);
     expect(recorded).toEqual([
-        { actor: { kind: "member", email: "owner@example.com", role: "owner" }, action: "auth.sign_in", details: { methods: ["host"], mintedAt: 42 } },
+        {
+            actor: { kind: "member", email: "owner@example.com", role: "owner" },
+            action: "auth.sign_in",
+            details: { methods: ["host"], mintedAt: 42 },
+        },
     ]);
     expect(warned).toHaveLength(1);
     expect(await inbox(root)).toEqual([]);
     // Nothing left: a second tick records nothing again, and a history volume with no inbox at all is not an error.
-    expect(await drainAuditInbox(root, (event) => recorded.push(event), () => undefined)).toBe(0);
-    expect(await drainAuditInbox(await historyWith(), () => undefined, () => undefined)).toBe(0);
+    expect(
+        await drainAuditInbox(
+            root,
+            (event) => recorded.push(event),
+            () => undefined,
+        ),
+    ).toBe(0);
+    expect(
+        await drainAuditInbox(
+            await historyWith(),
+            () => undefined,
+            () => undefined,
+        ),
+    ).toBe(0);
 });
 
 test("the daemon authorizes a host session for its owner only, and the require-passkey policy lets it through", async () => {
@@ -107,7 +132,11 @@ test("the daemon authorizes a host session for its owner only, and the require-p
         members: noMembers,
     });
     const { token } = await mintHostSession({ historyRoot: root });
-    await expect(authorizer.authorize(token, undefined, LOOPBACK)).resolves.toMatchObject({ email: "owner@example.com", tier: "owner", methods: ["host"] });
+    await expect(authorizer.authorize(token, undefined, LOOPBACK)).resolves.toMatchObject({
+        email: "owner@example.com",
+        tier: "owner",
+        methods: ["host"],
+    });
     // Owner moved on (another owner bound): the same session is somebody who is no longer on this sandbox.
     await writeFile(join(root, ownerDocument.path), JSON.stringify({ email: "next@example.com" }));
     await expect(authorizer.authorize(token, undefined, LOOPBACK)).rejects.toThrow("not authorized");
@@ -129,13 +158,13 @@ test("a host session stands on the loopback port alone: over the tunnel or any o
         members: noMembers,
     });
     const { token } = await mintHostSession({ historyRoot: root });
-    await expect(authorizer.authorizeOwner(token, "loopback")).resolves.toBeUndefined();
-    await expect(authorizer.authorizeRecovery(token, "loopback")).resolves.toMatchObject({ tier: "owner" });
+    await expect(authorizer.authorizeOwner(token, { listener: "loopback" })).resolves.toBeUndefined();
+    await expect(authorizer.authorizeRecovery(token, { listener: "loopback" })).resolves.toMatchObject({ tier: "owner" });
     for (const listener of [undefined, "tunnel", "Loopback", ""]) {
         await expect(authorizer.authorize(token, undefined, { listener })).rejects.toThrow("only on this machine's own loopback port");
-        await expect(authorizer.authorizeOwner(token, listener)).rejects.toThrow("only on this machine's own loopback port");
-        await expect(authorizer.authorizeRecovery(token, listener)).rejects.toThrow("only on this machine's own loopback port");
-        await expect(authorizer.authorizeRetirement(token, listener)).rejects.toThrow("only on this machine's own loopback port");
+        await expect(authorizer.authorizeOwner(token, { listener })).rejects.toThrow("only on this machine's own loopback port");
+        await expect(authorizer.authorizeRecovery(token, { listener })).rejects.toThrow("only on this machine's own loopback port");
+        await expect(authorizer.authorizeRetirement(token, { listener })).rejects.toThrow("only on this machine's own loopback port");
     }
     // A passkey added on the machine's own page keeps the session bound: the machine's word is still part of its proof.
     const upgraded = await sessions.mint({ email: "owner@example.com", methods: ["host", "passkey"] });
