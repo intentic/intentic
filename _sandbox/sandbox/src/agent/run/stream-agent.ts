@@ -225,7 +225,9 @@ const placementOf = (
         { input, conversationId: id, snapshot, signal, reach },
         {
             compose: (base) => ensureComposedWorktree(services, input, id, base, entersNamespace(input), { fromParent: true, warm: true }),
-            versionMain: (repos) => versionMainTree(services, repos),
+            // A runner's main lines are its parent's: what differs in its copy is its own daemon's, and committed there the
+            // rebase would carry it into the conversation's branch, and home with it.
+            versionMain: async (repos) => (services.runnerParent.current === undefined ? versionMainTree(services, repos) : []),
             run: (worktree) => runTurn(services, input, admission, signal, worktree, steering, snapshot, reach, conversation.coldTrimBasis),
             settleLanding: (conversationId, land) => settleLandingInBackground(services, conversationId, land),
             resolveConflict: (conversationId, conflicts) => void resolveConflictNow(services, conversationId, conflicts),

@@ -13,9 +13,16 @@ test("container profile keeps every container trait on", () => {
     expect(Object.values(traits).every((trait) => trait === true)).toBe(true);
 });
 
-test("local profile switches every container trait off", () => {
-    const traits = profileTraits(withSandbox({ profile: "local" }));
-    expect(Object.values(traits).every((trait) => trait === false)).toBe(true);
+test("local profile switches every container trait off, and leaves the folder's own lines its own", () => {
+    const { ownsMainLines, ...container } = profileTraits(withSandbox({ profile: "local" }));
+    expect(Object.values(container).every((trait) => trait === false)).toBe(true);
+    expect(ownsMainLines).toBe(true);
+});
+
+test("a runner is a container that does nothing by itself for a person and writes no main line", () => {
+    const { residentAutomation, ownsMainLines, ...container } = profileTraits(withSandbox({}), true);
+    expect({ residentAutomation, ownsMainLines }).toEqual({ residentAutomation: false, ownsMainLines: false });
+    expect(Object.values(container).every((trait) => trait === true)).toBe(true);
 });
 
 test("listenHost keeps the configured host for the container profile", () => {

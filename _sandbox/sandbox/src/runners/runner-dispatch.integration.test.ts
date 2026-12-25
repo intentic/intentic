@@ -3,9 +3,10 @@ import { promisify } from "node:util";
 import { RUNNER_CAPABILITIES, runnerIncomingRef } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { RESUME_NOTES } from "@intentic/sandbox-contract/events/resume";
-import type { RunnerTurn,RunnerSyncLine,RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import type { RunnerFacts, RunnerSync, RunnerSyncLine, RunnerTurn } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { ConversationWorktree } from "../conversations/worktrees/worktrees.js";
 import type { Services } from "../composition.js";
+import { mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { type PageMediaFile, pageMediaScript } from "@intentic/sandbox-contract/text/pages";
 import { sweepArtifactsHome } from "./held-turns/runner-artifacts.js";
@@ -113,6 +114,7 @@ const runnerAt = async (
 ) => {
     const calls: string[] = [];
     const received: RunnerTurn[] = [];
+    const syncs: RunnerSync[] = [];
     const dying = async function* (frames: AsyncIterable<AgentEvent>): AsyncGenerator<AgentEvent> {
         let seen = 0;
         for await (const frame of frames) {
@@ -152,6 +154,7 @@ const runnerAt = async (
         }),
         syncWorkspace: os.syncWorkspace.handler(async ({ input }) => {
             calls.push(`sync:${input.op}`);
+            syncs.push(input);
             if (input.op === "push") {
                 await options.onPush?.();
             }
@@ -238,7 +241,7 @@ const runnerAt = async (
         browserTab: os.browserTab.handler(notHere),
     });
     const link: OrpcLink<RunnerClient> = await orpcLink<RunnerClient>(router);
-    return { client: link.client, calls: () => [...calls], received: () => [...received], close: () => link.close() };
+    return { client: link.client, calls: () => [...calls], received: () => [...received], syncs: () => [...syncs], close: () => link.close() };
 };
 
 const announced: RunnerAnnounced = { version: "test", image: "dev", capabilities: [...RUNNER_CAPABILITIES] };
@@ -309,6 +312,26 @@ test("a link that drops mid-turn is read through: every frame once, the gap said
     expect(first.calls()).toEqual(["heldTurn", "sync:pull", "runTurn"]);
     // Pushed as `done` arrived, and again by the backstop.
     expect(second.calls()).toEqual(["heldTurn", "attachTurn:1", "sync:push", "listArtifacts", "sync:push"]);
+});
+
+// A first pull, or one after days away, is minutes of a turn that has said nothing; and the runner lets go of every
+// repository its parent does not name (runners/mirror/mirror-tree.ts retireForeignRepos).
+test("a pull tells the runner every repository the parent has, and the turn says it is under way until it is done", async () => {
+    const root = mkdtempSync(join(tmpdir(), "dispatch-repos-"));
+    for (const repo of ["engine", "apps/site"]) {
+        await mkdir(join(root, repo, ".git"), { recursive: true });
+    }
+    const { services, dial, leave } = parent(root);
+    const runner = await runnerAt(createRemoteTurns(), [delta("a"), done]);
+    dial(runner.client);
+    const frames = await dispatched(services);
+    leave();
+    expect(runner.syncs().map((sync) => [sync.op, sync.workspaceRepos])).toEqual([
+        ["pull", ["root", "apps/site", "engine"]],
+        ["push", undefined],
+        ["push", undefined],
+    ]);
+    expect(frames.flatMap((frame) => (frame.kind === "agent_status" ? [frame.text] : [])).slice(0, 2)).toEqual([expect.stringContaining("up to date"), null]);
 });
 
 // 2026-11-24: ginger-v2nz ran on a runner built three days before the sync that keeps a failed turn's work, and lost its

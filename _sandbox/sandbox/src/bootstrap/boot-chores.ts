@@ -241,7 +241,7 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
 };
 
 const choresOf = (phase: BootPhase): Chore[] => {
-    const { config, logger, role, services } = phase;
+    const { config, logger, role, services, traits } = phase;
     return [
         ...retentionChores(phase),
         ...(role.roots
@@ -288,14 +288,18 @@ const choresOf = (phase: BootPhase): Chore[] => {
             : []),
         ...(role.container ? [dockerPruneChore({ processes: services.processes, conversations: services.conversations, logger })] : []),
         // Work stopped and never landed for a day, told to the operators once a day (recall/fleet-left-off.ts).
-        unlandedWorkChore({
-            agents: services.agents,
-            conversations: services.conversations,
-            logger,
-            tell: async (count, hours) => {
-                await services.pushSender.notifyIfAway(unlandedWork(count, hours), OPERATORS);
-            },
-        }),
+        ...(traits.ownsMainLines
+            ? [
+                  unlandedWorkChore({
+                      agents: services.agents,
+                      conversations: services.conversations,
+                      logger,
+                      tell: async (count, hours) => {
+                          await services.pushSender.notifyIfAway(unlandedWork(count, hours), OPERATORS);
+                      },
+                  }),
+              ]
+            : []),
         ...(role.roots ? [runnerReleaseChore(phase)] : []),
     ];
 };

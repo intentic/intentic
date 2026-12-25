@@ -33,7 +33,7 @@ let mainBranch: string;
 let server: ServerType;
 let identity: RunnerIdentity;
 
-const worktreesStub = { attached: async () => false, worktreeDir: () => "" } as unknown as AgentWorktrees;
+const worktreesStub = { attached: async () => false, worktreeDir: () => "", withRepoLock: (_repo: string, task: () => Promise<unknown>) => task() } as unknown as AgentWorktrees;
 const lines: string[] = [];
 
 beforeAll(async () => {
@@ -231,7 +231,7 @@ const checkedOut = async (id: string, title?: string) => {
     await syncFromParent(runner, identity, pull, () => undefined);
     const checkout = join(mkdtempSync(join(tmpdir(), "runner-checkout-")), id);
     await git(runner.workspaceRoot, ["worktree", "add", checkout, `agent/${id}`]);
-    const attached = { ...runner, worktrees: { attached: async () => true, worktreeDir: () => checkout }, titleOf: () => title };
+    const attached = { ...runner, worktrees: { ...worktreesStub, attached: async () => true, worktreeDir: () => checkout }, titleOf: () => title };
     const said: { line: string; work?: RunnerSyncWork }[] = [];
     const say = (line: string, work?: RunnerSyncWork): void => void said.push(work === undefined ? { line } : { line, work });
     return { runner: attached, checkout, pull, push: { ...pull, op: "push" as const }, said, say };
@@ -338,7 +338,7 @@ test("a push commits what the turn left uncommitted in its checkout before deliv
     await syncFromParent(runner, identity, conv4, () => undefined);
     const checkout = join(mkdtempSync(join(tmpdir(), "runner-checkout-")), "conv4");
     await git(runner.workspaceRoot, ["worktree", "add", checkout, "agent/conv4"]);
-    const attached = { ...runner, worktrees: { attached: async () => true, worktreeDir: () => checkout }, titleOf: () => "Fix the readme" };
+    const attached = { ...runner, worktrees: { ...worktreesStub, attached: async () => true, worktreeDir: () => checkout }, titleOf: () => "Fix the readme" };
     await writeFile(join(checkout, "readme.md"), "edited by a turn that failed\n");
     await writeFile(join(checkout, "new.md"), "untracked\n");
 
@@ -360,7 +360,7 @@ test("a push while the runner's turn still runs delivers the branch's tip alone 
     await syncFromParent(runner, identity, conv5, () => undefined);
     const checkout = join(mkdtempSync(join(tmpdir(), "runner-checkout-")), "conv5");
     await git(runner.workspaceRoot, ["worktree", "add", checkout, "agent/conv5"]);
-    const attached = { ...runner, worktrees: { attached: async () => true, worktreeDir: () => checkout } };
+    const attached = { ...runner, worktrees: { ...worktreesStub, attached: async () => true, worktreeDir: () => checkout } };
     await writeFile(join(checkout, "done.md"), "committed by the turn\n");
     await git(checkout, ["add", "."]);
     await git(checkout, ["commit", "-m", "the turn's commit"]);

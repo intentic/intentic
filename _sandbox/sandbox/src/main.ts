@@ -48,15 +48,14 @@ import { announceStop, type StopCause, tearDown } from "./system/boot/restarts/d
 import { standbyForBoot } from "./system/standby/standby.js";
 import { opt } from "./opt.js";
 import { type BootFault, bootFault, CRASH_AFTER_READY_MS } from "./system/boot/fault.js";
-import { listenHost, profileTraits, requireLocalContract } from "./system/boot/profile.js";
+import { listenHost, type ProfileTraits, profileTraits, requireLocalContract } from "./system/boot/profile.js";
 import { requireProjectDir } from "./system/project-dir.js";
 import { checks as containerChecks, owner as containerOwner } from "./system/invariant.js";
 import { readCgroup } from "./system/resources/cgroup.js";
 import { startBootProfile } from "./system/resources/loop/boot-profile.js";
 import { type LoopWatchdog, startLoopWatchdog } from "./system/resources/loop/loop-watchdog.js";
 import { startDaemonCgroupKeeper } from "./system/resources/daemon-cgroup.js";
-import { readRunnerIdentity } from "./runners/runner-identity.js";
-import { type RunnerModeEnv, runnerModeRequested, startRunnerMode } from "./runners/runner-mode.js";
+import { bootsAsRunner, type RunnerModeEnv, runnerModeRequested, startRunnerMode } from "./runners/runner-mode.js";
 import { buildId } from "./version.js";
 import { join } from "node:path";
 import { authRootOf } from "./state-paths.js";
@@ -93,12 +92,11 @@ interface Ready {
     readonly loopWatchdog: LoopWatchdog;
 }
 
-// What must stand around the services before any of them writes. The document commits come first, and not on a runner,
-// whose own settings and connections are the uncommitted edits its syncs put back over the parent's
-// (runners/runner-sync.ts setAsideLocalEdits): committed, the next sync would drop them. Then what composing started on
-// its own clock. Registered ahead of everything built on the services, so both stop last.
-const superviseServices = async (services: Services, historyRoot: string, runnerEnv: RunnerModeEnv | undefined, shutdown: DisposableStore): Promise<void> => {
-    if (runnerEnv === undefined && (await readRunnerIdentity(historyRoot)) === undefined) {
+// What must stand around the services before any of them writes. The document commits come first, where the main line they
+// go on is this daemon's. Then what composing started on its own clock. Registered ahead of everything built on the
+// services, so both stop last.
+const superviseServices = (services: Services, traits: ProfileTraits, shutdown: DisposableStore): void => {
+    if (traits.ownsMainLines) {
         shutdown.push(commitDocumentWrites(services));
     }
     for (const teardown of servicesTeardown(services)) {
@@ -136,7 +134,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     requireProjectDir(config);
     const netdSockets = requireNetdSockets();
     // Profile differences below read a named trait, never the profile value directly (system/boot/profile.ts).
-    const traits = profileTraits(config);
+    const traits = profileTraits(config, await bootsAsRunner(runnerEnv, config.historyRoot));
     const host = listenHost(config);
     const logger = prepareDaemonProcess(config, traits);
     attempt.logger = logger;
@@ -199,7 +197,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     attempt.services = services;
     // From here a stall line names the perf spans across it, which only the services track.
     loopWatchdog.attribute(services.perf);
-    await superviseServices(services, config.historyRoot, runnerEnv, shutdown);
+    superviseServices(services, traits, shutdown);
     // The budget's verdict for heavy commands and test fan-outs, on a socket of its own; one per container, so the
     // daemon that claimed the container serves it. It prices a heavy command by its recent peak, and measures each one.
     if (role.container) {

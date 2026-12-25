@@ -24,4 +24,5 @@ remote-run -- pnpm test
 - A runner connects out to your sandbox, so it works behind a home router.
 - A runner builds your sandbox's Nix packages itself after it connects. Until it has them, no work is sent there automatically.
 - If a runner is offline, a conversation placed on it says so and does not move elsewhere by itself. If it [drops out during a turn](chat-resources.md), the agent works on there.
+- A runner's copy of your repositories follows your sandbox. Automations, approvals and backups run only in your sandbox.
 - **Sync settings** brings a runner's settings in line with your sandbox. It does not copy repositories or secrets.

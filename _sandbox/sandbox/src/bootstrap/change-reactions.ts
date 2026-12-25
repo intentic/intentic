@@ -97,6 +97,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
     shutdown.push(subscribeWorkspaceChanges(nixDeclarationFollower(services)));
     if (role.container) {
         startShadowKeeper({ logger, services, shutdown });
+    }
+    if (role.container && traits.ownsMainLines) {
         // A hands-off sandbox saves the owner's own edits once the main tree has gone quiet (conversations/land/saves/quiet-save.ts).
         shutdown.push(startQuietSave(services));
     }
@@ -125,7 +127,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
     );
     shutdown.push(inBackground("vanished-repos", () => startVanishedRepoSweep(services, subscribeRepoChanges)));
     // Which files each conversation has in flight, and held work that stopped merging into its line (conversations/overlap/).
-    if (role.container) {
+    // A runner's conversations are held and landed at its parent, which watches them there.
+    if (role.container && traits.ownsMainLines) {
         shutdown.push(inBackground("work-overlap", () => startWorkOverlap(services, subscribeRefChanges)).stop);
     }
     // A repo cloned mid-session gets the file-mode rule boot gave the rest, not a boot later.

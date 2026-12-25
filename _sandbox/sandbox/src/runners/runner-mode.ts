@@ -13,8 +13,9 @@ import { filePresentationStore } from "../system/presentation/presentation-store
 import { lendDiskAs, runnerSlugOf } from "../system/resources/storage/disk-room/disk-room.js";
 
 // The same image, told at container creation that it's a parent's execution container, not a person's. A posture, not a
-// fork: the daemon boots as any loopback sandbox, then adds the one thing a runner has, an outbound link to its parent.
-// A dispatched turn still runs through streamAgent, tmux, deps and isolation exactly as a local one.
+// fork: the daemon boots as any loopback sandbox, less what a sandbox does by itself for its person and its main lines
+// (system/boot/profile.ts), then adds the one thing a runner has, an outbound link to its parent. A dispatched turn still
+// runs through streamAgent, tmux, deps and isolation exactly as a local one.
 
 // Both env vars or neither; one without the other is a misassembled container, refused loudly rather than guessed at.
 export interface RunnerModeEnv {
@@ -33,6 +34,11 @@ export const runnerModeRequested = (env: NodeJS.ProcessEnv): RunnerModeEnv | und
     }
     return { parentUrl, pairToken };
 };
+
+// Whether this boot is a runner's: asked for by its env, or one that ever was, since an identity on /history outlives an
+// env-stripping rebuild.
+export const bootsAsRunner = async (env: RunnerModeEnv | undefined, historyRoot: string): Promise<boolean> =>
+    env !== undefined || (historyRoot !== "" && (await readRunnerIdentity(historyRoot)) !== undefined);
 
 // Redeems the pairing on first boot (later boots read identity off /history), then holds the parent link for the
 // daemon's life. A failed enrollment is fatal-by-log, not fatal-by-exit: no crash loop against an already-burned

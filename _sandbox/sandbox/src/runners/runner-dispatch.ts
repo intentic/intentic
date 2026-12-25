@@ -17,6 +17,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { mainBranchOf } from "../git/agent-refs.js";
 import type { ConversationWorktree,AgentWorktrees } from "../conversations/worktrees/worktrees.js";
 import type { Services } from "../composition.js";
+import { discoverRepos, ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
@@ -85,6 +86,9 @@ const DONE_DELIVERY_MS = 120_000;
 
 // The status line a turn waiting out its runner's update shows.
 const UPDATE_STATUS = "runner-update";
+// The one a turn shows while its runner's copy of the workspace is brought level: a first pull, or one after the runner
+// was away for days, is minutes over a home link (4.5 on 2026-12-25), which read as a turn doing nothing.
+const PULL_STATUS = "runner-pull";
 
 // Asks, when a dropped runner has been away long enough to wonder, whether the machine it runs on still answers.
 const hostAnsweringOf = (services: DispatchServices, runnerId: string): RelayContext["hostAnswering"] => {
@@ -208,11 +212,13 @@ const tipOf = (dir: string, ref: string): Promise<string | undefined> =>
         () => undefined,
     );
 
-// A pull with the commits the parent's main lines and the turn's branch are at as it asks (RunnerSync `mainTip`,
-// `branchTip`): a runner whose copy reads them already skips those fetches, two per repo on every turn otherwise. Read
-// as each pull goes, never kept: a carried turn's second pull finds the branch its first push moved.
-const withTips = async (services: Pick<DispatchServices, "agentWorktrees">, sync: RunnerSync): Promise<RunnerSync> => ({
+// A pull with what the parent has as it asks: every repository (RunnerSync `workspaceRepos`), and the commits its main
+// lines and the turn's branch are at (`mainTip`, `branchTip`), so a runner whose copy reads them already skips those
+// fetches, two per repo on every turn otherwise. Read as each pull goes, never kept: a carried turn's second pull finds
+// the branch its first push moved.
+const pullOf = async (services: Pick<DispatchServices, "agentWorktrees" | "workspace">, sync: RunnerSync): Promise<RunnerSync> => ({
     ...sync,
+    workspaceRepos: [ROOT_REPO, ...(await discoverRepos(services.workspace.root))],
     repos: await Promise.all(
         sync.repos.map(async (entry) => {
             const dir = services.agentWorktrees.mainDir(entry.repo);
@@ -416,7 +422,13 @@ async function* prepareRunner(at: {
         yield* await line.follow();
     }
     const live = services.runnerHub.client(runnerId) ?? client;
-    const pulled = await drainSync(services, await live.syncWorkspace(await withTips(services, sync("pull"))));
+    yield { kind: "agent_status", key: PULL_STATUS, text: `Bringing the workspace on the runner "${runnerId}" up to date` };
+    let pulled: SyncOutcome;
+    try {
+        pulled = await drainSync(services, await live.syncWorkspace(await pullOf(services, sync("pull"))));
+    } finally {
+        yield { kind: "agent_status", key: PULL_STATUS, text: null };
+    }
     yield* workFrames(pulled.works, runnerId);
     if (pulled.failure !== undefined) {
         // Said so whoever placed it can act: the runner's copy is the runner's to repair, and the same task runs here

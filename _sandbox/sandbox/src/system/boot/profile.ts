@@ -1,8 +1,8 @@
 import type { Config } from "../../env.config.js";
 
-// Every way a `local` daemon run (an editor extension, a CLI, over a folder the user owns) differs from the container,
-// named as traits rather than left implicit. Subsystems read the trait, not the profile value, so a future posture
-// composes from the same booleans instead of new branches.
+// Every way a `local` daemon run (an editor extension, a CLI, over a folder the user owns) and a runner (another sandbox's
+// machine, runners/runner-mode.ts) differ from the container, named as traits rather than left implicit. Subsystems read
+// the trait, not the profile value, so a posture composes from the same booleans instead of new branches.
 export interface ProfileTraits {
     // Whether this daemon may converge the machine's HOME onto its own roots; true only in the container.
     readonly convergeHome: boolean;
@@ -18,8 +18,13 @@ export interface ProfileTraits {
     readonly containerCapabilities: boolean;
     // Whether the daemon converges the workspace's agent-facing config at boot; false if that folder is the user's.
     readonly ownsWorkspaceConfig: boolean;
-    // Whether the workspace's resident automation (scheduler, approvals, CI hooks) runs; off locally for now.
+    // Whether this daemon acts by itself for the person whose sandbox it is: their automations, approved items, CI,
+    // contacts, the apps they start with the sandbox. Off locally for now, and on a runner, whose copy of the workspace
+    // carries the files that ask for all of it and whose parent already does it.
     readonly residentAutomation: boolean;
+    // Whether the repositories' main lines are this daemon's to write: saved, committed, backed up, kept up with their
+    // remote, landed into. A runner's are its parent's, copied at every pull (runners/mirror/mirror-tree.ts).
+    readonly ownsMainLines: boolean;
     // Whether the extension system's runtime (autostart, backend host, update watch) runs; off locally for now.
     readonly extensionHost: boolean;
 }
@@ -33,8 +38,14 @@ const CONTAINER: ProfileTraits = {
     containerCapabilities: true,
     ownsWorkspaceConfig: true,
     residentAutomation: true,
+    ownsMainLines: true,
     extensionHost: true,
 };
+
+// A container in all but whose work it does. Until 2026-12-25 it booted as a sandbox of its own: it would have fired the
+// parent's automations beside the parent, it served the parent's apps to nobody, and it committed its own settings onto
+// the main line it copies.
+const RUNNER: ProfileTraits = { ...CONTAINER, residentAutomation: false, ownsMainLines: false };
 
 const LOCAL: ProfileTraits = {
     convergeHome: false,
@@ -45,10 +56,16 @@ const LOCAL: ProfileTraits = {
     containerCapabilities: false,
     ownsWorkspaceConfig: false,
     residentAutomation: false,
+    ownsMainLines: true,
     extensionHost: false,
 };
 
-export const profileTraits = (config: Config): ProfileTraits => (config.sandbox.profile === "local" ? LOCAL : CONTAINER);
+export const profileTraits = (config: Config, runner = false): ProfileTraits => {
+    if (config.sandbox.profile === "local") {
+        return LOCAL;
+    }
+    return runner ? RUNNER : CONTAINER;
+};
 
 // Addresses treated as loopback; an untouched 0.0.0.0 default is rewritten to loopback, not refused, for a local run.
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);

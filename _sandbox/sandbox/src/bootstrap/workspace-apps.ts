@@ -18,6 +18,10 @@ export const startWorkspaceApps = async ({ logger, traits, role, services, shutd
         INTENTIC_DAEMON: `http://127.0.0.1:${services.config.sandbox.port}`,
         INTENTIC_PANEL_TOKEN: services.panelToken,
     });
+    // The apps a sandbox starts with are its person's to look at, and what a runner's turn starts is the turn's own.
+    if (!traits.residentAutomation) {
+        return;
+    }
     const outcome = await runAutostart(services).catch((error: unknown) => {
         logger.warn({ err: error }, "autostart: the list could not be read, nothing started");
         return undefined;

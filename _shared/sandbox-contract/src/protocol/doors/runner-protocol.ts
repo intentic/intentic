@@ -361,6 +361,9 @@ export const RunnerSyncSchema = z.object({
             branchTip: z.string().regex(/^[0-9a-f]{40,64}$/u).optional(),
         }),
     ),
+    // A pull's: every repository the parent has, those outside `repos` too (one the conversation has no branch in), so the
+    // runner's copy lets go of any other. Absent from an older parent, whose runner then lets go of none.
+    workspaceRepos: z.array(z.string().min(1)).optional(),
 });
 export type RunnerSync = z.infer<typeof RunnerSyncSchema>;
 

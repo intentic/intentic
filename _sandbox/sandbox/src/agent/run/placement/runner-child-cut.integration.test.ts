@@ -119,9 +119,10 @@ const runner = async (identity: RunnerIdentity) => {
     const runnerWork = await tempDir("runner-child-cut-runner-work-");
     const runnerHistory = await tempDir("runner-child-cut-runner-hist-");
     const checkoutOf = (id: string): string => join(runnerHistory, "worktrees", id);
-    const worktrees: Pick<AgentWorktrees, "attached" | "worktreeDir"> = {
+    const worktrees: RunnerSyncDeps["worktrees"] = {
         attached: async (id) => existsSync(join(checkoutOf(id), ".git")) && (await git(checkoutOf(id), "rev-parse", "--abbrev-ref", "HEAD")) === `agent/${id}`,
         worktreeDir: (id) => checkoutOf(id),
+        withRepoLock: (_repo, task) => task(),
     };
     const deps: RunnerSyncDeps = { workspaceRoot: runnerWork, historyRoot: runnerHistory, worktrees };
     const remoteTurns = createRemoteTurns();

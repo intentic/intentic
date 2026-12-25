@@ -1,6 +1,5 @@
 import { learnBurnRates } from "../agent/run/spend/burn-wiring.js";
 import { answerGrownAllowances } from "../usage/drift/allowance-grew.js";
-import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import { startRuntimeHealth } from "../agent/providers/adapter-health.js";
 import { followConnectedDrawing } from "../agent/run/images/image-backends.js";
 import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/subagents/child-records.js";
@@ -30,25 +29,7 @@ import { childActor, supervisorOf } from "../auth/principal.js";
 import { opt } from "../opt.js";
 import { passwordWakeOf } from "../needs/password-wake.js";
 import { startWatchers } from "../agent/verification/watchers.js";
-import { isApprovalRun } from "@intentic/sandbox-contract/policy/approvals-execution";
-import { approvalsExecutorFor } from "../approvals/approvals-executor.js";
-import { createAutomationsScheduler } from "../automations/scheduler.js";
-import { startAccountOutbox } from "../account-routing/account-outbox.js";
-import { registerReportKind } from "../account-routing/messages/report-kind.js";
-import { reportIntakeOf } from "../account-routing/messages/report-intake.js";
-import { startIdentityDomainChecks } from "../s2s/identity/identity-slice.js";
-import { listenerMessageOf } from "../s2s/heard.js";
-import { startS2s } from "../s2s/s2s-slice.js";
-import { startS2sDirectory } from "../s2s/directory/directory-slice.js";
-import { startContactCalls } from "../links/contacts/contact-calls.js";
-import { startSharedFiles } from "../s2s/files/shared-files.js";
-import { startContactTasks } from "../links/contacts/contact-tasks.js";
-import { dispatchListenerMessage } from "../automations/listeners.js";
-import { startPoolSignalsFor } from "../agent/providers/accounts/pool-signals.js";
-import { createCiPoller } from "../ci/poller.js";
-import { onCiMappingChange } from "../ci/mapping-changes.js";
 import { backupDestinationWiring } from "./backup-wiring.js";
-import { oneMoreAfter } from "../seams/gates/while-holds.js";
 import { createOriginFollow, type OriginFollowDeps } from "../git/remote/follow-origin.js";
 import { onReposOrRemotesMoved } from "../git/remote/remote-moves.js";
 import { onSettingsFileChange } from "../settings/settings-store.js";
@@ -63,8 +44,6 @@ import { wakeConversation } from "../hosts/audio/listening-wake.js";
 import { wakeConversation as wakeForChange } from "../hosts/camera/watching-wake.js";
 import { startPeriodic } from "@intentic/base/async";
 import { inBackground } from "../system/background-git.js";
-import { moveOwnListsOntoRungs } from "../automations/automation-save.js";
-import { moveRoleListsOntoSetups } from "../roles/role-setup.js";
 import { publicAddressOf } from "../env.config.js";
 import { reportedPairings } from "../hosts/device-reports.js";
 import { deviceReports } from "../hosts/enrollment/file-access.js";
@@ -78,7 +57,6 @@ import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
 import { announceUnwatchedWrite, subscribeUnwatchedWrites, subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
-import { onMachineWoke } from "../seams/sleep/machine-woke.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { projectDirOf } from "../system/project-dir.js";
 import { startMemoryKillFollower } from "../agent/tools/jobs/memory-kills.js";
@@ -89,6 +67,7 @@ import { continueAfterContextStops } from "../loops/context-continue.js";
 import { recordWhatTurnsLeftOpen } from "./left-open-wiring.js";
 import { startOwnerBack } from "../agent/away/owner-back.js";
 import { startPhoneRules } from "../phones/rules/phone-rules-watch.js";
+import { startResidentAutomation } from "./resident-automation.js";
 
 // What a child's report reads off the daemon: the doors a wake goes through, the child's and parent's entries, how a
 // killed runtime reads, and where the child's work went.
@@ -124,8 +103,9 @@ const childReportDeps = (services: BootPhase["services"], logger: BootPhase["log
 // remote goes there (git/remote/backup/backup-status.ts): hands-off once a repository is quiet and at boot once warmed up,
 // hands-on only at the back-up rule's moment. The backup engine stops with the git slice. While hands-off, a problem an
 // agent can settle is handed to one, once (conversations/land/settle/backup-handover.ts).
-const startRemoteKeeping = ({ role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
-    const handover = role.container ? startBackupHandover(services) : undefined;
+const startRemoteKeeping = ({ role, services, logger, shutdown, traits }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown" | "traits">): void => {
+    const keeps = role.container && traits.ownsMainLines;
+    const handover = keeps ? startBackupHandover(services) : undefined;
     if (handover !== undefined) {
         shutdown.push(handover.stop);
     }
@@ -133,7 +113,7 @@ const startRemoteKeeping = ({ role, services, logger, shutdown }: Pick<BootPhase
     shutdown.push(originFollow.stop);
     // A pressed push the remote refuses for having newer commits brings them in and goes again (git/ops/push-run.ts).
     services.pushRuns.catchUpWith(originFollow.catchUp);
-    if (role.container) {
+    if (keeps) {
         inBackground("follow-origin", () => originFollow.start());
         // Back up now saves the main tree first, as an isolated turn's start does (version-landed.ts).
         services.backup.start({
@@ -272,27 +252,6 @@ const startKeyrings = ({ role, services, shutdown }: Pick<BootPhase, "role" | "s
     }
 };
 
-// The automations pass: on its interval, at each moment it knows is due, and at once when a turn settles (a held wake
-// waits for no live turn) or an automation is saved (a moment may fall inside this window).
-const startAutomations = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
-    const scheduler = createAutomationsScheduler(services);
-    shutdown.push(() => scheduler.stop());
-    if (role.container) {
-        inBackground("automations", () => scheduler.start());
-        // (2026-12-20) What automations carried before they ran on rungs of the model ladder, moved there once; no fire
-        // waits on it, since a record not moved yet runs on the list it still holds (automation-save.ts).
-        void inBackground("automations", () => moveOwnListsOntoRungs(services)).catch((error: Error) =>
-            services.logger.warn({ err: error }, "automations: their own models were not moved onto rungs this start"),
-        );
-        // (2026-12-23) And what role cards carried before roles ran on setups; no turn waits on it either (role-setup.ts).
-        void inBackground("roles", () => moveRoleListsOntoSetups(services, () => servedModelRoles(services))).catch((error: Error) =>
-            services.logger.warn({ err: error }, "roles: their own models were not moved onto model setups this start"),
-        );
-        shutdown.push(services.events.subscribe("run.settled", scheduler.nudge));
-        shutdown.push(services.automations.onSaved(scheduler.nudge));
-    }
-};
-
 // Work held for memory looks again the moment a turn, a background job or a spawned child lets memory go, rather than
 // at its next interval: measured before, a held heavy command waited ~2.5 s past the room being there (2026-10-20).
 // Wired here, above both the workload budget and the agent layer, which the budget may not import.
@@ -341,10 +300,6 @@ const wireChildReports = (services: BootPhase["services"], logger: BootPhase["lo
     return childReports;
 };
 
-// Main's CI: the hooks its runs report through, and the poller for repos whose CI hook could not be registered; its
-// first pass is a silent seed. (2026-11-26) Main's one fix agent is the pipelines extension's, which hears CI on its own
-// event stream and resumes itself when its backend starts. The hooks are reconciled again when an account, the repo
-// set or a remote moves (ci/mapping-changes.ts), and the poller runs while a pass leaves a repo unwired.
 // What the container has beyond its image: the drift sweep (idle-only, allowed to fail, unref'd), and a build applied
 // without a restart, whose ENV every program started from now on gets (environment/live/live-environment.ts).
 const startEnvironmentWatches = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
@@ -353,49 +308,6 @@ const startEnvironmentWatches = ({ role, services, shutdown }: Pick<BootPhase, "
         shutdown.push(followLiveEnvironment({ createdHash: services.config.sandbox.environmentHash, logger: services.logger, changed: clearDriftCache }).stop);
         inBackground("drift-sweep", () => services.driftSweep.start());
     }
-};
-
-const startCi = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
-    if (role.container) {
-        inBackground("ci-hooks", () => services.ciHooks.start());
-        const notice = oneMoreAfter(() =>
-            services.ciHooks.noticeChange().catch((error: Error) => services.logger.warn({ err: error }, "ci: hook reconcile failed")),
-        );
-        shutdown.push(onCiMappingChange(() => void notice()));
-    }
-    const ciPoller = createCiPoller(services);
-    shutdown.push(() => ciPoller.stop());
-    if (role.container) {
-        inBackground("ci-poller", () => ciPoller.start());
-    }
-};
-
-// What crosses to the owner's other sandboxes: reports one could not take yet, retried until they land
-// (account-routing/account-outbox.ts), the run-outs they met on the accounts this one holds, heard every five minutes
-// (agent/providers/accounts/pool-signals.ts), this sandbox's own domains, checked daily (s2s/identity/), and its messages
-// to contacts, retried until they land, with every contact told when its key changes (s2s/s2s-slice.ts). A report a
-// contact sends goes to the issues inbox as one through the account door does (account-routing/messages/report-kind.ts). What a
-// contact sends is heard by automations, through the same listener door as CI, and by nothing else (s2s/heard.ts).
-const startAcrossSandboxes = (services: BootPhase["services"], shutdown: BootPhase["shutdown"]): void => {
-    // Tasks a contact hands this sandbox and this sandbox's tasks to contacts (links/contacts/), heard before the outbox drains.
-    shutdown.push(startContactTasks(services));
-    // What a contact's calls answer: records, operating and a task's live view (links/contacts/contact-calls.ts).
-    shutdown.push(startContactCalls(services));
-    // Files shared between contacts: their `files.*` calls here, a word to each when what it is shared moved, and the
-    // mirror of what each contact shares with this sandbox (s2s/files/shared-files.ts).
-    shutdown.push(startSharedFiles(services));
-    shutdown.push(startAccountOutbox(services));
-    shutdown.push(startPoolSignalsFor(services));
-    shutdown.push(startIdentityDomainChecks(services));
-    shutdown.push(startS2s(services));
-    // This sandbox's listing in the platform's directory, when a person turned it on: its card renewed and announced (s2s/directory/).
-    shutdown.push(startS2sDirectory(services));
-    shutdown.push(registerReportKind(services.s2s, { intake: reportIntakeOf(services), logger: services.logger }));
-    shutdown.push(
-        services.s2s.onHeard(async (heard) => {
-            await dispatchListenerMessage(services, listenerMessageOf(heard, await services.s2s.contacts.list()));
-        }),
-    );
 };
 
 // The owner's computers' sound (hosts/audio/, 2026-12-01): their sources as PulseAudio sources while one is granted, a
@@ -413,21 +325,6 @@ const startAudio = (services: BootPhase["services"], shutdown: BootPhase["shutdo
     // session the last daemon left running marked stopped.
     services.watching.useWake((ask) => wakeForChange({ profileOf, turns: services.turns }, ask));
     void services.watching.recover().catch((error: Error) => services.logger.warn({ err: error }, "watching: sessions left running could not be marked stopped"));
-};
-
-// Armed, not polled: the deadline is the item's own scheduledAt on disk, so dropping the timer loses nothing.
-const startApprovals = ({ role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
-    const approvalsExecutor = approvalsExecutorFor(services);
-    shutdown.push(() => approvalsExecutor.stop());
-    if (role.container) {
-        const arm = (): void =>
-            void approvalsExecutor.arm().catch((error: unknown) => logger.warn({ err: error }, "approvals executor not armed"));
-        inBackground("approvals", arm);
-        // What waits behind the items a turn was carrying out goes once that turn ends.
-        shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => (isApprovalRun(conversationId) ? arm() : undefined)));
-        // Its deadline is a timer, which a machine that slept rings late: armed again from the wall clock as it wakes.
-        shutdown.push(onMachineWoke(arm));
-    }
 };
 
 // "I'm leaving", on the Agents board, ends as the owner is back at the editor (agent/away/owner-back.ts). Only the
@@ -487,8 +384,8 @@ const historyChanges = (changed: () => void): (() => void) => {
 };
 
 // Each scheduler registers its stop whether or not this role starts it, so every role unwinds cleanly.
-export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPhase): void => {
-    startAutomations({ role, services, shutdown });
+export const startBootSchedulers = ({ role, services, logger, shutdown, traits }: BootPhase): void => {
+    startResidentAutomation({ role, services, logger, shutdown, traits });
     wireRoomWakes(services, logger, shutdown);
 
     // Open needs outlive every turn and every restart: their cards are told what they wait
@@ -499,7 +396,6 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
         shutdown.push(inBackground("gpu-watch", () => startGpuWatch(services, logger)));
         startComputers(services, shutdown);
         shutdown.push(inBackground("phone-rules", () => startPhoneRules(services)));
-        startAcrossSandboxes(services, shutdown);
     }
     // Payments a restart left open (signed, their outcome unknown) are reconciled a minute in, and while any stays open;
     services.walletReconcile.kick();
@@ -562,11 +458,8 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
         shutdown.push(followKeepWarm(services));
     }
 
-    startApprovals({ role, services, logger, shutdown });
-    startCi({ role, services, shutdown });
-
     startEnvironmentWatches({ role, services, shutdown });
-    startRemoteKeeping({ role, services, logger, shutdown });
+    startRemoteKeeping({ role, services, logger, shutdown, traits });
 
     shutdown.push(inBackground("runtime-health", () => startRuntimeHealth(services)));
     shutdown.push(inBackground("connected-drawing", () => followConnectedDrawing(services, (listener) => onSettingsFileChange(services.sandboxSettings, listener))));
