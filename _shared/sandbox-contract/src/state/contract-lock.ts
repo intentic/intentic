@@ -54,36 +54,6 @@ const accessEntries = (): Record<string, Readonly<Record<string, string | boolea
     return Object.fromEntries([...entries].toSorted(([a], [b]) => a.localeCompare(b)));
 };
 
-// A lock text's access half: route key to its fields. Entries under other names are not its business.
-const accessHalf = (text: string): Record<string, Readonly<Record<string, string | boolean>>> => {
-    const lock = z.record(z.string(), z.unknown()).parse(JSON.parse(text));
-    return z
-        .record(z.string(), z.record(z.string(), z.union([z.string(), z.boolean()])))
-        .parse(Object.fromEntries(Object.entries(lock).filter(([key]) => key.startsWith(ACCESS_PREFIX))));
-};
-
-// Each route whose recorded reach differs between two locks, one line naming the route and every field that moved, so a
-// failing lock check says which route's access changed rather than leaving it to a diff of hundreds of entries. Takes
-// the two lock texts, as serializeLock writes them.
-export const accessChanges = (baseText: string, headText: string): string[] => {
-    const base = accessHalf(baseText);
-    const head = accessHalf(headText);
-    const keys = new Set([...Object.keys(base), ...Object.keys(head)]);
-    return [...keys].toSorted().flatMap((key) => {
-        const route = key.slice(ACCESS_PREFIX.length);
-        const was = base[key];
-        const now = head[key];
-        if (was === undefined || now === undefined) {
-            return [`${route}: ${was === undefined ? "new route" : "no longer declared"}`];
-        }
-        const moved = [...new Set([...Object.keys(was), ...Object.keys(now)])]
-            .toSorted()
-            .filter((field) => was[field] !== now[field])
-            .map((field) => `${field} ${JSON.stringify(was[field]) ?? "absent"} → ${JSON.stringify(now[field]) ?? "absent"}`);
-        return moved.length === 0 ? [] : [`${route}: ${moved.join(", ")}`];
-    });
-};
-
 // Each written by its crate's own test: `tunnel`, `browser-wire` and `netd-wire` under _sandbox/netd/crates.
 const WIRE_MANIFESTS = ["browser-wire", "netd-wire", "tunnel"] as const;
 

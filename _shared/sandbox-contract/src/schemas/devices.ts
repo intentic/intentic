@@ -375,11 +375,6 @@ export const environmentOf = (facts: Pick<DeviceFacts, "hostname" | "wsl"> | und
     return facts?.hostname !== undefined || report !== undefined ? "native" : undefined;
 };
 
-// Whether two devices positively disagree about which environment they are. False whenever either side has not said,
-// so this only ever blocks a fold it holds evidence against.
-export const differentEnvironment = (left: string | undefined, right: string | undefined): boolean =>
-    left !== undefined && right !== undefined && left !== right;
-
 // Compares running build against installed; silent when the loop is stopped, nothing installed, or installed is a dev
 // build. An unstamped `running` still counts as skew.
 export const agentBuildSkew = (agent: DeviceAgent): { readonly running: string | undefined; readonly installed: string } | undefined => {
@@ -475,8 +470,6 @@ export interface Machine {
     /** Windows first, then distros by the name WSL registered: the side that owns the screen leads. */
     readonly environments: readonly Device[];
 }
-
-export const deviceHostname = (device: Device): string | undefined => device.facts?.hostname ?? device.report?.hostname;
 
 // Which side of a machine a device is. Its door id names the environment it connected under (`<card>::wsl:<distro>`),
 // and that is all an environment nobody has reached since this daemon booted can say about itself: liveness resets on

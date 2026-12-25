@@ -159,8 +159,6 @@ export const icOsUpdateArgs = (op: IntenticOsUpdateOp): string[] => {
 export const icOsRollbackArgs = (apply: boolean): string[] => (apply ? ["os", "rollback", "--apply"] : ["os", "rollback"]);
 
 export const icOsRebootArgs = (): string[] => ["os", "reboot"];
-// Turns the machine off, as orderly as a reboot: someone at it has to turn it on again, so no agent's tool runs it.
-export const icOsShutdownArgs = (): string[] => ["os", "shutdown"];
 
 // Checked here too, not only by a caller's schema: a channel is a positional, and one beginning with a hyphen would
 // reach ic as a flag.
@@ -495,7 +493,6 @@ export const icOsSoundSetInputArgs = (change: { readonly volume?: number; readon
     const [os, sound, , ...flags] = icOsSoundSetArgs(change);
     return [String(os), String(sound), "set-input", ...flags];
 };
-export const icOsPowerStatusArgs = (): string[] => ["os", "power", "status", "--json"];
 
 export const icOsDisplayListArgs = (): string[] => ["os", "display", "list", "--json"];
 export const icOsDisplaySetArgs = (output: string, change: { readonly mode?: IntenticOsDisplayMode; readonly scale?: number }): string[] => {
@@ -569,6 +566,3 @@ export type IntenticOsRecovery = z.infer<typeof IntenticOsRecoverySchema>;
 // says it is written down.
 export const IntenticOsRecoveryOpSchema = z.enum(["show", "acknowledge"]);
 export type IntenticOsRecoveryOp = z.infer<typeof IntenticOsRecoveryOpSchema>;
-
-export const icOsRecoveryArgs = (op: IntenticOsRecoveryOp): string[] =>
-    IntenticOsRecoveryOpSchema.parse(op) === "show" ? ["os", "recovery", "show", "--json"] : ["os", "recovery", "acknowledge"];

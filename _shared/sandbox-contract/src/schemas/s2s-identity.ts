@@ -233,10 +233,6 @@ export const S2S_CLAIMS_BYTES_MAX = 768;
 export const S2S_WELL_KNOWN_CLAIMS = ["kind", "verifiedBy", "country", "over18", "displayName", "organisation"] as const;
 export const S2S_CLAIM_KINDS = ["person", "organisation"] as const;
 export const S2S_CLAIM_METHODS = ["in-person", "document", "domain", "employment"] as const;
-// The types this build knows. `sandbox-vouch` it verifies; `eudi-pid` is a slot for an EU digital identity wallet's
-// person identification data, parsed and never verified yet (it needs relying-party registration and a real wallet).
-export const S2S_ATTESTATION_TYPES = ["sandbox-vouch", "eudi-pid"] as const;
-
 const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
 
 export const S2sClaimKeySchema = z

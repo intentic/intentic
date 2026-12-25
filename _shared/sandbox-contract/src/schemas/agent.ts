@@ -347,7 +347,6 @@ export const AgentRunSchema = AgentTurnSchema.safeExtend({
 /** A turn with its provider and loop named, as the engine takes it past the door. */
 export type RoutedAgentTurn = AgentTurn & { readonly agent: AgentProvider; readonly harness: AgentHarness };
 export const DEFAULT_PROVIDER: AgentProvider = "claude";
-export const DEFAULT_HARNESS: AgentHarness = "native";
 // A loop the provider does not offer is not the loop that runs (capabilitiesOf answers its own runtime either way), so the
 // turn is named for the one that does: one composer setting left on Claude Code must not stamp "claude-code" on a Cursor,
 // Google or Devin turn's profile, transcript and ledger row.

@@ -123,7 +123,7 @@ pub fn minimal(nets: &[&Net]) -> Vec<Net> {
     kept
 }
 
-/// The ranges `internet-only` refuses: the contract's EGRESS_PRIVATE_V4/V6, held to its golden by a test below.
+/// The ranges `internet-only` refuses: the contract's golden/egress-private.json, which a test below holds them to.
 pub const PRIVATE_V4: [&str; 14] = [
     "0.0.0.0/8",
     "10.0.0.0/8",

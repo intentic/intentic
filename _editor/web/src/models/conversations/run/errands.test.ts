@@ -1,7 +1,7 @@
 import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakage";
 import { RESUME_NOTES, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import { TurnErrandSchema } from "@intentic/sandbox-contract/schemas/speaker";
-import { VERIFY_NUDGE_OPENING, verifyNudgePrompt } from "@intentic/sandbox-contract/events/verify-nudge";
+import { VERIFY_NUDGE_OPENING } from "@intentic/sandbox-contract/events/verify-nudge";
 import { type Errand, errandLine, errands, errandOf } from "./errands";
 
 /* Errand classification keeps app-generated prose out of user turns. */
@@ -44,7 +44,7 @@ it(`recognises the brief a fresh fix-up was started with, through the contract's
 
 // Nothing sends a verify nudge any more, but transcripts already hold them, and they must go on reading as the sandbox's.
 it(`still recognises the retired verify nudge in older transcripts`, () => {
-    expect(errandOf(user(verifyNudgePrompt([`This turn changed code and no check has passed since the last edit.`])))?.opening).toBe(VERIFY_NUDGE_OPENING);
+    expect(errandOf(user(`${VERIFY_NUDGE_OPENING}\n\nThis turn changed code and no check has passed since the last edit.`))?.opening).toBe(VERIFY_NUDGE_OPENING);
 });
 
 // Two errands sharing an opening would make the pair unresolvable, and the registry is where a new one is

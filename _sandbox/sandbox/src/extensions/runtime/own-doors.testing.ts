@@ -46,8 +46,8 @@ export const as = (token: string, body?: object, signal?: AbortSignal): RequestI
 export const framesOf = <S extends z.ZodType>(response: Response, schema: S) => {
     const frames: z.output<S>[] = [];
     const letGo = new AbortController();
-    const reading = (response.body ?? new ReadableStream<Uint8Array>())
-        .pipeThrough(new TextDecoderStream())
+    const reading = response
+        .body!.pipeThrough(new TextDecoderStream())
         .pipeThrough(new TransformStream(lines()))
         .pipeTo(new WritableStream({ write: (line: string) => void frames.push(schema.parse(JSON.parse(line))) }), { signal: letGo.signal })
         .catch(() => undefined);

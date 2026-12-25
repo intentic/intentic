@@ -103,6 +103,3 @@ export const drawCameo = (cameo: Cameo): string => {
     const facing = matrix === `1 0 0 1 0 0` ? body : `<g transform="matrix(${matrix})">${body}</g>`;
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${CAMEO_ART.viewBox.join(` `)}">${facing}</svg>`;
 };
-
-/** The reference portraits the art was directed with, each with its name. */
-export const CAMEO_REFERENCES = CAMEO_ART.references;

@@ -785,7 +785,3 @@ export const mapTool = (tools: readonly TranscriptTool[], id: string, fn: (tool:
     }
     return next ?? tools;
 };
-
-// Which row fields are cards, exported for readers that count rows by them.
-export const cardFieldsOf = (row: TranscriptRow): TranscriptRequests =>
-    Object.fromEntries(REQUEST_FIELDS.flatMap((field) => (row[field] === undefined ? [] : [[field, row[field]]])));

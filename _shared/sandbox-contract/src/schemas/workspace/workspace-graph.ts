@@ -73,10 +73,6 @@ export const PackageLayersFileSchema = z.object({
 });
 export type PackageLayersFile = z.infer<typeof PackageLayersFileSchema>;
 
-export const PackageModulesParamSchema = z.object({
-    repo: z.string().describe("Which repository."),
-    package: z.string().min(1).describe("Which of its workspace packages, by the name it declares."),
-});
 export const PackageUnitSchema = z.object({
     id: z
         .string()

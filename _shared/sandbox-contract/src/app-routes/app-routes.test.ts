@@ -1,5 +1,5 @@
 import { fillPattern, matchPattern } from "./patterns.js";
-import { page, type PageLink, type PageName, withExtras } from "./app-pages.js";
+import { page, type PageLink, type PageName } from "./app-pages.js";
 import { floatingPath, homePath, insidePath, localPath, parseAppPath, parseFloatingPath, topPath } from "./paths.js";
 import { legacyPathOf, legacySandbox, legacyTarget } from "./legacy.js";
 
@@ -52,12 +52,11 @@ describe(`the grammar of a pattern`, () => {
 });
 
 describe(`a link's address`, () => {
-    it(`carries its query and hash, a key with no value left out and extras merged over`, () => {
+    it(`carries its query and hash, a key with no value left out`, () => {
         expect(insidePath(SB, page.sandboxSettings(`agent`, { query: { section: `tools`, mine: ``, focus: undefined }, hash: `#voice` }))).toBe(
             `/s/${SB}/settings/agent?section=tools#voice`,
         );
-        const merged = withExtras(page.agents({ query: { focus: `a` } }), { query: { view: `x` }, hash: `top` });
-        expect(homePath(SB, merged)).toBe(`/home/${SB}/agents?focus=a&view=x#top`);
+        expect(homePath(SB, page.agents({ query: { focus: `a`, view: `x` }, hash: `top` }))).toBe(`/home/${SB}/agents?focus=a&view=x#top`);
     });
 
     it(`draws the account's pages in either frame, and no sandbox's page in Home's without its sandbox`, () => {

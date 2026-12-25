@@ -11,7 +11,6 @@ key there under `backup.passphrase` and answers the sealed kit, `backup-kit-open
 `restore-create` makes the sandbox `slug` there from its drive backup in `backup.folder`, as itself, and `backup-delete`
 deletes the one backup that computer keeps of `slug` on its own disk (sent only to an agent advertising it). */
 export const DEVICE_BACKUP_OP_NAMES = ["backup-to", "backups-in", "backup-kit", "backup-kit-open", "set-daily-backups", "restore-create", "backup-delete"] as const;
-export const DEVICE_MACHINE_BACKUP_OPS: ReadonlySet<DeviceSandboxOp> = new Set(["backups-in", "backup-kit", "backup-kit-open", "set-daily-backups"]);
 export const DEVICE_BACKUP_OPS: ReadonlySet<DeviceSandboxOp> = new Set(DEVICE_BACKUP_OP_NAMES);
 
 // What a backup op carries, each field for the ops that read it and refused by the agent for any other. The folder is

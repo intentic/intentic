@@ -1,5 +1,4 @@
 import type { TurnErrand } from "../schemas/speaker.js";
-import type { TranscriptRow } from "./transcript.js";
 import { ciFixErrandOf } from "../briefs/ci-fix-prompts.js";
 import { isLandBreakage, isLandFix } from "./land-breakage.js";
 import { LAND_CONFLICT_OPENING } from "./land-conflict.js";
@@ -23,7 +22,3 @@ export const errandOfPrompt = (prompt: string): TurnErrand | undefined => {
     }
     return isLandFix(text) ? "land-fix" : ciFixErrandOf(text);
 };
-
-/** A message row's errand: what the row says, else what its opening names; none for anything but a message. */
-export const errandOfRow = (row: Pick<TranscriptRow, "role" | "text" | "errand">): TurnErrand | undefined =>
-    row.role !== "user" ? undefined : (row.errand ?? errandOfPrompt(row.text));

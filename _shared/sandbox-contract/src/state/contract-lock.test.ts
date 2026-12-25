@@ -2,15 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { shrunkSurfaces } from "@intentic/constants/contract-shrink";
 import { packageRoot } from "@intentic/constants/node";
-import { accessChanges, currentLock, serializeLock } from "./contract-lock.js";
-
-const committedText = (): string => readFileSync(join(packageRoot(import.meta.url), "contract.lock.json"), "utf8");
-
-const ACCESS_MOVED =
-    "a route's access moved — run `pnpm --filter @intentic/sandbox-contract lock` and commit contract.lock.json with this change. " +
-    "Any change to an existing route's reach (a lower floor, a guest, agent, panel or sync grant, a wider control rung, or a " +
-    "tighter one that locks callers out) lands as a `type!:` commit with a `Breaking-Note:` trailer saying who can now reach " +
-    "what, or who no longer can.";
+import { currentLock } from "./contract-lock.js";
 
 // Serializing every schema takes seconds, so the tests share one lock.
 let standing: ReturnType<typeof currentLock> | undefined;
@@ -21,16 +13,13 @@ const lockNow = (): ReturnType<typeof currentLock> => (standing ??= currentLock(
 test(
     "contract.lock.json matches the schemas this package exports",
     async () => {
-        const committed = committedText();
-        const current = await lockNow();
-        // Named first, so a reach change says which route before the whole-lock diff does.
-        expect(accessChanges(committed, serializeLock(current)), ACCESS_MOVED).toEqual([]);
         expect(
-            current,
+            await lockNow(),
             "the wire contract moved — run `pnpm --filter @intentic/sandbox-contract lock` and commit contract.lock.json with this change. " +
                 "If a schema or field was removed or changed (not added), land it as a `type!:` commit with a `Breaking-Note:` trailer " +
-                "saying, in the user's words, what stops working and what to do instead.",
-        ).toEqual(JSON.parse(committed));
+                "saying, in the user's words, what stops working and what to do instead. A moved `access:` entry is a route's reach: " +
+                "any change to one, looser or tighter, lands the same way, saying who can now reach what or who no longer can.",
+        ).toEqual(JSON.parse(readFileSync(join(packageRoot(import.meta.url), "contract.lock.json"), "utf8")));
     },
     { timeout: 30_000 },
 );
@@ -52,5 +41,4 @@ test("a moved wire, a lowered floor and a granted reach each read as a shrink, n
         `access:${ROUTE}.floor`,
         `access:${ROUTE}.guest`,
     ]);
-    expect(accessChanges(serializeLock(base), serializeLock(moved))).toEqual([`${ROUTE}: floor "maintainer" → "viewer", guest false → true`]);
 });

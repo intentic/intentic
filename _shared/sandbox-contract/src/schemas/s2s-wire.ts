@@ -147,7 +147,6 @@ export const S2sEnvelopeHeaderV1Schema = z.looseObject(headerFields);
 export type S2sEnvelopeHeaderV1 = z.infer<z.ZodObject<typeof headerFields>>;
 export const S2sEnvelopeHeaderV2Schema = z.looseObject(headerV2Fields);
 export type S2sEnvelopeHeaderV2 = z.infer<z.ZodObject<typeof headerV2Fields>>;
-export const S2sEnvelopeHeaderSchema = z.discriminatedUnion("v", [S2sEnvelopeHeaderV2Schema, S2sEnvelopeHeaderV1Schema]);
 export type S2sEnvelopeHeader = S2sEnvelopeHeaderV1 | S2sEnvelopeHeaderV2;
 
 // s2s/1's hybrid key agreement to the receiver's key set: an ephemeral X25519 key, an ML-KEM-768 ciphertext, the AEAD nonce.

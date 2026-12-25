@@ -5,7 +5,7 @@ import { TURN_CHECKS_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
 import { asSandboxWords, sandboxNotePrompt, sandboxTaskPrompt } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakage";
 import { LAND_CONFLICT_OPENING } from "@intentic/sandbox-contract/events/land-conflict";
-import { verifyNudgePrompt } from "@intentic/sandbox-contract/events/verify-nudge";
+import { VERIFY_NUDGE_OPENING } from "@intentic/sandbox-contract/events/verify-nudge";
 import { watchWakePrompt, watchWakeRow } from "@intentic/sandbox-contract/events/watch-wake";
 import type { AgentActivity, AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
@@ -299,7 +299,7 @@ describe(`a prompt`, () => {
     // than filing the sandbox's words as something the person typed.
     it.each([
         [`landConflict`, `${LAND_CONFLICT_OPENING}\n\nroot\n  - src/evidence.ts`],
-        [`verifyNudge`, verifyNudgePrompt([`This turn changed code and no check has passed:\n- src/evidence.ts`])],
+        [`verifyNudge`, `${VERIFY_NUDGE_OPENING}\n\nThis turn changed code and no check has passed:\n- src/evidence.ts`],
         [`landFix`, [LAND_FIX_OPENING, `\`pnpm verify\` failed on:`, `- src/evidence.ts`].join(`\n\n`)],
     ] as const)(`that is an errand (%s) is named in a line, what it sent one press away`, async (name, text) => {
         const { element, press } = draw({ id: 2, role: `user`, text });

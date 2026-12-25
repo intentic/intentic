@@ -142,14 +142,11 @@ export const homeConversationId = (email: string): string => `${HOME_PREFIX}${fn
 // Whether an id is shaped like somebody's home conversation; whose it is takes the email (`homeConversationId`).
 export const isHomeConversationId = (id: string): boolean => id.startsWith(HOME_PREFIX);
 
-// A failing main-line check that no conversation still holding the work could take: keyed by the project and the moment
-// it began failing, so every attempt at one streak shares a base and a later streak in the same project starts over.
-// Seconds in base36 keep it short; the workspace root is spelled `workspace`, since its project folder is empty.
+// A failing main-line check that no conversation still holding the work could take. No longer minted; still read on records
+// that carry one: `<prefix><project>-<when it began failing, in base36 seconds>`.
 export const LAND_FIX_PREFIX = "land-fix-";
-export const landFixConversationId = (project: string, failingSince: number): string =>
-    `${LAND_FIX_PREFIX}${repoSlug(project === "" ? "workspace" : project)}-${Math.floor(failingSince / 1000).toString(36)}`;
 
-// ONE FAILURE, MANY ATTEMPTS, ONE LIVE ANSWER. The derived id above names the FAILURE; an attempt at it is a
+// ONE FAILURE, MANY ATTEMPTS, ONE LIVE ANSWER. A derived id names the FAILURE; an attempt at it is a
 // conversation of its own, so starting over (another model, a clean worktree) never rewrites a record some other window
 // is showing, and every attempt keeps its own transcript, cost and URL. Attempt 1 wears the bare id, so every id minted
 // before attempts existed is attempt 1 of its failure. Later ones add `_<n>`: an underscore, since no base holds one (a

@@ -85,10 +85,6 @@ export const RunTargetSchema = z
     );
 export type RunTarget = z.infer<typeof RunTargetSchema>;
 
-// Where a target can run: in the sandbox when it has a command, on a computer when it carries an artifact.
-export const runsInSandbox = (target: Pick<RunTarget, "command">): boolean => target.command !== undefined;
-export const runsOnComputers = (target: Pick<RunTarget, "artifact">): boolean => target.artifact !== undefined;
-
 export const RunTargetsFileSchema = z
     .object({
         targets: z

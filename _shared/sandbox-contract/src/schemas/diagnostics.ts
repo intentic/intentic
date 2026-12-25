@@ -154,7 +154,6 @@ export const DiagnosticsQuerySchema = z.discriminatedUnion("query", [
 ]);
 export type DiagnosticsQuery = z.infer<typeof DiagnosticsQuerySchema>;
 export type DiagnosticsQueryName = DiagnosticsQuery["query"];
-export const DIAGNOSTICS_QUERY_NAMES = ["errors", "slow", "turns", "resources", "restarts", "timeline", "failures", "tools", "cache"] as const satisfies readonly DiagnosticsQueryName[];
 
 // POST /diagnostics: one query of this sandbox's records, or, with `on`, of the contact that names, read by call (its
 // owner must share records with this sandbox).

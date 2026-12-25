@@ -111,10 +111,6 @@ export const page = {
     deletedSandboxes: (extras?: LinkExtras) => link(`deletedSandboxes`, {}, extras),
 } as const;
 
-/** The same link with other extras: its query merged over, its hash replaced when one is given. */
-export const withExtras = <Name extends PageName>(base: PageLink<Name>, extras: LinkExtras): PageLink<Name> =>
-    link(base.page, base.params, { query: { ...base.query, ...extras.query }, hash: extras.hash ?? base.hash });
-
 /**
  * The pages that are no sandbox's: the way in (sign-in, setup, an invite), the recovery and outage screens, the pages
  * the desktop app hands over, and the design kit a dev build serves. Each a pattern from the root.

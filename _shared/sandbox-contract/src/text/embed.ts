@@ -54,9 +54,6 @@ export interface PowChallenge {
     readonly difficulty: number;
 }
 
-export const fetchEmbedChallenge = (endpoint: EmbedEndpoint, slug: string, param: string, id: string): Promise<PowChallenge> =>
-    fetchEmbedJson<PowChallenge>(`${embedUrl(endpoint, slug, "challenge")}?${param}=${encodeURIComponent(id)}`);
-
 const BATCH = 512;
 
 // Leading zero bits of a digest, up to `wanted`. Stops at the first non-zero byte, so a miss costs one byte.

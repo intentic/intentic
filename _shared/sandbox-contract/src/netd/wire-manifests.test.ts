@@ -11,7 +11,6 @@ import {
     DEVICE_MEDIA_PATH,
     DEVICE_SOCKET_DIR,
     DEVICE_TERMINAL_PATH,
-    DEVICE_UPLINK_CLOSE_CODES,
     DEVICE_UPLINK_PATH,
     EDGE_TRANSPORTS,
     MEDIA_CLIP_LEN,
@@ -25,7 +24,6 @@ import {
     RTC_CHANNELS,
     RTC_MESSAGE_MAX,
     RUNNER_HEADER,
-    RUNNER_UPLINK_CLOSE_CODES,
     RUNNER_UPLINK_PATH,
     RUNNER_VIEW_PATH,
     RUNNER_VIEW_TICKET,
@@ -80,9 +78,8 @@ const browser = manifest("browser-wire") as {
         uplinkPath: string;
         header: string;
         socketDir: string;
-        closeCodes: Record<string, number>;
     };
-    runner: { uplinkPath: string; header: string; viewPath: string; viewTicket: string; closeCodes: Record<string, number> };
+    runner: { uplinkPath: string; header: string; viewPath: string; viewTicket: string };
     edge: { verdictHeader: string; verdicts: { oneOf: { const: string }[] } };
     terminal: { path: string; upgrade: string };
     vitals: { path: string; file: string; body: { $defs: { NodeLink: { oneOf: { const: string }[] } } } };
@@ -167,7 +164,6 @@ describe("the wire outside oRPC, as the Blood packages define it", () => {
             header: browser.device.header,
             socketDir: browser.device.socketDir,
         });
-        expect<Record<string, number>>(DEVICE_UPLINK_CLOSE_CODES).toEqual(browser.device.closeCodes);
     });
 
     it("dials a runner's uplink and opens a runner's views where browser-wire says", () => {
@@ -177,7 +173,6 @@ describe("the wire outside oRPC, as the Blood packages define it", () => {
             view: browser.runner.viewPath,
             ticket: browser.runner.viewTicket,
         });
-        expect<Record<string, number>>(RUNNER_UPLINK_CLOSE_CODES).toEqual(browser.runner.closeCodes);
     });
 
     it("finds netd's vitals where browser-wire says it answers them, in the states it names", () => {

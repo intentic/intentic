@@ -16,5 +16,4 @@ const TIME_ZONE = /^[A-Za-z][A-Za-z0-9_+-]{0,31}(\/[A-Za-z0-9][A-Za-z0-9_+-]{0,3
 export const IntenticOsTimeZoneSchema = z.string().regex(TIME_ZONE, "a time zone's name, like Europe/Warsaw");
 
 export const icOsClockStatusArgs = (): string[] => ["os", "clock", "status", "--json"];
-export const icOsTimeZonesArgs = (): string[] => ["os", "clock", "zones", "--json"];
 export const icOsTimeZoneSetArgs = (zone: string): string[] => ["os", "clock", "set-timezone", IntenticOsTimeZoneSchema.parse(zone)];

@@ -87,7 +87,7 @@ pub fn in_order(move nets: Vec<Net>) -> Vec<Net> {
     once
 }
 
-/// The ranges `internet-only` refuses: the contract's EGRESS_PRIVATE_V4/V6, which a test holds to its golden.
+/// The ranges `internet-only` refuses: the contract's golden/egress-private.json, which a test holds them to.
 pub const PRIVATE_V4: [str; 14] = [
     "0.0.0.0/8",
     "10.0.0.0/8",

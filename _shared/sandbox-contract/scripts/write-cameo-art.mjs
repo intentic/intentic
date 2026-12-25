@@ -22,7 +22,6 @@ const symbolsOf = (file) =>
 export const cameoArtSource = () => {
     const manifest = json("manifest.json");
     const palettes = json(manifest.paletteFile);
-    const references = json(manifest.referenceFile);
     const files = [...new Set(manifest.layers.map((layer) => layer.file))].sort();
     const symbols = new Map();
     for (const file of files) {
@@ -45,7 +44,6 @@ export const cameoArtSource = () => {
         // A layer's `when` as a list: each named trait and the values it is painted for.
         layers: manifest.layers.map(({ symbol, when = {} }) => ({ symbol, when: Object.entries(when).map(([trait, values]) => ({ trait, values })) })),
         palettes,
-        references,
     };
     const lines = [...symbols].map(([id, body]) => `    [${JSON.stringify(id)}, ${JSON.stringify(body)}],`);
     return [

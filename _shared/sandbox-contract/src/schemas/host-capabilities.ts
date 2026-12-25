@@ -93,15 +93,6 @@ export const HOST_CAPABILITIES: readonly HostCapability[] = [
     },
 ];
 
-/** A capability's entry. */
-export const hostCapability = (id: HostCapabilityId): HostCapability => {
-    const found = HOST_CAPABILITIES.find((capability) => capability.id === id);
-    if (found === undefined) {
-        throw new Error(`no host capability ${id}`);
-    }
-    return found;
-};
-
 /* WHAT IS LENT TO THIS SANDBOX NOW, one row per capability and computer (the GPU's on the computer the sandbox runs on):
    - `lent`: usable now;
    - `not-granted`: the computer can lend it and its switch (or the sandbox's setting) is off; `ask` is the command

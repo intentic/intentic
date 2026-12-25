@@ -27,6 +27,3 @@ export const ServicesListSchema = z.object({ services: z.array(ServiceSchema).de
 export type ServicesList = z.infer<typeof ServicesListSchema>;
 
 export const ServiceIdParamSchema = z.object({ id: entryId.describe("Which service.") });
-
-// What a `runAs` holds: one service's id.
-export const ServiceRefSchema = entryId.describe("Which service it acts as.");

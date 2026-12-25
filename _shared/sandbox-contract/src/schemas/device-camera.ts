@@ -26,9 +26,6 @@ import { z } from "zod";
    ends: the person at the computer sees "watching", and its light is on, for exactly that long. Reading or changing
    controls opens the device, never its capture. */
 
-// The device feature an agent advertises once its remoted serves the routes above.
-export const DEVICE_CAMERA_FEATURE = "camera";
-
 export const DEVICE_CAMERA_LIST_PATH = "/camera/list";
 export const DEVICE_CAMERA_STREAM_PATH = "/camera/stream";
 export const DEVICE_CAMERA_SNAPSHOT_PATH = "/camera/snapshot";
@@ -115,10 +112,6 @@ export type DeviceCamera = z.infer<typeof DeviceCameraSchema>;
 
 export const DeviceCamerasSchema = z.object({ cameras: z.array(DeviceCameraSchema) });
 export type DeviceCameras = z.infer<typeof DeviceCamerasSchema>;
-
-// What a stream or a snapshot asks for; each left out is the camera's own default format. `quality` is JPEG's, for a
-// frame remoted encodes (a camera's own MJPEG is passed on as it came).
-export const DEVICE_CAMERA_QUALITY_DEFAULT = 80;
 
 // A control set: a value, or `"auto"` to hand it back to the camera. Applied in the order given, all or none.
 export const DeviceCameraControlsSetSchema = z.object({

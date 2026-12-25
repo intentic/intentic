@@ -17,11 +17,9 @@ export const EgressProfileSchema = z.enum(["open", "internet-only"]);
 export type EgressProfile = z.infer<typeof EgressProfileSchema>;
 export const EGRESS_PROFILE_RANK = { open: 0, "internet-only": 1 } as const satisfies Record<EgressProfile, number>;
 
-// What `internet-only` refuses. RFC 1918 and the loopback/unspecified blocks, CGNAT space (Tailscale lives there),
+// The IPv4 half of what `internet-only` refuses, as ic renders it (golden/egress-private.json holds both halves). RFC 1918 and the loopback/unspecified blocks, CGNAT space (Tailscale lives there),
 // link-local (where cloud metadata answers, 169.254.169.254), the documentation, benchmarking and reserved blocks,
-// multicast; for IPv6 the unique-local (fc00::/7), link-local, site-local and multicast prefixes and the IPv4-mapped
-// space, so a mapped address cannot walk around the IPv4 set. The machine's own addresses are refused separately (the
-// input hook), whatever they are.
+// multicast. The machine's own addresses are refused separately (the input hook), whatever they are.
 export const EGRESS_PRIVATE_V4: readonly string[] = [
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -38,7 +36,6 @@ export const EGRESS_PRIVATE_V4: readonly string[] = [
     "224.0.0.0/4",
     "240.0.0.0/4",
 ];
-export const EGRESS_PRIVATE_V6: readonly string[] = ["::/128", "::1/128", "::ffff:0:0/96", "64:ff9b:1::/48", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8"];
 
 // THE MACHINE ITSELF, as an `allow` target: whatever addresses the host has (its LAN address, the bridge gateway, the
 // WSL side every distro shares). Kept a word, since those addresses change and only ic can read them.

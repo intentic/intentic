@@ -18,9 +18,6 @@ import { z } from "zod";
    A source opens on the computer only while a stream of it is being read, and closes when the last one ends: the person
    at the computer sees "listening" for exactly that long. */
 
-// The device feature an agent advertises once its remoted serves the routes above.
-export const DEVICE_AUDIO_FEATURE = "audio";
-
 export const DEVICE_AUDIO_SOURCES_PATH = "/audio/sources";
 export const DEVICE_AUDIO_STREAM_PATH = "/audio/stream";
 export const DEVICE_AUDIO_CONTENT_TYPE = "application/vnd.intentic.audio-frames";

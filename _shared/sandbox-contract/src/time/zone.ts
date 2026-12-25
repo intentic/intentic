@@ -81,9 +81,6 @@ export const wallClockIn = (at: number, zone: Zone): string =>
         .format(at)
         .replace(",", "");
 
-/** A `YYYY-MM-DD` from a store, a query string or a fixture. Undefined for anything that is not one. */
-export const asCivilDay = (value: string | undefined): CivilDay | undefined => (value !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(value) ? (value as CivilDay) : undefined);
-
 /**
  * A recurring wall-clock rule: the cron AND the zone it is meant in, which is the only form in which it means anything.
  * Kept as one type so the two cannot be passed around separately and drift apart — the original bug was a `cron:

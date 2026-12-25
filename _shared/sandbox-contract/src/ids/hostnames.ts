@@ -23,15 +23,6 @@ export const localWildcardHostname = (zone: string): string => `*.${LOCAL_LABEL}
 // What that record points at, and the reason it is safe to publish: every resolver on earth gets 127.0.0.1.
 export const LOCAL_ADDRESS = "127.0.0.1";
 
-// A per-host SSH tunnel's Cloudflare tunnel name; its hostname reuses sshHostname with the host-ssh id.
-export const hostSshTunnelName = (id: string): string => `host-ssh-${id}`;
-
-// The proxied-CNAME target every tunnel points its DNS record at.
-export const cfargotunnelCname = (tunnelId: string): string => `${tunnelId}.cfargotunnel.com`;
-
-// The cloudflared ingress catch-all; must be the last rule.
-export const CATCH_ALL = { service: "http_status:404" } as const;
-
 // Three schemes share one shape, `<label>-<sandboxId>.<zone>`: preview, port-forward (`port-<slot>`, salted,
 // unguessable from the sandbox id alone), and outbox (`public-<slot>`, one record per sandbox).
 export const previewLabel = (panel: string): string => `preview-${panel}`;
@@ -40,9 +31,6 @@ export const publicLabel = (slot: string): string => `public-${slot}`;
 
 // The hostname a label resolves to. Nothing mints it: the edge parses the sandbox id back out of the name.
 export const labelHostname = (label: string, id: string, zone: string): string => `${label}-${id}.${zone}`;
-export const previewHostname = (panel: string, id: string, zone: string): string => labelHostname(previewLabel(panel), id, zone);
-export const portHostname = (slot: string, id: string, zone: string): string => labelHostname(portLabel(slot), id, zone);
-export const publicHostname = (slot: string, id: string, zone: string): string => labelHostname(publicLabel(slot), id, zone);
 
 // A label's public URL, undefined unless the sandbox has both a zone and an id (headless/loopback sandboxes advertise
 // nothing). One builder, three vocabularies.
