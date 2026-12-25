@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { localPath } from "@intentic/sandbox-contract/app-routes";
-import { expect, type Page, test } from "@playwright/test";
+import { MuxClientMessageSchema, MuxServerMessageSchema } from "@intentic/sandbox-contract/protocol/stream-mux";
+import { expect, type Page, test, type WebSocket } from "@playwright/test";
 import { type FaceServer, type LocalFace, type Sidecar, serveFace, startSidecar } from "./local-stack.js";
 
 // A window on a folder, end to end: the built local face over a real sidecar, granted a temp folder. It fails on what an
@@ -138,6 +139,32 @@ test.afterAll(async () => {
     }
 });
 
+// The calls the page's one socket to the sidecar carries (the contract's protocol/stream-mux.ts), each recorded once it is
+// answered, as a request of its own is. The bodies ride binary frames, which say nothing of the call.
+const recordCarried = (socket: WebSocket, seen: Seen): void => {
+    const opened = new Map<number, Pick<Answered, `method` | `path`>>();
+    socket.on(`framesent`, ({ payload }) => {
+        if (typeof payload !== `string`) {
+            return;
+        }
+        const message = MuxClientMessageSchema.parse(JSON.parse(payload));
+        if (message.op === `open`) {
+            opened.set(message.id, { method: message.method, path: new URL(message.path, sidecar.url).pathname });
+        }
+    });
+    socket.on(`framereceived`, ({ payload }) => {
+        if (typeof payload !== `string`) {
+            return;
+        }
+        const message = MuxServerMessageSchema.parse(JSON.parse(payload));
+        const call = message.op === `head` ? opened.get(message.id) : undefined;
+        if (message.op === `head` && call !== undefined) {
+            seen.sidecar.push({ ...call, status: message.status });
+        }
+    });
+    socket.on(`socketerror`, (error) => seen.failed.push(`WEBSOCKET ${new URL(socket.url()).pathname}: ${error}`));
+};
+
 // Everything the page asks of the network, split by who answers: the bundle's server, the sidecar, or anyone else.
 const record = async (page: Page): Promise<Seen> => {
     const seen: Seen = { sidecar: [], failed: [], foreign: [], errors: [] };
@@ -153,7 +180,9 @@ const record = async (page: Page): Promise<Seen> => {
         },
     );
     page.on(`websocket`, (socket) => {
-        if (!ours(new URL(socket.url()))) {
+        if (new URL(socket.url()).origin === sidecar.url.replace(/^http/u, `ws`)) {
+            recordCarried(socket, seen);
+        } else {
             seen.foreign.push(`WEBSOCKET ${socket.url()}`);
         }
     });
