@@ -109,7 +109,23 @@ export const createRefWatch = (
         const watches = (path: string): boolean => paths.includes(path) || prefixes.some((prefix) => path.startsWith(prefix));
         // Per-directory watches let the filter skip whole trees like objects/. Ref names can nest without a depth limit.
         const watcher = watch(roots, { backend: "native", ignoreInitial: true, ignored: (path) => !parents.has(path) && !watches(path) });
-        watcher.on("all", (_event, path) => {
+        const refsDir = join(dirs.commonDir, "refs");
+        let restarting = false;
+        watcher.on("all", (event, path) => {
+            // A fast delete-and-recreate can leave the native backend on the old inode without another event. The parent
+            // saw the replacement, so attach a fresh tree to it; one close/reopen is enough even if both events arrive.
+            if ((event === "addDir" || event === "unlinkDir") && path === refsDir && !restarting) {
+                restarting = true;
+                void watcher
+                    .close()
+                    .then(async () => {
+                        if (watchers.get(repo) === watcher) {
+                            watchers.delete(repo);
+                            await watchRepo(repo);
+                        }
+                    })
+                    .catch((error: Error) => logger?.warn({ err: error, repo }, "ref watch restart failed"));
+            }
             if (watches(path)) {
                 batcher.add({ repo, conversation: conversationOfRef(refNameOf(dirs, path)) });
             }
