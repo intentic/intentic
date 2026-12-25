@@ -193,6 +193,16 @@ const pairsIn = (argv: readonly string[], flag: string): [string, string][] =>
     argv.flatMap((arg, at): [string, string][] => (arg === flag ? [[argv[at + 1] ?? "", argv[at + 2] ?? ""]] : []));
 const singlesIn = (argv: readonly string[], flag: string): string[] => argv.flatMap((arg, at) => (arg === flag ? [argv[at + 1] ?? ""] : []));
 
+test("a jailed view shows a repository the conversation has no checkout of read-only, its git dir with it", () => {
+    const gitDir = `${jail.gits}/video`;
+    const argv = sandboxArgs({ ...isolated, siblings: new Map([["video", gitDir], ["notes", undefined]]) }, layout, wholeHost, sources).join(" ");
+    for (const path of [`${WORKSPACE_ROOT}/video`, gitDir, `${WORKSPACE_ROOT}/notes`]) {
+        expect(argv).toContain(`--ro-bind ${path} ${path}`);
+        // Over the checkout and the git dirs, both bound writable.
+        expect(argv.indexOf(`--ro-bind ${path} ${path}`)).toBeGreaterThan(argv.indexOf(`--bind ${jail.gits} ${jail.gits}`));
+    }
+});
+
 test("a jailed turn sees the whole checkout at the root, writable, with no repository pointer masked and no folder covered", () => {
     for (const [jailed, argv] of [[isolated, isolatedArgs], [mainTree, mainArgs]] as const) {
         expect(pairsIn(argv, "--bind").filter(([, target]) => target === WORKSPACE_ROOT)).toEqual([[jailed.worktree, WORKSPACE_ROOT]]);

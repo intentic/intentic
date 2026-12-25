@@ -32,11 +32,36 @@ export interface MountFacts {
 // Where one mirror's overlay layer lives, outside the worktree; the fenced sandbox shares the convention.
 export const layerDirOf = (plan: Pick<IsolationPlan, "overlays">, rel: string): string => join(plan.overlays, encodeURIComponent(rel));
 
+const bind = (source: string, target: string, options = "bind"): MountEntry => ({ source, target, type: "none", options });
+
+// A mirror's own overlay: the main checkout's copy below, this conversation's layer above.
+export const mirrorEntry = (plan: IsolationPlan, rel: string, volatile: boolean): MountEntry => {
+    const layer = layerDirOf(plan, rel);
+    const options = overlayOptions(join(MAIN_MOUNT, rel), join(layer, "upper"), join(layer, "work"));
+    return { source: OVERLAY_FS_NAME, target: join(plan.root, rel), type: "overlay", options: volatile ? `${options},volatile` : options };
+};
+
+/**
+ * What an uncheckedout repository is covered by, in mount order: the main checkout's tree read-only over the hole the
+ * root checkout has there, and, where its git dir lives outside that tree, the git dir read-only over itself. Without
+ * the second a `git commit` or `git checkout -b` in the read-only tree would still follow its `.git` pointer and move
+ * main's own HEAD and index.
+ */
+export const siblingTargets = (plan: Pick<IsolationPlan, "root">, repo: string, gitDir: string | undefined): readonly [string, ...string[]] => [
+    join(plan.root, repo),
+    ...(gitDir === undefined ? [] : [gitDir]),
+];
+
+const siblingEntries = (plan: IsolationPlan): MountEntry[] =>
+    [...(plan.siblings ?? [])].flatMap(([repo, gitDir]) => {
+        const [tree, ...guarded] = siblingTargets(plan, repo, gitDir);
+        return [bind(join(MAIN_MOUNT, repo), tree, "bind,ro"), ...guarded.map((dir) => bind(dir, dir, "bind,ro"))];
+    });
+
 // The namespace's mounts, in the order they are made. Ordering is the whole argument: the root bound aside before the
-// worktree shadows it, then shared state, the shelf and the package store from MAIN_MOUNT, then the mirrors over the
-// main checkout's copies. Mounted by one `mount -a` (isolationScript); an entry it cannot mount fails the whole setup.
+// worktree shadows it, then shared state, the shelf and the package store from MAIN_MOUNT, then the repositories this
+// conversation has no checkout of, then the mirrors over the main checkout's copies. Mounted by one `mount -a` (isolationScript); an entry it cannot mount fails the whole setup.
 export const mountTable = (plan: IsolationPlan, facts: MountFacts): MountEntry[] => {
-    const bind = (source: string, target: string, options = "bind"): MountEntry => ({ source, target, type: "none", options });
     const entries = [bind(plan.root, MAIN_MOUNT), bind(plan.worktree, plan.root)];
     for (const rel of SHARED_STATE) {
         entries.push(bind(join(MAIN_MOUNT, rel), join(plan.root, rel)));
@@ -48,11 +73,7 @@ export const mountTable = (plan: IsolationPlan, facts: MountFacts): MountEntry[]
     if (facts.store) {
         entries.push(bind(join(MAIN_MOUNT, PACKAGE_STORE), join(plan.root, PACKAGE_STORE)));
     }
-    for (const rel of plan.mirrors) {
-        const layer = layerDirOf(plan, rel);
-        const options = overlayOptions(join(MAIN_MOUNT, rel), join(layer, "upper"), join(layer, "work"));
-        entries.push({ source: OVERLAY_FS_NAME, target: join(plan.root, rel), type: "overlay", options: facts.volatile ? `${options},volatile` : options });
-    }
+    entries.push(...siblingEntries(plan), ...plan.mirrors.map((rel) => mirrorEntry(plan, rel, facts.volatile)));
     return entries;
 };
 
@@ -76,6 +97,7 @@ export const mountPointsOf = (plan: IsolationPlan, facts: Pick<MountFacts, "shel
         ...SHARED_STATE.flatMap((rel) => [join(plan.root, rel), join(plan.worktree, rel)]),
         ...(facts.shelf ? [join(plan.worktree, SHELF)] : []),
         ...(facts.store ? [join(plan.worktree, PACKAGE_STORE)] : []),
+        ...[...(plan.siblings?.keys() ?? [])].map((repo) => join(plan.worktree, repo)),
         ...plan.mirrors.filter((rel) => !underMain(rel)).map((rel) => join(plan.worktree, rel)),
     ];
 };

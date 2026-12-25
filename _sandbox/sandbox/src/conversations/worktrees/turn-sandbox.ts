@@ -24,7 +24,7 @@ import { walkDirs } from "../../workspace/layout/dir-walk.js";
 import { type GitGuard, gitGuardOf, guardArgs, NO_GIT_GUARD } from "../../git/jail-guard.js";
 import type { FencedPlacement, IsolationAnchor, IsolationPlan } from "./isolation.js";
 import { currentBoot, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
-import { layerDirOf } from "./mount-table.js";
+import { layerDirOf, siblingTargets } from "./mount-table.js";
 
 // Fence turns with unprivileged bubblewrap (no capabilities/user namespaces), private PID/proc and an allowlisted filesystem.
 // System paths are read-only with sensitive files masked; /work is writable but .git and excluded areas are hidden.
@@ -323,6 +323,8 @@ const jailCheckoutArgs = (plan: FencedPlan, jail: WholeJail, host: HostView, sto
         ...plan.mirrors.flatMap((rel) => overlayArgs(plan, rel)),
         ...present(host, [jail.gits], (path) => ["--bind", path, path]),
         ...(host.present.has(jail.gits) ? guardArgs(guard.gits) : []),
+        // Repositories the conversation has no checkout of: read-only, tree and git dir, as an unjailed turn has them.
+        ...[...(plan.siblings ?? [])].flatMap(([repo, gitDir]) => siblingTargets(plan, repo, gitDir).flatMap((path) => ["--ro-bind", path, path])),
     ];
 };
 

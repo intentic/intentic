@@ -28,11 +28,15 @@ import { createRepoLock, type RepoLockMode } from "../../store/git/repo-lock.js"
 import { keepLocalFiles } from "./lifecycle/local-files.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
 import { type HookPlace, runArchiveHooks, runSetupHooks } from "./lifecycle/checkout-hooks.js";
+import { uncoverRepos, viewIsLive } from "./siblings/live-views.js";
+import { recordedSiblings, recordSiblings } from "./siblings/sibling-repos.js";
+import { holdsWork } from "./outside-checkout.js";
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 
-// A conversation's isolated checkout: one git worktree per workspace repo, root at <worktreesRoot>/<id>/, nested repos
+// A conversation's isolated checkout: one git worktree per workspace repo it carries, root at <worktreesRoot>/<id>/, nested repos
 // at <id>/<repo>/, mirroring the /work layout. Worktrees live on /history: they survive container rebuilds and stay
 // outside the /work tree walk, watcher, search and history scopes; object stores stay shared.
+// It carries every repo, the ones it was narrowed to, or the ones it works in so far (siblings/sibling-repos.ts).
 // Repos an agent clones inside its own worktree are outside diff and land.
 
 export interface ConversationWorktree {
@@ -101,6 +105,11 @@ export interface AgentWorktrees {
         buildsHere?: boolean,
         admissionOwner?: string | null,
         checkoutPaths?: readonly string[],
+        // What the turn works in: then only these, the root, every recorded repo, a repo pinned off the main line by
+        // `base` and one whose folder already holds work are checked out, and the rest are read from the main checkout
+        // (siblings/sibling-repos.ts). Asked again with more, it checks those out too, a running turn's view included.
+        // Absent means every live repo, as does a turn with no namespace to keep the rest read-only in, or a narrowed one.
+        targets?: readonly string[],
     ) => Promise<ConversationWorktree>;
     // Tear down: worktree remove before the ref (git refuses to delete a checked-out branch), then the dir.
     readonly remove: (id: string, recorded: readonly { repo: string; base: string }[]) => Promise<void>;
@@ -548,13 +557,49 @@ export const createAgentWorktrees = (
             );
         });
 
+    // A checkout a joining repo already has: made for this conversation by a call that ended before it was recorded.
+    const standingOne = async (id: string, repo: string): Promise<{ repo: string; base: string } | undefined> => {
+        const branch = `agent/${id}`;
+        if ((await checkedOutBranch(worktreeDir(id, repo))) !== branch || !(await linked(id, repo))) {
+            return undefined;
+        }
+        const head = await composableHead(repo);
+        return head === undefined ? undefined : { repo, base: (await git(mainDir(repo), ["merge-base", branch, head])).stdout.trim() };
+    };
+
+    // What a conversation working in `targets` is checked out in, and which repos it reads from the main checkout
+    // instead: every other one with a commit to show, since one without has nothing a checkout could stand on either.
+    const composedFor = async (
+        id: string,
+        recorded: readonly { repo: string }[],
+        base: readonly { repo: string; base: string }[] | undefined,
+        targets: readonly string[],
+    ): Promise<{ readonly live: { repo: string; base: string | undefined }[]; readonly siblings: string[] }> => {
+        const named = new Set(["root", ...recorded.map(({ repo }) => repo), ...targets]);
+        const pins = new Map(base?.map((entry) => [entry.repo, entry.base]));
+        const live: { repo: string; base: string | undefined }[] = [];
+        const siblings: string[] = [];
+        for (const repo of await liveRepos()) {
+            const pinned = pins.get(repo);
+            const head = named.has(repo) ? undefined : await composableHead(repo);
+            if (named.has(repo) || (pinned !== undefined && pinned !== head) || (await holdsWork(worktreeDir(id, repo)))) {
+                live.push({ repo, base: pinned });
+            } else if (head !== undefined) {
+                siblings.push(repo);
+            }
+        }
+        return { live, siblings };
+    };
+
     // A repo joining a conversation that already has its worktrees: unparking first means createOne finds the branch
     // and attaches instead of creating fresh.
     // A repo that was never here has no branch to unpark and gets a fresh one at main's head (or the pinned base a
     // snapshot supplied). Cut to the fence and scope as it is made, as a first checkout is: `.worktreeinclude`'s copies in a
     // folder with nothing tracked are ones narrowing afterwards leaves standing.
     const joinOne = async (id: string, repo: string, pinned: string | undefined, cut: Cut): Promise<{ repo: string; base: string } | undefined> =>
-        withRepoLock(repo, async () => ((await unparked(id, repo)) ? createOne(id, repo, pinned, cut.fence, cut.scope) : undefined));
+        withRepoLock(repo, async () =>
+            (await unparked(id, repo)) ? ((await standingOne(id, repo)) ?? (await createOne(id, repo, pinned, cut.fence, cut.scope))) : undefined,
+        );
 
     // Brings a recorded composition to `want`: repos it lacks join, ones it doesn't name leave; root is never a leaver.
     // Leaving is releaseOne, so uncommitted edits land on agent/<id>; join and leave run concurrently.
@@ -595,6 +640,18 @@ export const createAgentWorktrees = (
         return (joinsOnly ? [...recorded, ...joining] : want).flatMap(({ repo }) => have.get(repo) ?? joined.get(repo) ?? []);
     };
 
+    // The end of a join: a repo read from the main checkout until now has its setup hook as a first checkout does, what is
+    // still read from there is written down, and a turn already running sees the new checkouts in place of main's.
+    const settleSiblings = async (id: string, joined: readonly { readonly repo: string }[], siblings: readonly string[], buildsHere: boolean | undefined): Promise<void> => {
+        const before = new Set(await recordedSiblings(overlaysFor(id)));
+        const first = joined.filter(({ repo }) => before.has(repo));
+        await (buildsHere === false || first.length === 0 ? undefined : runSetupHooks(hookPlaces(id, first)));
+        if (before.size !== siblings.length || siblings.some((repo) => !before.has(repo))) {
+            await recordSiblings(overlaysFor(id), siblings);
+        }
+        await uncoverRepos(conversationDir(id), joined.map(({ repo }) => repo));
+    };
+
     return {
         conversationDir,
         worktreeDir,
@@ -608,13 +665,15 @@ export const createAgentWorktrees = (
             const heads = await Promise.all((await liveRepos()).map(async (repo) => ({ repo, base: await composableHead(repo) })));
             return heads.filter((entry): entry is { repo: string; base: string } => entry.base !== undefined);
         },
-        ensure: async (id, recorded, base, namespaced, selection, fence, buildsHere, admissionOwner, checkoutPaths) => {
+        ensure: async (id, recorded, base, namespaced, selection, fence, buildsHere, admissionOwner, checkoutPaths, targets) => {
             const branch = `agent/${id}`;
+            const narrowed = selection !== undefined || fence !== undefined || checkoutPaths !== undefined;
+            const lazy = targets !== undefined && !narrowed && (namespaced ?? true) && (await isolation.available()) ? await composedFor(id, recorded, base, targets) : undefined;
             // What the conversation should hold, root leading: every live repo, or the selected ones plus root, and
             // in either case only the ones the fence reaches.
             // Read live, not off the record, so a repo cloned since the last turn is seen whether or not the
             // conversation is selected.
-            const available = base ?? (await liveRepos()).map((repo) => ({ repo, base: undefined }));
+            const available = lazy?.live ?? base ?? (await liveRepos()).map((repo) => ({ repo, base: undefined }));
             const live = selectedComposition(available, selection, fence, checkoutPaths);
             const releaseSpace = await reserveCompositionSpace(id, recorded, live, { ...options, mainDir, worktreeDir, head: composableHead, git, buildsHere, admissionOwner }, fence, checkoutPaths);
             try {
@@ -626,7 +685,10 @@ export const createAgentWorktrees = (
                     const unnarrowed = selection === undefined && fence === undefined;
                     const repos = await reconcile(id, recorded, live, { fence, scope: checkoutPaths }, unnarrowed);
                     await sparsenComposition(id, repos, fence, checkoutPaths);
-                    await linkComposition(id, repos, namespaced);
+                    const joined = repos.filter(({ repo }) => !recorded.some((had) => had.repo === repo));
+                    // Mid-turn only what joined: the rest is the running turn's own to arrange.
+                    await linkComposition(id, viewIsLive(conversationDir(id)) ? joined : repos, namespaced);
+                    await settleSiblings(id, joined, lazy?.siblings ?? [], buildsHere);
                     // Asked only on the repair path: a checkout this call just created stands on `branch` by construction.
                     return { cwd: conversationDir(id), branch, repos, fence, elsewhere: await elsewhereIn(id, repos) };
                 }
@@ -648,6 +710,7 @@ export const createAgentWorktrees = (
                 // Once, on the new checkout, before its first turn: the repositories' approved setup hooks (checkout-hooks.ts).
                 // Not for a runner's mirror, whose turn and builds run on the runner.
                 await (buildsHere === false ? undefined : runSetupHooks(hookPlaces(id, repos)));
+                await recordSiblings(overlaysFor(id), lazy?.siblings ?? []);
                 return { cwd: conversationDir(id), branch, repos, fence, elsewhere: [] };
             } finally {
                 releaseSpace();

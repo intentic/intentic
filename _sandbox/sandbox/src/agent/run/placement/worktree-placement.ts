@@ -13,6 +13,7 @@ import { headSha } from "../../../git/changes/changes.js";
 import { followedParent, landTargetOf, type Upstream, upstreamOf, underLeases } from "../../../conversations/land/land-target.js";
 import { isIsolated, worktreeOf } from "../../../conversations/registry/agents-store.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
+import { siblingOpener } from "../../../conversations/worktrees/siblings/sibling-hooks.js";
 import { carryStrayWork, type RefSnapshot, snapshotRefs } from "../../../conversations/worktrees/stray-work.js";
 import { carryGeneratedSkills } from "../../../conversations/worktrees/generated-skills.js";
 import type { Services } from "../../../composition.js";
@@ -21,7 +22,9 @@ import type { TurnInput } from "../../../seams/turn-starter.js";
 import { type LandBooks, type LandingDeps, type LandingHooks, landTurn, settleLandBooks } from "../../../conversations/land/turn-landing.js";
 import { anchorIsolatedTurn, type Placement, worktreeFrame } from "./turn-placement.js";
 import { settleCheckout } from "./settle-checkouts.js";
+import { coverCheckpoints, giveCheckouts, turnTakesRepos } from "./sibling-checkouts.js";
 import type { ReachWatch } from "./turn-reach.js";
+import { type TargetServices, turnTargets } from "./turn-targets.js";
 import { composeWithChildDiskRoom } from "./child-disk-room.js";
 import { unlessStopped } from "../frames/stop-grace.js";
 
@@ -51,6 +54,13 @@ const upstreamNow = async (deps: Pick<Services, "agents" | "agentWorktrees">, co
     return current === undefined || !isIsolated(current) ? MAIN_LINE : upstreamOf(current, await landTargetOf(deps, current));
 };
 
+// What the conversation carries now: what its turn opened on, and each repository it was given while the turn ran
+// (sibling-checkouts.ts).
+const carriedNow = (deps: Pick<Services, "agents">, conversationId: string, worktree: ConversationWorktree): ConversationWorktree["repos"] => {
+    const joined = (worktreeOf(deps.agents.entry(conversationId))?.repos ?? []).filter(({ repo }) => !worktree.repos.some((opened) => opened.repo === repo));
+    return [...worktree.repos, ...joined];
+};
+
 // Rebases the conversation's repos onto their upstream, remembering where each moved repo now sits (`onto`) and
 // restarting its span there, since a mid-turn rebase orphans the span's sha. Timed, since a rebase and a merge-base
 // check differ by orders of magnitude and an unmeasured one would misattribute a slow start. Takes no lease itself: a
@@ -73,7 +83,7 @@ const rebaser =
             syncConversation(
                 deps.agentWorktrees,
                 conversationId,
-                worktree.repos.map(({ repo, base }) => ({ repo, base: recorded.get(repo)?.base ?? base, landedTip: recorded.get(repo)?.landedTip, line: lines.get(repo)?.dir })),
+                carriedNow(deps, conversationId, worktree).map(({ repo, base }) => ({ repo, base: recorded.get(repo)?.base ?? base, landedTip: recorded.get(repo)?.landedTip, line: lines.get(repo)?.dir })),
                 current?.social.title?.text,
                 upstream,
                 defaultGit,
@@ -183,10 +193,10 @@ const carryStray = async (deps: LandingDeps, conversationId: string, repos: Conv
 // Where each repo's main line stood when the turn last looked: a main line that has not moved since is not asked again.
 type MainHeads = ReadonlyMap<string, string | undefined>;
 
-const mainHeadsOf = async (deps: Pick<Services, "agentWorktrees">, worktree: ConversationWorktree): Promise<MainHeads> =>
+const mainHeadsOf = async (deps: Pick<Services, "agentWorktrees">, repos: ConversationWorktree["repos"]): Promise<MainHeads> =>
     new Map(
         await Promise.all(
-            worktree.repos.map(async ({ repo }) => {
+            repos.map(async ({ repo }) => {
                 // allow(silent-catch): a main line git cannot read is not known to have moved, so nothing is asked; the
                 // land's own rebase still reads it, and reports what it finds.
                 const head = await mainLineSha(deps.agentWorktrees.mainDir(repo)).catch(() => undefined);
@@ -219,7 +229,8 @@ const mainCatchUp = (
     frame: (moved: readonly RepoSync[]) => AgentEvent,
 ): MainCatchUp => {
     // Seeded as the turn opens, just after its own rebase: what it opened on is the main line it already holds.
-    let seen: Promise<MainHeads> = mainHeadsOf(deps, worktree);
+    const heads = (): Promise<MainHeads> => mainHeadsOf(deps, carriedNow(deps, conversationId, worktree));
+    let seen = heads();
     const timed = async (op: string, gate: SyncGate, upstream: Upstream): Promise<RepoSync[]> => {
         const started = performance.now();
         const synced = await underLeases(deps.conversations, conversationId, undefined, () => rebase(upstream, gate));
@@ -234,7 +245,7 @@ const mainCatchUp = (
     return {
         midTurn: async (quiet) => {
             const before = await seen;
-            const now = await mainHeadsOf(deps, worktree);
+            const now = await heads();
             if ([...now].every(([repo, head]) => head === undefined || head === before.get(repo))) {
                 return undefined;
             }
@@ -255,17 +266,25 @@ const mainCatchUp = (
             if (upstream.kind !== "main") {
                 return [];
             }
-            seen = mainHeadsOf(deps, worktree);
+            seen = heads();
             const synced = await timed("agent.stop-sync", "always", upstream);
             return synced.filter((repo) => repo.blocked === true).map(({ repo, onto, overlap }) => ({ repo, onto, overlap }));
         },
     };
 };
 
+const settleAll = (deps: Pick<Services, "agentWorktrees" | "logger">, conversationId: string, repos: ConversationWorktree["repos"]): void => {
+    for (const { repo } of repos) {
+        settleCheckout(deps.agentWorktrees.worktreeDir(conversationId, repo)).catch((error: unknown) =>
+            deps.logger.debug({ err: error, id: conversationId, repo }, "agents: settling a checkout's index failed"),
+        );
+    }
+};
+
 export interface WorktreeSteps extends LandingHooks {
     // Creates the conversation's worktree on its first turn or repairs its composition, with the repos it carries
-    // decided once and handed back on every later turn.
-    readonly compose: (base: readonly RepoBase[] | undefined) => Promise<ConversationWorktree>;
+    // decided once and handed back on every later turn. `targets` are the ones to check out, every one when undefined.
+    readonly compose: (base: readonly RepoBase[] | undefined, targets: readonly string[] | undefined) => Promise<ConversationWorktree>;
     // Commits the owner's own edits on the main tree where the version rule stands: they reach the assistant only as
     // commits, since the rebase reads HEAD.
     readonly versionMain: (repos: readonly string[]) => Promise<unknown>;
@@ -297,7 +316,7 @@ const sharedPass = (start: () => Promise<void> | undefined): (() => Promise<void
 };
 
 export const worktreePlacement = (
-    deps: LandingDeps & Pick<Services, "turnCheckpoints" | "turnIsolation">,
+    deps: LandingDeps & TargetServices,
     turn: {
         readonly input: TurnInput;
         readonly conversationId: string;
@@ -321,6 +340,14 @@ export const worktreePlacement = (
     // The refs as the turn opened, once its copy is composed and synced: what tells the turn's own commits on a branch
     // it switched to from that branch's history. Carried once per turn, before a clean turn's land and in any turn's close.
     let opened: { readonly repos: ConversationWorktree["repos"]; readonly refs: RefSnapshot } | undefined;
+    // A repository the conversation is given as the turn runs, told apart from what stood before as the opening ones are.
+    const takeRepos = async (joined: ConversationWorktree["repos"]): Promise<void> => {
+        const refs = await snapshotRefs(deps.agentWorktrees, joined);
+        opened = { repos: [...(opened?.repos ?? []), ...joined], refs: new Map([...(opened?.refs ?? []), ...refs]) };
+        books.span = [...books.span, ...joined.map(({ repo, base }) => ({ repo, from: base, dir: deps.agentWorktrees.worktreeDir(conversationId, repo) }))];
+        settleAll(deps, conversationId, joined);
+    };
+    let releaseSiblings = (): void => {};
     const carryOnce = sharedPass(() => (opened === undefined ? undefined : carryStray(deps, conversationId, opened.repos, opened.refs)));
     // Where the turn's work went besides its branch, read once as its body ends and so beside its land, which it neither
     // reads nor waits on: read after it, a dozen statuses stood between a finished turn and its card (2026-12-22). Clones
@@ -331,12 +358,15 @@ export const worktreePlacement = (
             const entry = deps.agents.entry(conversationId);
             // A fork wanting the files as they were starts at the source's own commit, for comparability.
             const openingBase = input.worktreeBase ?? (await forkWorktreeBase(deps.turnCheckpoints, input.forkOf));
-            const worktree = await unlessStopped(turn.signal, composeWithChildDiskRoom(deps, conversationId, turn.signal, () => steps.compose(openingBase)));
+            const compose = async (): Promise<ConversationWorktree> => steps.compose(openingBase, await turnTargets(deps, input, conversationId));
+            const worktree = await unlessStopped(turn.signal, composeWithChildDiskRoom(deps, conversationId, turn.signal, compose));
             const onto = new Map<string, string>();
             rebase = pinned ? rebase : rebaser(deps, conversationId, worktree, onto, books);
             // Reported per turn, not once at boot: it depends on how the container launched. A fenced checkout is
             // enforced by its sandbox, and a turn without one is refused before it runs (stream-agent.ts).
             const enforced = worktree.fence !== undefined ? await deps.turnIsolation.sandboxAvailable() : await deps.turnIsolation.available();
+            const before = new Set((worktreeOf(entry)?.repos ?? []).map(({ repo }) => repo));
+            await (before.size === 0 ? undefined : coverCheckpoints(deps, conversationId, worktree.repos.filter(({ repo }) => !before.has(repo))));
             await steps.versionMain(worktree.repos.map(({ repo }) => repo));
             const synced = await unlessStopped(turn.signal, rebaseLeased());
             await carrySkills(deps, conversationId, worktree.fence);
@@ -360,15 +390,21 @@ export const worktreePlacement = (
                     dir: deps.agentWorktrees.worktreeDir(conversationId, repo),
                 })),
             );
+            // From here a repository can join under the turn; one that did while it was opening is taken in first.
+            const releases = [
+                turnTakesRepos(conversationId, takeRepos),
+                siblingOpener(worktree.cwd, async (repos) => {
+                    await steps.versionMain(repos);
+                    await giveCheckouts(deps, conversationId, repos);
+                }),
+            ];
+            releaseSiblings = () => releases.forEach((release) => release());
+            await takeRepos(carriedNow(deps, conversationId, worktree).slice(worktree.repos.length));
             yield worktreeFrame(worktree, onto, enforced, synced, "turn-open");
             // Recorded after the rebase: "before this message" means the branch the agent is about to read.
             yield* inGitCallerPart("turn.checkpoint", anchorIsolatedTurn(deps, conversationId, worktree.repos, turn.snapshot));
             // A fresh checkout, the rebase and the anchor leave racy entries; settled, statuses stop re-reading them.
-            for (const { repo } of worktree.repos) {
-                settleCheckout(deps.agentWorktrees.worktreeDir(conversationId, repo)).catch((error: unknown) =>
-                    deps.logger.debug({ err: error, id: conversationId, repo }, "agents: settling a checkout's index failed"),
-                );
-            }
+            settleAll(deps, conversationId, worktree.repos);
             // Only a question's picks or an approved plan resync, never a permission card, whose tool call was already
             // computed against the old tree. Must never cost the user their answer: best-effort and logged.
             const resync = async (): Promise<AgentEvent | undefined> => {
@@ -404,6 +440,7 @@ export const worktreePlacement = (
         // A person-ended turn skipped the land, so its books are settled here; an errored one is left as it is. Its
         // commits on a branch of its own are carried either way, so the review shows them.
         close: async (failed) => {
+            releaseSiblings();
             await carryOnce();
             if (!books.reconciled && !failed) {
                 await settleLandBooks(deps, conversationId);

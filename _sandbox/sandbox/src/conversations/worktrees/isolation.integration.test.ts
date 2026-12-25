@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { promisify } from "node:util";
 import { HISTORY_ROOT, STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import { repoRoot } from "@intentic/constants/node";
@@ -18,14 +19,18 @@ import {
     fromWorktree,
     hiddenIn,
     inWorktree,
+    type IsolationAnchor,
     type IsolationPlan,
     isolationScript,
     MAIN_MOUNT,
     prepareMountView,
     mirroredDirs,
+    namespaceTargetOf,
     nsenterArgv,
     nsenterPrefix,
+    startAnchor,
 } from "./isolation.js";
+import { ensureFor, lazyWorkspace, sh } from "./siblings/lazy-workspace.testing.js";
 import { fstabOf, type MountEntry, type MountFacts, mountPointsOf, mountTable } from "./mount-table.js";
 import { sessionsDir } from "../../sessions/session-store.js";
 
@@ -280,6 +285,11 @@ test("a path the agent reports is translated back to the worktree for the daemon
     }
     // Not isolated: the path is left untouched.
     expect(inWorktree("/work/intentic/src/x.ts", undefined)).toBe("/work/intentic/src/x.ts");
+    // A repository the conversation only reads is main's own, until it has a checkout of it.
+    const reading = { ...plan, siblings: new Map([["video", undefined]]) };
+    expect(inWorktree("/work/video/a.ts", reading)).toBe("/work/video/a.ts");
+    expect(inWorktree("/work/videos/a.ts", reading)).toBe("/history/worktrees/abc/videos/a.ts");
+    expect(inWorktree("/work/video/a.ts", plan)).toBe("/history/worktrees/abc/video/a.ts");
 });
 
 // The same mapping backwards, so a daemon-side answer quoted back to the agent never names the real worktree path
@@ -440,7 +450,7 @@ afterAll(() => {
         rmSync(OVERLAY_SCRATCH, { recursive: true, force: true });
     }
 });
-// CI's verify-machine job runs it, in a privileged container with a tmpfs at /history (checks.yml).
+// CI's verify-machine job runs these, in a privileged container with a tmpfs at /history (checks.yml).
 const overlay = requires(OVERLAY_SCRATCH !== undefined, `CAP_SYS_ADMIN (an overlay mount) and the history volume at ${HISTORY_ROOT}`, {
     lane: "machine",
 });
@@ -550,3 +560,91 @@ test.skipIf(!overlay.runs)(
         expect(listing(rebooted.stdout, "seen")).toEqual(["pkg"]);
     },
 );
+
+// The read-only view of a repository with no checkout of its own (siblings/), in a namespace the kernel really builds:
+// what it lets a turn read, what it refuses, and the checkout taking its place while the turn runs.
+
+const anchors: IsolationAnchor[] = [];
+afterEach(() => {
+    for (const anchor of anchors.splice(0)) {
+        anchor.dispose();
+    }
+});
+
+const exec = promisify(execFile);
+// What a command run in the turn's namespace answers: its output, or the words it failed with.
+const inTurn = async (anchor: IsolationAnchor, command: string): Promise<string> => {
+    const entry = nsenterArgv(namespaceTargetOf(anchor), anchor.cwd, "sh", ["-c", command]);
+    try {
+        return (await exec(entry.command, entry.args)).stdout.trim();
+    } catch (error) {
+        return `failed: ${(error as { stderr: string }).stderr.trim()}`;
+    }
+};
+const COMMIT = "git -c user.name=t -c user.email=t@t commit -q";
+
+test.skipIf(!overlay.runs)(overlay.title("a sibling reads as main has it and refuses every write, git's included, until its checkout takes its place under the running turn"), async () => {
+    const base = makeOwnedDir(HISTORY_ROOT, ".lazy-siblings-");
+    tempDirs.push(base);
+    const logger = unstubbed<Logger>("logger", { warn: () => {} });
+    const { work, historyRoot, worktrees } = await lazyWorkspace(base, (root, history) => createTurnIsolation({ root, historyRoot: history, logger }));
+    for (const repo of ["alpha", "beta"]) {
+        await mkdir(join(work, repo, "node_modules", "pkg"), { recursive: true });
+        await writeFile(join(work, repo, "node_modules", "pkg", "index.js"), `${repo}'s install`);
+    }
+    const { cwd, repos } = await ensureFor(worktrees, "turn", [], ["alpha"]);
+    const view = await createTurnIsolation({ root: work, historyRoot, logger }).planFor(cwd, undefined);
+    const anchor = await startAnchor(view);
+    anchors.push(anchor);
+    const beta = join(work, "beta");
+    const before = [await sh(beta, "rev-parse", "HEAD"), await sh(beta, "for-each-ref"), await readFile(join(historyRoot, "gits", "beta", "HEAD"), "utf8")];
+
+    // Read, searched and asked of git like any folder of the workspace.
+    expect(await inTurn(anchor, `cat ${beta}/file.txt && grep -rl "gamma v1" ${work}/gamma && git -C ${beta} log -1 --format=%s`)).toBe(`beta v1\n${work}/gamma/file.txt\nbeta v1`);
+    // Written to in none of the ways a turn writes: a file, an index, a branch, a config, main's git dir by its own path.
+    for (const write of [
+        `echo x > ${beta}/file.txt`,
+        `touch ${beta}/new.txt`,
+        `rm ${beta}/file.txt`,
+        `echo x > ${beta}/node_modules/pkg/index.js`,
+        `git -C ${beta} checkout -q -b mine`,
+        `cd ${beta} && ${COMMIT} --allow-empty -m mine`,
+        `git -C ${beta} config user.name mine`,
+        `echo x > ${historyRoot}/gits/beta/HEAD`,
+    ]) {
+        expect(await inTurn(anchor, write)).toMatch(/^failed: .*read-only file system/isu);
+    }
+    // The repository it does work in is its own, installs behind a layer of its own.
+    expect(await inTurn(anchor, `cd ${work}/alpha && echo mine > file.txt && echo mine > node_modules/pkg/index.js && ${COMMIT} -am mine && git rev-parse --abbrev-ref HEAD`)).toBe("agent/turn");
+    expect(await readFile(join(work, "alpha", "node_modules", "pkg", "index.js"), "utf8")).toBe("alpha's install");
+
+    const joined = await ensureFor(worktrees, "turn", repos, ["beta"]);
+    expect(joined.repos.map(({ repo }) => repo)).toEqual(["root", "alpha", "beta"]);
+    expect([...(view.siblings?.keys() ?? [])]).toEqual(["delta", "epsilon", "gamma"]);
+    expect(view.mirrors).toEqual(["alpha/node_modules", "beta/node_modules"]);
+    expect(await inTurn(anchor, `cd ${beta} && echo mine > file.txt && cat node_modules/pkg/index.js && echo mine > node_modules/pkg/index.js && ${COMMIT} -am mine && git rev-parse --abbrev-ref HEAD`)).toBe("beta's installagent/turn");
+    expect(await readFile(join(cwd, "beta", "file.txt"), "utf8")).toBe("mine\n");
+    expect(await inTurn(anchor, `touch ${work}/gamma/new.txt`)).toMatch(/read-only file system/iu);
+
+    // Main never moved: its files, installs, commit, HEAD and, but for the conversation's own, branches.
+    expect(await readFile(join(beta, "file.txt"), "utf8")).toBe("beta v1\n");
+    expect(await readFile(join(beta, "node_modules", "pkg", "index.js"), "utf8")).toBe("beta's install");
+    await sh(beta, "worktree", "remove", "--force", join(cwd, "beta"));
+    await sh(beta, "branch", "-q", "-D", "agent/turn");
+    expect([await sh(beta, "rev-parse", "HEAD"), await sh(beta, "for-each-ref"), await readFile(join(historyRoot, "gits", "beta", "HEAD"), "utf8")]).toEqual(before);
+    expect(await sh(beta, "status", "--porcelain")).toBe("");
+});
+
+test.skipIf(!overlay.runs)(overlay.title("a repository checked out between the plan and the namespace is the turn's own once it runs"), async () => {
+    const base = makeOwnedDir(HISTORY_ROOT, ".lazy-siblings-");
+    tempDirs.push(base);
+    const logger = unstubbed<Logger>("logger", { warn: () => {} });
+    const { work, historyRoot, worktrees } = await lazyWorkspace(base, (root, history) => createTurnIsolation({ root, historyRoot: history, logger }));
+    const { cwd, repos } = await ensureFor(worktrees, "turn", [], ["alpha"]);
+    const view = await createTurnIsolation({ root: work, historyRoot, logger }).planFor(cwd, undefined);
+    await ensureFor(worktrees, "turn", repos, ["beta"]);
+    const anchor = await startAnchor(view);
+    anchors.push(anchor);
+    expect(await inTurn(anchor, `echo mine > ${work}/beta/file.txt && cat ${work}/beta/file.txt`)).toBe("mine");
+    expect(await readFile(join(work, "beta", "file.txt"), "utf8")).toBe("beta v1\n");
+});

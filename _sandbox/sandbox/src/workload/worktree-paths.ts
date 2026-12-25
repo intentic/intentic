@@ -11,6 +11,8 @@ export interface WorktreeMapping {
     readonly root: string;
     readonly worktree: string;
     readonly mirrors: readonly string[];
+    // Repositories this conversation has no checkout of, read from the main one and read-only there (isolation.ts).
+    readonly siblings?: ReadonlyMap<string, unknown>;
 }
 
 // Stable path to the real workspace root inside the namespace, for a turn that genuinely needs the shared tree.
@@ -37,7 +39,7 @@ export const SHARED_STATE = SHARED_STATE_PATHS.map((path) => path.replace(/\/$/,
     (a, b) => a.split("/").length - b.split("/").length || (a < b ? -1 : 1),
 );
 
-const sharedPrefixes = (plan: WorktreeMapping): string[] => [...SHARED_STATE, ...plan.mirrors];
+const sharedPrefixes = (plan: WorktreeMapping): string[] => [...SHARED_STATE, ...plan.mirrors, ...(plan.siblings?.keys() ?? [])];
 
 // Which file a workspace path names for an isolated turn: the daemon uses it for a reported path, worktree-redirect.ts
 // when there's no namespace. Only the root prefix moves; the rest is already correct.

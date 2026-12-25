@@ -23,6 +23,7 @@ import { CheckoutSpaceRefused } from "../../../system/resources/storage/checkout
 import type { ReachWatch } from "./turn-reach.js";
 import type { MainTurnVersion } from "../../../conversations/land/saves/main-turn-version.js";
 import { composeWithChildDiskRoom } from "./child-disk-room.js";
+import { type CheckoutDeps, giveParentAll } from "./sibling-checkouts.js";
 
 // Where a conversation's turn runs, as the one value its lifecycle is parameterized by: the runner, the main tree, or a
 // worktree. Each announces itself, hands over the turn's body, and has its own after-turn and its own books; the
@@ -314,7 +315,7 @@ async function* landIntoParent(
 // A runner: this sandbox's worktree is a mirror for diff, standing and land, anchored here for a rewind, and settled
 // whatever the remote turn said, since the mirror is what the runner delivered.
 export const runnerPlacement = (
-    deps: BooksDeps & Pick<Services, "turnCheckpoints">,
+    deps: BooksDeps & CheckoutDeps,
     turn: { readonly conversationId: string; readonly snapshot: SnapshotTurn; readonly runner: string; readonly signal?: AbortSignal | undefined },
     steps: {
         // Composes the mirror with the same decision a local turn makes.
@@ -323,7 +324,11 @@ export const runnerPlacement = (
     },
 ): Placement => ({
     async *open () {
-        const worktree = await composeWithChildDiskRoom(deps, turn.conversationId, turn.signal, steps.compose);
+        const compose = async (): Promise<ConversationWorktree> => {
+            await giveParentAll(deps, turn.conversationId);
+            return steps.compose();
+        };
+        const worktree = await composeWithChildDiskRoom(deps, turn.conversationId, turn.signal, compose);
         // The mirror was just composed: nothing rebased it, and the runner enforces its own paths.
         yield { ...worktreeFrame(worktree, new Map(), true, []), remote: turn.runner };
         yield* anchorIsolatedTurn(deps, turn.conversationId, worktree.repos, turn.snapshot);

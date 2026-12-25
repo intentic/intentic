@@ -30,6 +30,7 @@ import { daemonMountNs, handoffDirOf, type IsolationAnchor, ownWorktree, TMUX_NS
 import { PANE_DOOR_PATH } from "../../../workload/domain/agent-domain-view.js";
 import { namespaceTargetOf, nsenterArgv } from "../../../workload/namespace-entry.js";
 import { sandboxEnv } from "../../../conversations/worktrees/turn-sandbox.js";
+import { siblingRepoHooks } from "../../../conversations/worktrees/siblings/sibling-hooks.js";
 import { worktreeRedirectHooks } from "../../../conversations/worktrees/worktree-redirect.js";
 import { browserSessionHooks } from "../../../browser/sessions/browser-session-hooks.js";
 import { depsNoticeHooks } from "../../tools/notices/agent-deps.js";
@@ -499,6 +500,8 @@ const baseOptions = (
                 request.spec.isolation !== undefined && request.spec.isolation.anchor === undefined
                     ? namedHooks("worktree-redirect", worktreeRedirectHooks(request.spec.isolation.plan))
                     : {},
+                // The first write into a repository the conversation only reads checks it out first.
+                namedHooks("sibling-repos", siblingRepoHooks(request.spec.isolation)),
                 // An empty Grep says what one changed switch would have found, asked where the turn's files are.
                 namedHooks("search-probes", searchProbeHooks(request.spec.isolation, undefined, request.spec.conversationId)),
                 // Registers a watchable session the moment a browser call launches Chromium; the MCP owns its lifecycle.

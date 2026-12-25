@@ -129,8 +129,17 @@ export const appEndpointOf = (asked: string): AppEndpoint | Refusal => {
     return { host: url.hostname.toLowerCase() === "localhost" ? "127.0.0.1" : url.hostname, port };
 };
 
-// Matches the CLI of every @playwright/mcp backend, under pnpm's layout or npm's.
+// Matches the CLI of every @playwright/mcp or blood-cdp-mcp backend, under pnpm's layout, npm's, or a custom binary path.
 const PLAYWRIGHT_MCP = /[/\\]@playwright[/\\]mcp[/\\]/;
+const BLOOD_CDP_MCP = /(?:^|[/\\])blood-cdp-mcp(?:\s|$)/;
+
+const isAgentBrowserBackend = (command: string): boolean => {
+    if (PLAYWRIGHT_MCP.test(command) || BLOOD_CDP_MCP.test(command)) {
+        return true;
+    }
+    const configured = process.env["INTENTIC_BLOOD_MCP_BIN"]?.trim();
+    return configured !== undefined && configured !== "" && (command === configured || command.startsWith(`${configured} `));
+};
 
 /** Why a listener whose command line is `commands[0]`, and its ancestors' after it, is one of the sandbox's own browsers
  * rather than an app; undefined for anything else. */
@@ -138,7 +147,7 @@ export const ownBrowserReason = (commands: readonly string[]): string | undefine
     if (commands[0]?.includes(OWNER_WINDOW_FLAG) === true) {
         return "it is the owner's own browser window, not an app";
     }
-    if (commands.some((command) => PLAYWRIGHT_MCP.test(command))) {
+    if (commands.some(isAgentBrowserBackend)) {
         return (
             "it is one of this sandbox's own agent browsers (a turn's `web` browser or a signed-in account's), not an app. " +
             "A signed-in account is driven through the `browser` server's calls with its `account`"

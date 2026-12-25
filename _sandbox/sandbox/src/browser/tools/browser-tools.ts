@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { CAPABILITY_KIND_TRAITS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
-import { writeFile } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -158,11 +158,32 @@ const CAPS_ARGS = ["--caps", BROWSER_CAPS.join(",")];
 // 480 MB, not 971, for 3 s more CPU on 26. A ceiling on the heap would do that too, and end the browser when it is met.
 const HEAP_ARGS = ["--heap-growing-percent=50"];
 
+// Opt-in: the path of a native server that takes @playwright/mcp's flags and answers as it does (blood-cdp-mcp), run in
+// place of Node and the CLI. Read on every spawn, so a daemon follows a change of it; unset or empty changes nothing.
+const bloodMcpBin = (): string | undefined => process.env["INTENTIC_BLOOD_MCP_BIN"] || undefined;
+
+const mcpCommand = (cli: string, nodeArgs: readonly string[] = HEAP_ARGS): { readonly command: string; readonly args: readonly string[] } => {
+    const bin = bloodMcpBin();
+    return bin === undefined ? { command: process.execPath, args: [...nodeArgs, cli] } : { command: bin, args: [] };
+};
+
+// What the tool list is a property of: a CLI's version, or the native binary as it stands on disk, which can be rebuilt
+// in place.
+const mcpBuild = async (): Promise<string> => {
+    const bin = bloodMcpBin();
+    if (bin === undefined) {
+        return mcpVersion;
+    }
+    const file = await stat(bin).catch(() => undefined);
+    return `blood-${Math.trunc(file?.mtimeMs ?? 0)}-${file?.size ?? 0}`;
+};
+
 /**
- * One launched browser's @playwright/mcp. Points it at our own installed Chromium via --executable-path, not a pinned
- * dependency version; --no-sandbox since the container is the isolation boundary. Headed on Xvfb where there is a
- * display, so it isn't fingerprinted as headless. --output-dir: without one, every auto-named screenshot, snapshot and
- * console log went to `.playwright-mcp/` under the daemon's cwd, the owner's main tree (1,870 files there by 2026-10-26).
+ * One launched browser's @playwright/mcp (or opt-in native server). Points it at our own installed Chromium via
+ * --executable-path, not a pinned dependency version; --no-sandbox since the container is the isolation boundary. Headed
+ * on Xvfb where there is a display, so it isn't fingerprinted as headless. --output-dir: without one, every auto-named
+ * screenshot, snapshot and console log went to `.playwright-mcp/` under the daemon's cwd, the owner's main tree (1,870
+ * files there by 2026-10-26).
  */
 export const launchedBrowserSpec = (
     { cli, executablePath }: BrowserRuntime,
@@ -172,11 +193,11 @@ export const launchedBrowserSpec = (
 ): BrowserBackendSpec => {
     // DISPLAY is stripped, not left as it is, so a headless Chromium can't inherit one pointing at the wrong X server.
     const { DISPLAY: _inherited, ...env } = softwareRenderingEnv(process.env, executablePath);
+    const { command, args } = mcpCommand(cli);
     return {
-        command: process.execPath,
+        command,
         args: [
-            ...HEAP_ARGS,
-            cli,
+            ...args,
             "--config",
             at.configPath,
             "--browser",
@@ -202,8 +223,8 @@ const APP_ATTACH_TIMEOUT_MS = 15_000;
 // app's own default context (its windows), and its close only disconnects. The config carries the same timeouts as
 // every other backend's; its launch options are read by nothing here.
 const attachedAppSpec = (cli: string, socket: string, outputDir: string, configPath: string): BrowserBackendSpec => ({
-    command: process.execPath,
-    args: [...HEAP_ARGS, cli, "--config", configPath, "--cdp-endpoint", socket, "--cdp-timeout", String(APP_ATTACH_TIMEOUT_MS), "--output-dir", outputDir],
+    command: mcpCommand(cli).command,
+    args: [...mcpCommand(cli).args, "--config", configPath, "--cdp-endpoint", socket, "--cdp-timeout", String(APP_ATTACH_TIMEOUT_MS), "--output-dir", outputDir],
     env: Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
 });
 
@@ -290,9 +311,10 @@ export const browserToolSchemas = async (): Promise<readonly McpToolSchema[]> =>
     if (runtime === undefined) {
         throw new Error("no browser is installed in this sandbox");
     }
-    return schemaCache(join(await browserConfigDir(), `tools-${mcpVersion}-${BROWSER_CAPS.join("+")}.json`), {
-        command: process.execPath,
-        args: [runtime.cli, "--browser", "chromium", "--executable-path", runtime.executablePath, "--no-sandbox", "--isolated", "--headless", ...CAPS_ARGS],
+    const { command, args } = mcpCommand(runtime.cli, []);
+    return schemaCache(join(await browserConfigDir(), `tools-${await mcpBuild()}-${BROWSER_CAPS.join("+")}.json`), {
+        command,
+        args: [...args, "--browser", "chromium", "--executable-path", runtime.executablePath, "--no-sandbox", "--isolated", "--headless", ...CAPS_ARGS],
     });
 };
 

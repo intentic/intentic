@@ -25,6 +25,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, readFileSync } from "node:fs";
 import { get } from "node:http";
 import { join } from "node:path";
+import { getHeapStatistics } from "node:v8";
 import {
     clearEnded,
     endedNote,
@@ -88,13 +89,23 @@ const previewThreadEnv = (base = process.env) => ({
     ...base,
 });
 
+// A ceiling on the preview's V8 heap, unless the caller set one or V8's own is lower already. Left at the 4 GB V8 takes
+// on a big machine, garbage piles up long before a full collection: 12 edits took a preview from 1.2 GB to 2.2-2.6 GB
+// with 0.63 GB of it live, and to 1.7-1.8 GB under this ceiling with edits as quick (2026-12-25). Live heap was the same
+// after 60 edits and 0.8 GB after a visit to every main route. A flag, not NODE_OPTIONS, which Vite's children inherit.
+const HEAP_MB = 2048;
+const previewHeapArgs = () =>
+    /max[-_]old[-_]space/u.test(process.env.NODE_OPTIONS ?? "") || getHeapStatistics().heap_size_limit <= HEAP_MB * 1024 * 1024
+        ? []
+        : [`--max-old-space-size=${String(HEAP_MB)}`];
+
 // Vite in the foreground, as before managed previews: its exit is this script's.
 const direct = (args) => {
     const synced = syncExtensions();
     if (synced !== 0) {
         process.exit(synced);
     }
-    const vite = spawn(process.execPath, [...VITE, ...args], { cwd: ROOT, stdio: "inherit", env: previewThreadEnv() });
+    const vite = spawn(process.execPath, [...previewHeapArgs(), ...VITE, ...args], { cwd: ROOT, stdio: "inherit", env: previewThreadEnv() });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
         process.on(signal, () => vite.kill(signal));
     }
@@ -169,7 +180,7 @@ const start = async (owner) => {
     const path = recordPath(dir, owner, LABEL);
     // Its own session, so the turn's terminal closing does not take it along, and its own process group, the unit the
     // keepers signal.
-    const child = spawn(process.execPath, [...VITE, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+    const child = spawn(process.execPath, [...previewHeapArgs(), ...VITE, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
         cwd: ROOT,
         detached: true,
         stdio: ["ignore", out, out],

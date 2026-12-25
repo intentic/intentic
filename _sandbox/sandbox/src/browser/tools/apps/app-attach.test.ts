@@ -83,6 +83,11 @@ test("the sandbox's own browsers are told apart from an app by the listener's co
         "/usr/bin/node /work/intentic/node_modules/.pnpm/@playwright+mcp@0.0.83/node_modules/@playwright/mcp/cli.js --config /tmp/c.json",
     ];
     expect(ownBrowserReason(backendLaunched)).toContain("own agent browsers");
+    const bloodLaunched = [
+        "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome --remote-debugging-port=41235 --user-data-dir=/tmp/y",
+        "/usr/local/bin/blood-cdp-mcp --config /tmp/c.json --headless",
+    ];
+    expect(ownBrowserReason(bloodLaunched)).toContain("own agent browsers");
     expect(ownBrowserReason(["/tmp/electron/electron /work/app --remote-debugging-port=9222", "node /work/app/node_modules/.bin/electron .", "-zsh"])).toBeUndefined();
     expect(ownBrowserReason([])).toBeUndefined();
 });

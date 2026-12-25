@@ -44,6 +44,10 @@ const filesUnder = async (dir: string, room: number): Promise<number> => {
     return Math.min(found, room);
 };
 
+/** Whether the folder a conversation has where a repo's checkout would stand holds anything of its own: files, or a clone. */
+export const holdsWork = async (hole: string): Promise<boolean> =>
+    ((await readdir(hole).catch(undefinedIfMissing)) ?? []).includes(".git") || (await filesUnder(hole, 1)) > 0;
+
 // Why a repo is not in the checkout: it has no commit to branch from, git cannot read it, or the composition leaves it
 // out (a role's chosen repos, or one the conversation has not met a turn since).
 const reasonOf = async (main: string, git: GitRunner): Promise<OutsideCheckout["reason"]> => {

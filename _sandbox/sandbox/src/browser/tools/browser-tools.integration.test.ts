@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -6,7 +6,7 @@ import { requires } from "@intentic/testing/requires";
 import { z } from "zod";
 import { createTurnMounts, type TurnLease } from "../../agent/tools/turn-mounts.js";
 import type { BrowserRouterFactory, RouterManifest } from "./browser-router.js";
-import { browserServersOf, launchedBrowserSpec, prepareBrowserOwner, WEBMCP_LAUNCH_ARG, writeBrowserConfig } from "./browser-tools.js";
+import { browserServersOf, browserToolSchemas, launchedBrowserSpec, prepareAttachedApp, prepareBrowserOwner, WEBMCP_LAUNCH_ARG, writeBrowserConfig } from "./browser-tools.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS } from "../sessions/rendering/software-rendering.js";
 import { CAST_SCREEN_HEIGHT, CAST_SCREEN_WIDTH, type Display, releaseDisplay } from "../cast/display.js";
 import { ownDisplays } from "../cast/own-displays.testing.js";
@@ -87,6 +87,67 @@ describe("the config a browser is launched with", () => {
             configAt(await writeBrowserConfig("window", 41_241, undefined, display)).launchOptions.args.filter((arg) => arg.startsWith("--window-size"));
         expect([await sizes(DISPLAY), await sizes()]).toEqual([["--window-size=1280,880"], []]);
     });
+});
+
+// INTENTIC_BLOOD_MCP_BIN swaps the program and nothing else: the native server takes the flags @playwright/mcp does.
+test("INTENTIC_BLOOD_MCP_BIN runs a native server with the same arguments, and unset leaves Node in place", async () => {
+    const saved = process.env["INTENTIC_BLOOD_MCP_BIN"];
+    const runtime = { cli: "cli.js", executablePath: "/ms/chrome" };
+    const specs = () =>
+        [
+            launchedBrowserSpec(runtime, { configPath: "/tmp/cfg.json", outputDir: "/out", display: DISPLAY }, ["--user-data-dir", "/profile", "--init-script", "/stealth.js"]),
+            launchedBrowserSpec(runtime, { configPath: "/tmp/cfg.json", outputDir: "/out", display: DISPLAY }, ["--isolated"]),
+            launchedBrowserSpec(runtime, { configPath: "/tmp/cfg.json", outputDir: "/out", display: undefined }, ["--isolated"]),
+        ].map(({ command, args }) => ({ command, args }));
+    try {
+        delete process.env["INTENTIC_BLOOD_MCP_BIN"];
+        const node = specs();
+        process.env["INTENTIC_BLOOD_MCP_BIN"] = "";
+        expect(specs()).toEqual(node);
+        process.env["INTENTIC_BLOOD_MCP_BIN"] = "/opt/blood-cdp-mcp";
+        const native = specs();
+        expect(node.map(({ command }) => command)).toEqual(node.map(() => process.execPath));
+        expect(native.map(({ command }) => command)).toEqual(node.map(() => "/opt/blood-cdp-mcp"));
+        expect(native.map(({ args }) => args)).toEqual(node.map(({ args }) => args.slice(2)));
+        if (machine.runs) {
+            const attached = await prepareAttachedApp(tempRoot(), "ws://127.0.0.1:9222/devtools/browser/x");
+            expect(attached).toMatchObject({ command: "/opt/blood-cdp-mcp" });
+            expect("args" in attached && attached.args[0]).toBe("--config");
+        }
+    } finally {
+        if (saved === undefined) {
+            delete process.env["INTENTIC_BLOOD_MCP_BIN"];
+        } else {
+            process.env["INTENTIC_BLOOD_MCP_BIN"] = saved;
+        }
+    }
+});
+
+// The list is cached by what gave it: a daemon given the native server must not serve the one @playwright/mcp left.
+test.skipIf(!machine.runs)(machine.title("the tool list of the native server is its own"), async () => {
+    const bin = process.env["INTENTIC_BLOOD_MCP_BIN"];
+    const dir = tempRoot();
+    const stub = join(dir, "server");
+    writeFileSync(
+        stub,
+        `#!${process.execPath}\nrequire("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+    const { id, method } = JSON.parse(line);
+    if (id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id, result: method === "tools/list"
+        ? { tools: [{ name: "browser_native", inputSchema: { type: "object" } }] }
+        : { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "stub", version: "1" } } }));
+});\n`,
+        { mode: 0o755 },
+    );
+    try {
+        process.env["INTENTIC_BLOOD_MCP_BIN"] = stub;
+        expect((await browserToolSchemas()).map(({ name }) => name)).toEqual(["browser_native"]);
+    } finally {
+        if (bin === undefined) {
+            delete process.env["INTENTIC_BLOOD_MCP_BIN"];
+        } else {
+            process.env["INTENTIC_BLOOD_MCP_BIN"] = bin;
+        }
+    }
 });
 
 // A `--gpus` sandbox's environment points loaders at the host's GPU, and an inherited DISPLAY at an X server that is not

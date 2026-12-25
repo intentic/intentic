@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { lstat, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
-import { isMissing } from "@intentic/base/errors";
+import { errorMessage, isMissing } from "@intentic/base/errors";
 import { sessionsDir } from "../../sessions/session-store.js";
 import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
 import { type Fence, fenceAllows, fenceReaches, foldPath } from "@intentic/sandbox-contract/policy/fence-paths";
@@ -16,8 +16,10 @@ import { PACKAGE_STORE } from "../../workload/worktree-paths.js";
 import { gitPointersIn, type SandboxLayout, sandboxAvailable, startSandboxAnchor, type WholeJail } from "./turn-sandbox.js";
 import { withLayerRepair } from "./layers/layer-repair.js";
 import { currentBoot, OVERLAY_FS_NAME, overlayOptions, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
-import { fstabOf, layerDirOf, mountPointsOf, mountTable, SHELF } from "./mount-table.js";
-import { type NamespaceEntryReference, registerMountEntry } from "../../workload/namespace-entry.js";
+import { fstabOf, layerDirOf, type MountEntry, mirrorEntry, mountPointsOf, mountTable, SHELF, siblingTargets } from "./mount-table.js";
+import { holdView, type Uncover } from "./siblings/live-views.js";
+import { checkedOut, siblingsShown } from "./siblings/sibling-repos.js";
+import { type NamespaceEntryReference, nsenterArgv, registerMountEntry } from "../../workload/namespace-entry.js";
 import {
     type NamespaceHolder,
     namespaceHolderLifetime,
@@ -85,6 +87,9 @@ export interface IsolationPlan {
     readonly mirrors: readonly string[];
     // Where this conversation's overlay layers live, outside the worktree so installs don't show in `git status`.
     readonly overlays: string;
+    // Repositories the conversation has no checkout of (siblings/sibling-repos.ts), shown read-only from the main one, each
+    // with the git directory covered beside it. Shrinks as a running turn is given a checkout of one (uncoverIn).
+    readonly siblings?: ReadonlyMap<string, string | undefined>;
     // Absent for a conversation that may see the whole workspace, which needs none of it.
     readonly fence: FencedPlacement | undefined;
 }
@@ -127,6 +132,18 @@ export interface MountView {
     readonly release: () => Promise<void>;
 }
 
+// The table written where a process entering the namespace reads it, and its removal once it has.
+const writeTable = async (plan: IsolationPlan, table: readonly MountEntry[]): Promise<Pick<MountView, "fstab" | "release">> => {
+    const dir = join(plan.overlays, ".mounts");
+    await mkdir(dir, { recursive: true });
+    const fstab = join(dir, `${String(process.pid)}-${randomBytes(4).toString("hex")}.fstab`);
+    await writeFile(fstab, fstabOf(table), { mode: 0o600 });
+    return {
+        fstab,
+        // allow(silent-catch): a table left behind is a small file no later holder reads.
+        release: () => rm(fstab, { force: true }).catch(() => undefined),
+    };
+};
 export const prepareMountView = async (plan: IsolationPlan, options: { readonly volatile?: boolean } = {}): Promise<MountView> => {
     const [shelf, store, volatile, boot] = await Promise.all([
         isDirectory(join(plan.root, SHELF)),
@@ -138,17 +155,7 @@ export const prepareMountView = async (plan: IsolationPlan, options: { readonly 
     const table = mountTable(plan, facts);
     await Promise.all(mountPointsOf(plan, facts).map((dir) => mkdir(dir, { recursive: true })));
     const layers = await Promise.all(plan.mirrors.map((rel) => prepareLayer(layerDirOf(plan, rel), volatile ? boot : undefined)));
-    const dir = join(plan.overlays, ".mounts");
-    await mkdir(dir, { recursive: true });
-    const fstab = join(dir, `${String(process.pid)}-${randomBytes(4).toString("hex")}.fstab`);
-    await writeFile(fstab, fstabOf(table), { mode: 0o600 });
-    return {
-        fstab,
-        mounts: table.length,
-        discarded: layers.filter((layer) => layer === "discarded").length,
-        // allow(silent-catch): a table left behind is a small file no later holder reads.
-        release: () => rm(fstab, { force: true }).catch(() => undefined),
-    };
+    return { ...(await writeTable(plan, table)), mounts: table.length, discarded: layers.filter((layer) => layer === "discarded").length };
 };
 
 // How a process enters an anchor's namespace lives with the rest of process launching, so a runtime can start one
@@ -351,6 +358,60 @@ export const startMountAnchor = async (plan: IsolationPlan, seams: MountAnchorSe
     }
 };
 
+// Shows a running turn the checkouts its siblings were given since its namespace was mounted: the read-only covers
+// come off, and the new checkout's installs and builds are mirrored in as the next turn's plan would mirror them.
+// One at a time per view. The plan is the turn's own, made for it alone (planFor), and is brought along in place,
+// since everything that maps one of the turn's paths holds that same object.
+const uncoverIn = (plan: IsolationPlan, namespace: NamespaceEntryReference): Uncover => {
+    const enter = async (command: string, args: readonly string[]): Promise<void> => {
+        const entry = nsenterArgv(namespace, "/", command, args);
+        await execFileAsync(entry.command, entry.args, { timeout: 30_000 });
+    };
+    // SAFETY: planFor builds `siblings` for this one plan; readonly is what every reader of it is held to.
+    const siblings = (plan.siblings ?? new Map()) as Map<string, string | undefined>;
+    // SAFETY: planFor builds `mirrors` as a fresh mutable array for this one plan; readonly is for external readers.
+    const mirrors = plan.mirrors as string[];
+    const mirrorIn = async (repos: readonly string[]): Promise<void> => {
+        const [found, volatile, boot] = await Promise.all([
+            mirroredDirs(plan.root, plan.worktree, { intoNestedRepos: true }),
+            overlayVolatileAvailable(dirname(plan.overlays)),
+            currentBoot(),
+        ]);
+        const due = found.filter((rel) => repos.some((repo) => rel.startsWith(`${repo}/`)));
+        if (due.length === 0) {
+            return;
+        }
+        await Promise.all(due.flatMap((rel) => [mkdir(join(plan.worktree, rel), { recursive: true }), prepareLayer(layerDirOf(plan, rel), volatile ? boot : undefined)]));
+        const table = await writeTable(plan, due.map((rel) => mirrorEntry(plan, rel, volatile)));
+        try {
+            await enter("mount", ["-a", "--fstab", table.fstab]);
+        } finally {
+            await table.release();
+        }
+        mirrors.push(...due);
+    };
+    let last: Promise<void> = Promise.resolve();
+    const uncover = async (repos: readonly string[]): Promise<void> => {
+        const due = repos.filter((repo) => siblings.has(repo));
+        if (due.length === 0) {
+            return;
+        }
+        await enter("umount", ["--lazy", ...due.flatMap((repo) => siblingTargets(plan, repo, siblings.get(repo)))]);
+        for (const repo of due) {
+            siblings.delete(repo);
+        }
+        // The checkout is the turn's to write by now; without its mirrors it only lacks installs until the next turn.
+        await mirrorIn(due).catch((error) => {
+            process.emitWarning(`turn isolation: ${due.join(", ")} joined a running turn without its installs: ${errorMessage(error)}`);
+        });
+    };
+    return (repos) => {
+        // allow(silent-catch): an earlier uncover's failure was its own caller's to hear.
+        last = last.catch(() => undefined).then(() => uncover(repos));
+        return last;
+    };
+};
+
 const holdMountAnchor = async (
     plan: IsolationPlan,
     child: MountAnchorProcess,
@@ -358,7 +419,9 @@ const holdMountAnchor = async (
     readiness: ReadinessOptions | undefined,
 ): Promise<IsolationAnchor> => {
     let admitted = false;
+    let releaseView: (() => void) | undefined;
     const lifetime = namespaceHolderLifetime(child, () => {
+        releaseView?.();
         try {
             if (admitted) { child.kill("SIGKILL"); } else { child.stopSetup(); }
         } catch (error) {
@@ -378,6 +441,10 @@ const holdMountAnchor = async (
         child.stdout.destroy();
         child.stderr.destroy();
         admitted = true;
+        const uncover = uncoverIn(plan, namespace);
+        releaseView = holdView(plan.worktree, uncover);
+        // One checked out between the plan and now, which nobody could show this view.
+        await uncover(await checkedOut(plan.worktree, [...(plan.siblings?.keys() ?? [])]));
         return { pid, namespace, cwd: plan.root, plan, dispose: lifetime.end };
     } catch (error) {
         lifetime.end();
@@ -410,7 +477,7 @@ export const hiddenIn = async (worktree: string, fence: readonly string[]): Prom
     const visit = async (rel: string): Promise<void> => {
         // A folder gone since the walk began holds nothing to cover; one that cannot be read might, so the plan fails
         // and the turn is refused rather than run with part of the checkout left uncovered.
-        const entries = await readdir(join(worktree, rel), { withFileTypes: true }).catch((error: unknown) => {
+        const entries = await readdir(join(worktree, rel), { withFileTypes: true }).catch((error) => {
             if (isMissing(error)) {
                 return [];
             }
@@ -488,7 +555,9 @@ export const createTurnIsolation = (options: TurnIsolationOptions): TurnIsolatio
             const mirrors = await mirroredDirs(root, worktree, { intoNestedRepos: true });
             const overlays = overlaysDir(historyRoot, basename(worktree));
             if (fence === undefined) {
-                return { worktree, root, mirrors, overlays, fence: undefined };
+                // Only where a namespace covers them: without one, a path into a sibling would name the shared checkout.
+                const siblings = worktree !== root && (await available()) ? await siblingsShown({ root, worktree, overlays }) : undefined;
+                return { worktree, root, mirrors, overlays, ...opt("siblings", siblings), fence: undefined };
             }
             const folders = fence.map((folder) => foldPath(folder)).filter((folder): folder is string => folder !== undefined);
             return {

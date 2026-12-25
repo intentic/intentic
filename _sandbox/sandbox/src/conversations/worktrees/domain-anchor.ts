@@ -54,6 +54,9 @@ export interface DomainAnchorOptions {
 // domain's namespace ends, not when the turn does: a released turn's background jobs keep it alive (agent-domain.ts).
 export const startDomainAnchor = async (options: DomainAnchorOptions): Promise<IsolationAnchor> => {
     const { plan, historyRoot } = options;
+    if ((plan.siblings?.size ?? 0) > 0) {
+        throw new Error("an agent domain cannot show repositories the conversation has no checkout of; compose them first");
+    }
     const run = runDirOf(historyRoot, options.conversationId);
     // The HOME every domain shares, made ready as the daemon's own is for a root-mode turn (agent-home.ts): its git
     // identity, its machines' public halves and the session store's links, read fresh so a change shows next turn.

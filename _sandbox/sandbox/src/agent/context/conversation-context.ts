@@ -128,13 +128,14 @@ const warmNewCheckout = (
 // then fetches as the child's branch; a runner without that opens it on the main line, since it rebases the branch onto
 // its own copy of it (stream-agent.ts, runner-child-note.ts). A runner's mirror (`mirror`) builds nothing here, so only
 // its files are priced against this sandbox's disk; the runner prices its own checkout, builds and all, against its own.
+// `targets` are the repositories to check out, every one when undefined (run/placement/turn-targets.ts).
 export const ensureComposedWorktree = async (
     services: Services,
     input: AgentTurn,
     conversationId: string,
     base: readonly { repo: string; base: string }[] | undefined,
     namespaced: boolean,
-    { fromParent = false, mirror = false, warm, admissionOwner }: { readonly fromParent?: boolean; readonly mirror?: boolean; readonly warm?: boolean; readonly admissionOwner?: string | null } = {},
+    { fromParent = false, mirror = false, warm, admissionOwner, targets }: { readonly fromParent?: boolean; readonly mirror?: boolean; readonly warm?: boolean; readonly admissionOwner?: string | null; readonly targets?: readonly string[] | undefined } = {},
 ): Promise<ConversationWorktree> => {
     const entry = services.agents.entry(conversationId);
     const recorded = worktreeOf(entry)?.repos ?? [];
@@ -145,7 +146,7 @@ export const ensureComposedWorktree = async (
     // so editing an area narrows an existing conversation's checkout on its next turn.
     const fence = conversationFence(await services.areas.list(), entry?.identity);
     const childAdmission = checkoutAdmissionOwner(services, conversationId, admissionOwner);
-    const worktree = await services.agentWorktrees.ensure(conversationId, recorded, cut?.base ?? base, namespaced, composition?.repos, fence, !mirror, childAdmission, checkoutPathsOf(entry));
+    const worktree = await services.agentWorktrees.ensure(conversationId, recorded, cut?.base ?? base, namespaced, composition?.repos, fence, !mirror, childAdmission, checkoutPathsOf(entry), targets);
     // A new checkout that builds here starts from a target that already built, its parent's for a spawned child: in the
     // background, so the turn never waits on it (warm-checkout.ts).
     warmNewCheckout(services, conversationId, worktree.repos, { opening, mirror, warm: warm === true, cut });
