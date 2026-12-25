@@ -56,6 +56,8 @@ install -m 600 "$metal/authorized_keys" "$run/authorized_keys"
 if [ -s "$metal/wifi" ]; then
   { IFS= read -r ssid; IFS= read -r password; } < <(tr -d '\r' < "$metal/wifi"; echo) || true
   mkdir -p /var/lib/iwd
+  # A laptop may come with its radio switched off, and remember that for whoever starts next.
+  rfkill unblock wifi || true
   # A name of plain letters is the file's own. Any other has to be in hexadecimal, and only any other.
   case $ssid in
     *[!A-Za-z0-9\ _-]*) file="=$(printf %s "$ssid" | od -An -v -tx1 | tr -d ' \n')" ;;

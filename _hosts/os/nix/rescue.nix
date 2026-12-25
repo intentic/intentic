@@ -58,6 +58,8 @@ let
         boot.supportedFilesystems = lib.mkForce [ "vfat" "ext4" ];
         # hvc0 is what a virtual machine has; the screen, named last, is where a PC says everything.
         boot.kernelParams = [ "console=hvc0" "console=tty0" "panic=10" "oops=panic" "nmi_watchdog=panic" "loglevel=4" ];
+        # Laptops with two graphics chips are known to freeze in it when they restart, and a text screen needs neither.
+        boot.blacklistedKernelModules = [ "nouveau" ];
         # A chipset's own clocks come by no device's name alone. systemd winds whichever there is.
         boot.kernelModules = [ "intel_oc_wdt" "iTCO_wdt" "efi_pstore" "tpm_crb" "tpm_tis" ];
         systemd.settings.Manager = { RuntimeWatchdogSec = "60s"; RebootWatchdogSec = "2min"; };
