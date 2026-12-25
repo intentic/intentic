@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { WorkspaceSearchGroup, WorkspaceSearchHit } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { formatCount, iconForEntry, Notice, uniformRows, useRowWindow } from "@intentic/ui";
+import { formatCount, iconForEntry, Notice, uniformRows, useDevice, useRowWindow } from "@intentic/ui";
 import { codeLangForPath } from "@intentic/code-read";
 import { type SnippetPiece, snippetPieces, snippetTokens, snippetWindow } from "./searchSnippet";
 import { warmFileWindow } from "../../../models/workspace/files/fileWindow";
@@ -35,9 +35,11 @@ const { groups, total, files, partial, truncated, searching, pending, loadingMor
 // Mode follows the gesture: click previews, double-click keeps the tab.
 const emit = defineEmits<{ openMatch: [path: string, line: number, mode: OpenMode, match: LineMatch]; loadMore: [] }>();
 
-const ROW_H = 22;
+// A line of the list: as tall as a code editor's under a pointer, tall enough to be pressed under a thumb.
+const { mobile } = useDevice();
+const rowHeight = computed(() => (mobile.value ? 40 : 22));
 // How far the Load-more control extends the scroll surface past the last row.
-const FOOTER_H = 32;
+const footerHeight = computed(() => (mobile.value ? 48 : 32));
 
 type ResultRow =
     | { key: string; index: number; kind: "file"; group: WorkspaceSearchGroup }
@@ -66,7 +68,10 @@ const tabbableKey = computed<string | null>(() => (leadIndex.value !== -1 ? lead
 
 // ---- the window ----
 const scroller = ref<HTMLElement>();
-const { first, last, total: rowsHeight, onScroll, show, toTop } = useRowWindow(scroller, () => uniformRows(rows.value.length, ROW_H));
+const { first, last, total: rowsHeight, onScroll, show, toTop } = useRowWindow(scroller, () => uniformRows(rows.value.length, rowHeight.value));
+
+// The phone's page takes its reader back to where these were left (page/mobile/useKeptPlace.ts).
+defineExpose({ scroller });
 
 interface PaintedRow {
     readonly row: ResultRow;
@@ -175,6 +180,21 @@ const onKeydown = (event: KeyboardEvent): void => {
         <!-- Pinned above the list: the match count is the one number a searcher comes back to check. -->
         <p v-if="rows.length > 0" class="shrink-0 px-2 pt-1 pb-1 text-2xs text-subtle">{{ summary }}</p>
         <Notice v-if="note" tone="warning" size="xs" class="mx-1.5 mb-1 shrink-0">{{ note }}</Notice>
+        <!-- In the list's place, under the field: at the foot of the pane, where they stood, nobody looked for them, and on a
+             phone they were behind the keyboard. -->
+        <p v-if="error" class="shrink-0 px-3 py-3 text-center text-2xs text-danger">{{ error }}</p>
+        <p v-else-if="query.trim().length < 2" class="shrink-0 px-3 py-3 text-center text-2xs text-subtle max-md:py-8 max-md:text-xs">
+            {{ t(`workspace.workspaceSearchResults.typeAtLeast2`) }}
+        </p>
+        <p
+            v-else-if="rows.length === 0 && (searching || pending)"
+            class="shrink-0 px-3 py-3 text-center text-2xs text-subtle max-md:py-8 max-md:text-xs"
+        >
+            <Icon name="spinner" spin />
+        </p>
+        <p v-else-if="rows.length === 0" class="shrink-0 px-3 py-3 text-center text-2xs text-subtle max-md:py-8 max-md:text-xs">
+            {{ t(`workspace.workspaceSearchResults.noMatchesInFile`) }}
+        </p>
         <div
             ref="scroller"
             class="min-h-0 flex-1 overflow-auto"
@@ -184,7 +204,7 @@ const onKeydown = (event: KeyboardEvent): void => {
             @keydown="onKeydown"
         >
             <!-- Full-list height keeps the scrollbar honest; only on-screen rows render, each at its own index. -->
-            <div class="relative" :style="{ height: `${rowsHeight + (truncated ? FOOTER_H : 0)}px` }">
+            <div class="relative" :style="{ height: `${rowsHeight + (truncated ? footerHeight : 0)}px` }">
                 <template v-for="painted in visible" :key="painted.row.key">
                     <button
                         v-if="painted.row.kind === 'file'"
@@ -193,7 +213,7 @@ const onKeydown = (event: KeyboardEvent): void => {
                         role="option"
                         :tabindex="tabbableKey === painted.row.key ? 0 : -1"
                         class="ui-row-select absolute inset-x-0 flex items-center gap-1.5 px-2 text-left text-[0.8125rem]"
-                        :style="{ top: `${painted.row.index * ROW_H}px`, height: `${ROW_H}px` }"
+                        :style="{ top: `${painted.row.index * rowHeight}px`, height: `${rowHeight}px` }"
                         @click="activate(painted.row, 'preview')"
                         @dblclick="activate(painted.row, 'keep')"
                         @focus="lead = painted.row.key"
@@ -217,7 +237,7 @@ const onKeydown = (event: KeyboardEvent): void => {
                         role="option"
                         :tabindex="tabbableKey === painted.row.key ? 0 : -1"
                         class="ui-row-select absolute inset-x-0 flex items-center gap-2 pr-2 pl-6 text-left"
-                        :style="{ top: `${painted.row.index * ROW_H}px`, height: `${ROW_H}px` }"
+                        :style="{ top: `${painted.row.index * rowHeight}px`, height: `${rowHeight}px` }"
                         @click="activate(painted.row, 'preview')"
                         @dblclick="activate(painted.row, 'keep')"
                         @focus="lead = painted.row.key"
@@ -241,7 +261,7 @@ const onKeydown = (event: KeyboardEvent): void => {
                     v-if="truncated"
                     type="button"
                     class="ui-row-select absolute inset-x-0 flex items-center justify-center gap-1.5 text-2xs text-link"
-                    :style="{ top: `${rowsHeight}px`, height: `${FOOTER_H}px` }"
+                    :style="{ top: `${rowsHeight}px`, height: `${footerHeight}px` }"
                     :disabled="loadingMore"
                     @click="emit('loadMore')"
                 >
@@ -250,16 +270,6 @@ const onKeydown = (event: KeyboardEvent): void => {
                 </button>
             </div>
         </div>
-        <p v-if="error" class="shrink-0 px-3 py-3 text-center text-2xs text-danger">{{ error }}</p>
-        <p v-else-if="query.trim().length < 2" class="shrink-0 px-3 py-3 text-center text-2xs text-subtle">
-            {{ t(`workspace.workspaceSearchResults.typeAtLeast2`) }}
-        </p>
-        <p v-else-if="rows.length === 0 && (searching || pending)" class="shrink-0 px-3 py-3 text-center text-2xs text-subtle">
-            <Icon name="spinner" spin />
-        </p>
-        <p v-else-if="rows.length === 0" class="shrink-0 px-3 py-3 text-center text-2xs text-subtle">
-            {{ t(`workspace.workspaceSearchResults.noMatchesInFile`) }}
-        </p>
     </div>
 </template>
 

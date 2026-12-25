@@ -4,17 +4,11 @@ import { Icon, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { askLocalApp, inBrowserTab, localFace } from "../../../app/environments/local";
-import BringProjectModal from "./BringProjectModal.vue";
 import { useBringProject } from "./useBringProject";
 import { useTier } from "../../../client/sandbox/useTier";
 
-// Several roots (a button, and the phone's dialog beside it), so a class the page puts on this lands on the button
-// drawn, never on the dialog.
-defineOptions({ inheritAttrs: false });
-const { look = `sidebar` } = defineProps<{ look?: `sidebar` | `phone` | `home` }>();
-// The page owns the file picker, so the dialog's upload choice is passed up. A button of the phone's carries its dialog;
-// the desktop's two buttons (Files header, home) share the one its page mounts, which is why only `phone` renders it.
-const emit = defineEmits<{ pick: [] }>();
+// The dialog is mounted by the page around it: Files' header and home share one.
+const { look = `sidebar` } = defineProps<{ look?: `sidebar` | `home` }>();
 const t = useT();
 const { show } = useBringProject();
 const local = computed(() => localFace() !== undefined);
@@ -38,7 +32,6 @@ const bring = (): void => {
 <template>
     <button
         v-if="offered && look === `home`"
-        v-bind="$attrs"
         type="button"
         class="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-2xs font-medium text-muted transition-colors hover:text-content"
         @click.stop="bring"
@@ -47,14 +40,12 @@ const bring = (): void => {
     </button>
     <button
         v-else-if="offered"
-        v-bind="$attrs"
         type="button"
-        :class="look === `phone` ? ui.iconButton({ size: `xl` }) : ui.iconButton({ size: `xs` }, `shrink-0 hover:bg-transparent`)"
-        v-tooltip.bottom="look === `phone` ? undefined : local ? label : t(`workspace.bringProject.tip`)"
+        :class="ui.iconButton({ size: `xs` }, `shrink-0 hover:bg-transparent`)"
+        v-tooltip.bottom="local ? label : t(`workspace.bringProject.tip`)"
         :aria-label="label"
         @click="bring"
     >
-        <Icon :name="icon" :class="look === `phone` ? `text-base` : `text-xs`" />
+        <Icon :name="icon" class="text-xs" />
     </button>
-    <BringProjectModal v-if="offered && look === `phone` && !local" @pick="emit(`pick`)" />
 </template>

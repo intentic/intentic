@@ -77,7 +77,7 @@ import java.util.UUID
 /**
  * Debug builds only. Says a made-up signed-in state into AppState, as the core would, and opens the app on it, so the
  * board's layout can be looked at without signing in to anything:
- * `adb shell am start -n dev.intentic.app/.PreviewBoard`. The core itself stays signed out, so nothing here reaches
+ * `adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewBoard`. The core itself stays signed out, so nothing here reaches
  * the network, and the next real Session event puts the app back where the core says it is. `--es link passkey` (or
  * `addPasskey`) shows the banner of a sandbox that asks for a passkey, `--es link live` no banner at all.
  * `--es web http://127.0.0.1:47148/demo` points the shell's web tabs at a demo copy of the web editor, as PreviewWeb

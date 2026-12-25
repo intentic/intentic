@@ -9,15 +9,19 @@ export const LOOK_QUERY = `look`;
 // `&phone=pair`: an app build that carries the phone's side of a sandbox itself (_devices/android/device), so a phone
 // card's Connect pairs this very phone in the app instead of sending the person to install another one.
 export const PHONE_QUERY = `phone`;
+// `&newagent=sheet`: an app build whose New agent sheet takes words from a page (the `ask` message below).
+export const ASK_QUERY = `newagent`;
 const EMBED_NATIVE = `native`;
 const PHONE_PAIR = `pair`;
+const ASK_SHEET = `sheet`;
 // This tab's session storage: it outlives a reload and every in-app navigation that drops the query, and dies with the
 // WebView. Never localStorage: a browser on the same origin must not wake up as the app's.
 const EMBED_KEY = `intentic.embed`;
 const LOOK_KEY = `intentic.embed.look`;
 const PHONE_KEY = `intentic.embed.phone`;
+const ASK_KEY = `intentic.embed.ask`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
-export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY];
+export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY, ASK_KEY];
 
 /** The looks the app can hand over: Settings ▸ Appearance's four (skins/themeRow.ts). */
 export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`] as const;
@@ -36,7 +40,10 @@ export type NativeMessage =
     | { readonly kind: `routed`; readonly path: string; readonly title: string; readonly canGoBack: boolean }
     // Words a page offered for a conversation's composer (`intentic.send` on a page shown full screen): the app opens that
     // conversation with them after whatever is written there, never sent.
-    | { readonly kind: `compose`; readonly conversationId: string; readonly text: string };
+    | { readonly kind: `compose`; readonly conversationId: string; readonly text: string }
+    // Words for a conversation that does not exist yet: the app's New agent sheet opens with them in its box, never sent.
+    // Only to an app that takes them (`nativeAsks`); an older build drops a message it does not know.
+    | { readonly kind: `ask`; readonly text: string };
 
 /** The app's object, as either injection presents it. Every member is optional: this page ships ahead of app builds. */
 export interface IntenticNative {
@@ -46,6 +53,7 @@ export interface IntenticNative {
     setLook?(look: string): void;
     routed?(path: string, title: string, canGoBack: boolean): void;
     compose?(conversationId: string, text: string): void;
+    ask?(text: string): void;
     postMessage?(message: string): void;
 }
 
@@ -69,7 +77,8 @@ const write = (key: string, value: string | undefined): void => {
  * Whether this page is the app's, read off its address and what this tab remembers: `?embed=native` turns it on and the
  * tab keeps it, any other `?embed=` turns it off and forgets it, and an address without one is whatever the tab
  * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says, and so
- * is whether the app pairs this phone itself (`&phone=pair`).
+ * is what the app's build can do for a page: pair this phone itself (`&phone=pair`), take words for a new agent
+ * (`&newagent=sheet`).
  */
 export const readEmbed = (search: string): boolean => {
     const query = new URLSearchParams(search);
@@ -80,9 +89,11 @@ export const readEmbed = (search: string): boolean => {
     }
     const look = nativeLookOf(query.get(LOOK_QUERY));
     const phone = query.get(PHONE_QUERY);
+    const asks = query.get(ASK_QUERY);
     if (!on) {
         write(LOOK_KEY, undefined);
         write(PHONE_KEY, undefined);
+        write(ASK_KEY, undefined);
         return on;
     }
     if (look !== undefined) {
@@ -90,6 +101,9 @@ export const readEmbed = (search: string): boolean => {
     }
     if (phone !== null) {
         write(PHONE_KEY, phone === PHONE_PAIR ? PHONE_PAIR : undefined);
+    }
+    if (asks !== null) {
+        write(ASK_KEY, asks === ASK_SHEET ? ASK_SHEET : undefined);
     }
     return on;
 };
@@ -112,6 +126,16 @@ export const sellsPlans = (): boolean => !embedded();
  * app catches the pairing link), and there is no other app to get. False in a browser and in app builds before it.
  */
 export const nativePairsPhone = (): boolean => embedded() && read(PHONE_KEY) === PHONE_PAIR;
+
+/** Whether the app this page is in opens its New agent sheet on words a page hands it (the `ask` message). */
+export const nativeAsks = (): boolean => embedded() && read(ASK_KEY) === ASK_SHEET;
+
+/**
+ * A download's address as the app saves it: in the app, the name to save it under rides in the fragment, which no server
+ * is sent. A WebView hands the app the address alone, before any answer names the file, and a sandbox's address is
+ * another origin's, which the app otherwise shows in a browser tab. A browser gets the address as it is.
+ */
+export const downloadAddress = (url: string, name: string): string => (embedded() ? `${url}#save=${encodeURIComponent(name)}` : url);
 
 const app = (): IntenticNative | undefined => (embedded() ? globalThis.window?.intenticNative : undefined);
 
@@ -153,6 +177,9 @@ const byMethod = (native: IntenticNative, message: NativeMessage): boolean => {
         case `compose`:
             native.compose?.(message.conversationId, message.text);
             return native.compose !== undefined;
+        case `ask`:
+            native.ask?.(message.text);
+            return native.ask !== undefined;
     }
 };
 

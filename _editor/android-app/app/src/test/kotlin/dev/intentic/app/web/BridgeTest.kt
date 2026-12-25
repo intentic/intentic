@@ -11,6 +11,7 @@ class BridgeTest {
         assertEquals(PageMessage.Open("/agents/a%2Fb"), PageMessage.of("""{"kind":"open","path":"/agents/a%2Fb"}"""))
         assertEquals(PageMessage.SignOut, PageMessage.of("""{"kind":"signOut"}"""))
         assertEquals(PageMessage.Compose("c1", "fix it"), PageMessage.of("""{"kind":"compose","conversationId":"c1","text":"fix it"}"""))
+        assertEquals(PageMessage.Ask("@web/README.md "), PageMessage.of("""{"kind":"ask","text":"@web/README.md "}"""))
         assertEquals(PageMessage.SetLook("sanctum"), PageMessage.of("""{"kind":"setLook","look":"sanctum"}"""))
         assertEquals(
             PageMessage.Routed("/workspace?dir=drop", "Workspace", true),

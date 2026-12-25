@@ -2,7 +2,18 @@ import { useTheme } from "@intentic/ui/theme";
 import { type DaemonSession, DaemonSessionSchema } from "@intentic/sandbox-contract/schemas/system";
 import type { LocationQuery, RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
 import { z } from "zod";
-import { EMBED_QUERY, embedded, LOOK_QUERY, type NativeLook, nativeLook, nativeLookOf, rememberLook, tellNative } from "../app/environments/nativeApp";
+import {
+    ASK_QUERY,
+    EMBED_QUERY,
+    embedded,
+    LOOK_QUERY,
+    type NativeLook,
+    nativeLook,
+    nativeLookOf,
+    PHONE_QUERY,
+    rememberLook,
+    tellNative,
+} from "../app/environments/nativeApp";
 import { type ThemeRow, themeRowLook } from "../skins/themeRow";
 import { returnPath } from "../lib/routes/signIn";
 import { legacyPathOf, legacySandbox, page, type PageLink, parseAppPath, topPath } from "@intentic/sandbox-contract/app-routes";
@@ -91,12 +102,13 @@ export const nativeRoutedPath = (to: NativeRoute): string => {
     return shown === undefined ? to.fullPath : legacyPathOf(shown.link, shown.sandbox);
 };
 
-/** The route without the app's two address keys, which the page has read and remembered; undefined when it has neither. */
+/** The route without the app's own address keys, which the page has read and remembered; undefined when the app did not
+ *  write it. Only beside `embed` or `look` are the other two the app's: elsewhere `?phone=` is a sign-in link's. */
 export const withoutEmbedQuery = (to: Pick<RouteLocationNormalized, `path` | `query` | `hash`>): RouteLocationRaw | undefined => {
     if (!(EMBED_QUERY in to.query) && !(LOOK_QUERY in to.query)) {
         return undefined;
     }
-    const { [EMBED_QUERY]: _embed, [LOOK_QUERY]: _look, ...query } = to.query;
+    const { [EMBED_QUERY]: _embed, [LOOK_QUERY]: _look, [PHONE_QUERY]: _phone, [ASK_QUERY]: _ask, ...query } = to.query;
     return { path: to.path, query, hash: to.hash, replace: true };
 };
 

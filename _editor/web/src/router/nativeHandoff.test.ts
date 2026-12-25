@@ -185,13 +185,21 @@ describe(`where the app is told the page is`, () => {
 
 describe(`the app's address keys`, () => {
     it(`come off the route, every other key and the hash kept`, () => {
-        expect(withoutEmbedQuery({ path: `/settings`, query: { embed: `native`, look: `dark`, tab: `x` }, hash: `#voice` })).toEqual({
+        expect(
+            withoutEmbedQuery({
+                path: `/settings`,
+                query: { embed: `native`, look: `dark`, phone: `pair`, newagent: `sheet`, tab: `x` },
+                hash: `#voice`,
+            }),
+        ).toEqual({
             path: `/settings`,
             query: { tab: `x` },
             hash: `#voice`,
             replace: true,
         });
         expect(withoutEmbedQuery({ path: `/settings`, query: { tab: `x` }, hash: `` })).toBeUndefined();
+        // A sign-in link's own `?phone=`, which the app did not write.
+        expect(withoutEmbedQuery({ path: `/login/confirm`, query: { phone: `1` }, hash: `` })).toBeUndefined();
     });
 
     it(`are gone from the address the first navigation lands on`, async () => {

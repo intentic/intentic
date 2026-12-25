@@ -41,7 +41,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Debug builds only. The app for a user whose access is assistant only (`shell/AssistantShell.kt`), on a made-up
- * sandbox, as PreviewBoard does for the board: `adb shell am start -n dev.intentic.app/.PreviewAssistant`. The core
+ * sandbox, as PreviewBoard does for the board: `adb shell am start -n dev.intentic.app.debug/dev.intentic.app.PreviewAssistant`. The core
  * stays signed out; the conversation's rows are its specimen, and what is written is answered here.
  *
  * `--ez empty true` is one nobody has spoken in; `--ez several true` adds two more sandboxes, one of them whole;

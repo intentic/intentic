@@ -34,6 +34,13 @@ key="$(git -C "$PROJECT" rev-parse --absolute-git-dir 2>/dev/null || stat -c '%d
 key="$(printf '%s' "$key" | sha256sum | cut -c1-16)"
 set -- "-Dorg.gradle.daemon.registry.base=$CACHE/daemons/$key" -Pkotlin.compiler.execution.strategy=in-process "$@"
 
+# The workspace's own debug key, where it keeps one (outside the repository), so a build from any checkout updates the
+# one a phone has (app/build.gradle.kts).
+keystore="$PROJECT/../../../.intentic/local/android/debug.keystore"
+if [ -f "$keystore" ]; then
+    set -- "-Pintentic.debugKeystore=$(realpath "$keystore")" "$@"
+fi
+
 # ONE RETRY, FOR A REPOSITORY THAT DID NOT ANSWER. A fresh hosted runner resolves every plugin and dependency from Google,
 # Maven Central and the plugin portal, and on 2026-12-04 the serialization plugin at 2.4.21 "was not found in any of the
 # following sources" though both hosts served it (run 47367879509; the same files built the night before). Only a failure

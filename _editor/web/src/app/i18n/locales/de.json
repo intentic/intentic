@@ -17280,18 +17280,23 @@
             "workspaceAgentsReadEdit": "Das ist der Workspace, den Ihre Agenten lesen und bearbeiten. Bringen Sie etwas herein, und sie haben etwas zu tun."
         },
         "workspaceMobile": {
+            "addHere": "Dateien oder Ordner hinzufügen",
             "copyPath": "Pfad kopieren",
             "couldntLoadFiles": "Ihre Dateien ließen sich nicht laden.",
             "directoryEmpty": "Dieses Verzeichnis ist leer.",
+            "findFile": "Datei suchen",
             "hideTechnicalFiles": "Technische Dateien ausblenden",
             "hideTests": "Tests ausblenden",
             "ignored": "Ignoriert",
             "linkTo": "Link auf",
             "moreEntries": "{count} weiterer Eintrag in diesem Ordner, suchen Sie, um ihn zu erreichen. | {count} weitere Einträge in diesem Ordner, suchen Sie, um sie zu erreichen.",
+            "newestFirst": "Neueste zuerst",
             "noMatchingEntries": "Keine passenden Einträge.",
             "nothing": ": dort ist nichts",
             "outsideWorkspaceSandboxWont": ": außerhalb des Workspace, die Sandbox öffnet es also nicht",
+            "searchOptions": "Suchoptionen",
             "showIgnoredFiles": "Ignorierte Dateien zeigen",
+            "showInFolder": "Im Ordner anzeigen",
             "technicalHidden": "{count} technische Datei ausgeblendet. Tippen Sie, um sie zu zeigen. | {count} technische Dateien ausgeblendet. Tippen Sie, um sie zu zeigen.",
             "upOneDirectory": "Ein Verzeichnis nach oben",
             "uploadFilesHere": "Dateien hierher hochladen"

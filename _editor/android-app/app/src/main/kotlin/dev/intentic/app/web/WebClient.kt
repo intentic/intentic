@@ -15,7 +15,8 @@ import androidx.browser.customtabs.CustomTabsIntent
 import dev.intentic.device.IntenticDevice
 
 /**
- * Keeps the WebView on the web editor: its own origin loads here, a phone card's pairing link opens this app's own
+ * Keeps the WebView on the web editor: a file the page asks to be saved is saved (Downloads.kt; it comes from the sandbox,
+ * another origin), its own origin loads here, a phone card's pairing link opens this app's own
  * pairing screen (it carries the phone's side, device/IntenticPhone.kt), any other http(s) page opens in a Custom Tab, and
  * any other scheme goes to whichever app handles it. Frames inside the page (the sandbox's apps under Browsers) are
  * theirs to navigate.
@@ -24,6 +25,10 @@ internal class WebClient(private val origin: String) : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         if (!request.isForMainFrame) return false
         val url = request.url
+        savedName(url.toString())?.let { name ->
+            Downloads.queue(view.context, url.buildUpon().fragment(null).build().toString(), name, view.settings.userAgentString)
+            return true
+        }
         if ("${url.scheme}://${url.authority}" == origin) return false
         val context = WebHost.screen?.activity ?: return true
         IntenticDevice.pairing(context, url.toString())?.let { pairing ->

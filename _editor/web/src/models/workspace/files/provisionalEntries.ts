@@ -150,6 +150,20 @@ export const awaitingListing = (path: string): "arrival" | "departure" | undefin
 };
 
 /**
+ * Whether what puts a file at this path is a write the daemon has yet to answer: the file's own move or creation, or that of
+ * a folder above it. Until then a read of it finds nothing there, which says nothing about the file.
+ */
+export const beingWritten = (path: string): boolean => {
+    for (let at = path; at !== ``; at = parentDir(at)) {
+        const entry = entries.value.get(at);
+        if (entry?.kind === `write` && entry.state === `arriving`) {
+            return true;
+        }
+    }
+    return false;
+};
+
+/**
  * Drops upload entries for work that is over — a cancel, or the card being dismissed. Settled ones stay: their bytes
  * are on disk and the row is still the only sign of them until the tree catches up. Writes are untouched; they belong
  * to gestures the card knows nothing about.

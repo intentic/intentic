@@ -33,6 +33,9 @@ sealed interface PageMessage {
     /** Words a page offered for a conversation's composer: the conversation opens with them in its draft, unsent. */
     data class Compose(val conversationId: String, val text: String) : PageMessage
 
+    /** Words a page offered for a new agent (Files' "Ask an agent about this"): the New agent sheet opens with them in its box. */
+    data class Ask(val text: String) : PageMessage
+
     /** The app's own script reading a `blob:` download back (Downloads.kt), not the page's contract. */
     data class Download(val name: String, val mime: String, val data: String) : PageMessage
 
@@ -51,6 +54,7 @@ sealed interface PageMessage {
                 "setLook" -> text("look")?.let(::SetLook)
                 "routed" -> Routed(text("path").orEmpty(), text("title").orEmpty(), message.flag("canGoBack"))
                 "compose" -> text("conversationId")?.let { Compose(it, text("text").orEmpty()) }
+                "ask" -> text("text")?.let(::Ask)
                 "download" -> text("data")?.let { Download(text("name").orEmpty().ifEmpty { "download" }, text("mime").orEmpty(), it) }
                 else -> null
             }
@@ -78,9 +82,9 @@ fun nativeScreenOf(path: String): Pair<NativeScreen, String?> {
     }
 }
 
-// A path segment as the page escaped it (encodeURIComponent), read back: `+` is a plus there, never a space.
+// A piece of an address as the page escaped it (encodeURIComponent), read back: `+` is a plus there, never a space.
 // (The charset by name: the Charset overload is API 33.)
-private fun decoded(segment: String): String = java.net.URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
+internal fun decoded(segment: String): String = java.net.URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
 
 /** Acts on what the page says, on the main thread. */
 internal object Bridge {
@@ -112,6 +116,7 @@ internal object Bridge {
                 val only = AppState.snapshot.assistant != null
                 it.startActivity(if (only) NewAgent.intent(it, message.text) else ConversationActivity.intent(it, message.conversationId, message.text))
             }
+            is PageMessage.Ask -> WebHost.screen?.activity?.let { it.startActivity(NewAgent.intent(it, message.text)) }
             is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
         }

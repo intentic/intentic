@@ -91,7 +91,21 @@ android {
         resources.excludes += listOf("kotlin/**", "DebugProbesKt.bin", "org/bouncycastle/pqc/crypto/picnic/**", "org/bouncycastle/x509/**")
     }
 
+    signingConfigs {
+        // One debug key for every checkout, where the caller has one (scripts/gradle.sh finds the workspace's): a key
+        // made afresh per checkout cannot update the build a phone already has. Left out, AGP makes its own.
+        getByName("debug") {
+            providers.gradleProperty("intentic.debugKeystore").orNull?.let { storeFile = file(it) }
+        }
+    }
+
     buildTypes {
+        // Its own id and name, so it sits beside the store app and a debugger can attach to it. Google sign-in and
+        // passkeys do not work in it: neither knows this id. Sign in by email or through the browser.
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "intentic debug"
+        }
         release {
             // R8 in full mode (AGP's default since 8.0) and resource shrinking.
             isMinifyEnabled = true
@@ -152,6 +166,11 @@ abstract class CoreLibrary : Exec() {
     @get:Internal
     abstract val ndkDir: DirectoryProperty
 
+    init {
+        // Minutes to build and the same for every checkout with the same sources, so Gradle's build cache keeps it.
+        outputs.cacheIf { true }
+    }
+
     override fun exec() {
         environment("ANDROID_NDK_HOME", ndkDir.get().asFile.path)
         super.exec()
@@ -169,9 +188,9 @@ val phoneCore = tasks.register<CoreLibrary>("phoneCore") {
         listOf(core, repository.resolve("_shared/awslc"), repository.resolve("_shared/fetch"), repository.resolve("_shared/jsonx")).map { folder ->
             fileTree(folder) { include("**/*.blood", "**/*.c", "**/*.h", "**/*.sh", "assets/**") }
         },
-    )
-    inputs.dir(repository.resolve("_tools/blood"))
-    inputs.files(repository.resolve("workspace.blood"), repository.resolve("package.lock"))
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(repository.resolve("_tools/blood")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(repository.resolve("workspace.blood"), repository.resolve("package.lock")).withPathSensitivity(PathSensitivity.RELATIVE)
     workingDir = repository
     executable = "bash"
     argumentProviders.add(CommandLineArgumentProvider {
@@ -183,8 +202,8 @@ val phoneCore = tasks.register<CoreLibrary>("phoneCore") {
 val emulatorCore = tasks.register<CoreLibrary>("emulatorCore") {
     outputDir.set(layout.buildDirectory.dir("core/emulator"))
     ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
-    inputs.files(fileTree(core.resolve("src")) { include("**/*.rs") })
-    inputs.files(core.resolve("Cargo.toml"), core.resolve("Cargo.lock"))
+    inputs.files(fileTree(core.resolve("src")) { include("**/*.rs") }).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(core.resolve("Cargo.toml"), core.resolve("Cargo.lock")).withPathSensitivity(PathSensitivity.RELATIVE)
     workingDir = core
     executable = "cargo"
     argumentProviders.add(CommandLineArgumentProvider {

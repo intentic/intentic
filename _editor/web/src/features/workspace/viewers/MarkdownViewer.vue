@@ -365,8 +365,8 @@ watch([() => current.value === undefined, () => path], () => (overlayOpen.value 
                 <!-- Scroller spans the whole pane, scrollbar at its edge, rail parked in padding rather than beside it. -->
                 <div
                     ref="scroller"
-                    class="ui-softscroll h-full min-w-0 flex-1 overflow-auto bg-canvas py-5 pl-12"
-                    :class="docked ? `pr-[18.5rem]` : `pr-6`"
+                    class="ui-softscroll h-full min-w-0 flex-1 overflow-auto bg-canvas py-5 pl-12 max-md:pl-4"
+                    :class="docked ? `pr-[18.5rem]` : `pr-6 max-md:pr-4`"
                     @click="editing ? onEditingClick($event) : onPreviewClick($event)"
                 >
                     <!-- Reading and editing render the same document through the shared prose engine. -->

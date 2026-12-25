@@ -245,7 +245,8 @@ object WebHost {
             val joiner = if ('?' in path) '&' else '?'
             // `phone=pair`: this app pairs the phone itself (device/IntenticPhone.kt), so a phone card's Connect offers that
             // rather than another app to install; the link it opens comes back to WebClient.
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair")
+            // `newagent=sheet`: this app opens its New agent sheet on the words a page hands it (PageMessage.Ask).
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair&newagent=sheet")
         }
     }
 

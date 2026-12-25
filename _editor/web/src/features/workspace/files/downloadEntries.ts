@@ -6,6 +6,7 @@ import { useEndpoint } from "../../../client/endpoint/useEndpoint";
 import { elementAddress } from "../../../client/endpoint/elementAddress";
 import { scopeFields, scopeQuery, type ViewScope, workspaceScope } from "../../../app/workspaceScope";
 import { localFace } from "../../../app/environments/local";
+import { downloadAddress } from "../../../app/environments/nativeApp";
 import { mediaUrl } from "../../../models/workspace/files/mediaUrl";
 
 // Saves workspace entries onto this computer through the browser's own download manager, which streams them to disk:
@@ -18,10 +19,11 @@ export interface DownloadTarget {
     readonly type: "file" | "dir";
 }
 
-// Navigates a detached link rather than the page: an attachment answer never replaces what is on screen.
-const hand = (url: string): void => {
+// Navigates a detached link rather than the page: an attachment answer never replaces what is on screen. `name` is for the
+// Android app, which saves the file itself and is told no name by the answer (nativeApp.ts `downloadAddress`).
+const hand = (url: string, name: string): void => {
     const anchor = document.createElement(`a`);
-    anchor.href = url;
+    anchor.href = downloadAddress(url, name);
     anchor.rel = `noopener`;
     anchor.click();
 };
@@ -35,7 +37,7 @@ const HOLD_MS = 10_000;
 const handBytes = async (path: string, scope: ViewScope): Promise<void> => {
     const url = URL.createObjectURL(await sandboxBlob(`/workspace/raw?${scopeQuery(new URLSearchParams({ path }), scope).toString()}`));
     const anchor = document.createElement(`a`);
-    anchor.href = url;
+    anchor.href = downloadAddress(url, basename(path));
     anchor.download = basename(path);
     anchor.click();
     // Held past the click: a browser that starts the download a beat later would otherwise find the bytes gone.
@@ -51,7 +53,7 @@ export const downloadEntries = async (targets: readonly DownloadTarget[], scope:
     }
     if (targets.length === 1 && only.type === `file`) {
         if (supportsRoute(`workspace.mediaTicket`) && localFace() === undefined) {
-            hand(await mediaUrl(only.path, { download: true, scope }));
+            hand(await mediaUrl(only.path, { download: true, scope }), basename(only.path));
         } else {
             await handBytes(only.path, scope);
         }
@@ -66,6 +68,6 @@ export const downloadEntries = async (targets: readonly DownloadTarget[], scope:
     if (base === undefined || base === ``) {
         throw new Error(`Your sandbox isn't reachable yet: finish setup so it registers its address.`);
     }
-    hand(elementAddress(`${base}/workspace/download?${new URLSearchParams({ ticket }).toString()}`));
+    hand(elementAddress(`${base}/workspace/download?${new URLSearchParams({ ticket }).toString()}`), filename);
     return filename;
 };

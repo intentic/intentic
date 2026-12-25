@@ -35,7 +35,7 @@ import dev.intentic.app.core.RequestOpenSpecimenInner
  * Debug builds only. The conversation screen over the spike's fixture (`_editor/mobile-core/fixtures/soft-deletes.json`), which the
  * core opens and streams itself (OpenFixture), so no sandbox or sign-in is needed. It takes the spike bench's extras
  * and says `SPIKE_READY` as the spike's arms do, so the bench can measure the real app as one more arm:
- * `adb shell am start -S -W -n dev.intentic.app/.PreviewConversation --ei rows 2000 --ez stream true`. With
+ * `adb shell am start -S -W -n dev.intentic.app.debug/dev.intentic.app.PreviewConversation --ei rows 2000 --ez stream true`. With
  * `--ez asks true` the fixture also waits on a card of each kind a person answers, for the deck over the composer.
  *
  * With `--ez specimen true` it shows the core's specimen instead (`_editor/mobile-core/fixtures/specimen.json`): one of

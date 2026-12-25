@@ -17280,18 +17280,23 @@
             "workspaceAgentsReadEdit": "This is the workspace your agents read and edit. Bring something in and they have something to work on."
         },
         "workspaceMobile": {
+            "addHere": "Add files or folders",
             "copyPath": "Copy path",
             "couldntLoadFiles": "Couldn't load your files.",
             "directoryEmpty": "This directory is empty.",
+            "findFile": "Find a file",
             "hideTechnicalFiles": "Hide technical files",
             "hideTests": "Hide tests",
             "ignored": "Ignored",
             "linkTo": "Link to",
             "moreEntries": "{count} more entry in this folder, search to reach them. | {count} more entries in this folder, search to reach them.",
+            "newestFirst": "Newest first",
             "noMatchingEntries": "No matching entries.",
             "nothing": ": there is nothing there",
             "outsideWorkspaceSandboxWont": ": outside the workspace, so the sandbox won't open it",
+            "searchOptions": "Search options",
             "showIgnoredFiles": "Show ignored files",
+            "showInFolder": "Show in folder",
             "technicalHidden": "{count} technical file hidden. Tap to show them. | {count} technical files hidden. Tap to show them.",
             "upOneDirectory": "Up one directory",
             "uploadFilesHere": "Upload files here"

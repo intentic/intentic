@@ -2,6 +2,7 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import {
     awaitingListing,
+    beingWritten,
     clearUnsettledUploads,
     dropProvisional,
     isLeaving,
@@ -114,6 +115,28 @@ describe(`awaitingListing`, () => {
         noteArriving(`refused.md`, { kind: `write` });
         dropProvisional(`refused.md`);
         expect(awaitingListing(`refused.md`)).toBeUndefined();
+    });
+});
+
+// What an open file asks before it reads itself: a read that overtakes the file's own move finds nothing under the new name.
+describe(`beingWritten`, () => {
+    it(`holds a renamed file, and one in a renamed folder, until the daemon has answered`, () => {
+        noteLeaving(`draft.md`);
+        noteArriving(`final.md`, { kind: `write` });
+        noteArriving(`new`, { kind: `write`, type: `dir` });
+        expect(beingWritten(`final.md`)).toBe(true);
+        expect(beingWritten(`new/deep/a.md`)).toBe(true);
+        markSettled(`final.md`);
+        dropProvisional(`new`);
+        expect(beingWritten(`final.md`)).toBe(false);
+        expect(beingWritten(`new/deep/a.md`)).toBe(false);
+    });
+
+    it(`says nothing of a file beside the one being written, nor of an upload`, () => {
+        noteArriving(`docs/new.md`, { kind: `write` });
+        noteArriving(`docs/photo.jpg`, { kind: `upload` });
+        expect(beingWritten(`docs/old.md`)).toBe(false);
+        expect(beingWritten(`docs/photo.jpg`)).toBe(false);
     });
 });
 

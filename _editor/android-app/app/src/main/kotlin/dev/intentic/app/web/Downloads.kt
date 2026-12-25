@@ -18,28 +18,31 @@ import dev.intentic.app.R
 import java.io.File
 
 /**
+ * The name the page asks a download to be saved under, `#save=<name>` (nativeApp.ts `downloadAddress`): a file name, never
+ * a path, and none of the characters a phone's storage refuses. Null for an address that asks for none.
+ */
+internal fun savedName(url: String): String? {
+    val asked = url.substringAfter(SAVE, "").ifEmpty { return null }
+    val name = try {
+        decoded(asked)
+    } catch (error: IllegalArgumentException) {
+        return null
+    }
+    return name.substringAfterLast('/').map { if (it < ' ' || it in "\"*:<>?\\|") '_' else it }.joinToString("").trim().takeUnless { it.all { char -> char == '.' } }
+}
+
+private const val SAVE = "#save="
+
+/**
  * The page's downloads. An address the network serves goes to DownloadManager, with the page's cookies. The editor's
  * own downloads are mostly `blob:` URLs (bytes it fetched from the sandbox with its session), which no other process can
  * read: the page itself reads that blob back and posts it here, and it is saved to Downloads.
  */
 internal class Downloads(private val view: WebView) : DownloadListener {
     override fun onDownloadStart(url: String, agent: String, disposition: String?, mime: String?, length: Long) {
-        val name = URLUtil.guessFileName(url, disposition, mime)
-        if (url.startsWith("blob:")) {
-            fetchBlob(url, name, mime)
-            return
-        }
-        val context = view.context
-        val request = DownloadManager.Request(Uri.parse(url))
-            .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url).orEmpty())
-            .addRequestHeader("User-Agent", agent)
-            .setMimeType(mime)
-            .setTitle(name)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        // The shared Downloads folder from Android 10, where it needs no permission; before, the system's own download
-        // cache, which its Downloads app still lists.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-        context.getSystemService(DownloadManager::class.java).enqueue(request)
+        val name = savedName(url) ?: URLUtil.guessFileName(url, disposition, mime)
+        val address = url.substringBefore(SAVE)
+        if (address.startsWith("blob:")) fetchBlob(address, name, mime) else queue(view.context, address, name, agent, mime)
     }
 
     // The page's own fetch of its blob, posted back through intenticNative as `{kind: "download", …}`: a message the
@@ -58,6 +61,23 @@ internal class Downloads(private val view: WebView) : DownloadListener {
     private fun quoted(text: String) = kotlinx.serialization.json.JsonPrimitive(text).toString()
 
     companion object {
+        /**
+         * Hands [url] to the system's DownloadManager to save as [name], which shows it arriving and says when it is there.
+         * [mime] is what the answer is, where one has been read.
+         */
+        fun queue(context: Context, url: String, name: String, agent: String, mime: String? = null) {
+            val request = DownloadManager.Request(Uri.parse(url))
+                .addRequestHeader("User-Agent", agent)
+                .setMimeType(mime)
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+            // The shared Downloads folder from Android 10, where it needs no permission; before, the system's own download
+            // cache, which its Downloads app still lists.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            context.getSystemService(DownloadManager::class.java).enqueue(request)
+        }
+
         /** Saves a downloaded blob ([dataUrl], `data:<mime>;base64,…`) to Downloads and says so. */
         fun save(context: Context, name: String, mime: String, dataUrl: String) {
             val bytes = try {

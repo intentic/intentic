@@ -95,6 +95,24 @@ describe(`whether this page is the app's`, () => {
         expect((await load()).nativePairsPhone()).toBe(false);
     });
 
+    // The same for an app build whose New agent sheet takes words from a page; one that never said so is asked nothing.
+    it(`keeps whether the app takes words for a new agent, and forgets it with the app`, async () => {
+        expect(readEmbed(`?embed=native&newagent=sheet`)).toBe(true);
+        expect((await load()).nativeAsks()).toBe(true);
+        expect(readEmbed(`?embed=native&newagent=no`)).toBe(true);
+        expect((await load()).nativeAsks()).toBe(false);
+        sessionStorage.setItem(`intentic.embed.ask`, `sheet`);
+        expect(readEmbed(`?embed=off&newagent=sheet`)).toBe(false);
+        expect(tabHolds()).toEqual({});
+    });
+
+    it(`names a download for the app to save, and leaves a browser's address alone`, async () => {
+        const url = `https://box.example/workspace/media?path=a&download=1`;
+        expect((await load()).downloadAddress(url, `über report.md`)).toBe(url);
+        sessionStorage.setItem(`intentic.embed`, `native`);
+        expect((await load()).downloadAddress(url, `über report.md`)).toBe(`${url}#save=%C3%BCber%20report.md`);
+    });
+
     it(`keeps no look it does not know`, () => {
         sessionStorage.setItem(`intentic.embed.look`, `dark`);
         expect(readEmbed(`?embed=native&look=sepia`)).toBe(true);

@@ -7,6 +7,7 @@ import { messageOr, useLatest } from "@intentic/ui/async";
 import { basename } from "@intentic/ui/path";
 import { computed, ref, shallowRef, watch, type Component } from "vue";
 import { inBrowserTab, localFace } from "../../../app/environments/local";
+import { embedded } from "../../../app/environments/nativeApp";
 import ShareFileButton from "../../share-links/ShareFileButton.vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { type AccessReason, accessReasonOf } from "../../../client/sandbox/access/accessReason";
@@ -40,6 +41,7 @@ import { derivedIsOnlyView, mayHaveDerivedText } from "../files/derivedText";
 import FileBreadcrumb from "../explorer/FileBreadcrumb.vue";
 import FileLocked from "./FileLocked.vue";
 import FileUnsupported from "./FileUnsupported.vue";
+import { beingWritten } from "../../../models/workspace/files/provisionalEntries";
 import { useViewerBytes } from "../../../models/workspace/files/viewerBytes";
 import { highlightLangFor } from "@intentic/code-read";
 import { TEXT_EDIT_MAX_BYTES } from "../../../models/workspace/tree/fileType";
@@ -65,7 +67,15 @@ import { useT } from "@intentic/ui/i18n";
 // written and no dirty dot; editing is the Workspace's.
 const t = useT();
 
-const { path, meta, line, readOnly = false } = defineProps<{ path: string; meta?: WorkspaceTreeEntry; line?: LineJump; readOnly?: boolean }>();
+// `actionsElsewhere` = the page around the file offers what can be done with it (the phone's sheet, which reads it off this
+// component's `expose`), so the bar keeps only the ways to read the file and no copy button floats over its words.
+const {
+    path,
+    meta,
+    line,
+    readOnly = false,
+    actionsElsewhere = false,
+} = defineProps<{ path: string; meta?: WorkspaceTreeEntry; line?: LineJump; readOnly?: boolean; actionsElsewhere?: boolean }>();
 // Fires when the file is gone on disk, so the parent closes the tab; skipped for a dirty file (staleOnDisk).
 const emit = defineEmits<{ gone: [path: string] }>();
 
@@ -375,8 +385,10 @@ const resetFor = (currentPath: string): OpenFile => {
    then comes back as the edge's "Request failed (502)" over a file that is fine: what a tab restored at startup said for
    as long as an asleep sandbox took to wake, and went on saying after it woke, since nothing read it again. Now a tab
    with nothing drawn yet waits, drawn as loading, and is read the moment the sandbox answers; a tab already showing its
-   file keeps it. */
+   file keeps it. A file whose own move is still on its way waits the same: a tab follows a rename at the press, and a read
+   that overtook it found nothing under the new name, which closed the file being renamed. */
 const { reachable } = useSandbox();
+const answers = computed(() => reachable.value && !beingWritten(path));
 // The surfaces that need a read; the rest (binary, too large, empty, locked) open from the tree's entry alone.
 const reads = (file: OpenFile): boolean => file.kind === `code` || file.kind === `markdown` || file.kind === `viewer` || file.kind === `pending`;
 // Whether the tab draws something of its file: its text, a viewer, or a surface that needed no read.
@@ -394,8 +406,8 @@ const holdForAnswer = (currentPath: string): void => {
 watch(
     // changeEpochOf is the complete change signal; the tree's size isn't a trigger, or a post-save refetch would
     // race markSaved. Scope is a trigger too: the same path in another copy is a different file. So is the claiming
-    // viewer: one registering (or going) re-resolves the tab. And so is whether the sandbox answers (above).
-    (): Trigger => [path, changeEpochOf(path, viewScope.value), viewAgent.value, claimed.value, reachable.value] as const,
+    // viewer: one registering (or going) re-resolves the tab. And so is whether there is anything to ask (above).
+    (): Trigger => [path, changeEpochOf(path, viewScope.value), viewAgent.value, claimed.value, answers.value] as const,
     ([currentPath, , , , answering], previous, onCleanup) => {
         if (!answering) {
             if (!sameFileRefire(previous, currentPath) || !drawn()) {
@@ -534,11 +546,12 @@ const showDerived = computed(() => derivedOnly.value || (textWanted.value && der
 
 // Print is offered over a surface that reads as pages: a rendered web page, markdown, or a viewer's document or picture.
 // Source in the code editor is left out, since it draws only the lines in view and would print cut short, and so is a
-// played file (audio, video: a viewer handed a stream's address rather than the bytes), which has no page to print.
+// played file (audio, video: a viewer handed a stream's address rather than the bytes), which has no page to print. Never in
+// the Android app, whose WebView prints nothing.
 const printHost = ref<HTMLElement>();
 const pagedViewer = computed(() => viewerComponent.value !== undefined && !(viewerContent.value !== undefined && `src` in viewerContent.value));
 const printOffered = computed(
-    () => !loading.value && error.value === null && !showDerived.value && (previewing.value || open.value.kind === `markdown` || pagedViewer.value),
+    () => !embedded() && !loading.value && error.value === null && !showDerived.value && (previewing.value || open.value.kind === `markdown` || pagedViewer.value),
 );
 // Download and Print are glyphs alone in the pane's tab bar, which tabs and a document's own toolbar already crowd;
 // their names stay in the tooltip and for a screen reader. A phone's viewer bar keeps the words while it has room.
@@ -654,6 +667,13 @@ const openLinked = (target: string): void => {
 };
 // Offered only while reading code with comments present.
 const canHideComments = computed(() => open.value.kind === `code` && text.value !== null && !previewing.value);
+// What the page around the file offers of it in its own words (`actionsElsewhere`): its text to copy, its comments to hide,
+// and the page to print, each only where there is one.
+defineExpose({
+    contents: computed(() => (text.value === null ? undefined : editorSeed.value)),
+    commented: canHideComments,
+    print: computed(() => (printOffered.value ? () => void printFile() : undefined)),
+});
 // Dirty state belongs to the file in this checkout.
 const dirtyThis = computed(() => !readOnly && !sharedFallback.value && edit.isDirty(path));
 const editorSeed = computed(() => (!readOnly && !sharedFallback.value ? (edit.bufferOf(path) ?? text.value ?? ``) : (text.value ?? ``)));
@@ -704,7 +724,7 @@ const onEditorSave = (value: string): void =>
             <FileReadingChips
                 v-model:text-wanted="textWanted"
                 :path
-                :comments="canHideComments"
+                :comments="canHideComments && !actionsElsewhere"
                 :derived="derivedOffered"
                 :preview="previewOffered"
                 :previewing
@@ -739,33 +759,35 @@ const onEditorSave = (value: string): void =>
                 <Icon name="lock" class="text-xs" />
                 <span class="max-md:hidden">{{ t(`workspace.words.readOnly`) }}</span>
             </span>
-            <!-- The file as a file: saved to this computer, or on paper as it reads here. Words beside the glyphs while the bar
-                 has room, since these are the presses a reader who does not write code comes for. -->
-            <Button
-                v-if="downloadOffered"
-                size="small"
-                tier="quiet"
-                class="shrink-0"
-                :aria-label="t(`workspace.results.downloadNamed`, { name: basename(path) })"
-                v-tooltip.bottom="t(`workspace.results.download`)"
-                @click="download"
-            >
-                <Icon name="download" class="text-2xs" />
-                <span :class="fileWords">{{ t(`workspace.results.download`) }}</span>
-            </Button>
-            <ShareFileButton v-if="shareOffered" :path="path" :words="fileWords" />
-            <Button
-                v-if="printOffered"
-                size="small"
-                tier="quiet"
-                class="shrink-0"
-                :aria-label="t(`workspace.results.printNamed`, { name: basename(path) })"
-                v-tooltip.bottom="t(`workspace.results.print`)"
-                @click="printFile"
-            >
-                <Icon name="print" class="text-2xs" />
-                <span :class="fileWords">{{ t(`workspace.results.print`) }}</span>
-            </Button>
+            <template v-if="!actionsElsewhere">
+                <!-- The file as a file: saved to this computer, or on paper as it reads here. Words beside the glyphs while the bar
+                     has room, since these are the presses a reader who does not write code comes for. -->
+                <Button
+                    v-if="downloadOffered"
+                    size="small"
+                    tier="quiet"
+                    class="shrink-0"
+                    :aria-label="t(`workspace.results.downloadNamed`, { name: basename(path) })"
+                    v-tooltip.bottom="t(`workspace.results.download`)"
+                    @click="download"
+                >
+                    <Icon name="download" class="text-2xs" />
+                    <span :class="fileWords">{{ t(`workspace.results.download`) }}</span>
+                </Button>
+                <ShareFileButton v-if="shareOffered" :path="path" :words="fileWords" />
+                <Button
+                    v-if="printOffered"
+                    size="small"
+                    tier="quiet"
+                    class="shrink-0"
+                    :aria-label="t(`workspace.results.printNamed`, { name: basename(path) })"
+                    v-tooltip.bottom="t(`workspace.results.print`)"
+                    @click="printFile"
+                >
+                    <Icon name="print" class="text-2xs" />
+                    <span :class="fileWords">{{ t(`workspace.results.print`) }}</span>
+                </Button>
+            </template>
             <!-- Save icon with top-right dirty dot badge -->
             <button
                 v-if="!mobile && canEdit"
@@ -806,7 +828,7 @@ const onEditorSave = (value: string): void =>
             <!-- Floating copy button on the content's top-right corner on hover; inside the content, so it never covers a banner's action above.
                  Over a rendered page the window's hover stops at the frame, so the frame's own word stands in for it (pageHovered). -->
             <div
-                v-if="text !== null"
+                v-if="text !== null && !actionsElsewhere"
                 :data-page-hovered="pageHovered"
                 class="pointer-events-none absolute right-4 top-2 z-20 opacity-0 transition-opacity duration-150 group-hover/viewer:pointer-events-auto group-hover/viewer:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 data-[page-hovered=true]:pointer-events-auto data-[page-hovered=true]:opacity-100"
             >

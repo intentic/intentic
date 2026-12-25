@@ -92,7 +92,7 @@ const DISPLAY_ORDER = { card: 0, visual: 1, chip: 2 } as const satisfies Record<
 export const byNaturalName = (left: WorkspaceTreeEntry, right: WorkspaceTreeEntry): number => compareNames(left.name, right.name);
 
 // Newest first; a tie (two files from one save) falls back to natural name order, so the order holds across renders.
-const byNewest = (left: WorkspaceTreeEntry, right: WorkspaceTreeEntry): number =>
+export const byNewest = (left: WorkspaceTreeEntry, right: WorkspaceTreeEntry): number =>
     (right.mtime ?? Number.NEGATIVE_INFINITY) - (left.mtime ?? Number.NEGATIVE_INFINITY) || byNaturalName(left, right);
 
 // Folders by name, then the files under their dates: each heading's files newest first, the headings newest first too,

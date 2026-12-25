@@ -17280,18 +17280,23 @@
             "workspaceAgentsReadEdit": "C'est l'espace de travail que vos agents lisent et modifient. Faites-y entrer quelque chose et ils auront de quoi travailler."
         },
         "workspaceMobile": {
+            "addHere": "Ajouter des fichiers ou des dossiers",
             "copyPath": "Copier le chemin",
             "couldntLoadFiles": "Impossible de charger vos fichiers.",
             "directoryEmpty": "Ce répertoire est vide.",
+            "findFile": "Rechercher un fichier",
             "hideTechnicalFiles": "Masquer les fichiers techniques",
             "hideTests": "Masquer les tests",
             "ignored": "Ignorés",
             "linkTo": "Lien vers",
             "moreEntries": "{count} entrée de plus dans ce dossier, cherchez pour l'atteindre. | {count} entrées de plus dans ce dossier, cherchez pour les atteindre.",
+            "newestFirst": "Plus récents d'abord",
             "noMatchingEntries": "Aucune entrée correspondante.",
             "nothing": " : il n'y a rien là",
             "outsideWorkspaceSandboxWont": " : hors de l'espace de travail, le sandbox ne l'ouvrira donc pas",
+            "searchOptions": "Options de recherche",
             "showIgnoredFiles": "Afficher les fichiers ignorés",
+            "showInFolder": "Afficher dans le dossier",
             "technicalHidden": "{count} fichier technique masqué. Touchez pour l'afficher. | {count} fichiers techniques masqués. Touchez pour les afficher.",
             "upOneDirectory": "Remonter d'un répertoire",
             "uploadFilesHere": "Envoyer des fichiers ici"

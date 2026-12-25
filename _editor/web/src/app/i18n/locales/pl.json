@@ -16341,18 +16341,23 @@
             "workspaceAgentsReadEdit": "To jest przestrzeń robocza, którą Twoje agenty czytają i edytują. Wnieś do niej coś, a będą miały nad czym pracować."
         },
         "workspaceMobile": {
+            "addHere": "Dodaj pliki lub foldery",
             "copyPath": "Kopiuj ścieżkę",
             "couldntLoadFiles": "Nie udało się wczytać Twoich plików.",
             "directoryEmpty": "Ten katalog jest pusty.",
+            "findFile": "Znajdź plik",
             "hideTechnicalFiles": "Ukryj pliki techniczne",
             "hideTests": "Ukryj testy",
             "ignored": "Ignorowane",
             "linkTo": "Link do",
             "moreEntries": "{count} wpis więcej w tym folderze, wyszukaj, żeby do niego dotrzeć. | {count} wpisy więcej w tym folderze, wyszukaj, żeby do nich dotrzeć. | {count} wpisów więcej w tym folderze, wyszukaj, żeby do nich dotrzeć.",
+            "newestFirst": "Najpierw najnowsze",
             "noMatchingEntries": "Brak pasujących wpisów.",
             "nothing": ": nic tam nie ma",
             "outsideWorkspaceSandboxWont": ": poza przestrzenią roboczą, więc sandbox tego nie otworzy",
+            "searchOptions": "Opcje wyszukiwania",
             "showIgnoredFiles": "Pokaż ignorowane pliki",
+            "showInFolder": "Pokaż w folderze",
             "technicalHidden": "Ukryto {count} plik techniczny. Dotknij, żeby go pokazać. | Ukryto {count} pliki techniczne. Dotknij, żeby je pokazać. | Ukryto {count} plików technicznych. Dotknij, żeby je pokazać.",
             "upOneDirectory": "Katalog wyżej",
             "uploadFilesHere": "Wgraj pliki tutaj"
