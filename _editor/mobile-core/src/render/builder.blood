@@ -88,6 +88,21 @@ pub fn Builder.styled(mut b: Builder, piece: str, kind: i32, arg: i32) {
 /// `piece` in a tone.
 pub fn Builder.toned(mut b: Builder, piece: str, tone: i32) { b.styled(piece, SPAN_TONE, tone) }
 
+/// One line of plain words with `code` in backticks, as an agent writes a card's title.
+pub fn Builder.coded(mut b: Builder, line: str) {
+    let at: u64 = 0
+    while (try line[at..].find("`")) is .Ok(before) {
+        let start: u64 = at + before + 1
+        // One with no other after it, or with nothing between them, reads as it is written.
+        let .Ok(len) = try line[start..].find("`") else { break }
+        if len == 0 { break }
+        b.push(line[at..start - 1])
+        b.styled(line[start..start + len], SPAN_CODE, 0)
+        at = start + len + 1
+    }
+    b.push(line[at..])
+}
+
 /// Glyph `glyph` in `tone`, and a space after it.
 pub fn Builder.icon(mut b: Builder, glyph: i32, tone: i32) {
     b.styled(GLYPH_PLACE, SPAN_ICON, glyph | (tone << 8))

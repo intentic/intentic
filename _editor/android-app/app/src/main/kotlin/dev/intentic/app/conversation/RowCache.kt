@@ -68,6 +68,10 @@ class Built(
     val pageId: String?,
     /** What a tap on the row can do: `[start, end, arg]` per press span, arg as [Spans.PRESS] has it. */
     val presses: IntArray,
+    /** The date drawn above the row, where it opens on another day than the row before it. */
+    val day: String? = null,
+    /** Where a prompt's own words are in [text], without its files, notes and clock; null for any other row. */
+    val said: IntRange? = null,
 )
 
 /**
@@ -143,13 +147,18 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         }
         var widest = 0f
         if (user) {
-            for (piece in pieces) for (line in 0 until piece.layout.lineCount) widest = maxOf(widest, piece.layout.getLineWidth(line))
+            // Without a line's trailing newline, which getLineWidth counts as wide as a space: the bubble stood wider than
+            // its words by it, and the selectable stand-in, given that width, broke its lines elsewhere.
+            for (piece in pieces) for (line in 0 until piece.layout.lineCount) widest = maxOf(widest, piece.layout.getLineMax(line))
         }
         val card = if (kind == Spans.VIEW_CARD) source.card(index)?.let(Wire::decodeCard) else null
         val page = if (kind == Spans.VIEW_PAGE) source.pageId(index) else card?.pageId
         val height = pieces.lastOrNull()?.next ?: 0
         val presses = if (spans == null) NO_PRESSES else pressesOf(spans, text.length)
-        val row = Built(if (spans == null) -1 else version, kind, styled, pieces, height, ceil(widest).toInt(), card, page, presses)
+        // The first row's date is news only when it is not today's; between two rows it always is.
+        val opens = spans?.let { spanOf(it, Spans.DAY) }?.let { spans[it + 3] }?.takeIf { index > 0 || it != look.today() }
+        val said = spans?.let { spanOf(it, Spans.SAID) }?.let { spans[it].coerceIn(0, text.length) until spans[it + 1].coerceIn(0, text.length) }
+        val row = Built(if (spans == null) -1 else version, kind, styled, pieces, height, ceil(widest).toInt(), card, page, presses, opens?.let(look::dayName), said)
         if (spans != null && index in 0 until set.size && (set.built[index]?.version ?: -1) <= version) {
             set.built.set(index, row)
         }
@@ -278,6 +287,9 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
+
+    // Where the row's one span of [kind] starts among its ints; null when it has none.
+    private fun spanOf(spans: IntArray, kind: Int): Int? = (1..spans.size - 4 step 4).firstOrNull { spans[it + 2] == kind }
 
     private fun pressesOf(spans: IntArray, length: Int): IntArray {
         var count = 0

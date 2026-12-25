@@ -476,8 +476,8 @@ impl Conversation {
         changes
     }
 
-    /// The page above the first row held, in front of it.
-    pub fn older(&mut self, page: AgentTranscript) -> Change {
+    /// The page above the first row held, in front of it. That row is drawn anew: it may no longer open its day.
+    pub fn older(&mut self, page: AgentTranscript) -> Vec<Change> {
         let count = page.messages.len();
         self.rows.splice(0..0, read_rows(page.messages));
         let slots = self.slots(count);
@@ -487,7 +487,11 @@ impl Conversation {
         if let Some((_, start)) = &mut self.run {
             *start += count;
         }
-        Change::Inserted { at: 0, count }
+        let mut changes = vec![Change::Inserted { at: 0, count }];
+        if count > 0 {
+            changes.extend(self.changed(count));
+        }
+        changes
     }
 
     /// A run's head: its rows so far take the place of whatever of that run the page already held, or follow it. They

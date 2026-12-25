@@ -259,7 +259,6 @@
     <string name="community_row">Communauté sur Discord</string>
     <string name="agents_agent_detail_switch_chat">, changer de chat</string>
     <string name="agents_agent_detail_session_actions">Actions de la session</string>
-    <string name="agents_agent_detail_session">Session</string>
     <string name="shared_chat">Chat</string>
     <string name="chat_chat_switcher_sheet_chats">Chats</string>
     <string name="chat_words_search_chats_ellipsis">Rechercher des chats…</string>
@@ -267,22 +266,15 @@
     <string name="agents_agent_status_draft">Brouillon</string>
     <string name="agents_agent_status_see_what_blocked">Ce qui l\'a bloqué</string>
     <string name="agents_agent_session_menu_agent_still_writing_youll">L\'agent écrit encore : une confirmation vous sera demandée</string>
-    <string name="agents_agent_session_menu_already_in_workspace">Déjà dans votre espace de travail</string>
     <string name="agents_agent_session_menu_applies_change_s_to">Applique %1$s changement(s) à votre espace de travail</string>
     <string name="agents_agent_session_menu_applies_what_agent_written">Applique ce que l\'agent a écrit jusqu\'ici</string>
     <string name="views_vocabulary_land_while_agent_working">Intégrer pendant que l\'agent travaille ?</string>
     <string name="views_vocabulary_agent_still_writing_landing">L\'agent écrit encore. Intégrer maintenant prend son travail exactement tel quel, ce qui peut vouloir dire des changements à moitié faits : un côté d\'un renommage, un appel à une fonction qui n\'existe pas encore.</string>
     <string name="views_vocabulary_land_anyway">Intégrer quand même</string>
-    <string name="agents_words_session_name">Nom de la session</string>
-    <string name="ui_action_refresh">Recharger</string>
-    <string name="agents_agent_session_menu_land_automatically">Intégrer automatiquement</string>
-    <string name="agents_agent_session_menu_hold_work_on_branch">Retenir le travail sur la branche</string>
-    <string name="agents_agent_session_menu_finished_turns_land_into">Les tours terminés s\'intègrent tout seuls dans votre espace de travail. « Retenir » garde le travail futur de cet agent sur sa branche jusqu\'à ce que vous appuyiez sur « Intégrer maintenant ».</string>
-    <string name="agents_agent_session_menu_holding_finished_work_waits">Retenu : le travail terminé attend sur la branche de cet agent. Revenez à l\'intégration en fin de tour.</string>
+    <string name="agents_agent_session_menu_try_land_again">Réessayer l\'intégration</string>
+    <string name="agents_agent_session_menu_lands_if_conflicts_gone">Intègre si les conflits ont disparu</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Continuer sans demander</string>
-    <string name="agents_agent_session_menu_ask_before_going_ahead">Demander avant de continuer</string>
     <string name="agents_agent_session_menu_proceed_hint">Ses tours, et ceux de ses sous-agents, suivent leur propre recommandation au lieu d\'attendre ton feu vert</string>
-    <string name="agents_agent_session_menu_proceeding_hint">Il continue désormais sans demander, et s\'arrête toujours avant toute action destructrice ou tournée vers l\'extérieur</string>
     <string name="agents_agent_session_menu_notify_label">Me prévenir</string>
     <string name="agents_agent_session_menu_notify_all">De tout</string>
     <string name="agents_agent_session_menu_notify_all_hint">Chaque tour terminé et chaque carte qui vous attend</string>
@@ -351,6 +343,11 @@
     <string name="chat_turn_break_flagged_status_kept">Arrêté par les garde-fous du modèle · travail conservé</string>
     <string name="ui_action_continue">Continuer</string>
     <string name="chat_chat_left_running_title">Toujours en marche après le tour</string>
+    <plurals name="chat_chat_jobs_readout_running">
+        <item quantity="one">%1$s tâche en cours</item>
+        <item quantity="many">%1$s tâches en cours</item>
+        <item quantity="other">%1$s tâches en cours</item>
+    </plurals>
     <string name="chat_chat_left_running_left_for_you">L\'agent a laissé ceci en marche pour toi.</string>
     <string name="chat_chat_left_running_stuck_at_prompt">Une commande attend une saisie que rien dans le sandbox ne fournira. Arrêtez-la, ou répondez-y dans son terminal.</string>
     <string name="chat_chat_left_running_running">En cours · %1$s</string>
@@ -364,21 +361,22 @@
     <string name="chat_words_edit_message">Modifier ce message</string>
     <string name="chat_chat_fork_cut_ask_differently">Demander autrement, remplace ceci et tout ce qui suit</string>
     <string name="chat_chat_fork_cut_fork">Bifurquer</string>
-    <string name="chat_chat_fork_cut_fork_chat_only">Bifurquer le chat seulement</string>
     <string name="chat_chat_fork_cut_new_chat_own_copy">Nouveau chat, avec les fichiers tels qu\'ils étaient ici, dans sa propre copie</string>
     <string name="chat_chat_fork_cut_new_chat_files_they">Nouveau chat, fichiers dans leur état actuel</string>
     <string name="chat_chat_fork_cut_rewind_chat">Rembobiner ce chat</string>
     <string name="chat_chat_fork_cut_go_back_here">Revenir ici et supprimer la suite</string>
-    <plurals name="chat_chat_fork_cut_click_again_drops">
-        <item quantity="one">Cliquez à nouveau, supprime %1$s message</item>
-        <item quantity="many">Cliquez à nouveau, supprime %1$s messages</item>
-        <item quantity="other">Cliquez à nouveau, supprime %1$s messages</item>
-    </plurals>
     <string name="chat_chat_fork_cut_fork_whole_conversation">Bifurquer toute la conversation</string>
     <string name="chat_chat_fork_cut_new_chat_everything_far">Nouveau chat, tout ce qui précède, fichiers dans leur état actuel</string>
-    <string name="chat_chat_fork_cut_no_saved_state">Aucun état enregistré pour ce point</string>
     <string name="chat_chat_fork_cut_wait_for_turn">Attendez la fin du tour</string>
     <string name="chat_chat_fork_cut_rewind_failed">Impossible de revenir à ce message.</string>
+    <string name="chat_message_menu_select_text">Sélectionner le texte</string>
+    <plurals name="chat_message_menu_tap_again_drops">
+        <item quantity="one">Appuyez à nouveau, supprime %1$s message</item>
+        <item quantity="many">Appuyez à nouveau, supprime %1$s messages</item>
+        <item quantity="other">Appuyez à nouveau, supprime %1$s messages</item>
+    </plurals>
+    <string name="workspace_results_share">Partager</string>
+    <string name="ui_action_more_actions">Autres actions</string>
     <string name="chat_message_report_action">Signaler</string>
     <string name="chat_message_report_title">Signaler ce message</string>
     <string name="chat_message_report_sends">L\'équipe d\'intentic reçoit ce message et votre adresse e-mail.</string>
@@ -400,9 +398,11 @@
     </plurals>
     <string name="chat_read_aloud_read">Lire à voix haute</string>
     <string name="chat_read_aloud_stop">Arrêter la lecture</string>
+    <string name="chat_read_aloud_reading">Lecture à voix haute</string>
     <string name="chat_read_aloud_failed">Impossible de lire la réponse à voix haute</string>
+    <string name="chat_chat_pane_turns_couldnt_open">Impossible d\'ouvrir cette conversation.</string>
+    <string name="ui_action_try_again">Recommencer</string>
     <string name="workspace_derived_text_view_copy_text">Copier le texte</string>
-    <string name="sandbox_device_page_select">Sélectionner</string>
     <string name="ui_status_loading">Chargement…</string>
     <string name="chat_composer_intent_placeholder_idle">Demandez à %1$s…</string>
     <string name="chat_composer_intent_placeholder_steer">Orientez %1$s en plein tour…</string>
@@ -676,7 +676,6 @@
     <string name="sandbox_diagnosis_offline_title">Vous êtes hors ligne</string>
     <string name="sandbox_diagnosis_platform_down_title">Impossible de joindre Intentic</string>
     <string name="ui_await_couldnt_load">Impossible de charger ceci</string>
-    <string name="ui_action_try_again">Recommencer</string>
     <string name="shared_models">Modèles</string>
     <string name="sandbox_words_environment">Environnement</string>
     <string name="sandbox_sandbox_nav_extensions">Extensions</string>

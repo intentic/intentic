@@ -1,6 +1,7 @@
 package dev.intentic.app.conversation
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.res.ColorStateList
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -18,6 +19,7 @@ import dev.intentic.app.core.EndingKind
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.core.SessionJob
 import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.padForBars
 
 /** What the dock's strips and its deck ask of the screen. */
 interface DockHost : DeckHost {
@@ -32,6 +34,9 @@ interface DockHost : DeckHost {
     fun newChat()
 
     fun cancelEdit()
+
+    /** Ends the reply being read aloud. */
+    fun stopReading()
 }
 
 /** A message being edited: replaced, with [drops] - 1 below it, by the next send. */
@@ -47,6 +52,8 @@ data class Editing(val messageId: String, val drops: Int)
 class AskDock(private val ui: Ui, private val host: DockHost, private val assistant: Boolean = false) : LinearLayout(ui.context) {
     private val context = ui.context
     private val strips = ui.column()
+    // Apart from the session's strips, which are made again with every fact: a voice reading aloud is this phone's.
+    private val aloud = ui.column()
     private val deck = AskDeck(ui, host)
     private var shownStrips: Any? = null
     private var asks: List<AskCard> = emptyList()
@@ -54,15 +61,27 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
 
     init {
         orientation = VERTICAL
+        addView(aloud)
         addView(strips)
         addView(deck, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         // The mock's `.deck`: 10 in from the screen's sides; the composer's own padding is the gap below.
         setPadding(ui.dp(10), 0, ui.dp(10), 0)
+        padForBars(top = false, bottom = false)
     }
 
-    /** The strips and the land card, from the session's facts as they last came; nothing changes while they read the same. */
-    fun strips(facts: SessionFacts?, live: Boolean, editing: Editing?) {
-        val state = Triple(facts, live, editing)
+    /** A reply is being read aloud, or no longer: the strip that says so ends it, wherever the reader has scrolled to. */
+    fun reading(on: Boolean) {
+        aloud.removeAllViews()
+        if (on) aloud.addView(strip(R.drawable.ic_msg_speak, R.color.link, context.getString(R.string.chat_read_aloud_reading), null,
+            quiet(R.string.ui_action_stop) { host.stopReading() }), spaced())
+    }
+
+    /**
+     * The strips and the land card, from the session's facts as they last came; nothing changes while they read the same.
+     * [ships]: the reader may land here and stop what a turn left running (maintainer and up), so is offered it.
+     */
+    fun strips(facts: SessionFacts?, live: Boolean, editing: Editing?, ships: Boolean) {
+        val state = listOf(facts, live, editing, ships)
         if (state == shownStrips) return
         shownStrips = state
         strips.removeAllViews()
@@ -73,7 +92,7 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
                 quiet(R.string.chat_chat_pane_cancel_edit) { host.cancelEdit() }))
         }
         // The assistant's work lands by itself, or waits on somebody who may land it.
-        land(if (!assistant && facts != null && !facts.archived && !live && facts.status == "ready") {
+        land(if (!assistant && ships && facts != null && !facts.archived && !live && facts.status == "ready") {
             DeckItem.Land(facts.diffFiles?.toInt(), (facts.diffInsertions ?: 0u).toInt(), (facts.diffDeletions ?: 0u).toInt())
         } else null)
         if (facts == null) return
@@ -105,7 +124,7 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
             add(strip(R.drawable.ic_status_stopped, R.color.subtle, said, null, bright(R.string.ui_action_continue) { host.carryOn() }))
         }
         if (assistant) return
-        if (facts.jobs.isNotEmpty()) jobs(facts.jobs)
+        jobs(facts.jobs, ships)
         when (facts.status) {
             "landing" -> add(strip(null, R.color.link, context.getString(R.string.agents_words_landing), null))
             "conflict" -> add(strip(R.drawable.ic_status_warning, R.color.warning, context.getString(R.string.agents_agent_status_land_conflict), null,
@@ -134,17 +153,56 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
     /** Folds the deck to its head, as asking to see where a card was made asks for the transcript. */
     fun fold() = deck.fold(true)
 
-    // A strip per job a turn left running, each with its press to end it.
-    private fun jobs(jobs: List<SessionJob>) {
+    // What a turn left running: one strip however many there are, or they would stand between the reader and the box.
+    // Several open into a sheet, each with its press to end it.
+    private fun jobs(jobs: List<SessionJob>, ships: Boolean) {
         val now = System.currentTimeMillis()
-        val title = context.getString(R.string.chat_chat_left_running_title)
-        for (job in jobs) {
-            val waiting = job.waitingSince
-            val detail = if (waiting != null) context.getString(R.string.chat_chat_left_running_at_prompt, elapsed(now - waiting.toLong()), job.program.orEmpty())
-            else context.getString(R.string.chat_chat_left_running_running, elapsed(now - job.startedAt.toLong()))
-            add(strip(R.drawable.ic_status_awaiting, if (waiting != null) R.color.warning else R.color.subtle, "$title · ${job.label}", detail,
-                quiet(R.string.ui_action_stop) { host.stopJob(job.id) }))
+        val waits = jobs.any { it.waitingSince != null }
+        val tint = if (waits) R.color.warning else R.color.subtle
+        if (jobs.size == 1) {
+            val job = jobs.single()
+            val stop = if (ships) arrayOf<View>(quiet(R.string.ui_action_stop) { host.stopJob(job.id) }) else emptyArray()
+            add(strip(R.drawable.ic_status_awaiting, tint, job.label, state(job, now), *stop))
+        } else if (jobs.isNotEmpty()) {
+            val said = context.resources.getQuantityString(R.plurals.chat_chat_jobs_readout_running, jobs.size, jobs.size.toString())
+            // The one waiting for input is the one to know of before opening the list.
+            val detail = jobs.firstOrNull { it.waitingSince != null }?.let { "${it.label} · ${state(it, now)}" } ?: jobs.joinToString(", ") { it.label }
+            val open = ImageView(context).apply {
+                setImageDrawable(ui.icon(R.drawable.ic_chevron_right, R.color.subtle))
+                layoutParams = LayoutParams(ui.dp(16), ui.dp(16)).apply { marginEnd = ui.dp(8) }
+            }
+            add(strip(R.drawable.ic_status_awaiting, tint, said, detail, open).apply {
+                foreground = ui.ripple()
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { list(jobs, ships) }
+            })
         }
+    }
+
+    private fun list(jobs: List<SessionJob>, ships: Boolean) {
+        val sheet = Sheet(ui.context as Activity, context.getString(R.string.chat_chat_left_running_title))
+        val now = System.currentTimeMillis()
+        for (job in jobs) {
+            val words = ui.column(ui.text(job.label, Ui.Type.ITEM), ui.text(state(job, now), Ui.Type.META, if (job.waitingSince != null) R.color.warning else R.color.subtle)).apply {
+                layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val row = ui.row(words).apply {
+                minimumHeight = ui.dp(56)
+                setPadding(ui.dp(20), ui.dp(4), ui.dp(10), ui.dp(4))
+            }
+            if (ships) row.addView(quiet(R.string.ui_action_stop) {
+                sheet.dismiss()
+                host.stopJob(job.id)
+            }.apply { contentDescription = "${context.getString(R.string.ui_action_stop)}, ${job.label}" })
+            sheet.add(row)
+        }
+        sheet.show()
+    }
+
+    private fun state(job: SessionJob, now: Long): String {
+        val waiting = job.waitingSince ?: return context.getString(R.string.chat_chat_left_running_running, elapsed(now - job.startedAt.toLong()))
+        return context.getString(R.string.chat_chat_left_running_at_prompt, elapsed(now - waiting.toLong()), job.program.orEmpty())
     }
 
     /**
@@ -188,8 +246,10 @@ class AskDock(private val ui: Ui, private val host: DockHost, private val assist
         }
 
     private fun add(view: View) {
-        strips.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(6) })
+        strips.addView(view, spaced())
     }
+
+    private fun spaced() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(6) }
 
     // How long a job has run, in the largest unit that fits: "3m", "2h", as the board says ages.
     private fun elapsed(ms: Long): String {

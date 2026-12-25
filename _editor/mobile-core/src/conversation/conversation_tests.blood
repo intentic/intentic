@@ -40,7 +40,8 @@ test "a head takes the place of its own run and patches count from it" {
     assert changes == [.Changed { at: 2, count: 1 }]
     assert c.rows[2].text == "Working on it"
     // A page of older rows in front shifts the run, and later patches still land on the right row.
-    assert c.older(page([row(.User, "older", .None)], 39, false)) == .Inserted { at: 0, count: 1 }
+    // The row that was first is drawn anew: it may no longer open its day.
+    assert c.older(page([row(.User, "older", .None)], 39, false)) == [.Inserted { at: 0, count: 1 }, .Changed { at: 1, count: 1 }]
     let _ = c.apply(.Text { index: 1, text: "." })
     assert c.rows[3].text == "Working on it."
     assert c.first() == 39

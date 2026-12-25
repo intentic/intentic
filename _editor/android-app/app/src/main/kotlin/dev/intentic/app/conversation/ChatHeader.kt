@@ -55,7 +55,7 @@ class ChatHeader(
         visibility = View.GONE
         setOnClickListener { changes() }
     }
-    private val actions = ui.iconButton(R.drawable.ic_session_menu, context.getString(R.string.agents_agent_detail_session_actions)) { menu() }
+    private val actions = ui.iconButton(R.drawable.ic_more, context.getString(R.string.agents_agent_detail_session_actions)) { menu() }
 
     init {
         orientation = HORIZONTAL

@@ -62,6 +62,11 @@ pub const SPAN_DIFF: i32 = 23;
 pub const SPAN_END: i32 = 24;
 /// A token of highlighted code; `arg` is its role, a `SYNTAX_*`, which the app draws in that look's colour for it.
 pub const SPAN_SYNTAX: i32 = 25;
+/// The row opens on another day than the one before it: over all its text, and `arg` is that day, counted from the epoch
+/// at the phone's offset. The app draws the date above the row, in its own words for one.
+pub const SPAN_DAY: i32 = 26;
+/// A prompt's own words, apart from its files, notes and clock: what the app pins above the turn.
+pub const SPAN_SAID: i32 = 27;
 
 // What a code token is (`SPAN_SYNTAX`'s `arg`): the approved mock's `.code` classes (keyword, string, function, number)
 // and the web's comment. Roles rather than colours, so the app paints them per look and a look change renders nothing
@@ -219,6 +224,21 @@ impl Builder {
     /// `piece` in a tone.
     pub fn toned(&mut self, piece: &str, tone: i32) {
         self.styled(piece, SPAN_TONE, tone);
+    }
+
+    /// One line of plain words with `code` in backticks, as an agent writes a card's title.
+    pub fn coded(&mut self, line: &str) {
+        let mut rest = line;
+        while let Some(start) = rest.find('`') {
+            let inside = &rest[start + 1..];
+            let Some(len) = inside.find('`').filter(|len| *len > 0) else {
+                break;
+            };
+            self.push(&rest[..start]);
+            self.styled(&inside[..len], SPAN_CODE, 0);
+            rest = &inside[len + 1..];
+        }
+        self.push(rest);
     }
 
     /// Glyph `glyph` in `tone`, and a space after it.

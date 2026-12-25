@@ -63,7 +63,14 @@ fn a_head_takes_the_place_of_its_own_run_and_patches_count_from_it() {
     assert_eq!(conversation.rows[2].text, "Working on it");
     // A page of older rows in front shifts the run, and later patches still land on the right row.
     let change = conversation.older(page(vec![row(Role::User, "older", None)], 39, false));
-    assert_eq!(change, Change::Inserted { at: 0, count: 1 });
+    // The row that was first is drawn anew: it may no longer open its day.
+    assert_eq!(
+        change,
+        [
+            Change::Inserted { at: 0, count: 1 },
+            Change::Changed { at: 1, count: 1 }
+        ]
+    );
     conversation.apply(TranscriptPatch::Text {
         index: 1,
         text: ".".into(),

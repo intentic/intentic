@@ -5679,6 +5679,10 @@
             "unfitPrivacy": "Le bouclier de confidentialité garde les nouvelles sessions sur cette machine",
             "unfitUnmeasured": "N'a pas encore indiqué sa capacité"
         },
+        "messageMenu": {
+            "selectText": "Sélectionner le texte",
+            "tapAgainDrops": "Appuyez à nouveau, supprime {count} message | Appuyez à nouveau, supprime {count} messages"
+        },
         "messageReport": {
             "action": "Signaler",
             "title": "Signaler ce message",

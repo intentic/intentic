@@ -10,8 +10,8 @@ use crate::bridge::{CardOption, CardQuestion, CardRow, CardRowKind};
 use crate::render::catalog as w;
 use crate::render::words::Arg;
 use crate::render::{
-    ACT_FOLD, ACT_TARGET, Builder, META, Rendered, SPAN_INDENT, SPAN_MONO, SPAN_PRESS, SPAN_SIZE,
-    SPAN_THINKING, SPAN_TITLE, TONE_MUTED, TONE_SUBTLE, press,
+    ACT_FOLD, ACT_TARGET, Builder, META, Rendered, SPAN_DAY, SPAN_INDENT, SPAN_MONO, SPAN_PRESS,
+    SPAN_SAID, SPAN_SIZE, SPAN_THINKING, SPAN_TITLE, TONE_MUTED, TONE_SUBTLE, press,
 };
 use crate::wire::cards::CardKind;
 use crate::wire::transcript::{Role, Speaker, TranscriptRow};
@@ -187,6 +187,9 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
     if let Some(receipt) = &context.receipt {
         notices::receipt(&mut builder, receipt, context);
     }
+    if let Some(day) = context.day {
+        builder.span(0, builder.utf16(), SPAN_DAY, day);
+    }
     (kind, builder.finish())
 }
 
@@ -222,6 +225,7 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     let text = row.text.trim_end();
     let long = text.lines().count() > PROMPT_LINES || text.chars().count() > PROMPT_CHARS;
     let opened = context.is_open(PART_PROMPT);
+    let said = builder.utf16();
     if long && !opened {
         let cut = text
             .lines()
@@ -232,6 +236,7 @@ fn user(builder: &mut Builder, row: &TranscriptRow, context: &Context) {
     } else {
         builder.linkified(text);
     }
+    builder.span(said, builder.utf16(), SPAN_SAID, 0);
     if long {
         builder.push(" ");
         let start = builder.utf16();
@@ -362,6 +367,11 @@ pub fn thinking_whole(builder: &mut Builder, thinking: &str, indent: i32) {
     builder.span(start, builder.utf16(), SPAN_THINKING, 0);
     builder.span(start, builder.utf16(), SPAN_SIZE, META);
     builder.span(start, builder.utf16(), SPAN_INDENT, indent);
+}
+
+/// The day an instant (epoch milliseconds) is on, counted from the epoch at the phone's offset from UTC.
+pub fn day_of(at: i64, offset_minutes: i32) -> i64 {
+    (at.div_euclid(60_000) + i64::from(offset_minutes)).div_euclid(24 * 60)
 }
 
 /// `at` (epoch milliseconds) as the wall clock's minute, `15:45`, at the phone's offset from UTC.

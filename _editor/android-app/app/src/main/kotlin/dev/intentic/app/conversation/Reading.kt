@@ -111,6 +111,9 @@ class Reading(private val ui: Ui, private val transcript: TranscriptList, privat
             (slide.layoutParams as FrameLayout.LayoutParams).let { if (it.topMargin != bars.top) it.topMargin = bars.top }
             (cover.layoutParams as FrameLayout.LayoutParams).let { if (it.height != bars.top) it.height = bars.top }
             header.setPadding(ui.dp(2) + bars.left, 0, ui.dp(2) + bars.right, 0)
+            // A phone on its side has its cutout and its buttons beside the rows: they stand clear of both.
+            (list.layoutParams as ViewGroup.MarginLayoutParams).let { it.leftMargin = bars.left; it.rightMargin = bars.right }
+            pin.clear(bars.left, bars.right)
             // The one padding the list has under the bar; scrolling never changes it.
             if (list.paddingTop != bars.top + bar) list.setPadding(0, bars.top + bar, 0, 0)
             body.requestLayout()
@@ -230,6 +233,7 @@ class PinnedPrompt(private val ui: Ui, private val pressed: (start: Int) -> Unit
     private var whole: StaticLayout? = null
     private var cut = false
     private var open = false
+    private var lines = OPEN_LINES
 
     /** The row of the prompt shown; -1 before one is. */
     var prompt = -1
@@ -254,6 +258,15 @@ class PinnedPrompt(private val ui: Ui, private val pressed: (start: Int) -> Unit
         invalidate()
     }
 
+    /** Keeps the bubble clear of what lies over the screen's sides, its ground still running from edge to edge. */
+    fun clear(left: Int, right: Int) {
+        if (paddingLeft == left && paddingRight == right) return
+        line = ""
+        whole = null
+        setPadding(left, 0, right, 0)
+        invalidate()
+    }
+
     private fun press() {
         if (prompt < 0) return
         if (!open && cut) {
@@ -270,11 +283,20 @@ class PinnedPrompt(private val ui: Ui, private val pressed: (start: Int) -> Unit
     }
 
     private val side get() = ui.dp(SIDE)
-    private val inner get() = width - 2 * side - 2 * ui.dp(PAD_X)
+    private val inner get() = inner(width)
+
+    private fun inner(width: Int) = width - paddingLeft - paddingRight - 2 * side - 2 * ui.dp(PAD_X)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val body = if (open) layout(width - 2 * ui.dp(SIDE) - 2 * ui.dp(PAD_X) - ui.dp(CHEVRON + GAP)).height else lineHeight
+        // Opened on a phone on its side it ends above the dock, on a whole line, rather than running on under it.
+        val spare = MeasureSpec.getSize(heightMeasureSpec) - ui.dp(TOP) - 2 * ui.dp(PAD_Y) - ui.dp(BOTTOM) - ui.dp(DROP)
+        val room = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) OPEN_LINES else (spare / lineHeight).coerceIn(1, OPEN_LINES)
+        if (room != lines) {
+            lines = room
+            whole = null
+        }
+        val body = if (open) layout(inner(width) - ui.dp(CHEVRON + GAP)).height else lineHeight
         setMeasuredDimension(width, ui.dp(TOP) + 2 * ui.dp(PAD_Y) + body + ui.dp(BOTTOM) + ui.dp(DROP))
     }
 
@@ -291,7 +313,7 @@ class PinnedPrompt(private val ui: Ui, private val pressed: (start: Int) -> Unit
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(1))
             .setLineSpacing(0f, BUBBLE_LINE * paint.textSize / (paint.fontMetrics.descent - paint.fontMetrics.ascent))
             .setIncludePad(false)
-            .setMaxLines(OPEN_LINES)
+            .setMaxLines(lines)
             .setEllipsize(TextUtils.TruncateAt.END)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
             .build()
@@ -305,7 +327,7 @@ class PinnedPrompt(private val ui: Ui, private val pressed: (start: Int) -> Unit
         canvas.drawRect(0f, foot.toFloat(), width.toFloat(), height.toFloat(), drop)
         if (prompt < 0) return
         val top = ui.dp(TOP).toFloat()
-        box.set(side.toFloat(), top, (width - side).toFloat(), (foot - ui.dp(BOTTOM)).toFloat())
+        box.set((paddingLeft + side).toFloat(), top, (width - paddingRight - side).toFloat(), (foot - ui.dp(BOTTOM)).toFloat())
         if (shaped != box) {
             // The rows' bubble (`19.8px 6.6px 19.8px 19.8px`, tight at the top corner toward the reader's edge), its
             // corners shrunk together as CSS does where the two round ones on a side would not fit its height.

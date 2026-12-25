@@ -377,8 +377,9 @@ priv fn Conversation.take(mut c: Conversation, index: u64) {
     let _ = try c.slots.remove(index)
 }
 
-/// The page above the first row held, in front of it.
-pub fn Conversation.older(mut c: Conversation, move page: mobile.wire.AgentTranscript) -> Change {
+/// The page above the first row held, in front of it. That row is drawn anew: it may no longer open its day.
+pub fn Conversation.older(mut c: Conversation, move page: mobile.wire.AgentTranscript) -> Vec<Change> {
+    let changes: Vec<Change> = []
     let count: u64 = page.messages.len()
     let rows: Vec<mobile.wire.TranscriptRow> = as_read(move page.messages)
     let slots: Vec<Slot> = []
@@ -393,7 +394,9 @@ pub fn Conversation.older(mut c: Conversation, move page: mobile.wire.AgentTrans
         let (start, held): (u64, u64) = (run.start, run.rows)
         c.move_run(start + count, held)
     }
-    .Inserted { at: 0, count }
+    changes.push(.Inserted { at: 0, count })
+    if count > 0 && c.changed(count) is .Some(change) { changes.push(change) }
+    changes
 }
 
 /// A run's head: its rows so far take the place of whatever of that run the page already held, or follow it. They go in ahead of what this

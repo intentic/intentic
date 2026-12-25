@@ -5679,6 +5679,10 @@
             "unfitPrivacy": "The privacy shield keeps new sessions on this machine",
             "unfitUnmeasured": "Hasn't said how big it is yet"
         },
+        "messageMenu": {
+            "selectText": "Select text",
+            "tapAgainDrops": "Tap again, drops {count} message | Tap again, drops {count} messages"
+        },
         "messageReport": {
             "action": "Report",
             "title": "Report this message",

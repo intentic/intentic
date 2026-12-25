@@ -5679,6 +5679,10 @@
             "unfitPrivacy": "El escudo de privacidad mantiene las sesiones nuevas en esta máquina",
             "unfitUnmeasured": "Aún no ha dicho qué tamaño tiene"
         },
+        "messageMenu": {
+            "selectText": "Seleccionar texto",
+            "tapAgainDrops": "Toca otra vez; descarta {count} mensaje | Toca otra vez; descarta {count} mensajes"
+        },
         "messageReport": {
             "action": "Denunciar",
             "title": "Denunciar este mensaje",

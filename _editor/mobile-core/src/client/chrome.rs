@@ -307,6 +307,11 @@ fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
         .then(|| crate::render::markdown(&pressed.text).text)
         .map(|text| text.trim().to_owned())
         .filter(|text| !text.is_empty());
+    let words = (pressed.card().is_none()
+        && (pressed.role == Role::Assistant
+            || pressed.role == Role::User && layout::starts_turn(pressed)))
+    .then(|| pressed.text.trim().to_owned())
+    .filter(|text| !text.is_empty());
     let from = held.from() as usize;
     Some(MessageActions {
         message_id: target.and_then(|row| row.message_id.clone()),
@@ -318,6 +323,8 @@ fn actions_at(held: &Conversation, index: usize) -> Option<MessageActions> {
         keep: (from + cut) as u32,
         drops: count.saturating_sub(cut) as u32,
         speech,
+        words,
+        at: layout::row_time(pressed).map(|at| at as f64),
     })
 }
 
@@ -637,8 +644,8 @@ mod tests {
     fn cuts_above_a_persons_message_or_at_the_end_of_the_turn_pressed() {
         let page: AgentTranscript = serde_json::from_value(serde_json::json!({
             "messages": [
-                {"role": "user", "text": "Add soft deletes", "messageId": "m1", "rewindIndex": 4},
-                {"role": "assistant", "text": "Done, **all** of it."},
+                {"role": "user", "text": "Add soft deletes", "messageId": "m1", "rewindIndex": 4, "sentAt": 1760870700000_i64},
+                {"role": "assistant", "text": "Done, **all** of it.", "openedAt": 1760870940000_i64},
                 {"role": "user", "text": "Now the tests", "messageId": "m2", "rewindIndex": 6},
                 {"role": "assistant", "text": "Running them"},
             ],
@@ -654,12 +661,17 @@ mod tests {
         assert!(first.anchored && first.editable && !first.whole && !first.head);
         assert_eq!((first.keep, first.drops), (4, 4));
         assert_eq!(first.speech, None);
+        assert_eq!(first.words.as_deref(), Some("Add soft deletes"));
+        assert_eq!(first.at, Some(1_760_870_700_000.0));
         // A reply: the cut is below its turn, above the next message, and it reads aloud as plain words.
         let reply = actions_at(&held, 1).unwrap();
         assert_eq!(reply.message_id.as_deref(), Some("m2"));
         assert_eq!(reply.message_text.as_deref(), Some("Now the tests"));
         assert_eq!((reply.keep, reply.drops), (6, 2));
         assert_eq!(reply.speech.as_deref(), Some("Done, all of it."));
+        // Copied and shared as it was written.
+        assert_eq!(reply.words.as_deref(), Some("Done, **all** of it."));
+        assert_eq!(reply.at, Some(1_760_870_940_000.0));
         // The last turn: only the whole conversation forks.
         let last = actions_at(&held, 3).unwrap();
         assert!(last.whole && !last.anchored && last.message_id.is_none());
@@ -688,8 +700,9 @@ mod tests {
         assert_eq!(reply.message_id.as_deref(), Some("m2"));
         assert!(reply.anchored && !reply.editable && !reply.whole);
         assert_eq!(reply.message_text, None);
-        // Those words are part of the turn they opened.
-        assert!(actions_at(&held, 2).unwrap().whole);
+        // Those words are part of the turn they opened, and no message of the owner's to copy whole.
+        let follow_up = actions_at(&held, 2).unwrap();
+        assert!(follow_up.whole && follow_up.words.is_none());
     }
 
     #[test]

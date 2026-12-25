@@ -51,6 +51,7 @@ fn render(row: mobile.wire.TranscriptRow, c: Context) -> Drawn needs { mobile.sy
     if c.hidden { return Drawn { kind: KIND_HIDDEN, rendered: b.finish() } }
     let kind: i32 = body(mut b, row, c)
     if c.receipt is .Some(r) { receipt_line(mut b, r, c) }
+    if c.day is .Some(day) { b.span(0, b.at(), mobile.render.SPAN_DAY, day) }
     Drawn { kind, rendered: b.finish() }
 }
 
@@ -123,6 +124,7 @@ priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     let lines: Vec<view str> = std.text.lines_views(text)
     let long: bool = lines.len() > PROMPT_LINES || chars_to(text, PROMPT_CHARS + 1) > PROMPT_CHARS
     let open: bool = c.pressed.is_open(PART_PROMPT)
+    let said: i32 = b.at()
     if long && !open {
         let shown: std.bytes.Bytes = std.bytes.Bytes.new()
         for i in 0..std.num.min(lines.len(), PROMPT_LINES) {
@@ -133,6 +135,7 @@ priv fn prompt(mut b: mobile.render.Builder, row: mobile.wire.TranscriptRow, c: 
     } else {
         b.linkified(text)
     }
+    b.span(said, b.at(), mobile.render.SPAN_SAID, 0)
     if long {
         b.push(" ")
         let start: i32 = b.at()
@@ -240,6 +243,9 @@ fn clock(mut b: mobile.render.Builder, at: i64, offset_minutes: i32) {
 
 /// The minute an instant is in, since the epoch.
 fn minute_of(at: i64) -> i64 { at.div_floor(60_000) }
+
+/// The day an instant is on, counted from the epoch at the phone's offset from UTC.
+fn day_of(at: i64, offset_minutes: i32) -> i64 { (minute_of(at) + offset_minutes.to_i64()).div_floor(24 * 60) }
 
 /// A span of seconds as the web says one (`formatElapsed`): its two largest units, `12m 8s`, `3h`, `2d 4h`.
 fn elapsed(mut b: mobile.render.Builder, seconds: f64) {

@@ -606,7 +606,11 @@ data class MessageActions (
 	/// How many messages a rewind to the cut drops.
 	val drops: UInt,
 	/// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
-	val speech: String? = null
+	val speech: String? = null,
+	/// The pressed message as it was written, an agent's in its markdown, for Copy and Share; absent for a row that is no message.
+	val words: String? = null,
+	/// When the pressed row was sent or opened, in epoch milliseconds: the row itself shows a clock at most.
+	val at: Double? = null
 )
 
 @Serializable

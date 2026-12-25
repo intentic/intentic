@@ -268,7 +268,6 @@
     <string name="community_row">Społeczność na Discordzie</string>
     <string name="agents_agent_detail_switch_chat">, przełącz czat</string>
     <string name="agents_agent_detail_session_actions">Akcje sesji</string>
-    <string name="agents_agent_detail_session">Sesja</string>
     <string name="shared_chat">Czat</string>
     <string name="chat_chat_switcher_sheet_chats">Czaty</string>
     <string name="chat_words_search_chats_ellipsis">Szukaj czatów…</string>
@@ -276,22 +275,15 @@
     <string name="agents_agent_status_draft">Szkic</string>
     <string name="agents_agent_status_see_what_blocked">Co go zablokowało</string>
     <string name="agents_agent_session_menu_agent_still_writing_youll">Agent wciąż pisze: poprosimy Cię o potwierdzenie</string>
-    <string name="agents_agent_session_menu_already_in_workspace">Już w Twojej przestrzeni roboczej</string>
     <string name="agents_agent_session_menu_applies_change_s_to">Stosuje zmiany (%1$s) w Twojej przestrzeni roboczej</string>
     <string name="agents_agent_session_menu_applies_what_agent_written">Stosuje to, co agent napisał do tej pory</string>
     <string name="views_vocabulary_land_while_agent_working">Scalić, kiedy agent pracuje?</string>
     <string name="views_vocabulary_agent_still_writing_landing">Agent wciąż pisze. Scalenie teraz bierze jego pracę dokładnie taką, jaka jest, a to może oznaczać zmiany w pół drogi: jedną stronę zmiany nazwy, wywołanie funkcji, której jeszcze nie ma.</string>
     <string name="views_vocabulary_land_anyway">Scal mimo to</string>
-    <string name="agents_words_session_name">Nazwa sesji</string>
-    <string name="ui_action_refresh">Odśwież</string>
-    <string name="agents_agent_session_menu_land_automatically">Scalaj automatycznie</string>
-    <string name="agents_agent_session_menu_hold_work_on_branch">Wstrzymaj pracę na gałęzi</string>
-    <string name="agents_agent_session_menu_finished_turns_land_into">Skończone tury same scalają się do Twojej przestrzeni roboczej. „Wstrzymaj” trzyma przyszłą pracę tego agenta na jego gałęzi, dopóki nie naciśniesz „Scal teraz”.</string>
-    <string name="agents_agent_session_menu_holding_finished_work_waits">Wstrzymane: skończona praca czeka na gałęzi tego agenta. Przełącz z powrotem na scalanie po zakończeniu tury.</string>
+    <string name="agents_agent_session_menu_try_land_again">Spróbuj scalić ponownie</string>
+    <string name="agents_agent_session_menu_lands_if_conflicts_gone">Scala, jeśli konflikty zniknęły</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Działaj bez pytania</string>
-    <string name="agents_agent_session_menu_ask_before_going_ahead">Pytaj przed działaniem</string>
     <string name="agents_agent_session_menu_proceed_hint">Jego tury i tury jego podagentów idą za własną rekomendacją, zamiast czekać na twoją zgodę</string>
-    <string name="agents_agent_session_menu_proceeding_hint">Teraz działa bez pytania i nadal zatrzymuje się przed czymś niszczącym lub skierowanym na zewnątrz</string>
     <string name="agents_agent_session_menu_notify_label">Powiadamiaj mnie</string>
     <string name="agents_agent_session_menu_notify_all">O wszystkim</string>
     <string name="agents_agent_session_menu_notify_all_hint">Każda zakończona tura i każda karta, która na ciebie czeka</string>
@@ -362,6 +354,12 @@
     <string name="chat_turn_break_flagged_status_kept">Zatrzymane przez zabezpieczenia modelu · praca zachowana</string>
     <string name="ui_action_continue">Kontynuuj</string>
     <string name="chat_chat_left_running_title">Wciąż działa po zakończeniu tury</string>
+    <plurals name="chat_chat_jobs_readout_running">
+        <item quantity="one">%1$s zadanie w toku</item>
+        <item quantity="few">%1$s zadania w toku</item>
+        <item quantity="many">%1$s zadań w toku</item>
+        <item quantity="other">%1$s zadań w toku</item>
+    </plurals>
     <string name="chat_chat_left_running_left_for_you">Agent zostawił je uruchomione dla ciebie.</string>
     <string name="chat_chat_left_running_stuck_at_prompt">Polecenie czeka na odpowiedź, której nic w sandboksie nie udzieli. Zatrzymaj je albo odpowiedz w jego terminalu.</string>
     <string name="chat_chat_left_running_running">Działa · %1$s</string>
@@ -375,22 +373,23 @@
     <string name="chat_words_edit_message">Edytuj tę wiadomość</string>
     <string name="chat_chat_fork_cut_ask_differently">Zapytaj inaczej: zastępuje tę wiadomość i wszystko poniżej</string>
     <string name="chat_chat_fork_cut_fork">Rozgałęź</string>
-    <string name="chat_chat_fork_cut_fork_chat_only">Rozgałęź tylko czat</string>
     <string name="chat_chat_fork_cut_new_chat_own_copy">Nowy czat, pliki takie, jak były tutaj, we własnej kopii</string>
     <string name="chat_chat_fork_cut_new_chat_files_they">Nowy czat, pliki w obecnym stanie</string>
     <string name="chat_chat_fork_cut_rewind_chat">Cofnij ten czat</string>
     <string name="chat_chat_fork_cut_go_back_here">Wróć tutaj i usuń to, co nastąpiło potem</string>
-    <plurals name="chat_chat_fork_cut_click_again_drops">
-        <item quantity="one">Kliknij ponownie: usuwa %1$s wiadomość</item>
-        <item quantity="few">Kliknij ponownie: usuwa %1$s wiadomości</item>
-        <item quantity="many">Kliknij ponownie: usuwa %1$s wiadomości</item>
-        <item quantity="other">Kliknij ponownie: usuwa %1$s wiadomości</item>
-    </plurals>
     <string name="chat_chat_fork_cut_fork_whole_conversation">Rozgałęź całą rozmowę</string>
     <string name="chat_chat_fork_cut_new_chat_everything_far">Nowy czat, wszystko dotychczasowe, pliki w obecnym stanie</string>
-    <string name="chat_chat_fork_cut_no_saved_state">Brak zapisanego stanu dla tego punktu</string>
     <string name="chat_chat_fork_cut_wait_for_turn">Poczekaj, aż tura się skończy</string>
     <string name="chat_chat_fork_cut_rewind_failed">Nie udało się wrócić do tej wiadomości.</string>
+    <string name="chat_message_menu_select_text">Zaznacz tekst</string>
+    <plurals name="chat_message_menu_tap_again_drops">
+        <item quantity="one">Dotknij ponownie: usuwa %1$s wiadomość</item>
+        <item quantity="few">Dotknij ponownie: usuwa %1$s wiadomości</item>
+        <item quantity="many">Dotknij ponownie: usuwa %1$s wiadomości</item>
+        <item quantity="other">Dotknij ponownie: usuwa %1$s wiadomości</item>
+    </plurals>
+    <string name="workspace_results_share">Udostępnij</string>
+    <string name="ui_action_more_actions">Więcej akcji</string>
     <string name="chat_message_report_action">Zgłoś</string>
     <string name="chat_message_report_title">Zgłoś tę wiadomość</string>
     <string name="chat_message_report_sends">Zespół intentic dostanie tę wiadomość i Twój adres e-mail.</string>
@@ -414,9 +413,11 @@
     </plurals>
     <string name="chat_read_aloud_read">Czytaj na głos</string>
     <string name="chat_read_aloud_stop">Przestań czytać</string>
+    <string name="chat_read_aloud_reading">Czytam na głos</string>
     <string name="chat_read_aloud_failed">Nie udało się przeczytać odpowiedzi na głos</string>
+    <string name="chat_chat_pane_turns_couldnt_open">Nie udało się otworzyć tej rozmowy.</string>
+    <string name="ui_action_try_again">Spróbuj ponownie</string>
     <string name="workspace_derived_text_view_copy_text">Kopiuj tekst</string>
-    <string name="sandbox_device_page_select">Zaznacz</string>
     <string name="ui_status_loading">Wczytywanie…</string>
     <string name="chat_composer_intent_placeholder_idle">Zapytaj %1$s…</string>
     <string name="chat_composer_intent_placeholder_steer">Steruj %1$s w połowie tury…</string>
@@ -700,7 +701,6 @@
     <string name="sandbox_diagnosis_offline_title">Jesteś offline</string>
     <string name="sandbox_diagnosis_platform_down_title">Brak połączenia z Intentic</string>
     <string name="ui_await_couldnt_load">Nie udało się tego wczytać</string>
-    <string name="ui_action_try_again">Spróbuj ponownie</string>
     <string name="shared_models">Modele</string>
     <string name="sandbox_words_environment">Środowisko</string>
     <string name="sandbox_sandbox_nav_extensions">Rozszerzenia</string>

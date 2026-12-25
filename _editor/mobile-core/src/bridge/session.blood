@@ -109,4 +109,8 @@ pub struct MessageActions {
     pub drops: u32
     /// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
     pub speech: Option<str> = .None
+    /// The pressed message as it was written, an agent's in its markdown, for Copy and Share; absent for a row that is no message.
+    pub words: Option<str> = .None
+    /// When the pressed row was sent or opened, in epoch milliseconds: the row itself shows a clock at most.
+    pub at: Option<f64> = .None
 }

@@ -5679,6 +5679,10 @@
             "unfitPrivacy": "Tarcza prywatności zatrzymuje nowe sesje na tej maszynie",
             "unfitUnmeasured": "Jeszcze nie podała swoich zasobów"
         },
+        "messageMenu": {
+            "selectText": "Zaznacz tekst",
+            "tapAgainDrops": "Dotknij ponownie: usuwa {count} wiadomość | Dotknij ponownie: usuwa {count} wiadomości | Dotknij ponownie: usuwa {count} wiadomości"
+        },
         "messageReport": {
             "action": "Zgłoś",
             "title": "Zgłoś tę wiadomość",

@@ -412,8 +412,9 @@ impl Client {
             // Another page landed first: this one is no longer the one above.
             && held.from() == before
         {
-            let change = held.older(page);
-            self.say_rows(agent, &held, change);
+            for change in held.older(page) {
+                self.say_rows(agent, &held, change);
+            }
         }
         Ok(())
     }

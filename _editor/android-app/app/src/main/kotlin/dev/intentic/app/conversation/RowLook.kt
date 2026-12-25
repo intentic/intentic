@@ -2,16 +2,20 @@ package dev.intentic.app.conversation
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.text.TextPaint
+import android.text.format.DateFormat
 import android.util.TypedValue
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.TypefaceCompat
 import dev.intentic.app.R
 import dev.intentic.app.core.Spans
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /**
@@ -80,6 +84,30 @@ class RowLook(private val context: Context) {
         return LINE * paint.textSize / (metrics.descent - metrics.ascent)
     }
 
+    /** The date between two days' rows: the notices' size, in the quiet ink, centred over the row it opens. */
+    private val dated = paint(NOTICE, inks.subtle)
+    private val locale = context.resources.configuration.locales[0]
+    // The weekday tells last week's from today's at a glance; the year only where it is another.
+    private val dayPattern = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale)
+    private val yearPattern = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMMy"), locale)
+
+    /** The height a row's date takes above it. */
+    val dayHeight: Int = dated.get()!!.fontMetrics.let { (it.descent - it.ascent).roundToInt() } + dp(DAY_ROOM)
+
+    fun today(): Int = LocalDate.now().toEpochDay().toInt()
+
+    /** Day [day] from the epoch, as a date: never "Today", which a list left open overnight would go on saying. */
+    fun dayName(day: Int): String {
+        val date = LocalDate.ofEpochDay(day.toLong())
+        return date.format(if (date.year == LocalDate.now().year) dayPattern else yearPattern)
+    }
+
+    /** Draws a row's date over the row, [width] wide: main thread only. */
+    fun drawDay(canvas: Canvas, day: String, width: Int) {
+        val paint = dated.get()!!
+        canvas.drawText(day, (width - paint.measureText(day)) / 2, dayHeight - dp(DAY_ROOM) / 2f - paint.fontMetrics.descent, paint)
+    }
+
     // One drawable per glyph, made the first time a row draws it and tinted as each draws it: main thread only.
     private val glyphs = arrayOfNulls<Drawable>(GLYPHS)
 
@@ -109,5 +137,7 @@ class RowLook(private val context: Context) {
         const val BODY = 13.2f
         const val NOTICE = 12.1f
         const val LINE = 1.625f
+        /** Above and below a row's date. */
+        const val DAY_ROOM = 16f
     }
 }

@@ -151,18 +151,18 @@ priv fn title(mut b: mobile.render.Builder, kind: mobile.wire.CardKind, held: mo
     match kind {
         .Plan => {
             let (heading, _) = plan_parts(held.text("text") ?? "")
-            if heading.len() > 0 { b.push(heading) } else { b.say(mobile.words.CHAT_CHAT_PLAN_CARD_PROPOSED_PLAN) }
+            if heading.len() > 0 { b.coded(heading) } else { b.say(mobile.words.CHAT_CHAT_PLAN_CARD_PROPOSED_PLAN) }
         },
         .Question => {
             if questions_of(held) is .Some(all) && all.len() == 1 {
-                if all.at_view(0) is .Some(asked) { b.push(trimmed(mobile.wire.text_in(asked, "question") ?? "")) }
+                if all.at_view(0) is .Some(asked) { b.coded(trimmed(mobile.wire.text_in(asked, "question") ?? "")) }
             } else {
                 b.say(mobile.words.CHAT_CHAT_QUESTION_CARD_FEW_QUESTIONS)
             }
         },
         .Permission => for name in ["title", "displayName", "toolName"] {
             if held.text(name) is .Some(text) && text.len() > 0 {
-                b.push(text)
+                b.coded(text)
                 break
             }
         },

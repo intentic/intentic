@@ -58,6 +58,11 @@ class RowMarksTest {
     }
 
     @Test
+    fun aRowsDayAndThePromptsWordsStyleNothing() {
+        assertEquals(emptyList<Mark>(), marks(0, 40, Spans.DAY, 20381, 12, 40, Spans.SAID, 0))
+    }
+
+    @Test
     fun theRowKindsReadTheirInksSizesAndPlaces() {
         // An icon's glyph is its argument's low byte and its ink the tone above it.
         assertEquals(listOf(Mark(0, 1, Style.ICON, Glyphs.COPY, ink = 6)), marks(0, 1, Spans.ICON, Glyphs.COPY or (Spans.TONE_DANGER shl 8)))

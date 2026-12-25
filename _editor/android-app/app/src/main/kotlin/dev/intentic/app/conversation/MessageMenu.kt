@@ -4,8 +4,13 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.text.format.DateUtils
 import android.widget.Toast
 import dev.intentic.app.R
 import dev.intentic.app.core.ForkFiles
@@ -29,35 +34,44 @@ interface MessageHost {
 }
 
 /**
- * What a long press on a row offers, as the web's "Fork here" menu and its reply actions: select or copy the row's
- * text, edit the message, fork (with its files as they were there, or as they are), rewind (pressed twice, as the web's),
- * read a reply aloud, and report a message. On the last turn the only fork is the whole conversation's. Without [forks], where the
- * access has no other conversation to cut one into, it is the rest.
+ * What a long press on a row offers, under when the message was sent: copy it as it was written, select some of it in
+ * place, share it, have a reply read aloud; then what changes the conversation, as the web's "Fork here" menu: edit the
+ * message, fork, rewind (pressed twice); and report it. A row that can never work here is left out, one that waits for
+ * the turn says so. On the last turn the only fork is the whole conversation's; without [forks], where the access has
+ * no other conversation to cut one into, there is none.
  */
 class MessageMenu(private val activity: Activity, private val host: MessageHost, private val speech: Speech, private val forks: Boolean = true) {
     /**
-     * [text] the row's words, [select] makes them selectable in place; [actions] is the core's answer for the row
-     * (absent while it has none), [live] a turn is running, [isolated] the conversation works in a copy of its own.
+     * [drawn] the row's words as the list draws them, [select] makes them selectable in place; [actions] is the core's
+     * answer for the row (absent while it has none), [live] a turn is running, [isolated] the conversation works in a
+     * copy of its own.
      */
-    fun show(text: CharSequence, select: () -> Unit, actions: MessageActions?, live: Boolean, isolated: Boolean) {
+    fun show(drawn: CharSequence, select: () -> Unit, actions: MessageActions?, live: Boolean, isolated: Boolean) {
         val sheet = Sheet(activity, null)
         fun press(action: () -> Unit): (Sheet.Row) -> Unit = {
             sheet.dismiss()
             action()
         }
-        sheet.row(R.drawable.ic_msg_select, activity.getString(R.string.sandbox_device_page_select), onClick = press(select))
-        sheet.row(R.drawable.ic_msg_copy, activity.getString(R.string.workspace_derived_text_view_copy_text), onClick = press { copy(text) })
-        actions?.speech?.let { words ->
+        // The row shows a clock at most: the day it was is said here.
+        actions?.at?.let { sheet.section(DateUtils.formatDateTime(activity, it.toLong(), WHEN)) }
+        // The message itself, not the line of steps, files and clock drawn round it; a card or a notice is what it draws.
+        val words = actions?.words ?: RowView.spoken(drawn, 0, drawn.length)
+        if (words.isNotEmpty()) {
+            sheet.row(R.drawable.ic_msg_copy, activity.getString(R.string.workspace_derived_text_view_copy_text), onClick = press { copy(words) })
+            sheet.row(R.drawable.ic_msg_select, activity.getString(R.string.chat_message_menu_select_text), onClick = press(select))
+            sheet.row(R.drawable.ic_msg_share, activity.getString(R.string.workspace_results_share), onClick = press { share(words) })
+        }
+        actions?.speech?.let { said ->
             val reading = speech.reading
             sheet.row(R.drawable.ic_msg_speak, activity.getString(if (reading) R.string.chat_read_aloud_stop else R.string.chat_read_aloud_read),
-                onClick = press { if (reading) speech.stop() else speech.read(words) })
+                onClick = press { if (reading) speech.stop() else speech.read(said) })
         }
         if (actions != null) changes(sheet, actions, live, isolated, ::press)
         // Every message, whoever wrote it: Google Play asks for a way to report, in the app, both what an AI wrote and what
         // other people did, and a row does not say which of a shared conversation's people a message is from.
-        val words = actions?.let { it.speech ?: text.toString() }
-        if (!words.isNullOrBlank()) {
-            sheet.row(R.drawable.ic_msg_flag, activity.getString(R.string.chat_message_report_action), onClick = press { report(words) })
+        if (actions != null && words.isNotEmpty()) {
+            sheet.divider()
+            sheet.row(R.drawable.ic_msg_flag, activity.getString(R.string.chat_message_report_action), onClick = press { report(actions.speech ?: words) })
         }
         sheet.show()
     }
@@ -78,39 +92,35 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
     }
 
     private fun changes(sheet: Sheet, actions: MessageActions, live: Boolean, isolated: Boolean, press: (() -> Unit) -> (Sheet.Row) -> Unit) {
-        val draft = actions.messageText
-        if (actions.whole) {
-            if (forks) sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork_whole_conversation),
-                activity.getString(R.string.chat_chat_fork_cut_new_chat_everything_far), onClick = press { host.fork(actions, ForkFiles.Now, null) })
-            return
-        }
-        if (actions.editable) {
-            val why = whyNot(actions, live)
+        val offersFork = forks && (actions.whole || !actions.head)
+        // Going back needs the state saved with the message: without one, neither press could ever work.
+        val back = actions.anchored && !actions.whole
+        if (offersFork || back) sheet.divider()
+        val wait = if (live) activity.getString(R.string.chat_chat_fork_cut_wait_for_turn) else null
+        if (back && actions.editable) {
             sheet.row(R.drawable.ic_msg_edit, activity.getString(R.string.chat_words_edit_message),
-                why ?: activity.getString(R.string.chat_chat_fork_cut_ask_differently), enabled = why == null, onClick = press { host.edit(actions) })
+                wait ?: activity.getString(R.string.chat_chat_fork_cut_ask_differently), enabled = !live, onClick = press { host.edit(actions) })
         }
-        // A conversation with a copy of its own forks with its files as they were here, which needs the saved state and
-        // a finished turn; its chat alone takes the files as they are. One in the shared tree has only the files now.
-        if (forks && isolated) {
-            val why = whyNot(actions, live)
+        if (offersFork && actions.whole) {
+            sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork_whole_conversation),
+                activity.getString(R.string.chat_chat_fork_cut_new_chat_everything_far), onClick = press { host.fork(actions, ForkFiles.Now, null) })
+        } else if (offersFork) {
+            // One fork, which takes the files with it as they were here wherever they can be had: from a conversation
+            // with a copy of its own, once its turn is over. Otherwise the files as they are now, and the line says so.
+            val then = isolated && actions.anchored && !live
             sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork),
-                why ?: activity.getString(R.string.chat_chat_fork_cut_new_chat_own_copy), enabled = why == null && !actions.head,
-                onClick = press { host.fork(actions, ForkFiles.Then, draft) })
-            sheet.row(null, activity.getString(R.string.chat_chat_fork_cut_fork_chat_only), activity.getString(R.string.chat_chat_fork_cut_new_chat_files_they),
-                enabled = !actions.head, onClick = press { host.fork(actions, ForkFiles.Now, draft) })
-        } else if (forks) {
-            sheet.row(R.drawable.ic_msg_fork, activity.getString(R.string.chat_chat_fork_cut_fork), activity.getString(R.string.chat_chat_fork_cut_new_chat_files_they),
-                enabled = !actions.head, onClick = press { host.fork(actions, ForkFiles.Now, draft) })
+                activity.getString(if (then) R.string.chat_chat_fork_cut_new_chat_own_copy else R.string.chat_chat_fork_cut_new_chat_files_they),
+                onClick = press { host.fork(actions, if (then) ForkFiles.Then else ForkFiles.Now, actions.messageText) })
         }
-        val why = whyNot(actions, live)
+        if (!back) return
         var armed = false
         sheet.row(R.drawable.ic_msg_rewind, activity.getString(R.string.chat_chat_fork_cut_rewind_chat),
-            why ?: activity.getString(R.string.chat_chat_fork_cut_go_back_here), enabled = why == null) { row ->
+            wait ?: activity.getString(R.string.chat_chat_fork_cut_go_back_here), enabled = !live) { row ->
             // Twice, as the web's: the first press says what it drops.
             if (!armed) {
                 armed = true
                 val drops = actions.drops.toInt()
-                row.hint = activity.resources.getQuantityString(R.plurals.chat_chat_fork_cut_click_again_drops, drops, drops.toString())
+                row.hint = activity.resources.getQuantityString(R.plurals.chat_message_menu_tap_again_drops, drops, drops.toString())
                 row.title.setTextColor(activity.getColor(R.color.danger))
             } else {
                 sheet.dismiss()
@@ -119,21 +129,19 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
         }
     }
 
-    // Why going back to this message is not offered now: nothing saved for it, or a turn still running.
-    private fun whyNot(actions: MessageActions, live: Boolean): String? =
-        when {
-            !actions.anchored -> activity.getString(R.string.chat_chat_fork_cut_no_saved_state)
-            live -> activity.getString(R.string.chat_chat_fork_cut_wait_for_turn)
-            else -> null
-        }
-
-    private fun copy(text: CharSequence) {
+    private fun copy(text: String) {
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.workspace_derived_text_view_copy_text), text.toString()))
-        Toast.makeText(activity, R.string.ui_action_copied, Toast.LENGTH_SHORT).show()
+        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.workspace_derived_text_view_copy_text), text))
+        // From Android 13 the system says what was copied itself.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(activity, R.string.ui_action_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun share(text: String) {
+        activity.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     }
 
     private companion object {
+        const val WHEN = DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL
         val REASONS = listOf(
             ReportReason.Offensive to R.string.chat_message_report_offensive,
             ReportReason.Sexual to R.string.chat_message_report_sexual,
@@ -145,38 +153,44 @@ class MessageMenu(private val activity: Activity, private val host: MessageHost,
 
 /**
  * Read aloud, through the phone's own voice (TextToSpeech) where the web asks the sandbox for one: started on first
- * use, in the phone's language, and shut down with the screen.
+ * use, in the phone's language, and shut down with the screen. [changed] hears, on the main thread, when it starts and
+ * stops, for the strip that ends it.
  */
-class Speech(private val context: Context) {
+class Speech(private val context: Context, private val changed: (reading: Boolean) -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
     private var voice: TextToSpeech? = null
     private var ready = false
     private var waiting: String? = null
+    // The last piece queued: a long reply is several, and reading ends with it.
+    @Volatile private var last: String? = null
 
-    @Volatile var reading = false
-        private set
+    /** From the press to the last word: the voice takes a second to start the first time. Main thread only. */
+    var reading = false
+        private set(value) {
+            if (field == value) return
+            field = value
+            changed(value)
+        }
 
     fun read(text: String) {
+        reading = true
         val held = voice
         if (held == null) {
             waiting = text
             voice = TextToSpeech(context) { status ->
-                ready = status == TextToSpeech.SUCCESS
-                if (!ready) failed() else waiting?.let(::speak)
-                waiting = null
+                main.post {
+                    ready = status == TextToSpeech.SUCCESS
+                    if (!ready) failed() else waiting?.let(::speak)
+                    waiting = null
+                }
             }.apply {
                 setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(id: String?) {
-                        reading = true
-                    }
+                    override fun onStart(id: String?) = Unit
 
-                    override fun onDone(id: String?) {
-                        reading = false
-                    }
+                    override fun onDone(id: String?) = over(id)
 
                     @Deprecated("Deprecated in Java")
-                    override fun onError(id: String?) {
-                        reading = false
-                    }
+                    override fun onError(id: String?) = over(id)
                 })
             }
             return
@@ -185,6 +199,8 @@ class Speech(private val context: Context) {
     }
 
     fun stop() {
+        waiting = null
+        last = null
         voice?.stop()
         reading = false
     }
@@ -192,17 +208,24 @@ class Speech(private val context: Context) {
     fun close() {
         voice?.shutdown()
         voice = null
-        reading = false
+        main.removeCallbacksAndMessages(null)
+    }
+
+    // The voice's own thread: a piece ended. One that is not the last is followed by the next, or was cut off by a newer
+    // reading.
+    private fun over(id: String?) {
+        if (id != null && id == last) main.post { if (id == last) reading = false }
     }
 
     private fun speak(text: String) {
         val held = voice ?: return
         held.setLanguage(context.resources.configuration.locales[0])
         // Long replies are cut into what the engine takes at once, queued one after another.
-        val most = TextToSpeech.getMaxSpeechInputLength()
-        val parts = text.chunked(most)
+        val parts = text.chunked(TextToSpeech.getMaxSpeechInputLength())
+        val reply = ++replies
+        last = "reply-$reply-${parts.lastIndex}"
         parts.forEachIndexed { index, part ->
-            val queued = held.speak(part, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "reply-$index")
+            val queued = held.speak(part, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "reply-$reply-$index")
             if (queued == TextToSpeech.ERROR) {
                 failed()
                 return
@@ -210,10 +233,10 @@ class Speech(private val context: Context) {
         }
     }
 
+    private var replies = 0
+
     private fun failed() {
         reading = false
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            Toast.makeText(context, R.string.chat_read_aloud_failed, Toast.LENGTH_SHORT).show()
-        }
+        Toast.makeText(context, R.string.chat_read_aloud_failed, Toast.LENGTH_SHORT).show()
     }
 }

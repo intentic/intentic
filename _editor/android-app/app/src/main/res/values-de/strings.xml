@@ -250,7 +250,6 @@
     <string name="community_row">Community auf Discord</string>
     <string name="agents_agent_detail_switch_chat">, Chat wechseln</string>
     <string name="agents_agent_detail_session_actions">Session-Aktionen</string>
-    <string name="agents_agent_detail_session">Sitzung</string>
     <string name="shared_chat">Chat</string>
     <string name="chat_chat_switcher_sheet_chats">Chats</string>
     <string name="chat_words_search_chats_ellipsis">Chats durchsuchen…</string>
@@ -258,22 +257,15 @@
     <string name="agents_agent_status_draft">Entwurf</string>
     <string name="agents_agent_status_see_what_blocked">Was ihn blockiert hat</string>
     <string name="agents_agent_session_menu_agent_still_writing_youll">Der Agent schreibt noch: Sie werden um Bestätigung gebeten</string>
-    <string name="agents_agent_session_menu_already_in_workspace">Schon in Ihrem Workspace</string>
     <string name="agents_agent_session_menu_applies_change_s_to">Wendet %1$s Änderung(en) auf Ihren Workspace an</string>
     <string name="agents_agent_session_menu_applies_what_agent_written">Wendet an, was der Agent bisher geschrieben hat</string>
     <string name="views_vocabulary_land_while_agent_working">Landen, während der Agent arbeitet?</string>
     <string name="views_vocabulary_agent_still_writing_landing">Der Agent schreibt noch. Jetzt zu landen nimmt seine Arbeit genau so, wie sie steht, und das kann halbfertige Änderungen bedeuten: eine Seite einer Umbenennung, ein Aufruf einer Funktion, die es noch nicht gibt.</string>
     <string name="views_vocabulary_land_anyway">Trotzdem landen</string>
-    <string name="agents_words_session_name">Session-Name</string>
-    <string name="ui_action_refresh">Neu laden</string>
-    <string name="agents_agent_session_menu_land_automatically">Automatisch landen</string>
-    <string name="agents_agent_session_menu_hold_work_on_branch">Arbeit auf dem Branch halten</string>
-    <string name="agents_agent_session_menu_finished_turns_land_into">Fertige Züge landen von selbst in Ihrem Workspace. „Halten“ behält die künftige Arbeit dieses Agenten auf seinem Branch, bis Sie „Jetzt landen“ drücken.</string>
-    <string name="agents_agent_session_menu_holding_finished_work_waits">Halten: fertige Arbeit wartet auf dem Branch dieses Agenten. Schalten Sie zurück auf Landen am Zugende.</string>
+    <string name="agents_agent_session_menu_try_land_again">Erneut landen</string>
+    <string name="agents_agent_session_menu_lands_if_conflicts_gone">Landet, wenn die Konflikte weg sind</string>
     <string name="agents_agent_session_menu_proceed_without_asking">Ohne Rückfrage weitermachen</string>
-    <string name="agents_agent_session_menu_ask_before_going_ahead">Vor dem Weitermachen fragen</string>
     <string name="agents_agent_session_menu_proceed_hint">Seine Durchläufe und die seiner Subagenten folgen ihrer eigenen Empfehlung, statt auf dein Okay zu warten</string>
-    <string name="agents_agent_session_menu_proceeding_hint">Es macht jetzt ohne Rückfrage weiter und hält vor allem Zerstörerischen oder nach außen Gerichteten weiterhin an</string>
     <string name="agents_agent_session_menu_notify_label">Benachrichtigen</string>
     <string name="agents_agent_session_menu_notify_all">Über alles</string>
     <string name="agents_agent_session_menu_notify_all_hint">Jeder beendete Zug und jede Karte, die auf dich wartet</string>
@@ -340,6 +332,10 @@
     <string name="chat_turn_break_flagged_status_kept">Von den Schutzmechanismen des Modells gestoppt · Arbeit behalten</string>
     <string name="ui_action_continue">Fortfahren</string>
     <string name="chat_chat_left_running_title">Läuft nach dem Durchgang weiter</string>
+    <plurals name="chat_chat_jobs_readout_running">
+        <item quantity="one">%1$s Job läuft</item>
+        <item quantity="other">%1$s Jobs laufen</item>
+    </plurals>
     <string name="chat_chat_left_running_left_for_you">Der Agent hat diese für dich laufen lassen.</string>
     <string name="chat_chat_left_running_stuck_at_prompt">Ein Befehl wartet auf eine Eingabe, die nichts in der Sandbox geben wird. Stoppen Sie ihn oder antworten Sie in seinem Terminal.</string>
     <string name="chat_chat_left_running_running">Läuft · %1$s</string>
@@ -353,20 +349,21 @@
     <string name="chat_words_edit_message">Diese Nachricht bearbeiten</string>
     <string name="chat_chat_fork_cut_ask_differently">Anders fragen, ersetzt dies und alles darunter</string>
     <string name="chat_chat_fork_cut_fork">Abzweigen</string>
-    <string name="chat_chat_fork_cut_fork_chat_only">Nur den Chat abzweigen</string>
     <string name="chat_chat_fork_cut_new_chat_own_copy">Neuer Chat, Dateien wie an dieser Stelle, in einer eigenen Kopie</string>
     <string name="chat_chat_fork_cut_new_chat_files_they">Neuer Chat, Dateien wie sie jetzt sind</string>
     <string name="chat_chat_fork_cut_rewind_chat">Diesen Chat zurückspulen</string>
     <string name="chat_chat_fork_cut_go_back_here">Hierher zurück und das Folgende verwerfen</string>
-    <plurals name="chat_chat_fork_cut_click_again_drops">
-        <item quantity="one">Erneut klicken, verwirft %1$s Nachricht</item>
-        <item quantity="other">Erneut klicken, verwirft %1$s Nachrichten</item>
-    </plurals>
     <string name="chat_chat_fork_cut_fork_whole_conversation">Die ganze Unterhaltung abzweigen</string>
     <string name="chat_chat_fork_cut_new_chat_everything_far">Neuer Chat, alles bisherige, Dateien wie sie jetzt sind</string>
-    <string name="chat_chat_fork_cut_no_saved_state">Kein gespeicherter Stand für diese Stelle</string>
     <string name="chat_chat_fork_cut_wait_for_turn">Warten, bis der Zug beendet ist</string>
     <string name="chat_chat_fork_cut_rewind_failed">Konnte nicht zu dieser Nachricht zurückkehren.</string>
+    <string name="chat_message_menu_select_text">Text auswählen</string>
+    <plurals name="chat_message_menu_tap_again_drops">
+        <item quantity="one">Nochmal tippen, verwirft %1$s Nachricht</item>
+        <item quantity="other">Nochmal tippen, verwirft %1$s Nachrichten</item>
+    </plurals>
+    <string name="workspace_results_share">Teilen</string>
+    <string name="ui_action_more_actions">Weitere Aktionen</string>
     <string name="chat_message_report_action">Melden</string>
     <string name="chat_message_report_title">Diese Nachricht melden</string>
     <string name="chat_message_report_sends">Das Team hinter intentic erhält diese Nachricht und Ihre E-Mail-Adresse.</string>
@@ -386,9 +383,11 @@
     </plurals>
     <string name="chat_read_aloud_read">Vorlesen</string>
     <string name="chat_read_aloud_stop">Vorlesen beenden</string>
+    <string name="chat_read_aloud_reading">Wird vorgelesen</string>
     <string name="chat_read_aloud_failed">Die Antwort konnte nicht vorgelesen werden</string>
+    <string name="chat_chat_pane_turns_couldnt_open">Diese Unterhaltung konnte nicht geöffnet werden.</string>
+    <string name="ui_action_try_again">Erneut versuchen</string>
     <string name="workspace_derived_text_view_copy_text">Text kopieren</string>
-    <string name="sandbox_device_page_select">Auswählen</string>
     <string name="ui_status_loading">Wird geladen…</string>
     <string name="chat_composer_intent_placeholder_idle">%1$s fragen…</string>
     <string name="chat_composer_intent_placeholder_steer">%1$s mitten im Zug steuern…</string>
@@ -652,7 +651,6 @@
     <string name="sandbox_diagnosis_offline_title">Sie sind offline</string>
     <string name="sandbox_diagnosis_platform_down_title">Intentic ist nicht erreichbar</string>
     <string name="ui_await_couldnt_load">Konnte nicht geladen werden</string>
-    <string name="ui_action_try_again">Erneut versuchen</string>
     <string name="shared_models">Modelle</string>
     <string name="sandbox_words_environment">Umgebung</string>
     <string name="sandbox_sandbox_nav_extensions">Erweiterungen</string>

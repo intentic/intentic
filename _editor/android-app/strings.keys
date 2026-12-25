@@ -240,7 +240,6 @@ community.row
 # Area 4 (conversation chrome): the header, the Chats and session sheets, the dock over the composer, message actions.
 agents.agentDetail.switchChat
 agents.agentDetail.sessionActions
-agents.agentDetail.session
 shared.chat
 chat.chatSwitcherSheet.chats
 chat.words.searchChatsEllipsis
@@ -248,22 +247,15 @@ chat.pastChatList.noMatchingChats
 agents.agentStatus.draft
 agents.agentStatus.seeWhatBlocked
 agents.agentSessionMenu.agentStillWritingYoull
-agents.agentSessionMenu.alreadyInWorkspace
 agents.agentSessionMenu.appliesChangeSTo
 agents.agentSessionMenu.appliesWhatAgentWritten
 views.vocabulary.landWhileAgentWorking
 views.vocabulary.agentStillWritingLanding
 views.vocabulary.landAnyway
-agents.words.sessionName
-ui.action.refresh
-agents.agentSessionMenu.landAutomatically
-agents.agentSessionMenu.holdWorkOnBranch
-agents.agentSessionMenu.finishedTurnsLandInto
-agents.agentSessionMenu.holdingFinishedWorkWaits
+agents.agentSessionMenu.tryLandAgain
+agents.agentSessionMenu.landsIfConflictsGone
 agents.agentSessionMenu.proceedWithoutAsking
-agents.agentSessionMenu.askBeforeGoingAhead
 agents.agentSessionMenu.proceedHint
-agents.agentSessionMenu.proceedingHint
 agents.agentSessionMenu.notifyLabel
 agents.agentSessionMenu.notifyAll
 agents.agentSessionMenu.notifyAllHint
@@ -324,6 +316,7 @@ chat.turnBreak.flaggedStatus
 chat.turnBreak.flaggedStatusKept
 ui.action.continue
 chat.chatLeftRunning.title
+chat.chatJobsReadout.running
 chat.chatLeftRunning.leftForYou
 chat.chatLeftRunning.stuckAtPrompt
 chat.chatLeftRunning.running
@@ -337,17 +330,18 @@ chat.chatPane.cancelEdit
 chat.words.editMessage
 chat.chatForkCut.askDifferently
 chat.chatForkCut.fork
-chat.chatForkCut.forkChatOnly
 chat.chatForkCut.newChatOwnCopy
 chat.chatForkCut.newChatFilesThey
 chat.chatForkCut.rewindChat
 chat.chatForkCut.goBackHere
-chat.chatForkCut.clickAgainDrops
 chat.chatForkCut.forkWholeConversation
 chat.chatForkCut.newChatEverythingFar
-chat.chatForkCut.noSavedState
 chat.chatForkCut.waitForTurn
 chat.chatForkCut.rewindFailed
+chat.messageMenu.selectText
+chat.messageMenu.tapAgainDrops
+workspace.results.share
+ui.action.moreActions
 chat.messageReport.action
 chat.messageReport.title
 chat.messageReport.sends
@@ -361,9 +355,11 @@ chat.transcriptView.wentBackDropped
 chat.transcriptView.editedDropped
 chat.readAloud.read
 chat.readAloud.stop
+chat.readAloud.reading
 chat.readAloud.failed
+chat.chatPaneTurns.couldntOpen
+ui.action.tryAgain
 workspace.derivedTextView.copyText
-sandbox.devicePage.select
 ui.status.loading
 # Area 3, the composer: its box, pickers, More menu, send later, and the / and @ lists.
 chat.composerIntent.placeholderIdle
@@ -623,7 +619,6 @@ sandbox.wait.late
 sandbox.diagnosis.offlineTitle
 sandbox.diagnosis.platformDownTitle
 ui.await.couldntLoad
-ui.action.tryAgain
 
 # The names of the pages More's Needs you rows open.
 shared.models

@@ -72,6 +72,8 @@ struct Context {
     receipt: Option<Receipt> = .None
     /// The reports (or news) that arrived right after this one, which it draws as one block with its own.
     group: Vec<mobile.wire.TranscriptRow> = []
+    /// The day it opens a turn on, where the row before it was on another ([[opens_day]]).
+    day: Option<i32> = .None
 }
 
 /// Another agent's words, a watch that fired, an answered need: something that arrived for the agent, drawn as what it is
@@ -168,7 +170,8 @@ fn context_of(
     live_from: Option<u64>,
     settings: Settings,
 ) -> Context {
-    let c: Context = Context { settings, pressed: pressed.clone(), live: live_from is .Some(from) && index >= from }
+    let day: Option<i32> = opens_day(rows, index, settings.clock_offset)
+    let c: Context = Context { settings, pressed: pressed.clone(), live: live_from is .Some(from) && index >= from, day }
     let row: view mobile.wire.TranscriptRow = rows[index]
     let (start, end) = turn_of(rows, index)
     // A report or news right after another of its family is drawn in that one's block.
@@ -192,6 +195,25 @@ fn context_of(
         c.hidden = true
     }
     c
+}
+
+/// When a row was sent or opened, in epoch milliseconds.
+pub fn row_time(row: mobile.wire.TranscriptRow) -> Option<i64> {
+    if row.sent_at is .Some(sent) { return .Some(sent.at) }
+    if row.opened_at is .Some(opened) { .Some(opened.at) } else { .None }
+}
+
+/// The day row `index` opens its turn on, counted from the epoch at the phone's offset, where the last row above it that says
+/// a time was on another day, or none does: a clock alone does not say which day's `15:45` it is.
+fn opens_day(rows: [mobile.wire.TranscriptRow], index: u64, offset_minutes: i32) -> Option<i32> {
+    if !starts_turn(rows[index]) { return .None }
+    let day: i64 = day_of(row_time(rows[index])?, offset_minutes)
+    let at: u64 = index
+    while at > 0 {
+        at -= 1
+        if row_time(rows[at]) is .Some(before) { return if day_of(before, offset_minutes) == day { .None } else { .Some(day.to_i32()) } }
+    }
+    .Some(day.to_i32())
 }
 
 fn has_todos(row: mobile.wire.TranscriptRow) -> bool { if row.todos is .Some(todos) { todos.len() > 0 } else { false } }

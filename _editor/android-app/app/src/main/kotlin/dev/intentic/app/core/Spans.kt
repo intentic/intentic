@@ -58,6 +58,10 @@ object Spans {
     const val END = 24
     /** A code token; arg: its role, a SYNTAX_*, drawn in this look's colour for it ([Inks.syntax]). */
     const val SYNTAX = 25
+    /** The row opens on another day than the one before it; arg: that day, from the epoch, here. Drawn above the row. */
+    const val DAY = 26
+    /** A prompt's own words, apart from its files, notes and clock: what the pin above the turn says. */
+    const val SAID = 27
 
     // What a press does.
     /** Opens or folds part `value` of the row: Request.Fold. */

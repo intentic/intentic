@@ -1,15 +1,21 @@
 package dev.intentic.app.conversation
 
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.ColorRes
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -19,22 +25,45 @@ import dev.intentic.app.ui.Ui
 /**
  * A sheet up from the bottom, as the web's phone menus are: a grabber, an optional heading, then rows of an icon, a
  * label and a line of hint under it. A plain Dialog, as the sandbox switcher's, so no Material theme comes with it.
+ *
+ * One that is [searched] keeps its height whatever its rows come to, with what [pin] put over them in place: a list
+ * that narrows as its search is typed would otherwise move the field under the finger.
  */
-class Sheet(private val activity: Activity, heading: CharSequence?) {
+class Sheet(private val activity: Activity, heading: CharSequence?, private val searched: Boolean = false) {
     val ui = Ui(activity)
     private val dialog = Dialog(activity)
-    val list: LinearLayout = ui.column(ui.handle()).apply { setPadding(0, 0, 0, ui.dp(24)) }
+    private val top: LinearLayout = ui.column(ui.handle())
+    val list: LinearLayout = ui.column().apply { setPadding(0, 0, 0, ui.dp(24)) }
 
     init {
-        heading?.let { list.addView(heading(it)) }
+        heading?.let(::heading)
     }
 
-    /** A heading row, a heading to TalkBack. */
-    fun heading(text: CharSequence): TextView =
-        ui.text(text, Ui.Type.HEADER).apply {
-            setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(8))
+    /** The sheet's name over its rows, a heading to TalkBack, with [end] (a press on what it names) after it. */
+    fun heading(text: CharSequence, end: View? = null) {
+        val name = ui.text(text, Ui.Type.HEADER).apply {
+            setPadding(ui.dp(20), ui.dp(12), if (end == null) ui.dp(20) else ui.dp(8), ui.dp(8))
             ViewCompat.setAccessibilityHeading(this, true)
         }
+        if (end == null) {
+            top.addView(name)
+            return
+        }
+        name.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        top.addView(ui.row(name, end).apply { setPadding(0, 0, ui.dp(8), 0) })
+    }
+
+    /** A view that stays over the rows as they scroll. */
+    fun pin(view: View) = top.addView(view)
+
+    /** A hairline between two groups of rows; nothing where no row is above it. */
+    fun divider() {
+        if (list.childCount == 0) return
+        list.addView(View(activity).apply { setBackgroundColor(ui.color(R.color.line_subtle)) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(1)).apply {
+            topMargin = ui.dp(6)
+            bottomMargin = ui.dp(6)
+        })
+    }
 
     /** A small label over a group of rows, as the web's "Notify me". */
     fun section(text: CharSequence) {
@@ -48,6 +77,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
      * A row: one TalkBack stop that reads its label and hint. [checked] marks one of a group's answers (a tick in place
      * of its icon, said as checked); [enabled] false greys it and ignores presses, as the web's disabled rows. A row
      * without an icon keeps its place, to line up with its neighbours'; [inset] false drops it, for a list with none.
+     * [end] is what stands at the row's end.
      */
     fun row(
         icon: Int?,
@@ -59,6 +89,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
         enabled: Boolean = true,
         mono: Boolean = false,
         inset: Boolean = true,
+        end: View? = null,
         onClick: (Row) -> Unit,
     ): Row {
         val mark = ImageView(activity).apply {
@@ -84,6 +115,10 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
             isClickable = true
             isFocusable = true
         }
+        end?.let { view.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginStart = ui.dp(12)
+        }) }
         val row = Row(view, mark, title, under, icon, tint)
         row.checked = checked
         row.enabled = enabled
@@ -92,12 +127,54 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
         return row
     }
 
+    /**
+     * A setting that is on or off, with the switch that says which at its end: what it does is one sentence whichever it
+     * is, and a press turns it over in place, handing [turned] the new answer. The sheet stays, so the answer is seen.
+     */
+    fun toggle(icon: Int, label: CharSequence, hint: CharSequence, on: Boolean, turned: (on: Boolean, back: () -> Unit) -> Unit): Row {
+        val mark = SwitchMark(ui, on)
+        val row = row(icon, label, hint, end = mark) {
+            mark.on = !mark.on
+            // Refused: back as it was.
+            turned(mark.on) { mark.on = !mark.on }
+        }
+        ViewCompat.setAccessibilityDelegate(row.view, object : AccessibilityDelegateCompat() {
+            // isChecked's replacement, setChecked(int), is API 36.
+            @Suppress("DEPRECATION")
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.Switch::class.java.name
+                info.isCheckable = true
+                info.isChecked = mark.on
+            }
+        })
+        return row
+    }
+
+    /** A setting with more than two answers: the one it has at its end, and a press that opens them. */
+    fun value(icon: Int, label: CharSequence, value: CharSequence, onClick: (Row) -> Unit): Row {
+        val says = ui.text(value, Ui.Type.META, R.color.muted).apply {
+            compoundDrawablePadding = ui.dp(4)
+            setCompoundDrawablesRelative(null, null, ui.icon(R.drawable.ic_chevron_right, R.color.subtle).apply { setBounds(0, 0, ui.dp(16), ui.dp(16)) }, null)
+        }
+        return row(icon, label, end = says, onClick = onClick)
+    }
+
     /** A view of the caller's own, in the list. */
     fun add(view: View) = list.addView(view)
 
     fun show() {
-        list.background = ui.sheetFace()
-        dialog.setContentView(ScrollView(activity).apply { addView(list) })
+        val rows = ScrollView(activity).apply { addView(list) }
+        val whole = ui.column(top, rows).apply { background = ui.sheetFace() }
+        rows.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (searched) 0 else LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val tallest = (activity.resources.displayMetrics.heightPixels * TALLEST).toInt()
+        dialog.setContentView(object : FrameLayout(activity) {
+            // Most of the screen at most, and never more than the keyboard leaves: longer rows scroll under the heading.
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val given = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) tallest else MeasureSpec.getSize(heightMeasureSpec)
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(minOf(tallest, given), if (searched) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST))
+            }
+        }.apply { addView(whole, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, if (searched) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT)) })
         dialog.window?.apply {
             ui.sheetWindow(this)
             @Suppress("DEPRECATION")
@@ -141,7 +218,7 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
                         info.className = android.widget.Button::class.java.name
                         if (value != null) {
                             info.isCheckable = true
-                        info.isChecked = value
+                            info.isChecked = value
                         }
                     }
                 })
@@ -153,5 +230,56 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
                 view.alpha = if (value) 1f else 0.4f
                 view.isEnabled = value
             }
+    }
+
+    private companion object {
+        /** How much of the screen a sheet may take. */
+        const val TALLEST = 0.88f
+    }
+}
+
+/** A switch as the platform draws one, in the theme's inks: the state of a [Sheet.toggle], which is the press. */
+@SuppressLint("ViewConstructor")
+class SwitchMark(private val ui: Ui, on: Boolean) : View(ui.context) {
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val thumb = Paint(Paint.ANTI_ALIAS_FLAG)
+    // 0 off, 1 on: where the thumb is on its way.
+    private var at = if (on) 1f else 0f
+    private var move: ValueAnimator? = null
+
+    var on = on
+        set(value) {
+            if (field == value) return
+            field = value
+            move?.cancel()
+            move = ValueAnimator.ofFloat(at, if (value) 1f else 0f).apply {
+                duration = MOVE_MS
+                addUpdateListener {
+                    at = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(ui.dp(WIDTH), ui.dp(HEIGHT))
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = height / 2f
+        track.color = ColorUtils.blendARGB(ui.color(R.color.line), ui.color(R.color.accent), at)
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, track)
+        thumb.color = ColorUtils.blendARGB(ui.color(R.color.muted), ui.color(R.color.canvas), at)
+        val along = if (layoutDirection == LAYOUT_DIRECTION_RTL) 1f - at else at
+        canvas.drawCircle(radius + (width - height) * along, radius, radius - ui.dp(4), thumb)
+    }
+
+    private companion object {
+        const val WIDTH = 40
+        const val HEIGHT = 24
+        const val MOVE_MS = 120L
     }
 }

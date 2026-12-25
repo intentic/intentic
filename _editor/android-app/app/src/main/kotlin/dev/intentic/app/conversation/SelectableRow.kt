@@ -2,6 +2,7 @@ package dev.intentic.app.conversation
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.ActionMode
@@ -44,14 +45,24 @@ class SelectableRow(context: Context, private val look: RowLook, private val don
         }
     }
 
+    // The date the drawn row has above it.
+    private var day: String? = null
+
     init {
         addView(text)
+        setWillNotDraw(false)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        day?.let { look.drawDay(canvas, it, width) }
     }
 
     fun bind(row: Built, sideways: Int, x: Float, y: Float) {
         val user = row.kind == Spans.VIEW_USER
         val boxed = row.kind == Spans.VIEW_BOX
         val gap = look.dp(RowView.GAP)
+        day = row.day
         // Framed and padded as the drawn row is, so the rows around it keep their places.
         val pad = if (user) look.dp(RowCache.BUBBLE_PADDING) else if (boxed) look.dp(RowCache.BOX_PADDING) else 0
         val padY = if (user) look.dp(RowCache.BUBBLE_PADDING_Y) else pad
@@ -73,7 +84,7 @@ class SelectableRow(context: Context, private val look: RowLook, private val don
         } else null
         text.layoutParams = LayoutParams(if (user) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = if (user) Gravity.END else Gravity.START
-            setMargins(sideways, gap, sideways, gap)
+            setMargins(sideways, gap + if (row.day == null) 0 else look.dayHeight, sideways, gap)
         }
         // A wrapped TextView takes all of its maximum width, so the bubble's is its widest line's: the drawn row's
         // lines all fit that, and each broke because the next word did not fit a wider one, so they break the same.

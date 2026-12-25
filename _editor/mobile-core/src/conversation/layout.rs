@@ -58,6 +58,8 @@ pub struct Context {
     pub receipt: Option<Receipt>,
     /// The reports (or news) that arrived right after this one, which it draws as one block with its own.
     pub group: Vec<TranscriptRow>,
+    /// The day it opens a turn on, where the row before it was on another ([`opens_day`]).
+    pub day: Option<i32>,
 }
 
 impl Context {
@@ -217,6 +219,7 @@ pub fn context(
     let Some(row) = rows.get(index) else {
         return context;
     };
+    context.day = opens_day(rows, index, context.clock_offset);
     let (start, end) = turn_of(rows, index);
     // A report or news right after another of its family is drawn in that one's block.
     let family = family(row);
@@ -243,6 +246,24 @@ pub fn context(
         context.receipt = Some(receipt(rows, start, end, &context, live_from));
     }
     context
+}
+
+/// When a row was sent or opened, in epoch milliseconds.
+pub fn row_time(row: &TranscriptRow) -> Option<i64> {
+    row.sent_at.or(row.opened_at).map(|at| at.0)
+}
+
+/// The day row `index` opens its turn on, counted from the epoch at the phone's offset, where the last row above it that
+/// says a time was on another day, or none does: a clock alone does not say which day's `15:45` it is.
+fn opens_day(rows: &[TranscriptRow], index: usize, offset_minutes: i32) -> Option<i32> {
+    let row = rows.get(index).filter(|row| starts_turn(row))?;
+    let day = super::row::day_of(row_time(row)?, offset_minutes);
+    let before = rows[..index]
+        .iter()
+        .rev()
+        .find_map(row_time)
+        .map(|at| super::row::day_of(at, offset_minutes));
+    (before != Some(day)).then_some(day as i32)
 }
 
 fn snapshots(

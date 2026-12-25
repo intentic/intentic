@@ -15,6 +15,8 @@ import androidx.browser.customtabs.CustomTabsIntent
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
 import dev.intentic.app.board.AgeText
+import dev.intentic.app.board.LinkBanner
+import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.board.bannerOf
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.CardAnswer
@@ -25,6 +27,7 @@ import dev.intentic.app.core.CoreStart
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.ForkFiles
 import dev.intentic.app.core.ForkOf
+import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.MessageActions
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.OutcomeSessionDefaultsInner
@@ -102,8 +105,15 @@ class ConversationScreen(
     private val header: ChatHeader?
     private val dock: AskDock
     private val reading: Reading
+    // What stands in the middle while there are no rows: how that is, and, where it would not open, the way to try again.
     private val loading: TextView
-    private val speech = Speech(activity.applicationContext)
+    private val again: TextView
+    private val middle: LinearLayout
+    private val link = LinkBanner(activity, ui).apply { padForBars(top = false, bottom = false) }
+    private val sayLink = Runnable { link.render(AppState.snapshot) }
+    private var refused: String? = null
+    private var reached = false
+    private val speech = Speech(activity.applicationContext) { dock.reading(it) }
     private val messages = MessageMenu(activity, this, speech, forks = frame == null)
     private val ages = AgeText(activity)
     @Volatile private var closed = false
@@ -134,19 +144,32 @@ class ConversationScreen(
         dock = AskDock(ui, this, assistant = frame != null)
         loading = ui.text("", Ui.Type.BODY, R.color.muted).apply {
             gravity = Gravity.CENTER
+        }
+        again = ui.button(activity.getString(R.string.ui_action_try_again), Ui.Tier.BORING) { open() }.apply { visibility = View.GONE }
+        middle = ui.column(loading, again).apply {
+            gravity = Gravity.CENTER
             setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24))
+            (again.layoutParams as LinearLayout.LayoutParams).apply {
+                width = LinearLayout.LayoutParams.WRAP_CONTENT
+                topMargin = ui.dp(12)
+            }
         }
         // The rows fill the frame, under the bar that lies over them (Reading pads them once for it).
         val body = FrameLayout(activity).apply {
             addView(transcript.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            addView(loading, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            addView(middle, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         reading = Reading(ui, transcript, frame?.bar ?: checkNotNull(header)).apply { lay(body) }
-        view = ui.column(*listOfNotNull(body, frame?.notice, dock, composer).toTypedArray())
+        view = ui.column(*listOfNotNull(body, frame?.notice ?: link, dock, composer).toTypedArray())
         var board: Any? = null
         watching = AppState.watch { snapshot ->
+            // Refused while the sandbox was out of reach: asked again by itself, once, when it is back.
+            val back = snapshot.link == LinkState.Live
+            if (back && !reached && refused != null) open()
+            reached = back
             empty(snapshot)
+            linked(snapshot)
             if (snapshot.board !== board) {
                 board = snapshot.board
                 askFacts()
@@ -160,7 +183,7 @@ class ConversationScreen(
             if (closed) return@then
             listening = Core.observe(::heard)
             early = Core.observeEarly { event -> if (event is Event.Rows) transcript.early(event.content) }
-            host.open(agent, composer::say)
+            ask()
             main.post {
                 askFacts()
                 if (frame == null) askDefaults()
@@ -201,18 +224,49 @@ class ConversationScreen(
     /** Words a page offered for this conversation: beside its draft, never sent by themselves. */
     fun offer(words: String) = composer.add(words)
 
+    private fun open() {
+        refused = null
+        empty(AppState.snapshot)
+        ask()
+    }
+
+    private fun ask() = host.open(agent) { why ->
+        if (!closed) {
+            // With rows on screen (Try again came late), the line over the box says it.
+            if (rowsCame) composer.say(why) else refused = why
+            empty(AppState.snapshot)
+        }
+    }
+
+    // How the link stands, over the dock, once there are rows to read under it: these may be old, and a message would
+    // wait. The middle says it before that. Said after a moment, since a link comes up in less on most openings; taken
+    // back at once.
+    private fun linked(snapshot: Snapshot) {
+        if (frame != null) return
+        val banner = bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages)
+        if (banner == null || link.visibility == View.VISIBLE) {
+            main.removeCallbacks(sayLink)
+            link.render(snapshot)
+        } else if (!main.hasCallbacks(sayLink) && (rowsCame || banner.signInAgain || banner.passkey != null)) {
+            main.postDelayed(sayLink, LINK_GRACE)
+        }
+    }
+
     // What the middle says while there are no rows: how the link stands before they came, so a conversation opened offline
     // is never a blank screen, and a greeting where nothing was ever said to the assistant.
     private fun empty(snapshot: Snapshot) {
         val rows = transcript.view.adapter?.itemCount ?: 0
         val unspoken = frame != null && if (rowsCame) rows == 0 else snapshot.assistant?.opened == false
+        val failed = refused?.takeIf { !rowsCame }
         val said = when {
+            failed != null -> "${activity.getString(R.string.chat_chat_pane_turns_couldnt_open)}\n$failed"
             unspoken -> activity.getString(R.string.chat_chat_pane_plain_start_conversation)
             rowsCame -> null
             frame != null -> activity.getString(R.string.chat_chat_transcript_skeleton_loading_conversation)
             else -> bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages)?.text ?: activity.getString(R.string.ui_status_loading)
         }
-        loading.visibility = if (said == null) View.GONE else View.VISIBLE
+        middle.visibility = if (said == null) View.GONE else View.VISIBLE
+        again.visibility = if (failed == null) View.GONE else View.VISIBLE
         if (said != null && loading.text.toString() != said) loading.text = said
     }
 
@@ -220,7 +274,11 @@ class ConversationScreen(
         if (event is Event.Rows && event.content.agent == agent) {
             transcript.apply(event.content)
             composer.live(transcript.live)
-            rowsCame = true
+            if (!rowsCame) {
+                rowsCame = true
+                refused = null
+                linked(AppState.snapshot)
+            }
             empty(AppState.snapshot)
             askAsks()
             render()
@@ -247,7 +305,7 @@ class ConversationScreen(
             status = facts?.status ?: card?.status,
             live = transcript.live,
         )
-        dock.strips(facts, transcript.live, editing)
+        dock.strips(facts, transcript.live, editing, ships = SandboxSheet.atLeast(AppState.snapshot.openSandbox?.role, "maintainer"))
         placeholder()
     }
 
@@ -416,6 +474,8 @@ class ConversationScreen(
         render()
     }
 
+    override fun stopReading() = speech.stop()
+
     override fun cancelEdit() {
         editing = null
         composer.edited()
@@ -498,24 +558,18 @@ class ConversationScreen(
 
     private fun showSession() {
         val known = facts
-        if (known != null) {
-            SessionSheet(activity, agent, ::refresh, host::leave).show(known, defaults, transcript.live)
-            return
-        }
+        if (known != null) return session(known)
         Calls.send(Request.SessionFacts(RequestSessionFactsInner(agent))) { outcome ->
             val read = (outcome as? Outcome.SessionFacts)?.content?.facts ?: return@send
             facts = read
-            SessionSheet(activity, agent, ::refresh, host::leave).show(read, defaults, transcript.live)
+            session(read)
         }
     }
 
-    // Refresh: the newest page read again, and the session's facts and the sandbox's answers with it.
-    private fun refresh() {
-        Calls.send(Request.CloseConversation(RequestCloseConversationInner(agent))) { host.open(agent, composer::say) }
-        defaults = null
-        askDefaults()
-        askFacts()
-        askAsks()
+    private fun session(read: SessionFacts) {
+        val snapshot = AppState.snapshot
+        SessionSheet(activity, agent, snapshot.openSandbox?.role, host::leave)
+            .show(read, snapshot.board?.firstOrNull { it.id == agent }, defaults, transcript.live)
     }
 
     private fun failedSay(outcome: Outcome) {
@@ -527,6 +581,8 @@ class ConversationScreen(
     private companion object {
         /** The least time between two asks for the waiting cards while rows change. */
         const val ASKS_EVERY = 300L
+        /** How long a link may be on its way before the line over the dock says so. */
+        const val LINK_GRACE = 1_500L
 
         // How many screens follow each agent; guarded by itself, since a screen opening on a cold start counts in on the
         // thread that started the core.

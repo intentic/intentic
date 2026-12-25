@@ -111,6 +111,11 @@ pub fn actions_at(held: mobile.conversation.Conversation, index: u64, locale: mo
         let words = plain(pressed.text, locale)
         if words.len() > 0 { speech = .Some(words) }
     }
+    let words: Option<str> = .None
+    if pressed.card() is .None && (pressed.role is .Assistant || pressed.role is .User && mobile.conversation.starts_turn(pressed)) {
+        let written = mobile.conversation.trimmed(pressed.text)
+        if written.len() > 0 { words = .Some(written.to_owned()) }
+    }
     let above = held.first().saturating_add(cut)
     let actions = mobile.bridge.MessageActions {
         anchored: false
@@ -120,6 +125,8 @@ pub fn actions_at(held: mobile.conversation.Conversation, index: u64, locale: mo
         keep: above.to_u32()
         drops: count.saturating_sub(cut).to_u32()
         speech
+        words
+        at: match mobile.conversation.row_time(pressed) { .Some(at) => .Some(at.to_f64()), .None => .None }
     }
     if held.row(cut) is .Some(target) {
         actions.message_id = target.message_id.clone()

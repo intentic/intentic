@@ -71,8 +71,8 @@ fn older_rows(core: Core, agent: str, errand: mobile.net.Errand) needs { Means }
     Shared.with_mutex(rows) { mut held =>
         // Another page landed first: this one is no longer the one above.
         if held.has_more() && held.first() == before {
-            let change = held.older(page.clone())
-            say_rows(agent, held, change)
+            let changes = held.older(page.clone())
+            say_all(agent, held, changes[..])
         }
     }
 }

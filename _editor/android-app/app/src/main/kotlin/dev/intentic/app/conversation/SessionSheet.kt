@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
@@ -12,7 +13,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import dev.intentic.app.R
+import dev.intentic.app.board.CardWords
+import dev.intentic.app.board.SandboxSheet
 import dev.intentic.app.core.AutoApproveMark
+import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.NotifyLevel
 import dev.intentic.app.core.Outcome
@@ -28,115 +32,150 @@ import dev.intentic.app.core.RequestRenameInner
 import dev.intentic.app.core.RequestRestoreInner
 import dev.intentic.app.core.RequestSetAutoLandInner
 import dev.intentic.app.core.RequestSetProceedInner
+import dev.intentic.app.core.RequestStopFamilyInner
+import dev.intentic.app.core.RequestStopWatchingInner
 import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.ui.Ui
 
 /**
- * The session's actions, as the web's session menu on a phone: the reactions, Land now, Rename, the session's name to
- * copy, Refresh, how its work lands, whether it asks first, auto-approve, what reaches this reader, Archive or Restore,
- * and Discard. Each press closes the sheet and goes to the core; what changed comes back with the board, so the next
- * open of the sheet says it.
+ * What the session's ⋮ opens: its whole title (the bar cuts it short) with a pen to rename it, the reactions, then what
+ * can be done with it now (land, stop what goes on without the reader), how it behaves from here on, and its name,
+ * filing away and discarding. As on the web's session menu a row is there only for a reader whose role reaches it
+ * ([role]) and while it has something to do. A switch turns over in place; every other press closes the sheet and goes
+ * to the core. What changed comes back with the board, so the next open of the sheet says it.
  */
 class SessionSheet(
     private val activity: Activity,
     private val agent: String,
-    private val refresh: () -> Unit,
+    role: String?,
     private val discarded: () -> Unit,
 ) {
     private val ui = Ui(activity)
+    /** The web's `canShip`: maintainer and up, who land, discard, stop a family and mark auto-approve. */
+    private val ships = SandboxSheet.atLeast(role, "maintainer")
+    private val drives = SandboxSheet.atLeast(role, "collaborator")
 
-    fun show(facts: SessionFacts, defaults: OutcomeSessionDefaultsInner?, live: Boolean) {
-        val sheet = Sheet(activity, activity.getString(R.string.agents_agent_detail_session))
+    fun show(facts: SessionFacts, card: BoardCard?, defaults: OutcomeSessionDefaultsInner?, live: Boolean) {
+        val sheet = Sheet(activity, null)
         fun press(action: () -> Unit): (Sheet.Row) -> Unit = {
             sheet.dismiss()
             action()
         }
-        sheet.add(reactions(facts, sheet))
-
-        // Land now: what it would apply, or why it would ask first.
-        val pending = facts.diffFiles?.toInt()
-        val landed = facts.status == "landed" || pending == 0
-        val landHint = when {
-            facts.writing -> activity.getString(R.string.agents_agent_session_menu_agent_still_writing_youll)
-            landed -> activity.getString(R.string.agents_agent_session_menu_already_in_workspace)
-            live -> activity.getString(R.string.agents_agent_session_menu_applies_what_agent_written)
-            pending != null -> activity.getString(R.string.agents_agent_session_menu_applies_change_s_to, pending.toString())
-            else -> activity.getString(R.string.agents_agent_session_menu_applies_what_agent_written)
-        }
-        sheet.row(R.drawable.ic_check, activity.getString(R.string.agents_words_land_now), landHint, tint = R.color.success, enabled = !landed && !facts.archived,
-            onClick = press { if (facts.writing) confirmLand() else land() })
-        sheet.row(R.drawable.ic_msg_edit, activity.getString(R.string.ui_action_rename), onClick = press { rename(facts.title.orEmpty()) })
-        facts.branch?.let { branch ->
-            sheet.row(R.drawable.ic_session_code, activity.getString(R.string.agents_words_session_name), branch, mono = true, onClick = press { copy(branch) })
-        }
-        sheet.row(R.drawable.ic_session_refresh, activity.getString(R.string.ui_action_refresh), onClick = press(refresh))
-
-        // How finished work lands: its own answer, else the sandbox's.
-        val landsOn = facts.autoLand ?: (defaults?.landsByDefault ?: false)
-        sheet.row(
-            if (landsOn) R.drawable.ic_session_lock else R.drawable.ic_session_land,
-            activity.getString(if (landsOn) R.string.agents_agent_session_menu_hold_work_on_branch else R.string.agents_agent_session_menu_land_automatically),
-            activity.getString(if (landsOn) R.string.agents_agent_session_menu_finished_turns_land_into else R.string.agents_agent_session_menu_holding_finished_work_waits),
-            tint = if (landsOn) R.color.subtle else R.color.link,
-            enabled = !facts.archived,
-            onClick = press {
-                val next = !landsOn
-                // The sandbox's own answer is no answer of its own: it follows the sandbox again.
-                val own = if (defaults != null && next == defaults.landsByDefault) null else next
-                send(Request.SetAutoLand(RequestSetAutoLandInner(agent, own)))
-            },
-        )
-        val proceeds = facts.proceed ?: (defaults?.proceedsByDefault ?: false)
-        sheet.row(
-            if (proceeds) R.drawable.ic_session_pause else R.drawable.ic_session_bolt,
-            activity.getString(if (proceeds) R.string.agents_agent_session_menu_ask_before_going_ahead else R.string.agents_agent_session_menu_proceed_without_asking),
-            activity.getString(if (proceeds) R.string.agents_agent_session_menu_proceeding_hint else R.string.agents_agent_session_menu_proceed_hint),
-            tint = if (proceeds) R.color.subtle else R.color.link,
-            enabled = !facts.archived,
-            onClick = press {
-                val next = !proceeds
-                val own = if (defaults != null && next == defaults.proceedsByDefault) null else next
-                send(Request.SetProceed(RequestSetProceedInner(agent, own)))
-            },
-        )
-        val approving = facts.autoApprove == AutoApproveMark.Own
-        sheet.row(
-            if (approving) R.drawable.ic_check else R.drawable.ic_session_bolt,
-            activity.getString(if (approving) R.string.agents_auto_approve_unmark else R.string.agents_auto_approve_mark),
-            activity.getString(
-                when {
-                    approving -> R.string.agents_auto_approve_unmark_hint
-                    facts.autoApprove == AutoApproveMark.Inherited -> R.string.agents_auto_approve_inherited_hint
-                    else -> R.string.agents_auto_approve_mark_hint
-                },
-            ),
-            tint = if (approving) R.color.subtle else R.color.warning,
-            enabled = !facts.archived,
-            onClick = press { send(Request.AutoApprove(RequestAutoApproveInner(listOf(agent), !approving))) },
-        )
-
-        // What of it reaches this reader: one answer of three, the current one ticked.
-        facts.notify?.let { level ->
-            sheet.section(activity.getString(R.string.agents_agent_session_menu_notify_label))
-            for ((each, words) in NOTIFY) {
-                sheet.row(R.drawable.ic_session_bell, activity.getString(words.first), activity.getString(words.second), checked = level == each, onClick = press {
-                    if (each != level) send(Request.Notify(RequestNotifyInner(agent, if (each == facts.notifyDefault) null else each)))
-                })
+        val named = facts.title?.takeIf { it.isNotBlank() }
+        sheet.heading(named ?: activity.getString(R.string.agents_agent_status_untitled_agent), if (!drives) null else {
+            ui.iconButton(R.drawable.ic_msg_edit, activity.getString(R.string.ui_action_rename)) {
+                sheet.dismiss()
+                rename(named.orEmpty())
             }
+        })
+        sheet.add(reactions(facts, sheet))
+        if (ships && !facts.archived) now(sheet, facts, card, live, ::press)
+        if (!facts.archived) onward(sheet, facts, defaults, ::press)
+        sheet.divider()
+        facts.branch?.let(CardWords::sessionName)?.let { name ->
+            sheet.row(R.drawable.ic_session_code, activity.getString(R.string.agents_agents_view_copy_session_name), name, mono = true, onClick = press { copy(name) })
         }
-
-        if (facts.archived) {
+        if (drives && facts.archived) {
             sheet.row(R.drawable.ic_msg_rewind, activity.getString(R.string.ui_action_restore), activity.getString(R.string.agents_agent_session_menu_puts_back_on_board),
                 tint = R.color.link, ink = R.color.link, onClick = press { send(Request.Restore(RequestRestoreInner(listOf(agent)))) })
-        } else {
+        } else if (drives) {
             sheet.row(R.drawable.ic_session_archive, activity.getString(R.string.agents_agent_session_menu_archive),
                 activity.getString(if (live) R.string.agents_words_wait_agent_turn_to else R.string.agents_agent_session_menu_branch_diff_conversation_kept),
                 enabled = !live, onClick = press { send(Request.Archive(RequestArchiveInner(listOf(agent)))) })
         }
-        sheet.row(R.drawable.ic_session_discard, activity.getString(R.string.ui_action_discard),
-            activity.getString(if (live) R.string.agents_words_wait_agent_turn_to else R.string.agents_agent_session_menu_drops_agents_branch_worktree),
-            tint = R.color.danger, ink = R.color.danger, enabled = !live, onClick = press { confirmDiscard(facts.diffFiles?.toInt() ?: 0) })
+        if (ships) {
+            sheet.row(R.drawable.ic_session_discard, activity.getString(R.string.ui_action_discard),
+                activity.getString(if (live) R.string.agents_words_wait_agent_turn_to else R.string.agents_agent_session_menu_drops_agents_branch_worktree),
+                tint = R.color.danger, ink = R.color.danger, enabled = !live, onClick = press { confirmDiscard(facts.diffFiles?.toInt() ?: 0) })
+        }
         sheet.show()
+    }
+
+    // What there is to do now: land what it has written, and stop what goes on by itself.
+    private fun now(sheet: Sheet, facts: SessionFacts, card: BoardCard?, live: Boolean, press: (() -> Unit) -> (Sheet.Row) -> Unit) {
+        val pending = facts.diffFiles?.toInt() ?: 0
+        if (pending > 0 && facts.status != "landed" && facts.status != "landing") {
+            val again = facts.status == "conflict"
+            sheet.row(
+                R.drawable.ic_check,
+                activity.getString(if (again) R.string.agents_agent_session_menu_try_land_again else R.string.agents_words_land_now),
+                when {
+                    facts.writing -> activity.getString(R.string.agents_agent_session_menu_agent_still_writing_youll)
+                    again -> activity.getString(R.string.agents_agent_session_menu_lands_if_conflicts_gone)
+                    live -> activity.getString(R.string.agents_agent_session_menu_applies_what_agent_written)
+                    else -> activity.getString(R.string.agents_agent_session_menu_applies_change_s_to, pending.toString())
+                },
+                tint = R.color.success,
+                onClick = press { if (facts.writing) confirmLand() else land() },
+            )
+        }
+        if (card?.familyGoing == true) {
+            sheet.row(R.drawable.ic_board_stop, activity.getString(R.string.agents_card_menu_stop_all), activity.getString(R.string.agents_card_menu_stop_all_hint),
+                onClick = press { stopAll() })
+        }
+        if (card?.watching == true) {
+            sheet.row(R.drawable.ic_board_unwatch, activity.getString(R.string.agents_words_stop_watching),
+                onClick = press { send(Request.StopWatching(RequestStopWatchingInner(agent))) })
+        }
+    }
+
+    // How it goes on from here: each a switch, so what it does and whether it does it are both read at once.
+    private fun onward(sheet: Sheet, facts: SessionFacts, defaults: OutcomeSessionDefaultsInner?, press: (() -> Unit) -> (Sheet.Row) -> Unit) {
+        sheet.divider()
+        // The sandbox's own answer is no answer of the conversation's: choosing it, the conversation follows the sandbox again.
+        fun own(on: Boolean, default: Boolean?): Boolean? = on.takeIf { it != default }
+        if (ships && facts.branch != null) {
+            sheet.toggle(R.drawable.ic_session_land, activity.getString(R.string.chat_composer_more_land_when_done), activity.getString(R.string.chat_composer_more_land_when_done_note),
+                on = facts.autoLand ?: defaults?.landsByDefault ?: false) { on, back ->
+                set(Request.SetAutoLand(RequestSetAutoLandInner(agent, own(on, defaults?.landsByDefault))), back)
+            }
+        }
+        if (drives) {
+            sheet.toggle(R.drawable.glyph_play, activity.getString(R.string.agents_agent_session_menu_proceed_without_asking), activity.getString(R.string.agents_agent_session_menu_proceed_hint),
+                on = facts.proceed ?: defaults?.proceedsByDefault ?: false) { on, back ->
+                set(Request.SetProceed(RequestSetProceedInner(agent, own(on, defaults?.proceedsByDefault))), back)
+            }
+        }
+        if (ships) {
+            // Followed from the conversation that started it, it is on whatever is pressed here: said, not offered.
+            val inherited = facts.autoApprove == AutoApproveMark.Inherited
+            sheet.toggle(R.drawable.ic_session_bolt, activity.getString(R.string.agents_auto_approve_mark),
+                activity.getString(if (inherited) R.string.agents_auto_approve_inherited_hint else R.string.agents_auto_approve_mark_hint),
+                on = facts.autoApprove != null) { on, back ->
+                set(Request.AutoApprove(RequestAutoApproveInner(listOf(agent), on)), back)
+            }.enabled = !inherited
+        }
+        facts.notify?.let { level ->
+            sheet.value(R.drawable.ic_session_bell, activity.getString(R.string.agents_agent_session_menu_notify_label), activity.getString(NOTIFY.first { it.first == level }.second.first),
+                onClick = press { pickNotify(level, facts.notifyDefault) })
+        }
+    }
+
+    // What of it reaches this reader: one answer of three, the current one ticked.
+    private fun pickNotify(level: NotifyLevel, default: NotifyLevel) {
+        val sheet = Sheet(activity, activity.getString(R.string.agents_agent_session_menu_notify_label))
+        for ((each, words) in NOTIFY) {
+            sheet.row(null, activity.getString(words.first), activity.getString(words.second), checked = level == each) {
+                sheet.dismiss()
+                if (each != level) send(Request.Notify(RequestNotifyInner(agent, each.takeIf { it != default })))
+            }
+        }
+        sheet.show()
+    }
+
+    // The web's receipt for it (`familyStop.ts`): the agents and workflows it stopped, or that nothing was going.
+    private fun stopAll() {
+        Calls.send(Request.StopFamily(RequestStopFamilyInner(agent))) { outcome ->
+            if (outcome is Outcome.Failed) toast(outcome.content.message)
+            if (outcome !is Outcome.FamilyStopped) return@send
+            val agents = outcome.content.agents.toInt()
+            val runs = outcome.content.runs.toInt()
+            val stopped = listOfNotNull(
+                activity.resources.getQuantityString(R.plurals.agents_family_stop_agents, agents, agents).takeIf { agents > 0 },
+                activity.resources.getQuantityString(R.plurals.agents_family_stop_runs, runs, runs).takeIf { runs > 0 },
+            )
+            toast(if (stopped.isEmpty()) activity.getString(R.string.agents_family_stop_nothing) else activity.getString(R.string.agents_family_stop_stopped, stopped.joinToString(", ")))
+        }
     }
 
     // 👍 and 👎 always, then whatever else people left, each a press that puts this reader's on or takes it off, and
@@ -250,8 +289,19 @@ class SessionSheet(
 
     private fun copy(text: String) {
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.agents_words_session_name), text))
-        toast(activity.getString(R.string.ui_action_copied))
+        clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.agents_agents_view_copy_session_name), text))
+        // From Android 13 the system says what was copied itself.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) toast(activity.getString(R.string.ui_action_copied))
+    }
+
+    // A switch's answer: refused, it goes [back].
+    private fun set(request: Request, back: () -> Unit) {
+        Calls.send(request) { outcome ->
+            if (outcome is Outcome.Failed) {
+                back()
+                toast(outcome.content.message)
+            }
+        }
     }
 
     private fun send(request: Request) {

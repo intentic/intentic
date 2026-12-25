@@ -52,22 +52,23 @@ test "says what continue does and the marks on it" {
 test "cuts above a person's message or at the end of the turn pressed" {
     provide { mobile.syntax.Onig } { provide { mobile.syntax.Colours.Own } {
         let held = page(r#"[
-            {"role": "user", "text": "Add soft deletes", "messageId": "m1", "rewindIndex": 4},
-            {"role": "assistant", "text": "Done, **all** of it."},
+            {"role": "user", "text": "Add soft deletes", "messageId": "m1", "rewindIndex": 4, "sentAt": 1760870700000},
+            {"role": "assistant", "text": "Done, **all** of it.", "openedAt": 1760870940000},
             {"role": "user", "text": "Now the tests", "messageId": "m2", "rewindIndex": 6},
             {"role": "assistant", "text": "Running them"}]"#, 4, true)?
         // A person's message: Edit and Rewind name it, a fork keeps what came before it.
         assert actions_at(held, 0, .En) == .Some(mobile.bridge.MessageActions {
             message_id: .Some("m1"), message_text: .Some("Add soft deletes"), anchored: true, editable: true, whole: false, head: false, keep: 4, drops: 4,
+            words: .Some("Add soft deletes"), at: .Some(1_760_870_700_000.0),
         })
-        // A reply: the cut is below its turn, above the next message, and it reads aloud as plain words.
+        // A reply: the cut is below its turn, above the next message, it reads aloud as plain words, and is copied as it was written.
         assert actions_at(held, 1, .En) == .Some(mobile.bridge.MessageActions {
             message_id: .Some("m2"), message_text: .Some("Now the tests"), anchored: true, editable: true, whole: false, head: false, keep: 6, drops: 2,
-            speech: .Some("Done, all of it."),
+            speech: .Some("Done, all of it."), words: .Some("Done, **all** of it."), at: .Some(1_760_870_940_000.0),
         })
         // The last turn: only the whole conversation forks.
         assert actions_at(held, 3, .En) == .Some(mobile.bridge.MessageActions {
-            anchored: false, editable: false, whole: true, head: false, keep: 8, drops: 0, speech: .Some("Running them"),
+            anchored: false, editable: false, whole: true, head: false, keep: 8, drops: 0, speech: .Some("Running them"), words: .Some("Running them"),
         })
         assert actions_at(held, 4, .En) is .None
     } }
@@ -83,6 +84,9 @@ test "cuts above another sandbox's words with nothing of them to edit" {
             {"role": "assistant", "text": "Running them"}]"#, 0, false)?
         let .Some(reply) = actions_at(held, 1, .En) else { assert false; return }
         assert reply.keep == 2 && reply.drops == 2
+        // They are no message of the owner's to copy whole.
+        let .Some(follow_up) = actions_at(held, 2, .En) else { assert false; return }
+        assert follow_up.whole && follow_up.words is .None
         assert reply.message_id == .Some("m2")
         assert reply.anchored && !reply.editable && !reply.whole
         assert reply.message_text is .None

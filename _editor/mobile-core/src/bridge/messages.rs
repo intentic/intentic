@@ -1546,7 +1546,7 @@ pub struct AskCard {
 /// What a long press on a row offers: the cut it acts at (above a person's message, or below the turn pressed) and what
 /// the message there allows.
 #[typeshare]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageActions {
     /// The person's message below the cut, which Edit and Rewind name; absent at the end of the conversation.
@@ -1567,6 +1567,10 @@ pub struct MessageActions {
     pub drops: u32,
     /// The pressed row's words as plain text, for Read aloud and Report; absent for a row that is not an agent's words.
     pub speech: Option<String>,
+    /// The pressed message as it was written, an agent's in its markdown, for Copy and Share; absent for a row that is no message.
+    pub words: Option<String>,
+    /// When the pressed row was sent or opened, in epoch milliseconds: the row itself shows a clock at most.
+    pub at: Option<f64>,
 }
 
 #[cfg(test)]

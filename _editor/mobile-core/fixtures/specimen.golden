@@ -1,4 +1,5 @@
 ── 0 · user
+day 20380
 [image] users-list.png
 [paperclip] spec.pdf
 Add soft deletes to users. The spec is at https://example.com/spec and the screenshot shows the list.
@@ -193,12 +194,13 @@ $ pnpm dev --port 5173
 [circle] Free it — A new account may take it
 [check-circle] Keep it reserved
 ── 20 · card
-[shield] Run `rm -rf api/dist`?	Denied
+[shield] Run rm -rf api/dist?	Denied
 ── 21 · card
 [bolt] Sentry isn't connected yet	Skipped
 
 To read the export's error reports.
 ── 22 · user
+day 20381
 1. Check the users page after the change.
 2. Check the admin page after the change.
 3. Check the export page after the change.
@@ -213,6 +215,7 @@ To read the export's error reports.
 12. Check the search page after the change. [chevron-down]
 11:45
 ── 22 opened · user
+day 20381
 1. Check the users page after the change.
 2. Check the admin page after the change.
 3. Check the export page after the change.

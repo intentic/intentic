@@ -130,14 +130,14 @@ pub fn card(
     let plan = card.text("text").map(plan_parts);
     match kind {
         CardKind::Plan => match plan.and_then(|(title, _)| title) {
-            Some(title) => builder.push(title),
+            Some(title) => builder.coded(title),
             None => builder.say(&w::CHAT_CHAT_PLAN_CARD_PROPOSED_PLAN, &[]),
         },
         CardKind::Question => match questions {
-            [one] => builder.push(field(one, "question").unwrap_or("").trim()),
+            [one] => builder.coded(field(one, "question").unwrap_or("").trim()),
             _ => builder.say(&w::CHAT_CHAT_QUESTION_CARD_FEW_QUESTIONS, &[]),
         },
-        CardKind::Permission => builder.push(
+        CardKind::Permission => builder.coded(
             ["title", "displayName", "toolName"]
                 .iter()
                 .find_map(|name| card.text(name).filter(|text| !text.is_empty()))

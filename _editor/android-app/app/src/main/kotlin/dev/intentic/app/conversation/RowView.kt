@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.CornerPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
@@ -50,6 +52,12 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     }
     // The fade a code block's text goes out in before its Copy.
     private val fade = Paint(Paint.ANTI_ALIAS_FLAG)
+    // The wash under a pressed line, and its outline.
+    private val touch = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = look.inks.code
+        pathEffect = CornerPathEffect(look.dp(4f).toFloat())
+    }
+    private val touched = Path()
     private val block = RectF()
     private val bounds = RectF()
     private val padding = look.dp(RowCache.BUBBLE_PADDING)
@@ -90,6 +98,12 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     private var flung = -1
     private var grabbedAt = 0
     private var longPressed = false
+    // The press under the finger, by its place in the row's presses; -1 for none.
+    private var pressed = -1
+        set(value) {
+            if (field != value) invalidate()
+            field = value
+        }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -109,8 +123,9 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
 
     var row: Built? = null
         set(value) {
-            val resized = field?.height != value?.height || field?.bubbleWidth != value?.bubbleWidth || field?.kind != value?.kind
+            val resized = field?.height != value?.height || field?.bubbleWidth != value?.bubbleWidth || field?.kind != value?.kind || (field?.day == null) != (value?.day == null)
             field = value
+            pressed = -1
             val pieces = value?.pieces?.size ?: 0
             if (scrolls.size != pieces) scrolls = scrolls.copyOf(pieces)
             val hidden = value?.kind == Spans.VIEW_HIDDEN
@@ -128,9 +143,9 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val text = row?.height ?: 0
         val height = when {
             row?.kind == Spans.VIEW_HIDDEN -> 0
-            inBubble -> text + 2 * paddingY + 2 * gap
-            boxed -> text + 2 * boxPadding + 2 * gap
-            else -> text + 2 * gap
+            inBubble -> dated() + text + 2 * paddingY + 2 * gap
+            boxed -> dated() + text + 2 * boxPadding + 2 * gap
+            else -> dated() + text + 2 * gap
         }
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), height)
     }
@@ -142,7 +157,10 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         else -> paddingLeft
     }
 
-    private fun top(): Int = gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
+    // The room its date takes above the row.
+    private fun dated(): Int = if (row?.day == null) 0 else look.dayHeight
+
+    private fun top(): Int = dated() + gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
 
     private fun column(): Int = width - paddingLeft - paddingRight - if (boxed) 2 * boxPadding else 0
 
@@ -152,9 +170,11 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     override fun onDraw(canvas: Canvas) {
         val row = row ?: return
         if (row.kind == Spans.VIEW_HIDDEN) return
+        row.day?.let { look.drawDay(canvas, it, width) }
+        val above = dated() + gap
         if (inBubble) {
             val right = width - paddingRight
-            bounds.set((right - row.bubbleWidth - 2 * padding).toFloat(), gap.toFloat(), right.toFloat(), (height - gap).toFloat())
+            bounds.set((right - row.bubbleWidth - 2 * padding).toFloat(), above.toFloat(), right.toFloat(), (height - gap).toFloat())
             canvas.drawRoundRect(bounds, radius, radius, bubble)
             // Tight at the corner toward the speaker's edge, as the web's bubble is: that corner drawn again over a
             // square of the round one, rather than a path made per draw. It reaches a tight radius past the round corner,
@@ -163,7 +183,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
             canvas.drawRoundRect(bounds, tight, tight, bubble)
         } else if (boxed) {
             val half = frame.strokeWidth / 2
-            bounds.set(paddingLeft + half, gap + half, width - paddingRight - half, height - gap - half)
+            bounds.set(paddingLeft + half, above + half, width - paddingRight - half, height - gap - half)
             canvas.drawRoundRect(bounds, boxRadius, boxRadius, box)
             canvas.drawRoundRect(bounds, boxRadius, boxRadius, frame)
         }
@@ -183,6 +203,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                 }
                 canvas.translate((piece.inset - scrolls[index]).toFloat(), 0f)
             }
+            if (pressed >= 0) drawPressed(canvas, row, piece)
             piece.layout.draw(canvas)
             canvas.restore()
             if (piece.code) {
@@ -193,6 +214,16 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                 canvas.drawRoundRect(block, wellRadius - half, wellRadius - half, edge)
             }
         }
+    }
+
+    // The wash under the press a finger is on, so a line of text answers the finger as a button does.
+    private fun drawPressed(canvas: Canvas, row: Built, piece: Piece) {
+        val start = maxOf(row.presses[3 * pressed], piece.start)
+        val end = minOf(row.presses[3 * pressed + 1], piece.end)
+        if (end <= start) return
+        touched.rewind()
+        piece.layout.getSelectionPath(start, end, touched)
+        canvas.drawPath(touched, touch)
     }
 
     // A code block's Copy, as the approved mock's `.code`: the web's copy glyph in the block's top right corner, on the
@@ -216,6 +247,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
 
     override fun performLongClick(): Boolean {
         longPressed = true
+        pressed = -1
         return super.performLongClick()
     }
 
@@ -239,11 +271,13 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                     }
                 }
                 val taken = super.onTouchEvent(event)
+                pressed = if (row == null) -1 else pressAt(row, event.x - left(row), event.y - top())
                 return taken || grabbed >= 0 || (row?.presses?.isNotEmpty() == true)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (grabbed >= 0) velocity?.addMovement(event)
                 val dx = event.x - touchX
+                if (abs(dx) > slop || abs(event.y - touchY) > slop) pressed = -1
                 if (dragging < 0 && grabbed >= 0 && abs(dx) > slop && abs(dx) > abs(event.y - touchY)) {
                     // Sideways over a wide piece: this row scrolls it, and the list and the long press stand aside.
                     dragging = grabbed
@@ -277,6 +311,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     }
 
     private fun letGo() {
+        pressed = -1
         grabbed = -1
         dragging = -1
         velocity?.recycle()
@@ -392,7 +427,10 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         super.onInitializeAccessibilityNodeInfo(info)
         val row = row ?: return
         if (row.kind == Spans.VIEW_HIDDEN) return
-        info.contentDescription = spoken(row.text, 0, row.text.length)
+        val words = spoken(row.text, 0, row.text.length)
+        info.contentDescription = row.day?.let { "$it. $words" } ?: words
+        // "Double-tap and hold to …" what the long press opens.
+        info.addAction(AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, context.getString(R.string.ui_action_more_actions)))
         for (press in 0 until row.presses.size / 3) {
             val label = spoken(row.text, row.presses[3 * press], row.presses[3 * press + 1])
             if (label.isNotEmpty()) info.addAction(AccessibilityAction(R.id.row_action + press, label))

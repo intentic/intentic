@@ -5679,6 +5679,10 @@
             "unfitPrivacy": "Der Datenschutzschild hält neue Sitzungen auf dieser Maschine",
             "unfitUnmeasured": "Hat noch nicht gemeldet, wie groß sie ist"
         },
+        "messageMenu": {
+            "selectText": "Text auswählen",
+            "tapAgainDrops": "Nochmal tippen, verwirft {count} Nachricht | Nochmal tippen, verwirft {count} Nachrichten"
+        },
         "messageReport": {
             "action": "Melden",
             "title": "Diese Nachricht melden",

@@ -72,6 +72,9 @@ test "draws a prompt with its files, its time and a fold past a screenful" {
             assert drawn.rendered.targets == ["file:uploads/shot.png", "file:uploads/notes.txt"]
             assert has_press(drawn, .Some("◇"), mobile.render.ACT_FOLD, PART_PROMPT.to_i32())
             assert shown(drawn_among([prompt.clone()], 0, [PART_PROMPT])).contains("line 20 ◇")
+            // What the pin says: the words, without the files before them or the clock after.
+            let said: Vec<str> = covered(drawn, mobile.render.SPAN_SAID)
+            assert said.len() == 1 && said[0].starts_with("line 1\n") && said[0].ends_with("line 12")
         }
     }
 }
@@ -455,7 +458,38 @@ test "draws a page by its title" {
     }
 }
 
-/// A row as the golden file holds it: its text with each glyph named, then where its presses go.
+/// A prompt or an answer at `at`.
+priv fn timed(role: str, field: str, at: i64) -> mobile.wire.TranscriptRow fails { jsonx.Bad } {
+    read_row("{\"role\":\"$role\",\"text\":\"go\",\"$field\":$at}")?
+}
+
+test "marks the day where a turn opens on another than the row before it" {
+    provide { mobile.syntax.Onig } {
+        provide { mobile.syntax.Colours.Own } {
+            let next: i64 = 86_400_000
+            // 2025-10-19 23:30 UTC, day 20,380 from the epoch.
+            let late: i64 = 1_760_916_600_000
+            let rows: Vec<mobile.wire.TranscriptRow> = [
+                timed("user", "sentAt", late)?,
+                timed("assistant", "openedAt", late + next)?,
+                timed("user", "sentAt", late + next)?,
+                read_row("{\"role\":\"assistant\",\"text\":\"a row with no time\"}")?,
+                timed("user", "sentAt", late + next + 3_600_000)?,
+            ]
+            let days: Vec<Option<i32>> = []
+            for i in 0..rows.len() { days.push(context_of(rows[..], i, Pressed {}, .None, Settings {}).day) }
+            // The answer that ran past midnight is in the turn it answers; the prompt after it is on its day.
+            assert days == [.Some(20_380), .None, .None, .None, .Some(20_382)]
+            // At the phone's offset it is one day on already.
+            assert context_of(rows[..], 0, Pressed {}, .None, Settings { clock_offset: 60 }).day == .Some(20_381)
+            assert context_of(rows[..], 4, Pressed {}, .None, Settings { clock_offset: 60 }).day is .None
+            let drawn: Drawn = drawn_among(rows[..], 4, [])
+            assert spans_of(drawn, mobile.render.SPAN_DAY) == [(shown(drawn), 20_382)]
+        }
+    }
+}
+
+/// A row as the golden file holds it: the day it opens, its text with each glyph named, then where its presses go.
 priv fn golden(drawn: Drawn) -> str {
     let r: view mobile.render.Rendered = drawn.rendered
     let names: Vec<str> = []
@@ -469,7 +503,9 @@ priv fn golden(drawn: Drawn) -> str {
     }
     let kind: str = ["user", "assistant", "notice", "card", "page", "box", "hidden"][drawn.kind.to_u64()].clone()
     let goes: str = if r.targets.len() > 0 { "→ ${std.text.join(r.targets, " · ")}\n" } else { "" }
-    "$kind\n$text\n$goes"
+    let day: str = ""
+    for (_, n) in spans_of(drawn, mobile.render.SPAN_DAY) { day = "day $n\n" }
+    "$kind\n$day$text\n$goes"
 }
 
 /// The specimen transcript (`fixtures/specimen.json`, which the bench's PreviewConversation draws too) drawn row by row, shut

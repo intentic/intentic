@@ -325,11 +325,15 @@ class TranscriptList(
     fun turnStart(index: Int): Int = agent?.takeIf { index in 0 until rows.count }?.let { Core.turnStart(it, index) }?.takeIf { it in 0 until rows.count } ?: -1
 
     /**
-     * The words of row [index], as the list draws them: a pinned prompt's. Without the row's icons: each stands on a
-     * U+FFFC that only the row's own span draws, and a plain line would show it as a boxed "OBJ".
+     * What row [index] asked, on one line: a pinned prompt's words, without the files before them and the clock after;
+     * the files' names where they are all it said. Without the row's icons: each stands on a U+FFFC that only the row's
+     * own span draws, and a plain line would show it as a boxed "OBJ".
      */
-    fun promptText(index: Int): String =
-        rowsFor().get(index).text.toString().replace(GLYPH_PLACE, "").replace(SPACES, " ").trim()
+    fun promptText(index: Int): String {
+        val row = rowsFor().get(index)
+        val words = row.said?.let { row.text.substring(it.first, it.last + 1) }?.takeIf { it.isNotBlank() } ?: row.text.toString()
+        return words.replace(GLYPH_PLACE, "").replace(SPACES, " ").trim()
+    }
 
     private val streamed = java.util.TreeSet<Int>()
     private var framing = false
@@ -420,7 +424,7 @@ class TranscriptList(
         val LINE = Regex(""":(\d+)(?::\d+)?$""")
         /** What a row's icon stands on (the core's `GLYPH_PLACE`), and the run of spaces left where one was taken out. */
         const val GLYPH_PLACE = "\uFFFC"
-        val SPACES = Regex(""" {2,}""")
+        val SPACES = Regex("""\s+""")
         /** Rows laid out before the first frame: more than a phone's screen of them. */
         const val FIRST_SCREEN = 16
         const val VIEW_CACHE = 12

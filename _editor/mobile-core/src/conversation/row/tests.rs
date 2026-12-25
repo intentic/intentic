@@ -95,6 +95,38 @@ fn draws_a_prompt_with_its_files_its_time_and_a_fold_past_a_screenful() {
     assert!(presses(&rendered).contains(&("◇".into(), ACT_FOLD, PART_PROMPT as i32)));
     let opened = drawn(&[prompt], 0, 1 << PART_PROMPT).1;
     assert!(shown(&opened).contains("line 20 ◇"));
+    // What the pin says: the words, without the files before them or the clock after.
+    let said = texts_of(&rendered, SPAN_SAID);
+    assert!(
+        said.len() == 1 && said[0].starts_with("line 1\n") && said[0].ends_with("line 12"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn marks_the_day_where_a_turn_opens_on_another_than_the_row_before_it() {
+    let timed = |role: &str, field: &str, at: i64| {
+        let mut json = serde_json::json!({"role": role, "text": "go"});
+        json[field] = at.into();
+        row(json)
+    };
+    const DAY: i64 = 86_400_000;
+    // 2025-10-19 23:30 UTC, day 20,380 from the epoch.
+    let late = 1_760_916_600_000_i64;
+    let rows = [
+        timed("user", "sentAt", late),
+        timed("assistant", "openedAt", late + DAY),
+        timed("user", "sentAt", late + DAY),
+        row(serde_json::json!({"role": "assistant", "text": "a row with no time"})),
+        timed("user", "sentAt", late + DAY + 3_600_000),
+    ];
+    let days: Vec<Option<i32>> = (0..rows.len())
+        .map(|index| layout::context(&rows, index, 0, &[], None).day)
+        .collect();
+    // The answer that ran past midnight is in the turn it answers; the prompt after it is on its day.
+    assert_eq!(days, [Some(20_380), None, None, None, Some(20_382)]);
+    let (_, drawn) = drawn(&rows, 4, 0);
+    assert_eq!(spans_of(&drawn, SPAN_DAY), [(shown(&drawn), 20_382)]);
 }
 
 #[test]
@@ -767,7 +799,7 @@ fn draws_a_page_by_its_title() {
     assert_eq!(page_id(&page).as_deref(), Some("pg1"));
 }
 
-/// A row as the golden file holds it: its text with each glyph named, then where its presses go.
+/// A row as the golden file holds it: the day it opens, its text with each glyph named, then where its presses go.
 fn golden(kind: i32, rendered: &Rendered) -> String {
     let icons: Vec<(usize, i32)> = rendered
         .spans
@@ -799,7 +831,9 @@ fn golden(kind: i32, rendered: &Rendered) -> String {
         "box",
         "hidden",
     ][kind as usize];
-    let mut said = format!("{kind}\n{text}\n");
+    let day = rendered.spans.chunks(4).find(|quad| quad[2] == SPAN_DAY);
+    let day = day.map_or(String::new(), |quad| format!("day {}\n", quad[3]));
+    let mut said = format!("{kind}\n{day}{text}\n");
     if !rendered.targets.is_empty() {
         said.push_str(&format!("→ {}\n", rendered.targets.join(" · ")));
     }
