@@ -116,6 +116,6 @@ test("a watch check or an edit rule past its own deadline is overdue, whichever 
         { pid: 4, stamps: { deadlineAt: 1 } },
         { pid: 5 },
     ];
-    expect(overdueDetached(scanned, 45_000, 30_000)).toEqual([1]);
-    expect(overdueDetached(scanned, 100_000, 30_000)).toEqual([1, 2]);
+    expect(overdueDetached(scanned, 45_000)).toEqual([1]);
+    expect(overdueDetached(scanned, 100_000)).toEqual([1, 2]);
 });

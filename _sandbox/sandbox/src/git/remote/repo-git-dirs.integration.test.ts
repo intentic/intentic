@@ -27,7 +27,7 @@ const workspace = async () => {
         moved: async () => {
             expect(await readFile(join(repo, ".git"), "utf8")).toBe(`gitdir: ${target}\n`);
             expect([await sh(repo, "rev-parse", "HEAD"), await sh(repo, "status", "--porcelain")]).toEqual([head, ""]);
-            expect(await readdir(repo)).toEqual([".git", "readme.md"]);
+            expect((await readdir(repo)).toSorted()).toEqual([".git", "readme.md"]);
         },
     };
 };
