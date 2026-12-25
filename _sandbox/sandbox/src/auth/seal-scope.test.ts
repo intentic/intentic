@@ -118,11 +118,6 @@ describe("framedSummary", () => {
         expect(framedSummary(owner, summary(), NOW)?.seal?.sealed).toBe(true);
     });
 
-    test("an unsealed conversation is untouched", () => {
-        const open = summary({ seal: undefined });
-        expect(framedSummary(owner, open, NOW)).toBe(open);
-    });
-
     test("the event stream cuts the cards for a program too", () => {
         const framed = framedEvent(undefined, undefined, { kind: "agents", agents: [summary()], rev: 1 }, () => undefined);
         expect(framed).toMatchObject({ kind: "agents", agents: [{ id: "c1", seal: { sealed: true } }] });

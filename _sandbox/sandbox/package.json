@@ -30,11 +30,8 @@
         "bench:agents": "tsx bench/agent-bench.ts",
         "bench:browser-corpus": "tsx bench/browser-corpus-stats.ts",
         "bench:browser-cost": "tsx bench/browser-cost.ts",
-        "bench:guidance": "tsx bench/guidance-stats.ts",
-        "bench:handoff": "tsx bench/handoff-bench.ts",
         "bench:harbor": "BUN_OPTIONS=--conditions=@intentic/src bun bench/harbor/harbor-bench.ts",
         "bench:home": "tsx bench/home-cost-stats.ts",
-        "bench:map": "tsx bench/map-stats.ts",
         "bench:trim": "tsx bench/trim-bench.ts"
     },
     "dependencies": {

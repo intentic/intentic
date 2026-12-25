@@ -73,7 +73,7 @@ it("makes a card only after the owner's yes, and answers the names to type, neve
     expect(h.frames[2]).toMatchObject({ kind: "card_receipt", outcome: "issued" });
     // The platform was asked once, with the owner's approval and the sandbox's own name for the purchase.
     const [row] = store.rows;
-    expect(platform.issued).toEqual([{ approvalId: "appr_1", purchaseId: row?.id ?? "",  rail: "issuing", merchantUrl: "https://shop.example/checkout", amountMinor: 2340, currency: "eur", why: "the owner asked for the blue kettle", conversationId: ASKED_IN }]);
+    expect(platform.issued).toEqual([{ approvalId: "appr_1", purchaseId: row?.id ?? "", rail: "issuing", merchantUrl: "https://shop.example/checkout", amountMinor: 2340, currency: "eur", why: "the owner asked for the blue kettle", conversationId: ASKED_IN }]);
     expect(row).toMatchObject({ status: "live", last4: "4242", approval: "card", approvalId: "appr_1", cardId: "ic_1" });
     // Names and the last four digits, never the number, the CVC or the full expiry.
     for (const value of [CARD_DETAILS.number, CARD_DETAILS.cvc]) {
@@ -84,6 +84,14 @@ it("makes a card only after the owner's yes, and answers the names to type, neve
     expect(secrets.values()[body.secrets.number]).toBe(CARD_DETAILS.number);
     expect(audited.map((event) => event.action)).toEqual(["wallet.card.issued"]);
     expect(JSON.stringify(audited)).not.toContain(CARD_DETAILS.number);
+});
+
+it("asks for every card, even one the guardrails would pay for unasked", async () => {
+    const { deps, h, platform } = fake({ guardrails: guardrailsAt({ useCases: { payments: "allow" }, paymentCapUsd: "1000" }) });
+    const pending = gatedCard(deps, asked({ currency: "usd" }));
+    await answerCard(h, false);
+    expect((await pending).status).toBe(403);
+    expect(platform.issued).toEqual([]);
 });
 
 it("makes nothing when the owner declines, and records the no", async () => {

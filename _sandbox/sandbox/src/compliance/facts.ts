@@ -15,7 +15,6 @@ import { profileTraits } from "../system/boot/profile.js";
 import { reachPosture } from "../system/listeners/reach-posture.js";
 import { privacyProviders } from "../privacy/privacy-trust.js";
 import { isDevBuild } from "../version.js";
-import { publicOfficeActionKeys } from "./preset.js";
 import type { ProcessorFacts, ProcessorFlow } from "@intentic/extension-manifest";
 import { contributionFor, contributionRegistry, type ResolvedContribution } from "../capabilities/contributions.js";
 
@@ -74,7 +73,7 @@ export interface ComplianceFacts {
     readonly settings: SandboxSettings;
     // The owner's guardrails as the gates read them, an organisation's pins included.
     readonly guardrails: Guardrails;
-    // Every outward action the action rules can hold here (preset.ts publicOfficeActionKeys).
+    // Every outward action the action rules can hold here (capabilities/broker/outward-actions.ts).
     readonly actionKeys: readonly string[];
     readonly privacy: PrivacyShieldPolicy;
     readonly readers: { readonly ocr: boolean; readonly model: boolean };
@@ -103,8 +102,8 @@ export interface ComplianceFacts {
     readonly version: string;
 }
 
-export const atRestKeyReadable = (env: NodeJS.ProcessEnv = process.env): boolean => {
-    const path = env[AT_REST_KEY_FILE_ENV];
+const atRestKeyReadable = (): boolean => {
+    const path = process.env[AT_REST_KEY_FILE_ENV];
     if (path === undefined || path.trim() === "") {
         return false;
     }
@@ -228,12 +227,11 @@ export const gatherFacts = async (services: FactsServices): Promise<ComplianceFa
         ...provider,
         connected: endpointIds.has(provider.id) || readyIds.has(provider.id),
     }));
-    const listeners = automations.filter((automation) => automation.enabled && automation.trigger.kind === "listener");
     const config = services.config;
     return {
         settings,
         guardrails: guardrails.guardrails,
-        actionKeys: publicOfficeActionKeys(outward.offered),
+        actionKeys: outward.offered.map(({ key }) => key),
         privacy: status.policy,
         readers: status.readers,
         providers,

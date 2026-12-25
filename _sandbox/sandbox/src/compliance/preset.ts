@@ -1,5 +1,5 @@
 import { documentRule } from "@intentic/sandbox-contract/policy/guardrails/resolve";
-import { AUDIT_RETENTION_DAYS_PUBLIC_OFFICE, type OutwardAction, type RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
+import { AUDIT_RETENTION_DAYS_PUBLIC_OFFICE, type RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
 import { type AdmissionRule, AdmissionRuleSchema, type OwnWakeSource } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { PresetApplyResult, PresetGroup, PresetItem, PresetValue } from "@intentic/sandbox-contract/schemas/compliance";
 import type { Guardrails, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
@@ -24,19 +24,16 @@ import { admissionOf, loosestAnswer, ruleOfAdmission, tightenItem, tightenUseCas
 // preset, a pin's drift and the page's words are filed under); the three admission keys for strangers became the one item
 // `admission.strangers`, since one answer covers them.
 
-export interface PresetState {
-    readonly settings: SandboxSettings;
-    readonly privacy: PrivacyShieldPolicy;
-    // The owner's guardrails, as the daemon reads them.
-    readonly guardrails: Guardrails;
+export interface PresetState extends PresetDocuments {
     // Whether a local named-entity model is installed; `names: model` without one is the dictionary alone.
     readonly nameModel: boolean;
-    // Every outward action the guardrails can hold here (publicOfficeActionKeys): one preset item each.
+    // Every outward action the guardrails can hold here, as the enabled extensions declare them
+    // (capabilities/broker/outward-actions.ts): one preset item each, starting a subagent beside them.
     readonly actionKeys: readonly string[];
 }
 
 // What a retention of zero means (keep forever) makes "shorter" the wrong comparison for it: zero is the longest.
-export const PUBLIC_OFFICE_RETENTION: RetentionSettings = {
+const PUBLIC_OFFICE_RETENTION: RetentionSettings = {
     transcriptDays: 90,
     restorePointKeepDays: 30,
     privacyVaultDays: 90,
@@ -47,10 +44,6 @@ export const PUBLIC_OFFICE_RETENTION: RetentionSettings = {
     recordingKeepDays: 7,
     cameraFrameKeepDays: 7,
 };
-
-// Every outward action the guardrails gate: the ones the enabled extensions declare (capabilities/broker/outward-actions.ts).
-// The preset holds all of them, and starting a subagent beside them (SPAWN_ITEM).
-export const publicOfficeActionKeys = (offered: readonly OutwardAction[]): string[] => offered.map((action) => action.key);
 
 // Work the owner's own setup starts on word from outside: a webhook, a team-chat message. A
 // clock (`schedule`) and the workspace's own files are the office's own doing, and `workflow` takes no hold (a CI runner
@@ -67,20 +60,22 @@ const stricter = (current: AdmissionRule, wanted: AdmissionRule): AdmissionRule 
 
 const shorterRetention = (current: number, wanted: number): number => (current > 0 && current < wanted ? current : wanted);
 
-interface Draft {
-    settings: SandboxSettings;
-    privacy: PrivacyShieldPolicy;
-    guardrails: Guardrails;
+// The documents an item reads and writes, each in its own file and its own store: settings.json, the privacy shield's
+// policy and the owner's guardrails.
+export interface PresetDocuments {
+    readonly settings: SandboxSettings;
+    readonly privacy: PrivacyShieldPolicy;
+    // As the daemon reads them.
+    readonly guardrails: Guardrails;
 }
+export type PresetDocument = keyof PresetDocuments;
 
-// Which document an item writes: settings.json, the privacy shield's policy, or the owner's guardrails.
-export type PresetDocument = keyof Draft;
+type Draft = { -readonly [K in PresetDocument]: PresetDocuments[K] };
 
 interface PresetEntry {
     readonly id: string;
     readonly group: PresetGroup;
     readonly document: PresetDocument;
-    readonly owner: boolean;
     readonly current: (state: PresetState) => PresetValue;
     readonly proposed: (state: PresetState) => PresetValue;
     readonly available?: (state: PresetState) => boolean;
@@ -94,7 +89,6 @@ const retentionEntry = (key: keyof RetentionSettings, id = `retention.${key}`): 
     id,
     group: "retention",
     document: "settings",
-    owner: false,
     current: ({ settings }) => settings.retention[key],
     proposed: ({ settings }) => shorterRetention(settings.retention[key], PUBLIC_OFFICE_RETENTION[key]),
     write: (draft, value) => {
@@ -102,72 +96,60 @@ const retentionEntry = (key: keyof RetentionSettings, id = `retention.${key}`): 
     },
 });
 
-// One item of a use case of the owner's guardrails (one outward action, one source of work), in the words allow, hold and
-// deny: held at least.
-const itemEntry = (id: string, group: PresetGroup, useCase: GuardrailUseCase, item: string): PresetEntry => ({
+// An answer of the owner's guardrails, in the words allow, hold and deny: held at least.
+const heldEntry = (
+    id: string,
+    group: PresetGroup,
+    current: (guardrails: Guardrails) => AdmissionRule,
+    tighten: (guardrails: Guardrails, rule: AdmissionRule) => Guardrails,
+): PresetEntry => ({
     id,
     group,
     document: "guardrails",
-    owner: false,
-    current: ({ guardrails }) => admissionOf(documentRule(guardrails, useCase, item).rule),
-    proposed: ({ guardrails }) => stricter(admissionOf(documentRule(guardrails, useCase, item).rule), "hold"),
+    current: ({ guardrails }) => current(guardrails),
+    proposed: ({ guardrails }) => stricter(current(guardrails), "hold"),
     write: (draft, value) => {
-        draft.guardrails = tightenItem(draft.guardrails, useCase, item, ruleOfAdmission(useCase, AdmissionRuleSchema.parse(value), item));
+        draft.guardrails = tighten(draft.guardrails, AdmissionRuleSchema.parse(value));
     },
 });
 
-// A whole use case the same way: what it answers at its loosest, an item set for it included, held at least, and written so
-// that neither the use case nor any item of it is looser (guardrails/guardrail-floors.ts).
-const guardrailEntry = (id: string, group: PresetGroup, useCase: GuardrailUseCase): PresetEntry => ({
-    id,
-    group,
-    document: "guardrails",
-    owner: false,
-    current: ({ guardrails }) => admissionOf(loosestAnswer(guardrails, useCase)),
-    proposed: ({ guardrails }) => stricter(admissionOf(loosestAnswer(guardrails, useCase)), "hold"),
-    write: (draft, value) => {
-        draft.guardrails = tightenUseCase(draft.guardrails, useCase, ruleOfAdmission(useCase, AdmissionRuleSchema.parse(value)));
+// One item of a use case (one outward action, one source of work).
+const itemEntry = (id: string, group: PresetGroup, useCase: GuardrailUseCase, item: string): PresetEntry =>
+    heldEntry(
+        id,
+        group,
+        (guardrails) => admissionOf(documentRule(guardrails, useCase, item).rule),
+        (guardrails, rule) => tightenItem(guardrails, useCase, item, ruleOfAdmission(useCase, rule, item)),
+    );
+
+// A whole use case: what it answers at its loosest, an item set for it included, and written so that neither the use case
+// nor any item of it is looser (guardrails/guardrail-floors.ts).
+const guardrailEntry = (id: string, group: PresetGroup, useCase: GuardrailUseCase): PresetEntry =>
+    heldEntry(
+        id,
+        group,
+        (guardrails) => admissionOf(loosestAnswer(guardrails, useCase)),
+        (guardrails, rule) => tightenUseCase(guardrails, useCase, ruleOfAdmission(useCase, rule)),
+    );
+
+const privacyEntry = <K extends "mode" | "images" | "names">(key: K, proposed: PrivacyShieldPolicy[K]): PresetEntry => ({
+    id: `privacy.${key}`,
+    group: "privacy",
+    document: "privacy",
+    current: ({ privacy }) => privacy[key],
+    proposed: () => proposed,
+    write: (draft) => {
+        draft.privacy = { ...draft.privacy, [key]: proposed };
     },
 });
 
 // The items before the outward actions, one per declared action; TRAILING follows them.
 const LEADING: readonly PresetEntry[] = [
     // The shield first: it is what keeps a citizen's data from a provider outside the EEA.
-    {
-        id: "privacy.mode",
-        group: "privacy",
-        document: "privacy",
-        owner: true,
-        current: ({ privacy }) => privacy.mode,
-        proposed: () => "on",
-        write: (draft) => {
-            draft.privacy = { ...draft.privacy, mode: "on" };
-        },
-    },
-    {
-        id: "privacy.images",
-        group: "privacy",
-        document: "privacy",
-        owner: true,
-        current: ({ privacy }) => privacy.images,
-        proposed: () => "mask",
-        write: (draft) => {
-            draft.privacy = { ...draft.privacy, images: "mask" };
-        },
-    },
-    {
-        id: "privacy.names",
-        group: "privacy",
-        document: "privacy",
-        owner: true,
-        current: ({ privacy }) => privacy.names,
-        proposed: () => "model",
-        // Without the model, `model` finds names by the dictionary alone, so offering it would promise what it can't do.
-        available: ({ nameModel }) => nameModel,
-        write: (draft) => {
-            draft.privacy = { ...draft.privacy, names: "model" };
-        },
-    },
+    privacyEntry("mode", "on"),
+    privacyEntry("images", "mask"),
+    // Without the model, `model` finds names by the dictionary alone, so offering it would promise what it can't do.
+    { ...privacyEntry("names", "model"), available: ({ nameModel }) => nameModel },
     retentionEntry("transcriptDays"),
     retentionEntry("restorePointKeepDays", "retention.restorePointDays"),
     retentionEntry("privacyVaultDays"),
@@ -181,7 +163,6 @@ const LEADING: readonly PresetEntry[] = [
         id: "audit.retentionDays",
         group: "audit",
         document: "settings",
-        owner: false,
         current: ({ settings }) => settings.audit.retentionDays,
         // Longer is the stricter direction for a log: KRI asks for two years, and more is never trimmed.
         proposed: ({ settings }) => Math.max(settings.audit.retentionDays, AUDIT_RETENTION_DAYS_PUBLIC_OFFICE),
@@ -193,7 +174,6 @@ const LEADING: readonly PresetEntry[] = [
         id: "audit.recordReads",
         group: "audit",
         document: "settings",
-        owner: false,
         current: ({ settings }) => settings.audit.recordReads,
         proposed: () => true,
         write: (draft) => {
@@ -204,7 +184,6 @@ const LEADING: readonly PresetEntry[] = [
         id: "productAnalytics",
         group: "analytics",
         document: "settings",
-        owner: false,
         current: ({ settings }) => settings.productAnalytics,
         proposed: () => false,
         write: (draft) => {
@@ -215,7 +194,6 @@ const LEADING: readonly PresetEntry[] = [
         id: "aiNotice.show",
         group: "notice",
         document: "settings",
-        owner: false,
         current: ({ settings }) => settings.aiNotice.show,
         proposed: () => true,
         write: (draft) => {
@@ -234,7 +212,6 @@ const TRAILING: readonly PresetEntry[] = [
         id: JUDGE_ITEM,
         group: "judge",
         document: "guardrails",
-        owner: false,
         current: ({ guardrails }) => judgeModeOf(loosestAnswer(guardrails, "sandbox.commands")),
         proposed: () => "on",
         write: (draft) => {
@@ -250,20 +227,10 @@ const entriesOf = (actionKeys: readonly string[]): readonly PresetEntry[] => [
     ...TRAILING,
 ];
 
-export const presetItemIds = (actionKeys: readonly string[]): readonly string[] => entriesOf(actionKeys).map((entry) => entry.id);
-
 // The items an organisation pins by naming their groups (compliance/org-pins.ts), in preset order, by the document each
 // writes, since each lives in its own file and is read through its own store.
-export interface PinnedPresetItems {
-    readonly settings: readonly string[];
-    readonly privacy: readonly string[];
-    readonly guardrails: readonly string[];
-}
-export const presetItemsOfGroups = (groups: readonly PresetGroup[], actionKeys: readonly string[]): PinnedPresetItems => {
-    const named = entriesOf(actionKeys).filter((entry) => groups.includes(entry.group));
-    const of = (document: PresetDocument) => named.filter((entry) => entry.document === document).map((entry) => entry.id);
-    return { settings: of("settings"), privacy: of("privacy"), guardrails: of("guardrails") };
-};
+export const presetItemsOfGroups = (groups: readonly PresetGroup[], document: PresetDocument, actionKeys: readonly string[]): readonly string[] =>
+    entriesOf(actionKeys).flatMap((entry) => (entry.document === document && groups.includes(entry.group) ? [entry.id] : []));
 
 const itemOf = (entry: PresetEntry, state: PresetState): PresetItem => {
     const current = entry.current(state);
@@ -275,24 +242,20 @@ const itemOf = (entry: PresetEntry, state: PresetState): PresetItem => {
         proposed,
         changes: current !== proposed,
         available: entry.available?.(state) ?? true,
-        owner: entry.owner,
+        // The shield is the owner's to change; the route floors there.
+        owner: entry.document === "privacy",
     };
 };
 
 export const presetPreview = (state: PresetState): PresetItem[] => entriesOf(state.actionKeys).map((entry) => itemOf(entry, state));
 
-export interface PresetOutcome extends PresetApplyResult {
-    readonly settings: SandboxSettings;
-    readonly privacy: PrivacyShieldPolicy;
-    readonly guardrails: Guardrails;
-    readonly settingsChanged: boolean;
-    readonly privacyChanged: boolean;
-    readonly guardrailsChanged: boolean;
+interface PresetOutcome extends PresetApplyResult, PresetDocuments {
+    // The documents the applied items wrote.
+    readonly changed: ReadonlySet<PresetDocument>;
 }
 
-// The named items applied to a copy of the state, the rest left alone. `owner` says whether the caller may change the
-// privacy shield; the route floors at the owner, so a false here is a program's call (a test, a future maintainer door).
-export const applyPreset = (state: PresetState, ids: readonly string[], owner: boolean): PresetOutcome => {
+// The named items applied to a copy of the state, the rest left alone.
+export const applyPreset = (state: PresetState, ids: readonly string[]): PresetOutcome => {
     const draft: Draft = { settings: state.settings, privacy: state.privacy, guardrails: state.guardrails };
     const applied: string[] = [];
     const skipped: PresetApplyResult["skipped"] = [];
@@ -307,8 +270,6 @@ export const applyPreset = (state: PresetState, ids: readonly string[], owner: b
         const item = itemOf(entry, state);
         if (!item.available) {
             skipped.push({ id, reason: "unavailable" });
-        } else if (entry.owner && !owner) {
-            skipped.push({ id, reason: "owner" });
         } else if (!item.changes) {
             skipped.push({ id, reason: "unchanged" });
         } else {
@@ -321,8 +282,6 @@ export const applyPreset = (state: PresetState, ids: readonly string[], owner: b
         applied,
         skipped,
         ...draft,
-        settingsChanged: changed.has("settings"),
-        privacyChanged: changed.has("privacy"),
-        guardrailsChanged: changed.has("guardrails"),
+        changed,
     };
 };

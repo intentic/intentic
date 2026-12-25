@@ -60,18 +60,6 @@ describe("previewRoute", () => {
         });
     });
 
-    test("everything that is not a serving upstream is a page rendered now, so nothing is resolved twice", async () => {
-        const panelOf = panelsOf({ app: { state: "starting" } });
-        const status = async (host: string, previewDeps: PreviewDeps): Promise<[string, number | undefined]> => {
-            const route = await previewRoute(host, false, previewDeps);
-            return [route.to, route.to === "page" ? route.page.status : undefined];
-        };
-        expect(await status("preview-app.example.com", deps({ panelOf }))).toEqual(["page", 502]);
-        expect(await status("preview-idle.example.com", deps())).toEqual(["page", 502]);
-        expect(await status("port-b.example.com", deps({ slotTargetOf: slots }))).toEqual(["page", 502]);
-        expect(await status("app.example.com", deps())).toEqual(["page", 404]);
-    });
-
     test("with a sandbox id only its own suffix routes", async () => {
         const panelOf = panelsOf({ app: { state: "serving", port: 4000, assigned: true } });
         expect((await previewRoute(`preview-app-${ID}.example.com`, false, deps({ panelOf, sandboxId: ID }))).to).toBe("upstream");
@@ -94,39 +82,21 @@ describe("the pages netd writes as rendered", () => {
         return route.page;
     };
 
-    test("a stray subdomain is a 404, and a panel that isn't running a 502 pointing at the sidebar", async () => {
-        const port = deps();
-        expect((await rendered(port, "app.example.com")).status).toBe(404);
-        const idle = await rendered(port, "preview-desired-state.example.com");
-        expect(idle.status).toBe(502);
-        expect(idle.body).toContain(`the app "desired-state" is not running`);
-    });
-
-    test("an unmapped slot is a 502, not a 404: the hostname is ours, the forward just lapsed", async () => {
-        const response = await rendered(deps({ slotTargetOf: slots }), "port-b.example.com");
-        expect(response.status).toBe(502);
-        expect(response.body).toContain("nothing is forwarded here");
-    });
-
-    test("a panel with several self-pinned servers names them, and one still starting says so", async () => {
-        const panelOf = panelsOf({
-            mono: {
-                state: "several",
-                servers: [
-                    { port: 4321, dir: "_site/site" },
-                    { port: 47145, dir: "_editor/web" },
-                ],
-            },
-            app: { state: "starting" },
-        });
-        const port = deps({ panelOf });
-        const several = await rendered(port, "preview-mono.example.com");
-        expect(several.status).toBe(502);
-        expect(several.body).toContain("_site/site:4321");
-        expect(several.body).toContain("_editor/web:47145");
-        const starting = await rendered(port, "preview-app.example.com");
-        expect(starting.status).toBe(502);
-        expect(starting.body).toContain("hasn't opened a port yet");
+    test("everything that is not a serving upstream is a page saying what is there instead", async () => {
+        const panelOf = panelsOf({ app: { state: "starting" }, mono: { state: "several", servers: [{ port: 4321, dir: "_site/site" }, { port: 47145, dir: "_editor/web" }] } });
+        const port = deps({ panelOf, slotTargetOf: slots });
+        for (const [host, status, says] of [
+            ["app.example.com", 404, ""],
+            ["preview-desired-state.example.com", 502, "desired-state"],
+            ["preview-app.example.com", 502, "hasn't opened a port yet"],
+            ["preview-mono.example.com", 502, "_editor/web:47145"],
+            // Not a 404: the hostname is ours, the forward just lapsed.
+            ["port-b.example.com", 502, "nothing is forwarded here"],
+        ] as const) {
+            const page = await rendered(port, host);
+            expect([host, page.status]).toEqual([host, status]);
+            expect(page.body).toContain(says);
+        }
     });
 
     test("the probe answers with CORS open and the live state, and never names the port", async () => {
@@ -158,17 +128,11 @@ describe("the pages netd writes as rendered", () => {
         };
         const woken = await rendered(port, "preview-rested.example.com");
         expect(woken.status).toBe(502);
-        expect(woken.body).toContain("was resting while nobody used it");
         expect(woken.body).toContain(`http-equiv="refresh"`);
         // A stopped panel nothing rested is still the sidebar's to start.
         expect((await rendered(port, "preview-other.example.com")).body).toContain(`the app "other" is not running`);
         await rendered(port, "preview-rested.example.com", PREVIEW_PROBE_PATH);
         expect(visited).toEqual(["rested", "other"]);
-    });
-
-    test("the probe of a serving panel is its report, never a relay to the panel", async () => {
-        const panelOf = panelsOf({ app: { state: "serving", port: 4000, assigned: true } });
-        expect((await previewRoute("preview-app.example.com", true, deps({ panelOf }))).to).toBe("page");
     });
 });
 

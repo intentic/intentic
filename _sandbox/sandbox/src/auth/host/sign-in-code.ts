@@ -40,7 +40,7 @@ export interface SignInCodes {
 }
 
 // The code as typed, as it was minted: case and separators dropped, and the letters Crockford reads as digits read so.
-export const normalizeCode = (typed: string): string =>
+const normalizeCode = (typed: string): string =>
     typed
         .toUpperCase()
         .replace(/[^0-9A-Z]/gu, "")

@@ -15,8 +15,6 @@ import { type Coding, codingFor, encodeOnce, encodeStream, isCompressibleText, i
 // release gate holds its JSON verdict open with heartbeat spaces under that mark: reading it whole would hold its
 // headers until the verdict, and an edge proxy gives up on an origin silent that long (Cloudflare's 524 at ~100 s).
 
-export { codingFor, MIN_COMPRESSED_BYTES } from "./compression.js";
-
 // Above this a whole answer passes through as written: reading it whole to encode it would hold that much on the heap.
 const MAX_WHOLE_BYTES = 32 * 1024 * 1024;
 
@@ -42,7 +40,7 @@ const leftAlone = (method: string, response: Response): boolean =>
     forbidsTransform(response.headers.get("cache-control"));
 
 const staticCopies = new Map<string, Uint8Array<ArrayBuffer>>();
-const staticPending = new Map<string, Promise<void>>();
+const staticPending = new Set<string>();
 let staticCopiesBytes = 0;
 
 const keepStatic = (key: string, copy: Uint8Array<ArrayBuffer>): void => {
@@ -65,12 +63,12 @@ const encodeAsset = async (key: string, coding: Coding, body: Buffer): Promise<U
         return kept;
     }
     if (!staticPending.has(key)) {
-        const pending = encodeOnce(coding, body, "static")
+        staticPending.add(key);
+        void encodeOnce(coding, body, "static")
             .then((copy) => keepStatic(key, copy))
             // allow(silent-catch): the static copy is an optimisation; without it the next send encodes again
             .catch(() => undefined)
             .finally(() => staticPending.delete(key));
-        staticPending.set(key, pending);
     }
     return encodeOnce(coding, body);
 };
@@ -122,9 +120,4 @@ export const compressResponses = (): MiddlewareHandler => async (c, next) => {
     // the browser waited forever for bytes that were never coming.
     c.res = undefined;
     c.res = encoded;
-};
-
-// Settles once every static encode started so far has landed; for a test that reads the copy a later send gets.
-export const staticEncodesSettled = async (): Promise<void> => {
-    await Promise.all(staticPending.values());
 };

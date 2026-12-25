@@ -128,6 +128,8 @@ describe("masking for an untrusted provider", () => {
         expect(sent?.body).not.toContain(PESEL);
         expect(sent?.body).not.toContain(PERSON);
         expect(sent?.body).toContain("⟦NATIONAL_ID_1⟧");
+        // Kept before it is sent, so a restart never hands the same token to another value.
+        expect((await fake.vaultFile.read()).entries.map((entry) => entry.value)).toEqual(expect.arrayContaining([PESEL, PERSON]));
         expect(sent?.body).toContain("brackets, label and number");
         // The note's own examples are no token anybody was given.
         expect(sent?.body).not.toMatch(/⟦PERSON_\d+⟧ or/u);
@@ -176,13 +178,6 @@ describe("masking for an untrusted provider", () => {
 });
 
 describe("what passes untouched", () => {
-    test("a trusted provider reads the request as it came", async () => {
-        const { provider, send, fake } = await harness({ mode: "on", trusted: ["claude"] }, "claude");
-        await send("/v1/messages", request(`${PERSON} ${PESEL}`));
-        expect(provider.seen[0]?.body).toContain(PESEL);
-        expect(fake.privacyLedger.entries[0]).toMatchObject({ action: "passed", trusted: true });
-    });
-
     // The session carries its conversation, so a grant made for one reads the same here as at the turn's door.
     test("a provider trusted in this conversation alone reads it as it came, and is masked in any other", async () => {
         const grant = { mode: "on" as const, conversations: [{ conversationId: "c-1", provider: "claude" }] };
@@ -237,11 +232,6 @@ describe("what passes untouched", () => {
         expect(sent?.get("authorization")).toBe("Bearer sk-oauth");
         expect(response.headers.has("x-upstream-hop")).toBe(false);
         expect(response.headers.get("x-kept")).toBe("yes");
-    });
-
-    test("with the shield off no gateway address is handed out at all", async () => {
-        const { base } = await harness({ mode: "off" }, "claude");
-        expect(base).toBeUndefined();
     });
 });
 

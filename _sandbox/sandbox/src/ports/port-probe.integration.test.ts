@@ -21,29 +21,18 @@ const serve = async (server: http.Server | net.Server): Promise<number> => {
     return typeof address === "object" && address !== null ? address.port : 0;
 };
 
-test("a plaintext dev server is detected as http", async () => {
-    const server = http.createServer((_request, response) => response.end("ok"));
-    const port = await serve(server);
-    expect(await detectScheme(port)).toBe("http");
+test("a plaintext dev server is detected as http, whatever status it answers: a watch server is up before it has routes", async () => {
+    const server = http.createServer((_request, response) => {
+        response.statusCode = 404;
+        response.end();
+    });
+    expect(await detectScheme(await serve(server))).toBe("http");
     server.close();
 });
 
 test("a dev server on the repo's own self-signed cert is detected as https, not as down", async () => {
     const server = https.createServer(tls, (_request, response) => response.end("ok"));
-    const port = await serve(server);
-    expect(await detectScheme(port)).toBe("https");
-    // Asked in the wrong scheme, a TLS listener denies it's there at all.
-    expect(await answers("http", port)).toBe(false);
-    server.close();
-});
-
-test("any status counts as answering: a watch server is up before it has routes", async () => {
-    const server = http.createServer((_request, response) => {
-        response.statusCode = 404;
-        response.end();
-    });
-    const port = await serve(server);
-    expect(await answers("http", port)).toBe(true);
+    expect(await detectScheme(await serve(server))).toBe("https");
     server.close();
 });
 
@@ -60,25 +49,13 @@ test("a socket that accepts and never answers times out instead of hanging the p
         // Accepts the connection and answers nothing; neither HTTP nor TLS ever completes.
     });
     const port = await serve(silent);
-    expect(await detectScheme(port)).toBeUndefined();
+    expect(await answers("http", port)).toBe(false);
     silent.close();
 });
 
-// cachedScheme may reuse a polled answer; detectScheme, used by the forward gesture, always re-probes since a restarted
-// server may have flipped scheme.
-test("cachedScheme reuses an answer where detectScheme still goes and looks", async () => {
-    const server = http.createServer((_request, response) => response.end("ok"));
-    const port = await serve(server);
-    expect(await cachedScheme(port)).toBe("http");
-    // Closed: any fresh dial would refuse, so this answer can only be the cached one.
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    expect(await cachedScheme(port)).toBe("http");
-    expect(await detectScheme(port)).toBeUndefined();
-});
-
-// Matters more than the TTL: several components asking about one port in a render must share a probe, not each open its
-// own socket.
-test("concurrent reads of one port share a single probe rather than dialing once each", async () => {
+// Polled reads reuse an answer and share a probe in flight; detectScheme, used by the forward gesture, always re-probes
+// since a restarted server may have flipped scheme.
+test("cachedScheme dials once however many ask, and keeps its answer where detectScheme still goes and looks", async () => {
     let connections = 0;
     const server = http.createServer((_request, response) => response.end("ok"));
     server.on("connection", () => {
@@ -87,5 +64,8 @@ test("concurrent reads of one port share a single probe rather than dialing once
     const port = await serve(server);
     expect(await Promise.all([cachedScheme(port), cachedScheme(port), cachedScheme(port)])).toEqual(["http", "http", "http"]);
     expect(connections).toBe(1);
-    server.close();
+    // Closed: any fresh dial would refuse, so this answer can only be the cached one.
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(await cachedScheme(port)).toBe("http");
+    expect(await detectScheme(port)).toBeUndefined();
 });

@@ -12,7 +12,7 @@ const ESTABLISHED = "01";
 
 // The local ports of every established connection in one table's text. Pure: the header line and anything that is
 // not a socket row are skipped.
-export const establishedPortsIn = (table: string): Set<number> => {
+const establishedPortsIn = (table: string): Set<number> => {
     const ports = new Set<number>();
     for (const line of table.split("\n")) {
         // sl local_address rem_address st ...
@@ -30,13 +30,13 @@ export const establishedPortsIn = (table: string): Set<number> => {
 
 // Both tables; one the kernel does not have (no IPv6) counts as no connections. Any other failure to read one rejects:
 // a table that is there but unreadable says nothing about who is connected, and "nobody" would rest a page in use.
-export const establishedLocalPorts = async (read: (path: string) => Promise<string> = (path) => readFile(path, "utf8")): Promise<Set<number>> => {
+const establishedLocalPorts = async (read: (path: string) => Promise<string>): Promise<Set<number>> => {
     const tables = await Promise.all(TABLES.map(async (path) => (await read(path).catch(undefinedIfMissing)) ?? ""));
     return new Set(tables.flatMap((table) => [...establishedPortsIn(table)]));
 };
 
 // Whether any of `ports` has a connection open to it.
-export const anyConnected = async (ports: readonly number[], read?: (path: string) => Promise<string>): Promise<boolean> => {
+export const anyConnected = async (ports: readonly number[], read = (path: string): Promise<string> => readFile(path, "utf8")): Promise<boolean> => {
     if (ports.length === 0) {
         return false;
     }

@@ -198,19 +198,14 @@ const matchedValues = (entries: Iterable<VaultEntry>): KnownValue<VaultHit>[] =>
         .flatMap((entry) => {
             const hit: VaultHit = {
                 class: entry.class,
-                token: tokenOf(TOKEN_LABEL[entry.class], entry.index),
+                token: entryToken(entry),
                 key: keyOfEntry(entry),
                 taught: entry.source !== undefined,
                 value: entry.value,
             };
             const spelling = spellingOf(entry.value, entry.class);
             const escaped = escapedForm(entry.value);
-            return escaped === undefined
-                ? [{ value: entry.value, payload: hit, spelling }]
-                : [
-                      { value: entry.value, payload: hit, spelling },
-                      { value: escaped, payload: hit, spelling },
-                  ];
+            return [entry.value, ...(escaped === undefined ? [] : [escaped])].map((value) => ({ value, payload: hit, spelling }));
         });
 
 // The vault's matcher, built once and kept up with what changes. A value newly given a token stands last in the vault's
@@ -281,7 +276,6 @@ export const filePrivacyVault = (path: string, now: () => Date = () => new Date(
 
 // The vault over any store of its value; `where` names that store in an error.
 export const createPrivacyVault = (file: JsonFile<VaultValue>, where: string, now: () => Date = () => new Date()): PrivacyVault => {
-    const path = where;
     let loading: Promise<void> | undefined;
     const next = new Map<string, number>();
     const byValue = new Map<string, VaultEntry>();
@@ -290,6 +284,7 @@ export const createPrivacyVault = (file: JsonFile<VaultValue>, where: string, no
     const byFolded = new Map<string, VaultEntry>();
     const byToken = new Map<string, VaultEntry>();
     let dirty = false;
+    let writing: Promise<unknown> = Promise.resolve();
     let generation = 0;
     const matched = vaultMatcher(() => byValue.values());
     // A matched value added (`entry`, newly given a token) or anything else changed.
@@ -362,7 +357,7 @@ export const createPrivacyVault = (file: JsonFile<VaultValue>, where: string, no
         loading ??= (async () => {
             const state = await file.state();
             if (state.unreadable) {
-                throw new PrivacyVaultUnreadableError(path, state.detail);
+                throw new PrivacyVaultUnreadableError(where, state.detail);
             }
             for (const [label, value] of nextIndexes(state.value)) {
                 next.set(label, value);
@@ -382,16 +377,15 @@ export const createPrivacyVault = (file: JsonFile<VaultValue>, where: string, no
         return loading;
     };
     const commit = async (): Promise<void> => {
-        if (!dirty) {
-            return;
+        if (dirty) {
+            dirty = false;
+            writing = file.update(() => snapshot()).catch((error: unknown) => {
+                dirty = true;
+                throw error;
+            });
         }
-        dirty = false;
-        try {
-            await file.update(() => snapshot());
-        } catch (error) {
-            dirty = true;
-            throw error;
-        }
+        // Waited for by whoever finds nothing to write too: another request's write under way may be carrying its tokens.
+        await writing;
     };
     return {
         load,

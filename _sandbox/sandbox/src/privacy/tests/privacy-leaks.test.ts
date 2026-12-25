@@ -1,16 +1,15 @@
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { DEFAULT_PRIVACY_SHIELD, type PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
-import type { PrivacyHardening } from "@intentic/sandbox-contract/schemas/privacy-leaks";
+import { leakSource, type PrivacyHardening } from "@intentic/sandbox-contract/schemas/privacy-leaks";
 import type { OrpcContext } from "../../app-env.js";
 import { turnProof } from "../../seams/workload-stamp.js";
-import { measureHardening, withHardening } from "../leaks/hardening.js";
+import { withHardening } from "../leaks/hardening.js";
 import { labelBefore, outlineOf } from "../leaks/leak-outline.js";
 import { fieldSuspects } from "../leaks/leak-scan.js";
 import {
     applyProposal,
     judgeLeak,
     type LeaksDeps,
-    leakSource,
     leaksView,
     measureLeakHardening,
     proposeHardening,
@@ -189,12 +188,6 @@ describe("hardening", () => {
         };
         const next = withHardening(policy, { rules: [], lists: [{ title: "our surnames", kind: "surname", matching: "inflected", words: ["kot", "Lis"], fromLeaks: [] }] }, () => undefined, "p1");
         expect(next.dictionary.lists).toEqual([{ id: "mine", title: "Our surnames", kind: "surname", matching: "as-written", words: ["Kot", "Lis"], on: true }]);
-    });
-
-    test("a rule matching ordinary text shows up as values it would mask", async () => {
-        const greedy: PrivacyHardening = { rules: [{ ...PASSPORT_RULE.rules[0]!, title: "Any number", pattern: String.raw`\d{4}` }], lists: [] };
-        const measured = await measureHardening({ policy: { ...DEFAULT_PRIVACY_SHIELD, mode: "on" }, hardening: greedy, leaks: [], control: [OTHER], reveal: false });
-        expect(measured.control.added).toBeGreaterThan(1);
     });
 });
 

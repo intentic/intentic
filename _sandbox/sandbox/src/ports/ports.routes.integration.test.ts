@@ -3,8 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { portsContract } from "@intentic/sandbox-contract/contracts/ports.contract";
-import { type SyncPortsList, SyncPortsListSchema } from "@intentic/sandbox-contract/schemas/bridge-heads";
-import { PortsListSchema } from "@intentic/sandbox-contract/schemas/ports";
+import { SyncPortsListSchema } from "@intentic/sandbox-contract/schemas/bridge-heads";
 import { portUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { portSlotsFromToken, sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { workspacePaths } from "../workspace/workspace.js";
@@ -16,7 +15,8 @@ import { fakeServiceProcesses } from "../processes/processes-slice.testing.js";
 import { handJobOver, openBackgroundJob, portJobOf } from "../agent/tools/jobs/background-jobs.js";
 import { portOwnerOf } from "../agent/tools/jobs/port-owners.js";
 import { createPortForwards } from "./port-forwards.js";
-import { createPortsRoutes, type PortsRoutesDeps } from "./ports.routes.js";
+import { createPortsRoutes } from "./ports.routes.js";
+import type { ListeningPort } from "./port-scan.js";
 import { createORPCClient } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
@@ -27,6 +27,10 @@ import { memoryPreviewGuards, memoryPreviewGuardStore } from "../auth/previews/p
 
 // The ports routes over PortsRoutesDeps; anything the routes can reach is in `deps` below, compiler-checked. Middleware
 // (auth, CORS, boot gate) is the app's and is tested there.
+
+type PortsRoutesDeps = Parameters<typeof createPortsRoutes>[0];
+
+const listening = (port: number, more: Partial<ListeningPort> = {}): ListeningPort => ({ port, host: "127.0.0.1", forwardable: true, ...more });
 
 const SLOT = portSlotsFromToken("tok")[0]!;
 
@@ -123,239 +127,116 @@ describe("the preview guard's routes", () => {
     });
 });
 
-test("ports.list scans on demand, hides the daemon's own listeners, and marks forwards with their URLs", async () => {
-    const portForwards = createPortForwards(portSlotsFromToken("tok"), async () => "http");
-    const deps = portsDeps({
-        portForwards,
-        scanPorts: async () => [
-            { port: 22, host: "127.0.0.1", forwardable: true },
-            { port: 3000, host: "127.0.0.1", forwardable: true, pid: 7, command: "vite", cwd: `${WORKSPACE_ROOT}/app` },
-            { port: 5173, host: "127.0.0.1", forwardable: true },
-            { port: 8787, host: "127.0.0.1", forwardable: true },
-        ],
-    });
-    const client = routesClient(portsContract, createPortsRoutes(deps));
+const clientOf = (overrides: Partial<PortsRoutesDeps> = {}) => routesClient(portsContract, createPortsRoutes(portsDeps(overrides)));
 
-    // Every row carries its name and purpose beside where it runs; the view never renders raw argv.
-    const named = {
+test("ports.list names every listener but the daemon's own and a device tunnel's, which mirrored back would loop", async () => {
+    const vite = listening(3000, { pid: 7, command: "vite", cwd: `${WORKSPACE_ROOT}/app` });
+    const portForwards = createPortForwards(portSlotsFromToken("tok"), async () => "http");
+    const client = clientOf({
+        portForwards,
+        scanPorts: async () => [listening(22), vite, listening(5432), listening(8787)],
+        deviceTunnels: { ports: () => new Set([5432]) } as unknown as PortsRoutesDeps["deviceTunnels"],
+    });
+    const row = {
+        ...vite,
+        forwarded: false,
         title: "Vite dev server",
         purpose: "Running in app, outside any terminal this app can show.",
-        origin: "unknown",
-        kind: "workspace",
-    } as const;
-    expect(await client.list()).toEqual({
-        ports: [{ port: 3000, host: "127.0.0.1", forwardable: true, pid: 7, command: "vite", cwd: "/work/app", forwarded: false, ...named }],
-    });
-
+        origin: "unknown" as const,
+        kind: "workspace" as const,
+    };
+    expect(await client.list()).toEqual({ ports: [row] });
     await portForwards.forward(3000, "127.0.0.1");
-    expect(await client.list()).toEqual({
-        ports: [
-            {
-                port: 3000,
-                host: "127.0.0.1",
-                forwardable: true,
-                pid: 7,
-                command: "vite",
-                cwd: `${WORKSPACE_ROOT}/app`,
-                forwarded: true,
-                previewUrl: portUrl(SLOT, "example.com", sandboxIdFromToken("tok")),
-                ...named,
-            },
-        ],
-    });
+    expect(await client.list()).toEqual({ ports: [{ ...row, forwarded: true, previewUrl: PORT_URL }] });
 });
 
-test("ports.forward maps a listener onto a slot and refuses reserved/dead ports", async () => {
-    const client = routesClient(
-        portsContract,
-        createPortsRoutes(
-            portsDeps({
-                scanPorts: async () => [{ port: 3000, host: "127.0.0.1", forwardable: true, pid: 7, command: "vite" }],
-            }),
-        ),
-    );
-
-    // The slot's hostname needs no setup; the edge routes it by parsing the id out of the name.
-    expect(await client.forward({ port: 3000 })).toEqual({ previewUrl: portUrl(SLOT, "example.com", sandboxIdFromToken("tok")) });
-    // The daemon's own surfaces are never forwardable; an unlistened port is NOT_FOUND.
-    expect(await errorCode(client.forward({ port: 8787 }))).toBe("BAD_REQUEST");
-    // Nor the loopback listener netd binds on every interface, which answers the daemon's whole API.
-    expect(await errorCode(client.forward({ port: routedConfig.local.port }))).toBe("BAD_REQUEST");
+test("ports.forward maps a listener onto a slot until it is unforwarded, and refuses a dead port", async () => {
+    const client = clientOf({ scanPorts: async () => [listening(3000)] });
+    expect(await client.forward({ port: 3000 })).toEqual({ previewUrl: PORT_URL });
     expect(await errorCode(client.forward({ port: 4000 }))).toBe("NOT_FOUND");
-    // Unforward frees the slot; the port reads unforwarded again.
     expect(await client.unforward({ port: 3000 })).toEqual({ ok: true });
-    // No cwd and no session to attribute it to; the row says so and files under system.
-    expect((await client.list()).ports).toEqual([
-        {
-            port: 3000,
-            host: "127.0.0.1",
-            forwardable: true,
-            kind: "system",
-            pid: 7,
-            command: "vite",
-            forwarded: false,
-            title: "Vite dev server",
-            purpose: "Nothing in the sandbox claims this one, it answers from outside the container.",
-            origin: "unknown",
-        },
-    ]);
+    expect((await client.list()).ports[0]).toMatchObject({ port: 3000, forwarded: false });
+    // A loopback sandbox (no zone or token) maps the slot but has no address to give.
+    expect(await clientOf({ config: testConfig, scanPorts: async () => [listening(3000)] }).forward({ port: 3000 })).toEqual({});
 });
 
-test("ports.forward on a loopback sandbox (no zone/token) still maps the slot but returns no URL", async () => {
-    const client = routesClient(
-        portsContract,
-        createPortsRoutes(portsDeps({ config: testConfig, scanPorts: async () => [{ port: 3000, host: "127.0.0.1", forwardable: true }] })),
-    );
-    expect(await client.forward({ port: 3000 })).toEqual({});
-});
-
-// Preview offers a server an agent left running for the person by its job's own name, and stops it through the job.
-test("ports.list names the conversation's job on a port an agent's turn left running for the person", async () => {
-    const conversations = memoryFleet().conversations;
-    // A tmp of its own: a restart's sweep in another file ends every job dir it finds that never ran.
-    const tmp = mkdtempSync(join(tmpdir(), "ports-routes-test-"));
-    const job = openBackgroundJob(
-        { conversationId: "conv-served", profile: {}, conversations, tmp },
-        { command: "pnpm dev --port 4173", session: "agent-conv-served", description: "Start the app's dev server" },
-    );
-    if (job === undefined) {
-        throw new Error("the job dir could not be minted");
-    }
-    try {
-        handJobOver(conversations, job, [4173]);
-        const client = routesClient(
-            portsContract,
-            createPortsRoutes(
-                portsDeps({
-                    jobOn: (port) => portJobOf(conversations, port),
-                    scanPorts: async () => [
-                        { port: 4173, host: "127.0.0.1", forwardable: true },
-                        { port: 3000, host: "127.0.0.1", forwardable: true },
-                    ],
-                }),
-            ),
-        );
-        const listed = (await client.list()).ports;
-        expect(listed.find((port) => port.port === 4173)?.job).toEqual({ conversationId: "conv-served", jobId: job.id, label: "Start the app's dev server" });
-        expect(listed.find((port) => port.port === 3000)?.job).toBeUndefined();
-    } finally {
-        rmSync(tmp, { recursive: true, force: true });
-    }
-});
-
-// A runner's port (2026-11-23): vetted by the runner, then a slot of this sandbox's own that netd carries down its uplink.
-test("ports.forward with a runner maps the runner's port once the runner says it may, and unforward frees it", async () => {
+// The daemon's own listeners, the loopback one included (it answers the whole API with no sign-in); and a DevTools port,
+// which is the whole browser: anyone who reaches it reads every cookie and drives every tab of whichever account that
+// Chromium is signed into, with no credential asked. Forwarding is what makes a port public.
+test.each([
+    ["the daemon's port", listening(routedConfig.sandbox.port)],
+    ["the preview port", listening(routedConfig.preview.port)],
+    ["the loopback listener", listening(routedConfig.local.port)],
+    ["sshd", listening(22)],
+    [
+        "a Chromium's DevTools port",
+        listening(41_234, { command: "/opt/chromium/chrome --user-data-dir=/work/.intentic/local/browser/identity --remote-debugging-port=41234" }),
+    ],
+    // The same flag on a browser a repo's own test runner started still opens the same door.
+    ["a renamed browser's DevTools port", listening(41_235, { command: "./my-browser --remote-debugging-port=41235", cwd: `${WORKSPACE_ROOT}/app` })],
+    ["a loopback alias nothing can dial", listening(9500, { forwardable: false })],
+])("ports.forward never gives %s an address", async (_name, listener) => {
     const portForwards = createPortForwards(portSlotsFromToken("tok"), async () => "http");
-    const vetted: number[] = [];
-    const client = routesClient(
-        portsContract,
-        createPortsRoutes(
-            portsDeps({
-                portForwards,
-                // A conversation runs on r1; this daemon signs nobody in, so the owner's own tools may read it.
-                agents: { list: () => [{ id: "c1", runner: "r1" }], entry: () => undefined },
-                runners: { list: async () => [{ id: "r1" }] },
-                runnerHub: {
-                    client: (id: string) =>
-                        id === "r1"
-                            ? {
-                                  vetPort: async ({ port }: { port: number }) => {
-                                      vetted.push(port);
-                                      return port === 9222 ? { refused: "port 9222 is a browser's DevTools port" } : {};
-                                  },
-                              }
-                            : undefined,
-                    offline: (id: string) => `${id} is offline`,
-                },
-            }),
-        ),
-    );
-    expect(await client.forward({ port: 5173, runner: "r1" })).toEqual({ previewUrl: portUrl(SLOT, "example.com", sandboxIdFromToken("tok")) });
+    const client = clientOf({ portForwards, scanPorts: async () => [listener] });
+    expect(await errorCode(client.forward({ port: listener.port }))).toBe("BAD_REQUEST");
+    expect(portForwards.slotOf(listener.port)).toBeUndefined();
+});
+
+// What the runner is asked first, and what it refuses, is runners/live's; here, whose port the slot carries.
+test("ports.forward with a runner maps the runner's port, not this sandbox's of the same number, and unforward frees it", async () => {
+    const portForwards = createPortForwards(portSlotsFromToken("tok"), async () => "http");
+    const client = clientOf({
+        portForwards,
+        // A conversation runs on r1; this daemon signs nobody in, so the owner's own tools may read it.
+        agents: { list: () => [{ id: "c1", runner: "r1" }], entry: () => undefined },
+        runners: { list: async () => [{ id: "r1" }] },
+        runnerHub: { client: () => ({ vetPort: async () => ({}) }), offline: (id: string) => `${id} is offline` },
+    });
+    expect(await client.forward({ port: 5173, runner: "r1" })).toEqual({ previewUrl: PORT_URL });
     expect(portForwards.targetOf(SLOT)).toMatchObject({ port: 5173, runner: "r1" });
-    // This sandbox's own port 5173 is another forward; nothing listens on it here.
     expect(portForwards.slotOf(5173)).toBeUndefined();
-    expect(await errorCode(client.forward({ port: 9222, runner: "r1" }))).toBe("BAD_REQUEST");
-    // No conversation runs on r2: refused before anything of it is asked.
-    expect(await errorCode(client.forward({ port: 5173, runner: "r2" }))).toBe("FORBIDDEN");
-    expect(vetted).toEqual([5173, 9222]);
-    expect(await client.unforward({ port: 5173, runner: "r1" })).toEqual({ ok: true });
+    // Unforwarding this sandbox's own port of that number leaves it.
+    await client.unforward({ port: 5173 });
+    expect(portForwards.slotOfRunner("r1", 5173)).toBe(SLOT);
+    await client.unforward({ port: 5173, runner: "r1" });
     expect(portForwards.slotOfRunner("r1", 5173)).toBeUndefined();
 });
 
-// A DevTools port is the whole browser: anyone who reaches it reads every cookie and drives every tab of whichever
-// account that Chromium is signed into, with no credential asked. Forwarding is what makes a port public, so the Ports
-// panel listing one must never be a click away from handing a signed-in session to the internet.
-test("ports.forward refuses a Chromium DevTools port, wherever its process runs and whatever it is called", async () => {
-    const chromium = "/opt/chromium/chrome --no-sandbox --user-data-dir=/work/.intentic/local/browser/identity --remote-debugging-port=41234";
-    const portForwards = createPortForwards(portSlotsFromToken("tok"), async () => "http");
-    const client = routesClient(
-        portsContract,
-        createPortsRoutes(
-            portsDeps({
-                portForwards,
-                scanPorts: async () => [
-                    { port: 41_234, host: "127.0.0.1", forwardable: true, pid: 9, command: chromium },
-                    // The same flag on a Chromium a repo's own test runner started still opens the same door.
-                    { port: 41_235, host: "127.0.0.1", forwardable: true, pid: 10, command: "/usr/lib/chromium/chromium --remote-debugging-port=41235", cwd: `${WORKSPACE_ROOT}/app` },
-                ],
-            }),
-        ),
-    );
-    expect(await errorCode(client.forward({ port: 41_234 }))).toBe("BAD_REQUEST");
-    expect(await errorCode(client.forward({ port: 41_235 }))).toBe("BAD_REQUEST");
-    expect(portForwards.slotOf(41_234)).toBeUndefined();
-    expect(portForwards.slotOf(41_235)).toBeUndefined();
-});
-
-// A tunnel to one of the owner's computers listens here on that computer's own port; mirrored back to it, every
-// connection would loop through the computer into itself.
-test("a port a device tunnel holds is never offered for mirroring", async () => {
-    const client = routesClient(
-        portsContract,
-        createPortsRoutes(
-            portsDeps({
-                scanPorts: async () => [
-                    { port: 3000, host: "127.0.0.1", forwardable: true },
-                    { port: 5173, host: "127.0.0.1", forwardable: true },
-                ],
-                deviceTunnels: { ports: () => new Set([5173]) } as unknown as PortsRoutesDeps["deviceTunnels"],
-            }),
-        ),
-    );
-    expect((await client.list()).ports.map((entry) => entry.port)).toEqual([3000]);
-});
-
-// Whose server holds a port, answered on the list rather than by ss and pgrep: by the job running in the listener's
-// tmux session, else by the conversation whose shell that session is; nothing for a listener no agent's session holds.
-test("ports.list names the conversation, and its one running job, behind every agent's port", async () => {
+// Preview offers a server an agent left running for the person by its job's own name, and stops it through the job; and
+// whose server holds a port is answered by the job in the listener's tmux session, else by the conversation whose shell
+// that session is.
+test("ports.list names the job left on a port, and the conversation behind every agent's port", async () => {
     const conversations = memoryFleet().conversations;
+    // A tmp of its own: a restart's sweep in another file ends every job dir it finds that never ran.
     const tmp = mkdtempSync(join(tmpdir(), "ports-routes-test-"));
-    const job = openBackgroundJob(
-        { conversationId: "conv-scratch", profile: {}, conversations, tmp },
-        { command: "cargo run --bin server -- --port 7878", session: "agent-scratch1", description: "Scratch game server" },
-    );
-    if (job === undefined) {
-        throw new Error("the job dir could not be minted");
-    }
+    const jobIn = (conversationId: string, session: string, description: string) => {
+        const job = openBackgroundJob({ conversationId, profile: {}, conversations, tmp }, { command: "pnpm dev", session, description });
+        if (job === undefined) {
+            throw new Error("the job dir could not be minted");
+        }
+        return job;
+    };
     try {
-        const client = routesClient(
-            portsContract,
-            createPortsRoutes(
-                portsDeps({
-                    jobOn: (port) => portJobOf(conversations, port),
-                    ownerOn: (listener) => portOwnerOf(conversations, listener, (session) => (session === "agent-shell22" ? "conv-shell" : undefined)),
-                    scanPorts: async () => [
-                        { port: 7878, host: "127.0.0.1", forwardable: true, session: "agent-scratch1" },
-                        { port: 9000, host: "127.0.0.1", forwardable: true, session: "agent-shell22" },
-                        { port: 3000, host: "127.0.0.1", forwardable: true, session: "web-1" },
-                    ],
-                }),
-            ),
-        );
-        const owners = new Map((await client.list()).ports.map((port) => [port.port, port.owner]));
-        expect(owners.get(7878)).toEqual({ conversationId: "conv-scratch", jobId: job.id, label: "Scratch game server" });
-        expect(owners.get(9000)).toEqual({ conversationId: "conv-shell" });
-        expect(owners.get(3000)).toBeUndefined();
+        const served = jobIn("conv-served", "agent-served", "Start the app's dev server");
+        handJobOver(conversations, served, [4173]);
+        const scratch = jobIn("conv-scratch", "agent-scratch1", "Scratch game server");
+        const client = clientOf({
+            jobOn: (port) => portJobOf(conversations, port),
+            ownerOn: (listener) => portOwnerOf(conversations, listener, (session) => (session === "agent-shell22" ? "conv-shell" : undefined)),
+            scanPorts: async () => [
+                listening(4173),
+                listening(7878, { session: "agent-scratch1" }),
+                listening(9000, { session: "agent-shell22" }),
+                listening(3000, { session: "web-1" }),
+            ],
+        });
+        const servedJob = { conversationId: "conv-served", jobId: served.id, label: "Start the app's dev server" };
+        expect((await client.list()).ports.map(({ port, job, owner }) => ({ port, job, owner }))).toEqual([
+            { port: 4173, job: servedJob, owner: servedJob },
+            { port: 7878, job: undefined, owner: { conversationId: "conv-scratch", jobId: scratch.id, label: "Scratch game server" } },
+            { port: 9000, job: undefined, owner: { conversationId: "conv-shell" } },
+            { port: 3000, job: undefined, owner: undefined },
+        ]);
     } finally {
         rmSync(tmp, { recursive: true, force: true });
     }
@@ -363,30 +244,17 @@ test("ports.list names the conversation, and its one running job, behind every a
 
 // The git bridge's advertisement (git/remote/bridge-heads.ts) rides the list only to a desktop-sync caller, which the
 // auth middleware has already let in by its `x-intentic-sync` token.
-describe("the bridge heads on the ports list", () => {
+test("only a desktop-sync caller gets every repository's branch and tip beside the ports", async () => {
     const heads = [
         { repo: "intentic", branch: "main", tip: "a".repeat(40) },
         { repo: "unborn", branch: "main" },
     ];
-    const listAs = async (headers: Record<string, string>): Promise<SyncPortsList> => {
+    const listAs = async (headers: Record<string, string>) => {
         const handler = new OpenAPIHandler(createPortsRoutes(portsDeps({ bridgeHeads: { list: async () => heads } })));
         const request = new Request("http://sandbox/ports", { headers });
         const { response } = await handler.handle(request, { context: { headers: request.headers, method: "GET", url: "/ports" } });
         return SyncPortsListSchema.parse(await response?.json());
     };
-
-    test("a desktop-sync caller gets every repository's branch and tip beside the ports", async () => {
-        expect(await listAs({ "x-intentic-sync": "ist_tok" })).toEqual({ ports: [], bridgeHeads: heads });
-    });
-
-    test("the editor's and an agent's list carries none", async () => {
-        expect(await listAs({})).toEqual({ ports: [] });
-    });
-
-    test("the field parses on the device's side, a list from an older sandbox parses without it, and an extension's parse drops it", () => {
-        expect(SyncPortsListSchema.parse({ ports: [], bridgeHeads: heads })).toEqual({ ports: [], bridgeHeads: heads });
-        expect(SyncPortsListSchema.parse({ ports: [] })).toEqual({ ports: [] });
-        expect(() => SyncPortsListSchema.parse({ ports: [], bridgeHeads: [{ repo: "x", tip: "not-a-sha" }] })).toThrow(/bridgeHeads/);
-        expect(PortsListSchema.parse({ ports: [], bridgeHeads: heads })).toEqual({ ports: [] });
-    });
+    expect(await listAs({ "x-intentic-sync": "ist_tok" })).toEqual({ ports: [], bridgeHeads: heads });
+    expect(await listAs({})).toEqual({ ports: [] });
 });

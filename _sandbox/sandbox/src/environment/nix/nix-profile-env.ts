@@ -12,7 +12,7 @@ const ENV_DIR = "/nix/var/nix/profiles/intentic/share/intentic-environment/env.d
 const LINE = /^([A-Z_][A-Z0-9_]*)=(.*)$/;
 
 /** The `NAME=value` lines of an env.d file, the first of a name winning; anything else in it is skipped. Pure. */
-export const parseProfileEnv = (text: string): ReadonlyMap<string, string> => {
+const parseProfileEnv = (text: string): ReadonlyMap<string, string> => {
     const env = new Map<string, string>();
     for (const line of text.split("\n")) {
         const match = LINE.exec(line.trim());

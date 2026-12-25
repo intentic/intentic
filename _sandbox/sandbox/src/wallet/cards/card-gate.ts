@@ -1,5 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
-import { hostCovers, normalizeHostPattern } from "@intentic/sandbox-contract/policy/secret-hosts";
+import { hostCovers } from "@intentic/sandbox-contract/policy/secret-hosts";
 import {
     type CardRail,
     CardRailSchema,
@@ -16,6 +16,7 @@ import type { AskDeps } from "../../guard/ask-person.js";
 import { cardRun } from "../../guard/card-offers.js";
 import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
 import { type CliAnswer, refusalAnswer } from "../../http/cli-answer.js";
+import { hostListOf } from "../payment-offer.js";
 import { type PaymentRow, spentTodayAtomic } from "../wallet-ledger.js";
 import { toldCard, issueApproved, type IssueDeps } from "./card-issue.js";
 import { type AskedPurchase, isCardApproved, ownersCardApproval } from "./card-offer.js";
@@ -53,13 +54,6 @@ export interface CardGateDeps extends AskDeps, IssueDeps {
     // Why this conversation may not spend the wallet, where its reach withholds it.
     readonly withheld?: (conversationId: string | undefined) => Promise<string | undefined>;
 }
-
-// An entry list as the owner typed it, each read as a host pattern (payment-offer.ts reads the same list the same way).
-const patternsOf = (list: string | readonly string[] | undefined): readonly string[] =>
-    [list ?? []]
-        .flat()
-        .flatMap((typed) => typed.split(/[\n,]/))
-        .flatMap((entry) => (entry.trim() === "" ? [] : (normalizeHostPattern(entry.trim()) ?? [])));
 
 const NOTHING = "No card was made.";
 
@@ -201,7 +195,7 @@ export const gatedCard = async (deps: CardGateDeps, request: CardRequest): Promi
     if (withheld !== undefined) {
         return refused("out_of_reach", `${withheld} ${NOTHING}`);
     }
-    if (patternsOf(config.deny).some((pattern) => hostCovers(pattern, purchase.merchantHost))) {
+    if (hostListOf(config.deny).patterns.some((pattern) => hostCovers(pattern, purchase.merchantHost))) {
         return refused("denied_host", `${purchase.merchantHost} is on the wallet's deny list. ${NOTHING}`);
     }
     let cards: readonly CardPurchaseRow[];

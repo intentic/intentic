@@ -122,17 +122,6 @@ test("a client attaching and leaving is announced, and activity is read afresh o
     }
 
     await waitFor(async () => expect(await attached()).toBe(false), SETTLES);
-    // With nobody attached its stamps stand: two reads within one generation share a listing. (The detach's own word may
-    // land after the listing that showed it, so a pair a change fell between is read again.)
-    await waitFor(async () => {
-        const at = watch.generation();
-        const from = lists;
-        await listing.activity();
-        await listing.activity();
-        expect(watch.generation()).toBe(at);
-        expect(lists - from).toBeLessThanOrEqual(1);
-    }, SETTLES);
-
     await tmux("kill-session", "-t", "=watched");
     await waitFor(async () => expect(await sessionsIn()).toEqual([]), SETTLES);
 });

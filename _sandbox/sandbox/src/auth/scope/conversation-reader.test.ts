@@ -1,6 +1,9 @@
 import type { Caller } from "../auth.js";
 import { conversationReader, readsEverything, seesWholeFleet } from "./conversation-reader.js";
 import type { Provenance } from "../fleet-scope.js";
+import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
+import type { Services } from "../../composition.js";
+import { conversationTurnReader } from "./turn-reader.js";
 
 // One guest's own conversation, one fenced to finance, one started by somebody unfenced; `pruned` is a conversation the
 // registry no longer knows.
@@ -33,4 +36,23 @@ test("only an unfenced member who is not a guest sees the whole fleet", () => {
     expect(seesWholeFleet(member("viewer"))).toBe(true);
     expect(seesWholeFleet({ ...member("viewer"), areas: ["finance"] })).toBe(false);
     expect(seesWholeFleet({ email: "gus@example.com", tier: "guest", areas: ["finance"] })).toBe(false);
+});
+
+// (2026-12-25) A turn's people were read off the roster by tier and areas alone, so a home-only person's assistant was
+// refused the very sessions it had started, which that person is shown.
+test("a turn reads as its people do: a home-only person's reads what their home started, and nobody else's", async () => {
+    const home = homeConversationId("bo@example.com");
+    const agents: Record<string, { identity: object; social: object }> = {
+        [home]: { identity: { home: true, startedBy: "bo@example.com", people: ["bo@example.com"] }, social: { owner: { email: "bo@example.com" } } },
+        "sub-1": { identity: { startedBy: `agent:${home}` }, social: {} },
+        "ada-1": { identity: { startedBy: "ada@example.com" }, social: { owner: { email: "ada@example.com" } } },
+    };
+    // SAFETY: the reader asks these three for an entry's provenance, the roster and the owner, and nothing else.
+    const services = {
+        agents: { entry: (id: string) => agents[id] },
+        members: { list: async () => [{ email: "bo@example.com", tier: "guest", agents: "home" }] },
+        ownerEmail: async () => "ada@example.com",
+    } as unknown as Pick<Services, "agents" | "members" | "ownerEmail">;
+    const reads = await conversationTurnReader(services, home);
+    expect([home, "sub-1", "ada-1", undefined].filter((id) => reads(id))).toEqual([home, "sub-1"]);
 });

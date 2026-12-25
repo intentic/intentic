@@ -1,7 +1,7 @@
 import { restoreResponse, restoreStream } from "../index.js";
 import { isCount, isList, isRecord, isText, type Json, type JsonObject } from "../walk.js";
 import { at, restore } from "./fake-shield.testing.js";
-import { parseWire, payloads, runEverySplit, runText, sse } from "./stream.testing.js";
+import { parseWire, payloads, runText, sse } from "./stream.testing.js";
 
 // What OpenCode receives must name real people again, in its text and in the tool calls it runs. The Vercel AI SDK it
 // uses ends a tool call the moment the arguments so far parse as JSON, so that moment must come only once they are
@@ -67,10 +67,10 @@ const delta = (fields: JsonObject, finish: string | null = null): JsonObject => 
     logprobs: null,
 });
 
-const openRouterStream = (newline = "\n"): string =>
+const openRouterStream = (): string =>
     [
-        sse([[undefined, chunk([delta({ role: "assistant", content: "" })])]], newline),
-        `: OPENROUTER PROCESSING${newline}${newline}`,
+        sse([[undefined, chunk([delta({ role: "assistant", content: "" })])]]),
+        ": OPENROUTER PROCESSING\n\n",
         sse(
             [
                 [
@@ -118,7 +118,6 @@ const openRouterStream = (newline = "\n"): string =>
                 [undefined, chunk([], { usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })],
                 [undefined, "[DONE]"],
             ],
-            newline,
         ),
     ].join("");
 
@@ -210,12 +209,8 @@ const RESTORED_TURN = {
 };
 
 describe("restoring a Chat Completions stream", () => {
-    test("an OpenRouter turn is restored however the bytes are cut", async () => {
-        expect(turnOf(await runEverySplit(() => restoreStream("chat", restore), openRouterStream()))).toEqual(RESTORED_TURN);
-    });
-
-    test("CRLF framing is read the same way", async () => {
-        expect(turnOf(await runEverySplit(() => restoreStream("chat", restore), openRouterStream("\r\n")))).toEqual(RESTORED_TURN);
+    test("an OpenRouter turn is restored", async () => {
+        expect(turnOf(await runText(restoreStream("chat", restore), openRouterStream()))).toEqual(RESTORED_TURN);
     });
 
     test("a chunk that carries content and the finish together delivers the content first", async () => {

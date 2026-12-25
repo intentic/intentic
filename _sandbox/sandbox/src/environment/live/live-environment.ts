@@ -30,29 +30,18 @@ anywhere else (an image committed from a live-applied container) describes some 
 by ic through `docker exec`; an agent here could write one too, which only changes what the card says about this
 sandbox, never what ic builds (ic keeps its own record of what it applied, on the host). */
 
-/** The marker, believed: undefined when there is none, it does not parse, or it describes a container created from another overlay. Pure. */
-export const liveEnvironmentOf = (text: string | undefined, createdHash: string): LiveEnvironment | undefined => {
-    if (text === undefined || text.trim() === "") {
-        return undefined;
-    }
+// The marker, believed: undefined when there is none (every container no live apply touched), it does not parse (one cut
+// short is no marker), or it describes a container created from another overlay.
+const readLiveEnvironment = async (createdHash: string, path: string): Promise<LiveEnvironment | undefined> => {
     let raw: unknown;
     try {
-        raw = JSON.parse(text);
+        raw = JSON.parse(await readFile(path, "utf8"));
     } catch {
-        // allow(silent-catch): a marker cut short is no marker; the build the container was created from is what it runs.
         return undefined;
     }
     const parsed = LiveEnvironmentSchema.safeParse(raw);
-    if (!parsed.success || (parsed.data.from ?? "") !== createdHash.trim()) {
-        return undefined;
-    }
-    return parsed.data;
+    return parsed.success && (parsed.data.from ?? "") === createdHash.trim() ? parsed.data : undefined;
 };
-
-/** The marker as the file holds it now, believed or not (liveEnvironmentOf). */
-export const readLiveEnvironment = async (createdHash: string, path: string = LIVE_ENVIRONMENT_PATH): Promise<LiveEnvironment | undefined> =>
-    // allow(silent-catch): no marker is the usual case, every container no live apply touched.
-    liveEnvironmentOf(await readFile(path, "utf8").catch(() => undefined), createdHash);
 
 // The marker as followLiveEnvironment last read it, so what reads it on every request (runningBuild, the drift sweep)
 // reads memory rather than the disk. Undefined until it is followed: a process that never follows it (a test, the
@@ -73,8 +62,8 @@ const RESERVED_PREFIXES = ["SANDBOX_", "INTENTIC_", "HOST_"] as const;
 const NEVER_ADOPTED: ReadonlySet<string> = new Set([...CONTAINER_SECRET_ENV, ...DAEMON_ONLY_ENV]);
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
-/** The marker's ENV values a process this daemon starts may be given. Pure. */
-export const adoptableEnv = (env: Readonly<Record<string, string>>): Record<string, string> =>
+// The marker's ENV values a process this daemon starts may be given.
+const adoptableEnv = (env: Readonly<Record<string, string>>): Record<string, string> =>
     Object.fromEntries(
         Object.entries(env).filter(
             ([name, value]) => ENV_NAME.test(name) && !RESERVED_PREFIXES.some((prefix) => name.startsWith(prefix)) && !NEVER_ADOPTED.has(name) && !value.includes("\0"),
@@ -91,7 +80,7 @@ export interface EnvChange {
  * Keeps `env` (this process's environment) holding the values a marker asks for. Each name's own value is remembered the
  * first time a marker sets it, and given back when a later marker no longer names it; what each call changed is answered.
  */
-export const createEnvAdoption = (env: NodeJS.ProcessEnv = process.env): ((wanted: Readonly<Record<string, string>>) => EnvChange) => {
+const createEnvAdoption = (env: NodeJS.ProcessEnv = process.env): ((wanted: Readonly<Record<string, string>>) => EnvChange) => {
     const before = new Map<string, string | undefined>();
     return (wanted) => {
         const set: Record<string, string> = {};
@@ -141,7 +130,7 @@ const tellTmux = async (change: EnvChange, logger: Pick<Logger, "warn">): Promis
     }
 };
 
-export interface LiveEnvironmentDeps {
+interface LiveEnvironmentDeps {
     // The overlay hash this container was created with (config.sandbox.environmentHash).
     readonly createdHash: string;
     readonly logger: Pick<Logger, "info" | "warn">;
@@ -152,7 +141,7 @@ export interface LiveEnvironmentDeps {
     readonly tmux?: (change: EnvChange) => Promise<void>;
 }
 
-export interface LiveEnvironmentFollow {
+interface LiveEnvironmentFollow {
     // Stops watching and forgets the marker read.
     readonly stop: () => void;
     // Settles once the first read is done.

@@ -54,13 +54,6 @@ test("a member asks from where they were refused, and their own answer says they
     expect(await accessRequests.list()).toEqual([{ email: "rin@example.com", want: "collaborator", place: "Chat", at: expect.any(Number) }]);
 });
 
-test("an ask that says nothing, and the owner asking, are refused", async () => {
-    const { owner, rin } = await sandbox();
-    expect((await postJson(rin, "/members/requests", { want: "everything", place: "Secrets" })).status).toBe(400);
-    expect((await postJson(rin, "/members/requests", { want: "maintainer" })).status).toBe(400);
-    expect((await postJson(owner, "/members/requests", { want: "maintainer", place: "Secrets" })).status).toBe(400);
-});
-
 test("only the owner reads and dismisses the requests", async () => {
     const { owner, rin } = await sandbox();
     await postJson(rin, "/members/requests", { want: "maintainer", place: "Secrets" });

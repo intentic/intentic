@@ -2,7 +2,7 @@ import type { RestoreText } from "../shield-types.js";
 import { createHoldback, type Holdback } from "./holdback.js";
 import { restoreJsonText } from "./json-text.js";
 import { jsonEvent, type SseEvent, type SseHandler } from "./sse.js";
-import { isList, isRecord, isText, type Json, type JsonObject, mapSame, parseJson, patch, restoreField, restoreStrings, typeOf } from "./walk.js";
+import { isList, isRecord, isText, type Json, type JsonObject, mapSame, parseJson, patch, pick, restoreField, restoreStrings, typeOf } from "./walk.js";
 
 // Tokens back to values in what the model wrote, for Codex to act on: message text, function arguments, custom tool
 // input, shell commands. Reasoning items are the provider's encrypted state and stay exactly as they came.
@@ -94,9 +94,6 @@ interface FlushedCall {
     readonly events: readonly SseEvent[];
     readonly full: string | undefined;
 }
-
-const pick = (payload: JsonObject, keys: readonly string[]): JsonObject =>
-    Object.fromEntries(keys.flatMap((key) => (payload[key] === undefined ? [] : [[key, payload[key]] as const])));
 
 const itemKey = (payload: JsonObject): string => {
     const id = payload["item_id"];

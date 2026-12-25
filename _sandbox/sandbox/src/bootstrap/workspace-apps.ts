@@ -1,7 +1,6 @@
 import { anyConnected } from "../ports/established.js";
 import { autostartKeys, runAutostart } from "../scaffold/autostart.js";
 import { appInUse, installAppRest, startAppRest } from "../scaffold/app-rest.js";
-import { connectedCount, subscribePresence } from "../system/presence.js";
 import type { BootPhase } from "./boot-phase.js";
 
 // Runs past the data gate, after the stale-session sweep and after the baseline commit a dev server's first build would dirty.
@@ -33,8 +32,6 @@ export const startWorkspaceApps = async ({ logger, traits, role, services, shutd
         installAppRest(
             startAppRest(
                 {
-                    connected: connectedCount,
-                    subscribeConnected: (listener) => subscribePresence(() => listener()),
                     listed: () => autostartKeys(services.workspace.root),
                     running: (key) => services.processes.running(key),
                     inUse: appInUse({
@@ -49,10 +46,10 @@ export const startWorkspaceApps = async ({ logger, traits, role, services, shutd
                             throw new Error(`rested apps did not start again: ${woken.skipped.map(({ key, why }) => `${key}: ${why}`).join("; ")}`);
                         }
                     },
-                    subscribeStarted: (listener) => services.processes.onStarted(() => listener()),
+                    subscribeStarted: services.processes.onStarted,
                     logger,
                 },
-                { idleMs: APP_REST_IDLE_MS, consumerOnly: true },
+                { idleMs: APP_REST_IDLE_MS },
             ),
         ),
     );

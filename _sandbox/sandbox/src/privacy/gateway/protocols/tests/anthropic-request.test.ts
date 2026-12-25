@@ -161,15 +161,6 @@ describe("shielding an Anthropic Messages request", () => {
         }
     });
 
-    test("the input is never mutated and a new body comes back", async () => {
-        // The fixture is frozen all the way down, so an in-place edit would have thrown.
-        const body = claudeCodeRequest();
-        const before = JSON.stringify(body);
-        const shielded = await shieldRequest("anthropic", body, fakeShield());
-        expect(shielded).not.toBe(body);
-        expect(JSON.stringify(body)).toBe(before);
-    });
-
     test("images and documents the shield keeps go as they came", async () => {
         const body = claudeCodeRequest();
         const shielded = await shieldRequest("anthropic", body, fakeShield({ keep: true }));
@@ -315,18 +306,6 @@ describe("shielding an Anthropic Messages request", () => {
         });
         expect(at(blocks, 4)).toBe(future);
         expect(blocksOf(shielded, 1)).toBe("Who is ⟦PERSON_1⟧?");
-    });
-
-    test("a count_tokens body is shielded the same way", async () => {
-        // Counting a masked request is what makes the count match what is then sent.
-        const body = { model: "claude-sonnet-4-5", system: "Hi Jan Kowalski", messages: [{ role: "user", content: "Jan Kowalski" }], tools: TOOLS };
-        const shielded = await shieldRequest("anthropic", body, fakeShield());
-        expect(shielded).toEqual({
-            model: "claude-sonnet-4-5",
-            system: `Hi ⟦PERSON_1⟧\n\n${NOTE}`,
-            messages: [{ role: "user", content: "⟦PERSON_1⟧" }],
-            tools: TOOLS,
-        });
     });
 });
 

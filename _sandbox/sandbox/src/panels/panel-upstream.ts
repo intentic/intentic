@@ -56,7 +56,7 @@ const serversUnder = (dir: string, siblings: readonly string[], listeners: reado
 
 // Priority order: the assigned port if it answers (checked against raw listeners, so a cwd-less socket still counts);
 // else this directory's one server; else the ambiguity, named; else starting or stopped from the assignment.
-export interface PanelSockets {
+interface PanelSockets {
     // Where this panel's own processes run: `<repo>`, or `<repo>/_apps/<app>` for one app instance.
     readonly dir: string | undefined;
     // Every other directory that could claim a socket, so the most specific match wins over a nested repo.

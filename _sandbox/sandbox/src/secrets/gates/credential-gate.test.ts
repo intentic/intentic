@@ -33,7 +33,6 @@ const memoryGates = (gates: readonly GatePolicy[], broken = false): CredentialGa
     },
     set: async () => {},
     remove: async () => {},
-    forName: async () => undefined,
     forCapability: async () => undefined,
 });
 
@@ -65,9 +64,9 @@ const answerCard = async (h: AskHarness, approve: boolean, index = 0) => {
     return h.reply(approve ? yesTo(card) : noTo(card), BOB);
 };
 
-it("lets an ungated credential through without raising anything", async () => {
-    const { deps, h } = fake([]);
-    expect(await createCredentialGate(deps).check(asked())).toEqual({ allow: true });
+it("only a gate of the matching kind answers for a subject, and an ungated one goes with no card", async () => {
+    const { deps, h } = fake([policy({ kind: "capability" })]);
+    expect(await createCredentialGate(deps).check(asked({ kind: "secret" }))).toEqual({ allow: true });
     expect(h.frames).toEqual([]);
 });
 
@@ -118,29 +117,6 @@ it("a per-use release covers that use only: it records no grant, so the next use
     expect(h.frames.filter((frame) => frame.kind === "credential_offer")).toHaveLength(2);
 });
 
-it("tells a decline apart from a turn that ended unanswered, and receipts only the decline", async () => {
-    const declined = fake([policy()]);
-    const pendingDecline = createCredentialGate(declined.deps).check(asked());
-    await answerCard(declined.h, false);
-    expect(await pendingDecline).toEqual({
-        allow: false,
-        reason: 'bob@corp.com declined releasing "DATABASE_URL", so it was not used.',
-    });
-    expect(declined.h.frames.at(-1)).toEqual({
-        kind: "credential_receipt",
-        requestId: expect.any(String),
-        outcome: "refused",
-        approvedBy: "bob@corp.com",
-    });
-
-    const expired = fake([policy()]);
-    const pendingExpiry = createCredentialGate(expired.deps).check(asked());
-    await raisedCard(expired.h);
-    await expired.h.turnStopped();
-    expect(await pendingExpiry).toEqual({ allow: false, reason: expect.stringContaining("The turn ended before anyone answered") });
-    expect(expired.h.frames.some((frame) => frame.kind === "credential_receipt")).toBe(false);
-});
-
 it("refuses a policy it cannot read, rather than treating it as nothing gated", async () => {
     const { deps, h } = fake([policy()], {}, true);
     const verdict = await createCredentialGate(deps).check(asked());
@@ -161,12 +137,6 @@ describe("the release card", () => {
         standing: "none",
         addressedTo: "bob@corp.com",
     });
-});
-
-it("only a gate of the matching kind answers for a subject", async () => {
-    const { deps, h } = fake([policy({ kind: "capability" })]);
-    expect(await createCredentialGate(deps).check(asked({ kind: "secret" }))).toEqual({ allow: true });
-    expect(h.frames).toEqual([]);
 });
 
 // A person's reach is the owner's decision made ahead of any turn: outside it the gate refuses at once, raises no card

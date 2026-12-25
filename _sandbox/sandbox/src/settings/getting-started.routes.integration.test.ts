@@ -27,35 +27,15 @@ const as = (email: string | undefined) => {
     return { context };
 };
 
-test("nobody has said anything until somebody does", async () => {
+test("a person's choices are read back on their next device, only theirs, until they are taken back", async () => {
     const routes = routesOnFreshVolume();
-
-    await expect(call(routes.gettingStarted, undefined, as("ann@example.com"))).resolves.toEqual({});
-});
-
-test("a person's choices are read back on their next device, and only theirs", async () => {
-    const routes = routesOnFreshVolume();
-
-    await expect(call(routes.setGettingStarted, { hidden: true, skipped: ["work", "work"] }, as("ann@example.com"))).resolves.toEqual({
-        hidden: true,
-        skipped: ["work"],
-    });
+    const ann = as("ann@example.com");
+    await expect(call(routes.setGettingStarted, { hidden: true, skipped: ["work", "work"] }, ann)).resolves.toEqual({ hidden: true, skipped: ["work"] });
     await expect(call(routes.gettingStarted, undefined, as("Ann@Example.com"))).resolves.toEqual({ hidden: true, skipped: ["work"] });
     await expect(call(routes.gettingStarted, undefined, as("bob@example.com"))).resolves.toEqual({});
-});
+    // The loopback caller, with no address, keeps choices of its own.
+    await expect(call(routes.gettingStarted, undefined, as(undefined))).resolves.toEqual({});
 
-test("bringing the checklist back and passing nothing over leaves nothing kept", async () => {
-    const routes = routesOnFreshVolume();
-    await call(routes.setGettingStarted, { hidden: true }, as("ann@example.com"));
-
-    await expect(call(routes.setGettingStarted, { hidden: false, skipped: [] }, as("ann@example.com"))).resolves.toEqual({});
-    await expect(call(routes.gettingStarted, undefined, as("ann@example.com"))).resolves.toEqual({});
-});
-
-test("the loopback caller, with no address, keeps choices of its own", async () => {
-    const routes = routesOnFreshVolume();
-    await call(routes.setGettingStarted, { skipped: ["models"] }, as(undefined));
-
-    await expect(call(routes.gettingStarted, undefined, as(undefined))).resolves.toEqual({ skipped: ["models"] });
-    await expect(call(routes.gettingStarted, undefined, as("ann@example.com"))).resolves.toEqual({});
+    await expect(call(routes.setGettingStarted, { hidden: false, skipped: [] }, ann)).resolves.toEqual({});
+    await expect(call(routes.gettingStarted, undefined, ann)).resolves.toEqual({});
 });

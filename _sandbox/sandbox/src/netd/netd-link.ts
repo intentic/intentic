@@ -36,7 +36,7 @@ export type NetdAsks = Exclude<Question, { readonly question: "ping" }>;
 export type TunnelReport = Extract<ToNode, { readonly kind: "tunnel" }>;
 
 // netd's report of a password typed at a hidden prompt: the session, the question it answered and the value, once.
-export type HiddenLineReport = Extract<ToNode, { readonly kind: "hiddenLine" }>;
+type HiddenLineReport = Extract<ToNode, { readonly kind: "hiddenLine" }>;
 
 // Every connected computer's uplink netd holds a registration for, and whether it is up: told whole on each change and
 // after each hello, and never by a netd older than device uplinks.
@@ -49,7 +49,7 @@ export type ParentUplinkReport = Extract<ToNode, { readonly kind: "parentUplink"
 // On a parent: every runner netd holds a registration for, and whether its uplink is up (2026-11-23).
 export type RunnerUplinksReport = Extract<ToNode, { readonly kind: "runnerUplinks" }>;
 
-export interface NetdLinkOptions {
+interface NetdLinkOptions {
     readonly path: string;
     // Answers netd's questions; a throw goes back as a refusal carrying its message.
     readonly answer: (question: NetdAsks) => Promise<Answer>;
@@ -80,8 +80,8 @@ export const frameOf = (message: FromNode): Buffer => {
 };
 
 // A length prefix past FRAME_MAX_BYTES: the stream has lost its framing, and nothing after it can be trusted.
-export class FrameTooLarge extends Error {
-    constructor(readonly length: number) {
+class FrameTooLarge extends Error {
+    constructor(length: number) {
         super(`netd link: a frame announced ${length} bytes, past the ${FRAME_MAX_BYTES}-byte cap; the stream is corrupt`);
         this.name = "FrameTooLarge";
     }

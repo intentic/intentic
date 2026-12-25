@@ -1,5 +1,6 @@
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { z } from "zod";
+import { opt } from "../opt.js";
 
 // Which settings a change touched, as an audit record says it: dotted keys, one level into a nested block (`audit.
 // forwardUrl`, `retention.transcriptDays`), and the old and new value only where it is a switch or a number. Text is
@@ -11,8 +12,8 @@ type Json = z.infer<ReturnType<typeof z.json>>;
 // A type rather than an interface so it reads as JSON where an audit record's details are typed as JSON.
 export type SettingChange = {
     readonly key: string;
-    from?: boolean | number;
-    to?: boolean | number;
+    readonly from?: boolean | number;
+    readonly to?: boolean | number;
 };
 
 // Whole settings, or the blocks of them a caller compares (the audit service compares `audit` alone as the settings change).
@@ -25,18 +26,11 @@ const isBlock = (value: Json | undefined): value is { readonly [key: string]: Js
 const scalar = (value: Json | undefined): boolean | number | undefined =>
     value === true || value === false ? value : Number.isFinite(value) ? Number(value) : undefined;
 
-const change = (key: string, before: Json | undefined, after: Json | undefined): SettingChange => {
-    const from = scalar(before);
-    const to = scalar(after);
-    const result: SettingChange = { key };
-    if (from !== undefined) {
-        result.from = from;
-    }
-    if (to !== undefined) {
-        result.to = to;
-    }
-    return result;
-};
+const change = (key: string, before: Json | undefined, after: Json | undefined): SettingChange => ({
+    key,
+    ...opt("from", scalar(before)),
+    ...opt("to", scalar(after)),
+});
 
 const same = (a: Json | undefined, b: Json | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
 

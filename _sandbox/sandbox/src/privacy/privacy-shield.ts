@@ -11,7 +11,7 @@ import type {
     PrivacyShieldStatus,
 } from "@intentic/sandbox-contract/schemas/privacy";
 import { type PrivacyBypass, type PrivacyRefusal, type PrivacyRoute, type ShieldVerdict, shieldVerdict } from "@intentic/sandbox-contract/schemas/privacy-egress";
-import { type ClassCounts, createMasker, createMaskMemo, type EntityRecognizer, type FoundSpan, type Masker } from "./masker.js";
+import { createMasker, createMaskMemo, type EntityRecognizer, type FoundSpan, type Masker, restoreFrom, tallyOf } from "./masker.js";
 import type { PrivacyImageArchive } from "./privacy-images.js";
 import { type EgressNote, noteEgress, type PrivacyLedger } from "./privacy-ledger.js";
 import type { PrivacyPolicyStore } from "./privacy-policy.js";
@@ -23,7 +23,7 @@ import { createReadingMemo, type ReadingMemo } from "./gateway/request-shield.js
 import { createSentForms, type SentForms } from "./gateway/sent-forms.js";
 import { distinctFinds, paintRegions, readingText, regionsFor } from "./image-mask.js";
 import { documentWords } from "./pdf-pages.js";
-import { TOKEN_LABEL, TOKEN_SOURCE } from "./tokens.js";
+import { parseToken, TOKEN_LABEL } from "./tokens.js";
 
 // The privacy shield as the rest of the daemon sees it: the owner's policy, the one verdict on bytes bound for a
 // provider (sandbox-contract privacy-egress.ts) as every place they leave by asks it, the base URL a runtime is pointed
@@ -243,21 +243,6 @@ const KEPT_PICTURE: RefusedLine = {
 // a text the memo has seen counts nothing again (masker.ts), and a file opened twice must be refused twice.
 const kindsOf = (spans: readonly { readonly class: PersonalDataClass }[]): PersonalDataClass[] => [...new Set(spans.map((span) => span.class))];
 
-// The counts a refusal is logged with: what this reading holds, whether or not the memo had seen it.
-const countsOf = (spans: readonly { readonly class: PersonalDataClass }[]): ClassCounts => {
-    const counts: ClassCounts = {};
-    for (const span of spans) {
-        counts[span.class] = (counts[span.class] ?? 0) + 1;
-    }
-    return counts;
-};
-
-// Restoring reads the vault alone and never the policy (masker.ts `restore`); a masker needs one to be built.
-const RESTORE_POLICY: Pick<PrivacyShieldPolicy, "classes" | "allow" | "names"> = { classes: [], allow: [], names: "dictionary" };
-
-// One whole token, in either spelling.
-const WHOLE_TOKEN = new RegExp(`^(?:${TOKEN_SOURCE})$`, "u");
-
 // What a sealed request is logged as speaking: no wire format, since it was read here before any runtime had it.
 export const SEALED_PROTOCOL = "sealed";
 
@@ -303,7 +288,7 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
         // The tokens the provider is about to read must be on disk before it reads them, as on the wire.
         await deps.vault.commit();
         if (line.log === "always" || found.found.length > 0) {
-            note({ ...egress, conversationId: egress.conversationId, verdict, action: how === "mask" ? "masked" : "watched", protocol: line.protocol, counts: found.counts, replacements: found.found });
+            note({ ...egress, verdict, action: how === "mask" ? "masked" : "watched", protocol: line.protocol, counts: found.counts, replacements: found.found });
         }
         // Watching sends the text as it came, so nothing in the answer is a token this reading gave out.
         return "text" in found ? { prompt: found.text, restore: shield.restore } : { prompt: text, restore: unchanged };
@@ -343,7 +328,8 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
             verdict,
             action: how === "mask" ? "refused" : "watched",
             protocol,
-            counts: countsOf(found.spans),
+            // What this reading holds, whether or not the memo had seen it.
+            counts: tallyOf(found.spans),
             replacements: found.found,
             detail: how === "mask" ? line.refused : undefined,
         });
@@ -387,14 +373,11 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
                     },
                 ),
             // Synchronous by contract, so it reads the vault as loaded: forTurn loads it before handing the shield out.
-            restore: (text) => restoreWith(text),
+            restore: (text) => restoreFrom(deps.vault, text),
             masking: async () => (await decide(egress)).verdict.kind === "mask",
             mcpUrl: async (url) => `${deps.loopbackBase()}${MCP_PROXY_PATH}/${await deps.tokens.sign({ provider, upstream: url, conversationId })}`,
         };
     };
-    // Restoring needs no policy: a token is looked up in the vault, never trusted for what it says (tokens.ts).
-    const restoreWith = (text: string): string =>
-        createMasker({ vault: deps.vault, policy: RESTORE_POLICY, memo, recognizer: undefined }).restore(text);
     // Where each finding sits in a text for a place that keeps no token, under the policy in force; none while it is off.
     const findings = async (text: string) => {
         const policy = await deps.policyStore.get();
@@ -487,13 +470,8 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
             await deps.vault.load();
             const values: Record<string, string> = {};
             for (const token of tokens) {
-                const [, label, index, looseLabel, looseIndex] = WHOLE_TOKEN.exec(token) ?? [];
-                const value =
-                    label !== undefined && index !== undefined
-                        ? deps.vault.resolve(label, index)
-                        : looseLabel !== undefined && looseIndex !== undefined
-                          ? deps.vault.resolve(looseLabel, looseIndex)
-                          : undefined;
+                const named = parseToken(token);
+                const value = named === undefined ? undefined : deps.vault.resolve(named.label, named.index);
                 if (value !== undefined) {
                     values[token] = value;
                 }

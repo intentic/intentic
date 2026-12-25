@@ -5,11 +5,11 @@ import { TOKEN_PROGRAM } from "@intentic/sandbox-contract/protocol/solana/x402-s
 import { SOLANA_USDC_NETWORKS } from "@intentic/sandbox-contract/x402";
 import { z } from "zod";
 import { mintMppAuthorization, mppSettlement, readMpp } from "./mpp.js";
-import { type MppQuote, mintAuthorization, parseChallenge, paymentHeader, settlementOf, svmPaymentHeader } from "./x402.js";
+import { type MppQuote, mintAuthorization, parseChallenge, settlementOf, svmPaymentHeader } from "./x402.js";
 
 /* MPP challenges as this wallet reads them, driven with the strings an endpoint sends (draft-httpauth-payment-01 and the
  * charge drafts of the methods named): the ones it pays become the same quotes x402 prices do, every other is refused by
- * name, and an x402 402 reads exactly as it did before MPP was read at all. */
+ * name. The credential a price is answered with is read end to end in payment-offer.test.ts. */
 
 const RESOURCE = "https://api.example.com/premium";
 const NOW = Date.parse("2026-12-21T12:00:00Z");
@@ -119,40 +119,14 @@ describe("the `usdc` method on an EVM chain (draft-usdc-charge-00)", () => {
         expect(mintAuthorization(other, ADDRESS, NOW).nonce).not.toBe(authorization.nonce);
     });
 
-    it("answers with a Payment credential echoing the challenge, the authorization and its signature, from the wallet's DID", () => {
-        const quote = onlyQuote(challenge({ method: "usdc", request: usdcOnBase(), more: ', opaque="b3JkZXI", description="Premium"' }));
-        const authorization = mintAuthorization(quote, ADDRESS, NOW);
-        const signature = `0x${"ab".repeat(65)}`;
-        const header = paymentHeader(quote, authorization, signature);
-        expect(header.name).toBe("Authorization");
-        expect(credentialOf(header.value)).toEqual({
-            challenge: {
-                id: "ch_1",
-                realm: "api.example.com",
-                method: "usdc",
-                intent: "charge",
-                request: encoded(usdcOnBase()),
-                expires: "2026-12-21T12:05:00Z",
-                description: "Premium",
-                opaque: "b3JkZXI",
-            },
-            source: `did:pkh:eip155:8453:${ADDRESS}`,
-            payload: { type: "authorization", ...authorization, signature },
-        });
-    });
-
-    it("puts the credential in Payment-Authorization where the challenge's `header` asks, and refuses any other field", () => {
-        const quote = onlyQuote(challenge({ method: "usdc", request: usdcOnBase(), more: ', header="Payment-Authorization"' }));
-        expect(paymentHeader(quote, mintAuthorization(quote, ADDRESS, NOW), "0xab").name).toBe("Payment-Authorization");
-        expect(refusalOf(challenge({ method: "usdc", request: usdcOnBase(), more: ', header="X-Pay"' }))).toContain("a field the protocol does not allow (X-Pay)");
-    });
-
-    it("refuses what its signer cannot make: another proof, split recipients, a token other than 6-decimal USDC", () => {
-        expect(refusalOf(challenge({ method: "usdc", request: usdcOnBase({}, { credentialTypes: ["permit2"] }) }))).toContain("does not accept an EIP-3009 authorization");
-        expect(refusalOf(challenge({ method: "usdc", request: usdcOnBase({}, { splits: [{ recipient: PAY_TO, amount: "1" }] }) }))).toContain("splits the price");
-        expect(refusalOf(challenge({ method: "usdc", request: usdcOnBase({}, { decimals: 18 }) }))).toContain("decimals other than USDC's 6");
-        expect(refusalOf(challenge({ method: "usdc", request: usdcOnBase({ amount: "0" }) }))).toContain("no positive amount");
-        expect(refusalOf(challenge({ method: "usdc", request: usdcOnBase({ recipient: "nobody" }) }))).toContain("no recipient");
+    it.each([
+        ["another proof", usdcOnBase({}, { credentialTypes: ["permit2"] }), "does not accept an EIP-3009 authorization"],
+        ["split recipients", usdcOnBase({}, { splits: [{ recipient: PAY_TO, amount: "1" }] }), "splits the price"],
+        ["a token not at 6 decimals", usdcOnBase({}, { decimals: 18 }), "decimals other than USDC's 6"],
+        ["no amount", usdcOnBase({ amount: "0" }), "no positive amount"],
+        ["no recipient", usdcOnBase({ recipient: "nobody" }), "no recipient"],
+    ])("refuses what its signer cannot make: %s", (_named, request, words) => {
+        expect(refusalOf(challenge({ method: "usdc", request }))).toContain(words);
     });
 });
 
@@ -182,38 +156,23 @@ describe("Solana pull mode (draft-solana-charge-00, and `usdc`'s Solana profile)
         expect(refusalOf(challenge({ method: "usdc", request: unnamed }))).toContain("not on the SPL Token program");
     });
 
-    it("refuses what the platform would not sign: the fee left to the payer, splits, confidential transfers, SOL, Token-2022, a cluster it does not use", () => {
-        expect(refusalOf(challenge({ method: "solana", request: solanaCharge({ feePayer: false, feePayerKey: undefined }) }))).toContain("leaves Solana's network fee to the payer");
-        expect(refusalOf(challenge({ method: "solana", request: solanaCharge({ splits: [{ recipient: SPONSOR, amount: "10" }] }) }))).toContain("splits the price");
-        expect(refusalOf(challenge({ method: "solana", request: solanaCharge({ confidential: true }) }))).toContain("confidential transfer");
-        expect(refusalOf(challenge({ method: "solana", request: solanaCharge({}, { currency: "sol" }) }))).toContain("native SOL");
-        expect(refusalOf(challenge({ method: "solana", request: solanaCharge({ tokenProgram: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }) }))).toContain("SPL Token program");
-        expect(refusalOf(challenge({ method: "solana", request: solanaCharge({ network: "localnet" }) }))).toContain("a Solana cluster this wallet does not use (localnet)");
+    it.each([
+        ["the fee left to the payer", solanaCharge({ feePayer: false, feePayerKey: undefined }), "leaves Solana's network fee to the payer"],
+        ["split recipients", solanaCharge({ splits: [{ recipient: SPONSOR, amount: "10" }] }), "splits the price"],
+        ["a confidential transfer", solanaCharge({ confidential: true }), "confidential transfer"],
+        ["native SOL", solanaCharge({}, { currency: "sol" }), "native SOL"],
+        ["Token-2022", solanaCharge({ tokenProgram: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }), "SPL Token program"],
         // An unnamed token program is assumed only for Circle's USDC mints, whose program is known.
-        const otherMint = solanaCharge({ tokenProgram: undefined }, { currency: SPONSOR });
-        expect(refusalOf(challenge({ method: "solana", request: otherMint }))).toContain("not on the SPL Token program");
-        expect(refusalOf(challenge({ method: "solana", request: solanaCharge({}, { externalId: "x".repeat(300) }) }))).toContain("longer than the 256-byte memo");
+        ["another mint of an unnamed program", solanaCharge({ tokenProgram: undefined }, { currency: SPONSOR }), "not on the SPL Token program"],
+        ["another cluster", solanaCharge({ network: "localnet" }), "a Solana cluster this wallet does not use (localnet)"],
+        ["an order reference past the memo's size", solanaCharge({}, { externalId: "x".repeat(300) }), "longer than the 256-byte memo"],
+    ])("refuses what the platform would not sign: %s", (_named, request, words) => {
+        expect(refusalOf(challenge({ method: "solana", request }))).toContain(words);
     });
 });
 
 describe("what no method of this wallet pays", () => {
-    it("refuses every other method by name, saying what it would take", () => {
-        const cases: readonly (readonly [string, string])[] = [
-            ["evm", "keccak256(abi.encodePacked(id, realm))"],
-            ["tempo", "TIP-20 tokens on the Tempo chain"],
-            ["stripe", "Stripe Shared Payment Token"],
-            ["card", "card network token"],
-            ["lightning", "Lightning Network"],
-            ["acme", '"acme" is a payment method this wallet does not know'],
-        ];
-        for (const [method, words] of cases) {
-            const refusal = refusalOf(challenge({ method, request: usdcOnBase() }));
-            expect(refusal.startsWith(`${method}/charge: `)).toBe(true);
-            expect(refusal).toContain(words);
-        }
-    });
-
-    it("refuses another intent, a `usdc` profile it does not hold, and a challenge it cannot read", () => {
+    it("refuses another intent, a method it does not know, a `usdc` profile it does not hold, and a challenge it cannot read", () => {
         expect(refusalOf(challenge({ method: "usdc", intent: "session", request: usdcOnBase() }))).toBe("usdc/session: it asks for a session, and this wallet pays one-time charges only");
         const stacks = { amount: "1", currency: "ST1.usdcx", recipient: "ST3", methodDetails: { type: "stacks", stacks: {} } };
         expect(refusalOf(challenge({ method: "usdc", request: stacks }))).toContain("USDCx on Stacks");
@@ -221,6 +180,7 @@ describe("what no method of this wallet pays", () => {
         expect(refusalOf(challenge({ method: "usdc", request: gateway }))).toContain("Circle Gateway");
         const twoProfiles = usdcOnBase({ methodDetails: { type: "evm", evm: { chainId: 8453, decimals: 6 }, solana: {} } });
         expect(refusalOf(challenge({ method: "usdc", request: twoProfiles }))).toContain("no single USDC profile");
+        expect(refusalOf(challenge({ method: "acme", request: usdcOnBase() }))).toBe('acme/charge: "acme" is a payment method this wallet does not know');
         expect(refusalOf('Payment id="x", realm="r", method="usdc", intent="charge", request="not json"')).toBe("usdc: its request is not a base64url JSON object");
     });
 
@@ -238,10 +198,9 @@ describe("what no method of this wallet pays", () => {
         const parsed = parseChallenge(RESOURCE, new Headers({ "www-authenticate": both }), "", { body: undefined, nowMs: NOW });
         expect(parsed.kind).toBe("unsupported");
         const reason = parsed.kind === "unsupported" ? parsed.reason : "";
-        expect(reason).toContain("this endpoint charges over MPP");
-        expect(reason).toContain("tempo/charge: it settles in TIP-20 tokens");
-        expect(reason).toContain("stripe/charge: it charges a Stripe Shared Payment Token");
-        expect(reason).toContain("It pays MPP's `usdc` method");
+        for (const words of ["tempo/charge: it settles in TIP-20 tokens", "stripe/charge: it charges a Stripe Shared Payment Token", "It pays MPP's `usdc` method"]) {
+            expect(reason).toContain(words);
+        }
     });
 });
 
@@ -253,15 +212,6 @@ describe("beside x402", () => {
     };
     const V1 = JSON.stringify({ x402Version: 1, accepts: [{ scheme: "exact", network: "base", maxAmountRequired: "50000", asset: USDC_BASE, payTo: PAY_TO, resource: RESOURCE }] });
     const MPP = challenge({ method: "usdc", request: usdcOnBase() });
-
-    it("reads an x402 402 exactly as before: the same quotes, and nothing else on the parse", () => {
-        const v2 = parseChallenge(RESOURCE, new Headers({ "payment-required": Buffer.from(JSON.stringify(V2)).toString("base64") }), "");
-        expect(Object.keys(v2)).toEqual(["kind", "quotes"]);
-        const v1 = parseChallenge(RESOURCE, new Headers({ "www-authenticate": 'Bearer realm="api"' }), V1);
-        expect(Object.keys(v1)).toEqual(["kind", "quotes"]);
-        expect(v1.kind === "quotes" ? v1.quotes.map((quote) => quote.mpp) : []).toEqual([undefined]);
-        expect(parseChallenge(RESOURCE, new Headers(), "Payment required")).toEqual({ kind: "none" });
-    });
 
     it("prefers x402 where a 402 offers both: v2's header alone, else v1's body before the MPP challenge", () => {
         const v2 = parseChallenge(RESOURCE, new Headers({ "payment-required": Buffer.from(JSON.stringify(V2)).toString("base64"), "www-authenticate": MPP }), "", { body: undefined, nowMs: NOW });

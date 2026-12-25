@@ -100,7 +100,6 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
             remove: async (subject: string) => {
                 gates = gates.filter((entry) => entry.subject !== subject);
             },
-            forName: async () => undefined,
             forCapability: async () => undefined,
         },
         credentialGrants: createCredentialGrants(),

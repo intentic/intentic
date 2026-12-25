@@ -1,3 +1,6 @@
+import { ORPCError } from "@orpc/server";
+import type { OrpcContext } from "../../app-env.js";
+import { provenTurnOrRefuse } from "../../auth/scope/proven-turn.js";
 import { type AskDeps, askPerson } from "../../guard/ask-person.js";
 import { opt } from "../../opt.js";
 
@@ -6,6 +9,29 @@ import { opt } from "../../opt.js";
 // standing yes answers it.
 
 export type WidenVerdict = { readonly approvedBy?: string } | { readonly refusal: string };
+
+/**
+ * A loosening from somebody who does not run secrets: the agent's CLI asks the owner on a card, through `widen`, and
+ * waits; anybody else hears `notTheirs`. Answers who approved it.
+ */
+export const approveLoosening = async (
+    context: OrpcContext,
+    request: { readonly conversationId: string | undefined; readonly signal: AbortSignal | undefined; readonly notTheirs: string },
+    widen: (asked: { readonly conversationId: string | undefined; readonly signal: AbortSignal }) => Promise<WidenVerdict>,
+): Promise<string | undefined> => {
+    if (context.headers.get("x-intentic-agent") === null) {
+        throw new ORPCError("FORBIDDEN", { message: request.notTheirs });
+    }
+    const verdict = await widen({
+        // The card goes to the turn that proves it asks; a name without its proof is refused, never carded.
+        conversationId: provenTurnOrRefuse(context.headers, request.conversationId),
+        signal: request.signal ?? new AbortController().signal,
+    });
+    if ("refusal" in verdict) {
+        throw new ORPCError("FORBIDDEN", { message: verdict.refusal });
+    }
+    return verdict.approvedBy;
+};
 
 interface GuardChange {
     readonly gate: "host-guard" | "program-guard";

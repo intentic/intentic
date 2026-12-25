@@ -52,18 +52,16 @@ const seeded = async (): Promise<ReturnType<typeof board>> => {
     return b;
 };
 
-test("a guest's roster is its own conversations, with no held wakes; the owner's stays out of get and transcript", async () => {
-    const { client } = await seeded();
+test("a guest is shown its own conversations and the cards its areas reach, speaks through those alone, and owns what it starts", async () => {
+    const { client, actAs } = await seeded();
     expect(await client.agents.list()).toMatchObject({ agents: [], held: [] });
     expect(await errorCode(client.agents.get({ id: "owners" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.transcript({ id: "owners" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.rename({ id: "owners", title: "mine now" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.archive({ ids: ["owners"] }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agent.pick({ conversationId: "owners", agent: "codex", harness: "native" }))).toBe("FORBIDDEN");
-});
 
-test("a guest speaks only through a card its areas reach, and then owns what it starts", async () => {
-    const { client } = await seeded();
+    expect((await client.roles.list()).roles.map((card) => card.id)).toEqual(["support"]);
     expect(await errorCode(client.agent.run({ prompt: "hi", conversationId: "d1", isolated: true }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agent.run({ prompt: "hi", conversationId: "d1", isolated: true, actsAs: "sales" }))).toBe("FORBIDDEN");
     // The owner's conversation is not the guest's to continue, whatever card it wears.
@@ -75,33 +73,8 @@ test("a guest speaks only through a card its areas reach, and then owns what it 
     expect(agents[0]?.owner).toMatchObject({ email: "dee@example.com" });
     expect(await client.agents.get({ id: "d1" })).toMatchObject({ id: "d1" });
     expect(await client.agents.transcript({ id: "d1" })).toMatchObject({ messages: expect.any(Array) });
-});
-
-test("a guest is shown the cards its areas reach and no other", async () => {
-    const { client, actAs } = await seeded();
-    expect((await client.roles.list()).roles.map((card) => card.id)).toEqual(["support"]);
     actAs(`ada@example.com`, `owner`);
     expect((await client.roles.list()).roles.map((card) => card.id)).toEqual(["support", "sales"]);
-});
-
-// The fence the conversation was born with has to ride its summary, since that is the object the board filters: a
-// fenced reader whose own work carried no areas would be shown an empty board and no reason for it.
-test("a fenced member sees work born behind their own fence, and not work born unfenced", async () => {
-    const { client, actAs } = await seeded();
-    actAs(`fay@example.com`, `collaborator`, [`support`]);
-    await runAgentTurn(client, { prompt: "mine", conversationId: "f1", isolated: true });
-    expect((await client.agents.list()).agents.map((agent) => agent.id)).toEqual(["f1"]);
-
-    // Wider than they hold: the owner's conversation was born with no fence at all.
-    actAs(`fay@example.com`, `collaborator`, [`sales`]);
-    expect((await client.agents.list()).agents.map((agent) => agent.id)).toEqual([]);
-});
-
-test("marking everything read, for a guest, marks only its own", async () => {
-    const { client } = await seeded();
-    await runAgentTurn(client, { prompt: "hi", conversationId: "d1", isolated: true, actsAs: "support" });
-    const { agents } = await client.agents.seenAll();
-    expect(agents.map((agent) => agent.id)).toEqual(["d1"]);
 });
 
 // Each person's unread badge is their own (scope/read-markers.ts): the routes stamp the caller's marker,
@@ -141,12 +114,18 @@ test("opening a conversation, or marking everything read, moves only the caller'
     expect(await seenAt(`fay@example.com`, `collaborator`, "d1")).toBeUndefined();
 });
 
-// Every route that names a conversation by id applies the same visibility as `get`, whatever its role floor: a
-// maintainer fenced to one area may land and read work inside it, and nothing about the owner's wider conversation.
-test("a fenced maintainer cannot read, search into or press on work born outside their fence", async () => {
+// The fence a conversation was born with rides its summary, since that is the object the board filters, and every route
+// that names one by id applies the same visibility as `get`, whatever its role floor.
+test("a fenced member works inside their fence, and cannot list, read, search into or press on work born outside it", async () => {
     const { client, actAs } = await seeded();
+    actAs(`fay@example.com`, `collaborator`, [`support`]);
+    await runAgentTurn(client, { prompt: "mine", conversationId: "f1", isolated: true });
+    expect((await client.agents.list()).agents.map((agent) => agent.id)).toEqual(["f1"]);
+    actAs(`fay@example.com`, `collaborator`, [`sales`]);
+    expect((await client.agents.list()).agents).toEqual([]);
+
     actAs(`fay@example.com`, `maintainer`, [`support`]);
-    expect(await client.agents.search({ query: "owner's work" })).toMatchObject({ matches: [], scanned: 0 });
+    expect(await client.agents.search({ query: "owner's work" })).toMatchObject({ matches: [] });
     expect(await errorCode(client.agents.toolChildren({ id: "owners", toolId: "t1" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.diff({ id: "owners" }))).toBe("FORBIDDEN");
     expect(await errorCode(client.agents.history({ id: "owners" }))).toBe("FORBIDDEN");

@@ -1,52 +1,48 @@
 import { pino } from "pino";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { PanelUpstream } from "../panels/panel-upstream.js";
-import { appInUse, startAppRest, type AppRestDeps } from "./app-rest.js";
+import { appInUse, startAppRest } from "./app-rest.js";
 
-const logger = pino({ level: "silent" });
+const IDLE = { idleMs: 15 * 60_000 };
+type Deps = Parameters<typeof startAppRest>[0];
 
-// A workspace with two listed apps, both running, and a roster whose listeners can be told somebody arrived.
-const workspace = (): AppRestDeps & {
-    people: number;
-    up: Set<string>;
-    stopped: string[];
-    started: string[][];
-    arrive: () => void;
-} => {
-    const listeners = new Set<() => void>();
-    const state = {
-        people: 0,
-        up: new Set(["site--landing", "site--docs"]),
-        stopped: [] as string[],
-        started: [] as string[][],
+// A workspace with two listed apps, both running and nobody connected to either unless the test says so.
+const workspace = (over: Partial<Deps> = {}) => {
+    const up = new Set(["site--landing", "site--docs"]);
+    const stopped: string[] = [];
+    const started: string[] = [];
+    const heard = new Set<(key: string) => void>();
+    const run = (key: string): void => {
+        up.add(key);
+        for (const listener of heard) {
+            listener(key);
+        }
     };
-    return Object.assign(state, {
-        connected: () => state.people,
-        subscribeConnected: (listener: () => void) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
+    const stop = (key: string): void => {
+        stopped.push(key);
+        up.delete(key);
+    };
+    const start = async (keys: ReadonlySet<string>): Promise<void> => {
+        started.push(...keys);
+        keys.forEach(run);
+    };
+    const rest = startAppRest(
+        {
+            listed: () => Promise.resolve(["site--landing", "site--docs"]),
+            running: (key) => up.has(key),
+            inUse: () => Promise.resolve(false),
+            stop,
+            start,
+            subscribeStarted: (listener) => {
+                heard.add(listener);
+                return () => heard.delete(listener);
+            },
+            logger: pino({ level: "silent" }),
+            ...over,
         },
-        listed: () => Promise.resolve(["site--landing", "site--docs"]),
-        running: (key: string) => state.up.has(key),
-        stop: (key: string) => {
-            state.stopped.push(key);
-            state.up.delete(key);
-        },
-        start: (keys: ReadonlySet<string>) => {
-            state.started.push([...keys].toSorted());
-            for (const key of keys) {
-                state.up.add(key);
-            }
-            return Promise.resolve();
-        },
-        logger,
-        arrive: () => {
-            state.people += 1;
-            for (const listener of listeners) {
-                listener();
-            }
-        },
-    });
+        IDLE,
+    );
+    return { rest, up, stopped, started, run, stop, start };
 };
 
 const minutes = async (count: number): Promise<void> => {
@@ -55,244 +51,119 @@ const minutes = async (count: number): Promise<void> => {
     }
 };
 
-describe("startAppRest", () => {
-    beforeEach(() => {
-        jest.useFakeTimers();
-    });
-    afterEach(() => {
-        jest.useRealTimers();
-    });
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
 
-    it("rests every listed app once nobody has been around for the whole window", async () => {
+describe("startAppRest", () => {
+    it("rests every listed app once nobody has used it for the whole window, then keeps no timer", async () => {
         const box = workspace();
-        const rest = startAppRest(box, { idleMs: 15 * 60_000 });
         await minutes(14);
         expect(box.stopped).toEqual([]);
         await minutes(1);
         expect(box.stopped.toSorted()).toEqual(["site--docs", "site--landing"]);
-        // Once: a rested app is not stopped again on every later pass.
-        await minutes(5);
-        expect(box.stopped).toHaveLength(2);
-        rest.dispose();
-    });
-
-    it("rests nothing while an editor is connected, and the window starts over when it leaves", async () => {
-        const box = workspace();
-        box.people = 1;
-        const rest = startAppRest(box, { idleMs: 15 * 60_000 });
-        await minutes(30);
-        expect(box.stopped).toEqual([]);
-        box.people = 0;
-        await minutes(14);
-        expect(box.stopped).toEqual([]);
-        await minutes(1);
-        expect(box.stopped).toHaveLength(2);
-        rest.dispose();
-    });
-
-    it("somebody connecting starts every rested app again, as the list's boot would", async () => {
-        const box = workspace();
-        const rest = startAppRest(box, { idleMs: 15 * 60_000 });
-        await minutes(15);
-        expect(rest.rested().size).toBe(2);
-        box.arrive();
-        expect(box.started).toEqual([["site--docs", "site--landing"]]);
-        expect(rest.rested().size).toBe(0);
-        rest.dispose();
+        // Nothing listed runs, so there is nothing to look at however long it stays that way.
+        expect(jest.getTimerCount()).toBe(0);
     });
 
     it("a visit keeps its own app up, and wakes only that app once it rested", async () => {
         const box = workspace();
-        const rest = startAppRest(box, { idleMs: 15 * 60_000 });
         await minutes(10);
-        expect(rest.visit("site--landing")).toBe(false);
+        expect(box.rest.visit("site--landing")).toBe(false);
         await minutes(5);
         // The docs app went unvisited for the whole window; the landing page was looked at five minutes ago.
         expect(box.stopped).toEqual(["site--docs"]);
         await minutes(10);
         expect(box.stopped).toEqual(["site--docs", "site--landing"]);
-        expect(rest.visit("site--docs")).toBe(true);
-        expect(box.started).toEqual([["site--docs"]]);
-        expect([...rest.rested()]).toEqual(["site--landing"]);
-        rest.dispose();
+        expect(box.rest.visit("site--docs")).toBe(true);
+        await advanceTimersByTimeAsync(0);
+        expect(box.started).toEqual(["site--docs"]);
+        expect([...box.rest.rested()]).toEqual(["site--landing"]);
     });
 
-    it("an app somebody holds a connection to is in use, even with no editor and no fresh visit", async () => {
-        const box = workspace();
-        const rest = startAppRest({ ...box, inUse: (key) => Promise.resolve(key === "site--landing") }, { idleMs: 15 * 60_000 });
+    it("an app somebody holds a connection to stays up, and an unreadable connection table rests nothing", async () => {
+        const held = workspace({ inUse: (key) => Promise.resolve(key === "site--landing") });
+        const unreadable = workspace({ inUse: () => Promise.reject(new Error("unreadable sockets")) });
         await minutes(30);
-        expect(box.stopped).toEqual(["site--docs"]);
-        rest.dispose();
+        expect(held.stopped).toEqual(["site--docs"]);
+        expect(unreadable.stopped).toEqual([]);
     });
 
-    it("an app nobody runs is never counted as rested", async () => {
+    it("an app stopped by hand is not one this rested, and a visit leaves it stopped", async () => {
         const box = workspace();
         box.up.delete("site--docs");
-        const rest = startAppRest(box, { idleMs: 15 * 60_000 });
         await minutes(15);
         expect(box.stopped).toEqual(["site--landing"]);
-        box.arrive();
-        // Only what this rested comes back: an app stopped by hand stays stopped.
-        expect(box.started).toEqual([["site--landing"]]);
-        rest.dispose();
+        expect(box.rest.visit("site--docs")).toBe(false);
     });
 
-    it("consumer lifetimes rest unused previews while an editor stays connected, and wake only on a visit", async () => {
+    it("a rested app started by hand is running again: a visit wakes nothing, and it rests after a window of its own", async () => {
         const box = workspace();
-        box.people = 1;
-        const rest = startAppRest({ ...box, inUse: async (key) => key === "site--landing" }, { idleMs: 15 * 60_000, consumerOnly: true });
-        await minutes(15);
-        expect(box.stopped).toEqual(["site--docs"]);
-        box.arrive();
+        await minutes(20);
+        box.run("site--docs");
+        expect(box.rest.visit("site--docs")).toBe(false);
+        await minutes(14);
+        expect(box.stopped).toHaveLength(2);
+        await minutes(1);
+        expect(box.stopped).toHaveLength(3);
         expect(box.started).toEqual([]);
-        expect(rest.visit("site--docs")).toBe(true);
-        expect(box.started).toEqual([["site--docs"]]);
-        rest.dispose();
-    });
-
-    it("an unreadable connection table preserves previews", async () => {
-        const box = workspace();
-        const rest = startAppRest({ ...box, inUse: async () => { throw new Error("unreadable sockets"); } }, { idleMs: 15 * 60_000, consumerOnly: true });
-        await minutes(30);
-        expect(box.stopped).toEqual([]);
-        rest.dispose();
     });
 
     it("a visit during shutdown waits for that shutdown before restarting the preview", async () => {
-        const box = workspace();
-        let finishStop = (): void => {};
-        const stopping = new Promise<void>((resolve) => { finishStop = resolve; });
-        const rest = startAppRest({ ...box, stop: async (key) => { await stopping; box.stop(key); } }, { idleMs: 15 * 60_000, consumerOnly: true });
+        const stopping = Promise.withResolvers<void>();
+        const box = workspace({
+            stop: async (key) => {
+                await stopping.promise;
+                box.stop(key);
+            },
+        });
         await minutes(15);
-        expect([...rest.rested()]).toEqual(["site--landing"]);
-        const pass = rest.check();
-        expect(rest.check()).toBe(pass);
-        expect(rest.visit("site--landing")).toBe(true);
+        const pass = box.rest.check();
+        expect(box.rest.visit("site--landing")).toBe(true);
+        await advanceTimersByTimeAsync(0);
         expect(box.started).toEqual([]);
-        finishStop();
+        stopping.resolve();
         await pass;
-        expect(box.started).toEqual([["site--landing"]]);
+        expect(box.started).toEqual(["site--landing"]);
         expect(box.up.has("site--landing")).toBe(true);
-        rest.dispose();
     });
 
     it("a failed wake can be retried by the next visitor", async () => {
-        const box = workspace();
         let starts = 0;
-        const rest = startAppRest({ ...box, start: async (keys) => {
-            starts += 1;
-            if (starts === 1) {throw new Error("start failed");}
-            await box.start(keys);
-        } }, { idleMs: 15 * 60_000, consumerOnly: true });
-        await minutes(15);
-        expect(rest.visit("site--docs")).toBe(true);
-        await advanceTimersByTimeAsync(0);
-        expect([...rest.rested()].toSorted()).toEqual(["site--docs", "site--landing"]);
-        expect(rest.visit("site--docs")).toBe(true);
-        await advanceTimersByTimeAsync(0);
-        expect(starts).toBe(2);
-        expect(box.up.has("site--docs")).toBe(true);
-        rest.dispose();
-    });
-
-    it("keeps no timer once every listed app rests, and a start arms the check again", async () => {
-        const box = workspace();
-        box.up.delete("site--docs");
-        const starts = new Set<() => void>();
-        let listed = 0;
-        const rest = startAppRest(
-            {
-                ...box,
-                listed: () => {
-                    listed += 1;
-                    return box.listed();
-                },
-                subscribeStarted: (listener) => {
-                    starts.add(listener);
-                    return () => starts.delete(listener);
-                },
+        const box = workspace({
+            start: async (keys) => {
+                starts += 1;
+                if (starts === 1) {
+                    throw new Error("start failed");
+                }
+                await box.start(keys);
             },
-            { idleMs: 15 * 60_000, consumerOnly: true },
-        );
+        });
         await minutes(15);
-        expect(box.up.size).toBe(0);
-        // Nothing listed runs, so nothing is read again however long it stays that way.
-        const reads = listed;
-        await minutes(60);
-        expect(listed).toBe(reads);
-        expect(jest.getTimerCount()).toBe(0);
-
-        // A listed app started by hand is heard: the next check finds it, unused for the whole window, and rests it.
-        box.up.add("site--docs");
-        for (const started of starts) {
-            started();
+        for (const up of [false, true]) {
+            expect(box.rest.visit("site--docs")).toBe(true);
+            await advanceTimersByTimeAsync(0);
+            expect(box.up.has("site--docs")).toBe(up);
         }
-        await minutes(1);
-        expect(box.stopped.toSorted()).toEqual(["site--docs", "site--landing"]);
-        rest.dispose();
     });
 });
 
-// Each app's assigned port, what its preview resolves to, and which ports a browser holds open right now.
-const sockets = (assigned: Record<string, number>, upstream: Record<string, PanelUpstream>, open: Set<number>) => {
-    const asked: number[][] = [];
+// The app was handed 4100. A dev server that ignores it is served by its preview on the port it bound, and a tab holding
+// it is connected there; somebody's own server elsewhere in the sandbox says nothing about the app.
+test.each<[string, PanelUpstream, number, boolean]>([
+    ["its assigned port", { state: "serving", port: 4100, assigned: true }, 4100, true],
+    ["the port it bound itself", { state: "serving", port: 3000, assigned: false }, 3000, true],
+    ["any server of an app that runs several", { state: "several", servers: [{ port: 5173, dir: "web" }, { port: 3001, dir: "api" }] }, 3001, true],
+    ["a server outside the app", { state: "serving", port: 4100, assigned: true }, 8080, false],
+    ["nothing the app has bound yet", { state: "starting" }, 8080, false],
+])("an app is in use through %s: %j, connected on %d", async (_name, upstream, open, used) => {
     const inUse = appInUse({
-        assigned: (key) => assigned[key],
-        upstreamOf: (key) => Promise.resolve(upstream[key] ?? { state: "stopped" }),
-        connected: (ports) => {
-            asked.push([...ports]);
-            return Promise.resolve(ports.some((port) => open.has(port)));
-        },
+        assigned: () => 4100,
+        upstreamOf: () => Promise.resolve(upstream),
+        connected: (ports) => Promise.resolve(ports.includes(open)),
     });
-    return { inUse, asked };
-};
-
-describe("appInUse", () => {
-    beforeEach(() => {
-        jest.useFakeTimers();
-    });
-    afterEach(() => {
-        jest.useRealTimers();
-    });
-
-    it("keeps an app that ignores its assigned port up while a tab holds the port its preview serves", async () => {
-        const box = workspace();
-        // site--landing was handed 4100 but binds 3000 itself; the preview serves 3000 and the tab is connected there.
-        const { inUse } = sockets(
-            { "site--landing": 4100, "site--docs": 4200 },
-            { "site--landing": { state: "serving", port: 3000, assigned: false }, "site--docs": { state: "serving", port: 4200, assigned: true } },
-            new Set([3000]),
-        );
-        const rest = startAppRest({ ...box, inUse }, { idleMs: 15 * 60_000, consumerOnly: true });
-        await minutes(30);
-        expect(box.stopped).toEqual(["site--docs"]);
-        rest.dispose();
-    });
-
-    it("counts each package's server of an app that runs several", async () => {
-        const { inUse } = sockets(
-            { app: 4100 },
-            { app: { state: "several", servers: [{ port: 5173, dir: "web" }, { port: 3001, dir: "api" }] } },
-            new Set([3001]),
-        );
-        expect(await inUse("app")).toBe(true);
-    });
-
-    it("a connection to a server outside the app keeps nothing up", async () => {
-        // Somebody's own server elsewhere in the sandbox has a visitor; the app serves its assigned port, unused.
-        const { inUse } = sockets({ app: 4100 }, { app: { state: "serving", port: 4100, assigned: true } }, new Set([8080]));
-        expect(await inUse("app")).toBe(false);
-    });
-
-    it("asks only the assigned port while somebody is connected to it", async () => {
-        const { inUse, asked } = sockets({ app: 4100 }, { app: { state: "serving", port: 4100, assigned: true } }, new Set([4100]));
-        expect(await inUse("app")).toBe(true);
-        expect(asked).toEqual([[4100]]);
-    });
-
-    it("an app still starting, with nothing bound yet, is in use only through its assigned port", async () => {
-        const { inUse, asked } = sockets({ app: 4100 }, { app: { state: "starting" } }, new Set());
-        expect(await inUse("app")).toBe(false);
-        expect(asked).toEqual([[4100]]);
-    });
+    expect(await inUse("app")).toBe(used);
 });

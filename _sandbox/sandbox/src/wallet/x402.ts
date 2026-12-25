@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { readSvmUsdcBalance } from "@intentic/sandbox-contract/protocol/solana/x402-svm-chain";
-import { base58Decode, isSolanaAddress } from "@intentic/sandbox-contract/protocol/solana/x402-svm";
+import { isSolanaAddress } from "@intentic/sandbox-contract/protocol/solana/x402-svm";
 import { readUsdcBalance, SOLANA_USDC_NETWORKS, USDC_NETWORKS, type UsdcNetwork, type WalletUsdc, usdcNetworkOf } from "@intentic/sandbox-contract/x402";
 import { parseJsonOr } from "@intentic/base/json";
 import { z } from "zod";
-import { mintMppAuthorization, mppEvmHeader, mppSettlement, mppSvmHeader, type MppTerms, mppUnsupported, readMpp, type SentRequest } from "./mpp.js";
+import { blockhashOf, CLOCK_SKEW_S, mintMppAuthorization, mppEvmHeader, mppSettlement, mppSvmHeader, type MppTerms, mppUnsupported, readMpp, type SentRequest, VALIDITY_CAP_S } from "./mpp.js";
 
 // Parses a 402 challenge into one normalized quote and builds the retry's payment; pure protocol logic, no network,
 // policy or keys.
@@ -77,15 +77,10 @@ interface RequirementExtra {
     readonly recentBlockhash?: unknown;
 }
 
-// A blockhash is 32 bytes, base58; any other hint is ignored and the client reads its own, as the reference client does.
 const SvmExtraSchema = z.object({
     feePayer: z.string().refine(isSolanaAddress),
     memo: z.string().optional(),
-    recentBlockhash: z
-        .string()
-        .refine((hash) => hash.length <= 44 && base58Decode(hash)?.length === 32)
-        .optional()
-        .catch(undefined),
+    recentBlockhash: z.string().optional().catch(undefined),
 });
 
 const isSolanaNetwork = (network: string): boolean => network.startsWith("solana:") || network === "solana" || network === "solana-devnet";
@@ -97,7 +92,7 @@ const svmTermsOf = (network: string, extra: RequirementExtra | undefined): { rea
         return {};
     }
     const parsed = SvmExtraSchema.safeParse(extra);
-    return parsed.success ? { svm: { feePayer: parsed.data.feePayer, memo: parsed.data.memo, recentBlockhash: parsed.data.recentBlockhash } } : false;
+    return parsed.success ? { svm: { feePayer: parsed.data.feePayer, memo: parsed.data.memo, recentBlockhash: blockhashOf(parsed.data.recentBlockhash) } } : false;
 };
 
 const asAmount = (value: unknown): bigint | undefined => {
@@ -249,10 +244,6 @@ export interface TransferAuthorization {
     readonly validBefore: string;
     readonly nonce: string;
 }
-
-const VALIDITY_CAP_S = 300;
-// Starts a minute in the past so a merchant clock running slightly behind still accepts it.
-const CLOCK_SKEW_S = 60;
 
 export const mintAuthorization = (quote: PaymentQuote, from: string, nowMs: number): TransferAuthorization => {
     if (quote.mpp !== undefined) {

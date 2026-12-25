@@ -43,7 +43,7 @@ export interface PrivacyLeakStore {
     readonly noteSession: (conversationId: string, at: string) => Promise<void>;
 }
 
-const EMPTY = (): LeaksValue => ({ next: { leak: 1, proposal: 1 }, leaks: [], proposals: [] });
+export const EMPTY_LEAKS = (): LeaksValue => ({ next: { leak: 1, proposal: 1 }, leaks: [], proposals: [] });
 
 // Which leak goes first once the list is full: dismissed, then suspected, oldest first; never a confirmed one.
 const trimmed = (leaks: readonly PrivacyLeak[]): PrivacyLeak[] => {
@@ -60,7 +60,8 @@ const trimmed = (leaks: readonly PrivacyLeak[]): PrivacyLeak[] => {
     return kept;
 };
 
-const createPrivacyLeakStore = (file: JsonFile<LeaksValue>): PrivacyLeakStore => ({
+// The store over any file of its value.
+export const createPrivacyLeakStore = (file: JsonFile<LeaksValue>): PrivacyLeakStore => ({
     read: file.read,
     add: async (leaks) => {
         let added: PrivacyLeak[] = [];
@@ -117,22 +118,9 @@ const createPrivacyLeakStore = (file: JsonFile<LeaksValue>): PrivacyLeakStore =>
 export const filePrivacyLeaks = (path: string): PrivacyLeakStore =>
     createPrivacyLeakStore(
         openDocument(privacyLeaksDocument, path, {
-            fallback: EMPTY,
+            fallback: EMPTY_LEAKS,
             mode: 0o600,
             onUnreadable: "refuse",
             atRestPurpose: privacyLeaksDocument.path,
         }),
     );
-
-// In memory, for the route suites and the tests.
-export const memoryPrivacyLeaks = (initial: LeaksValue = EMPTY()): PrivacyLeakStore => {
-    let value = initial;
-    return createPrivacyLeakStore({
-        read: async () => value,
-        state: async () => ({ value, unreadable: false }),
-        update: async (change) => {
-            value = change(value);
-            return value;
-        },
-    });
-};

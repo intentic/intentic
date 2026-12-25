@@ -1,9 +1,11 @@
 import {
     PRIVACY_OWN_LIST_WORDS_MAX,
     PRIVACY_OWN_LISTS_MAX,
+    PRIVACY_PATTERN_MAX,
     PRIVACY_RULES_MAX,
     patternProblem,
     type PrivacyOwnNameList,
+    type PrivacyPatternProblem,
     type PrivacyRule,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
@@ -37,12 +39,13 @@ export const leakWordReader =
         return found === undefined ? undefined : leakWordsOf(found.value)[word];
     };
 
-const RULE_PROBLEMS = {
+// Why a rule's pattern cannot be saved, as both doors say it (the policy's own save, privacy.routes.ts).
+export const PATTERN_PROBLEMS = {
     invalid: "is not a regular expression the shield can read",
-    tooLong: "is too long",
+    tooLong: `is longer than ${PRIVACY_PATTERN_MAX} characters`,
     empty: "matches empty text, so it would mask nothing and cost every request",
     nested: "repeats a group that repeats inside itself, like (a+)+, which can hold the daemon for minutes on one line; write it without the nested repeat",
-} as const;
+} as const satisfies Record<PrivacyPatternProblem, string>;
 
 // Why each proposed rule could not be saved as written; empty when every one could.
 export const hardeningProblems = (hardening: PrivacyHardening): string[] =>
@@ -51,7 +54,7 @@ export const hardeningProblems = (hardening: PrivacyHardening): string[] =>
             return rule.terms.some((term) => term.trim() !== "") ? [] : [`The rule "${rule.title}" lists no terms.`];
         }
         const problem = patternProblem(rule.pattern);
-        return problem === undefined ? [] : [`The rule "${rule.title}": its pattern ${RULE_PROBLEMS[problem]}.`];
+        return problem === undefined ? [] : [`The rule "${rule.title}": its pattern ${PATTERN_PROBLEMS[problem]}.`];
     });
 
 const sameTitle = (left: string, right: string): boolean => left.trim().toLowerCase() === right.trim().toLowerCase();

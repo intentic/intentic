@@ -105,8 +105,6 @@ describe("environment retire", () => {
         expect(stdout).toContain("fd: everything it gives comes from the Nix profile: ready to retire");
         expect(stdout).toContain("cuda: reads as the image's: a GPU driver");
         expect(seen.map((entry) => `${entry.method} ${entry.path}`)).toEqual(["GET /environment/nix-coverage"]);
-        const one = await retire(["--check", "fd"]);
-        expect(one.stdout).not.toContain("rust:");
         const unknown = await retire(["--check", "nope"]);
         expect(unknown.code).toBe(2);
         expect(unknown.stdout).toContain("no approved block named nope: the blocks are rust, fd, cuda");

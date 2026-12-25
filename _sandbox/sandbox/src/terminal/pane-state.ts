@@ -62,11 +62,7 @@ export const paneLines = (stdout: string): Pane[] => stdout.split("\n").flatMap(
 
 export const paneStates = (stdout: string): Map<string, PaneState> => {
     const states = new Map<string, PaneState>();
-    for (const line of stdout.split("\n")) {
-        const pane = parsePane(line);
-        if (pane === undefined) {
-            continue;
-        }
+    for (const pane of paneLines(stdout)) {
         const prior = states.get(pane.name);
         states.set(pane.name, {
             command: pane.command,

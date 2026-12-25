@@ -1,48 +1,30 @@
+import type { InstallAdvice, InstallOwner } from "@intentic/sandbox-contract/schemas/environment";
 import { adviseInstall, groupInstalls, STALE_MS } from "./install-advice.js";
 
 const NOW = 100 * STALE_MS;
 const fresh = { sessions: 2, live: true, lastAt: NOW - 1_000, answered: false, owner: undefined };
+const gone = { live: false, lastAt: NOW - STALE_MS - 1 };
+const script: InstallOwner = { tool: "t", path: "scripts/build-ic.sh", image: false };
+const dockerfile: InstallOwner = { tool: "t", path: "castd/build.Dockerfile", image: true };
 
-test("a script that installs the tool itself is the strongest reason, stronger than weeks of nobody needing it", () => {
-    const owner = { tool: "cargo-zigbuild", path: "scripts/build-ic.sh", image: false };
-    expect(adviseInstall({ ...fresh, owner }, NOW)).toEqual({ verdict: "dismiss", reason: "repo-script", path: "scripts/build-ic.sh" });
-    expect(adviseInstall({ ...fresh, owner, live: false, lastAt: 0 }, NOW)?.reason).toBe("repo-script");
-});
-
-test("weeks without an install, with the container lacking it, read as unused before a project's Dockerfile does", () => {
-    const owner = { tool: "meson", path: "castd/build.Dockerfile", image: true };
-    expect(adviseInstall({ ...fresh, live: false, lastAt: NOW - STALE_MS - 1 }, NOW)).toEqual({ verdict: "dismiss", reason: "unused" });
-    expect(adviseInstall({ ...fresh, owner, live: false, lastAt: NOW - STALE_MS - 1 }, NOW)?.reason).toBe("unused");
-    expect(adviseInstall({ ...fresh, owner }, NOW)).toEqual({ verdict: "dismiss", reason: "project-image", path: "castd/build.Dockerfile" });
-});
-
-test("a live tool sessions keep installing is worth keeping; one session, or one a rebuild cleared, is not a decision yet", () => {
-    expect(adviseInstall(fresh, NOW)).toEqual({ verdict: "add", reason: "recurring" });
-    expect(adviseInstall({ ...fresh, sessions: 1 }, NOW)).toEqual({ verdict: "wait", reason: "one-session" });
-    expect(adviseInstall({ ...fresh, live: false }, NOW)).toEqual({ verdict: "wait", reason: "gone" });
-    // A live tool is never stale, however long ago it went in: the container still has it.
-    expect(adviseInstall({ ...fresh, lastAt: 0 }, NOW)?.reason).toBe("recurring");
-});
-
-test("an answered row is advised nothing", () => {
-    expect(adviseInstall({ ...fresh, answered: true }, NOW)).toBeUndefined();
+test.each<[string, Partial<Parameters<typeof adviseInstall>[0]>, InstallAdvice | undefined]>([
+    ["a script installs it itself, however long nobody needed it", { ...gone, owner: script }, { verdict: "dismiss", reason: "repo-script", path: script.path }],
+    ["nobody installed it for weeks, a project's Dockerfile or not", { ...gone, owner: dockerfile }, { verdict: "dismiss", reason: "unused" }],
+    ["a project's Dockerfile installs it", { owner: dockerfile }, { verdict: "dismiss", reason: "project-image", path: dockerfile.path }],
+    ["sessions keep installing it, and the container has it, however long ago", { lastAt: 0 }, { verdict: "add", reason: "recurring" }],
+    ["one session installed it", { sessions: 1 }, { verdict: "wait", reason: "one-session" }],
+    ["a rebuild cleared it", { live: false }, { verdict: "wait", reason: "gone" }],
+    ["the owner has answered", { answered: true, owner: script }, undefined],
+])("advice when %s", (_when, facts, advice) => {
+    expect(adviseInstall({ ...fresh, ...facts }, NOW)).toEqual(advice);
 });
 
 test("rows sharing any command are one batch, transitively, named by their first row; a row alone has none", () => {
     const groups = groupInstalls([
         { tool: "jq", commands: ["apt-get install -y jq"] },
-        { tool: "meson", commands: ["apt-get install -y meson ninja-build"] },
-        { tool: "ninja-build", commands: ["apt-get install -y meson ninja-build", "apt-get install -y ninja-build nasm"] },
-        { tool: "nasm", commands: ["apt-get install -y ninja-build nasm"] },
+        { tool: "meson", commands: ["one"] },
+        { tool: "ninja-build", commands: ["two"] },
+        { tool: "nasm", commands: ["two", "one"] },
     ]);
     expect(Object.fromEntries(groups)).toEqual({ meson: "meson", "ninja-build": "meson", nasm: "meson" });
-});
-
-test("a batch joined late keeps its first row's name", () => {
-    const groups = groupInstalls([
-        { tool: "a", commands: ["one"] },
-        { tool: "b", commands: ["two"] },
-        { tool: "c", commands: ["two", "one"] },
-    ]);
-    expect(Object.fromEntries(groups)).toEqual({ a: "a", b: "a", c: "a" });
 });

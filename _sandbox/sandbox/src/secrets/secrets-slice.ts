@@ -185,15 +185,13 @@ const hostGuardReaders = (
     secretHostGuards: Pick<SecretHostGuardsStore, "list">,
     connectorHosts: SecretsDeps["connectorHosts"],
     connectorHostMetadata: NonNullable<SecretsDeps["connectorHostMetadata"]>,
-) => Object.assign(async (): Promise<readonly SecretHostGuard[]> => {
-        const [stored, defaults] = await Promise.all([secretHostGuards.list(), connectorHosts()]);
+) => {
+    const over = (hosts: SecretsDeps["connectorHosts"]) => async (): Promise<readonly SecretHostGuard[]> => {
+        const [stored, defaults] = await Promise.all([secretHostGuards.list(), hosts()]);
         return effectiveHostGuards(stored, defaults);
-    }, {
-        metadata: async (): Promise<readonly SecretHostGuard[]> => {
-            const [stored, defaults] = await Promise.all([secretHostGuards.list(), connectorHostMetadata()]);
-            return effectiveHostGuards(stored, defaults);
-        },
-    });
+    };
+    return Object.assign(over(connectorHosts), { metadata: over(connectorHostMetadata) });
+};
 
 // Each secret's host guard, the guardrails over all of them, and the gate every exit asks.
 const hostGuardParts = (

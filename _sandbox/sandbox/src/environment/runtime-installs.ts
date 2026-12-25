@@ -69,6 +69,9 @@ export interface RuntimeInstallsStore {
     readonly withdrawOffers: (offers: readonly { readonly tool: string; readonly hash: string }[]) => Promise<void>;
 }
 
+/** An answered or offered draft by its tool and the hash of its steps, how `settled` and `offered` are matched. */
+export const draftKey = ({ tool, hash }: { readonly tool: string; readonly hash: string }): string => `${tool}\u0000${hash}`;
+
 const keyOf = (install: { readonly kind: RuntimeInstallKind; readonly tool: string }): string => `${install.kind}:${install.tool}`;
 
 const merged = (
@@ -161,12 +164,10 @@ export const fileRuntimeInstallsStore = (path: string): RuntimeInstallsStore => 
             if (drafts.length === 0) {
                 return;
             }
-            const keys = new Set(drafts.map((draft) => `${draft.tool}\u0000${draft.hash}`));
+            const keys = new Set(drafts.map(draftKey));
             await file.update((current) => {
-                const kept = (current.settled ?? []).filter((entry) => !keys.has(`${entry.tool}\u0000${entry.hash}`));
-                const added = [
-                    ...new Map(drafts.map((draft) => [`${draft.tool}\u0000${draft.hash}`, { tool: draft.tool, hash: draft.hash, at }])).values(),
-                ];
+                const kept = (current.settled ?? []).filter((entry) => !keys.has(draftKey(entry)));
+                const added = new Map(drafts.map((draft) => [draftKey(draft), { tool: draft.tool, hash: draft.hash, at }])).values();
                 return { ...current, settled: [...kept, ...added].slice(-SETTLED_KEPT) };
             });
         },
@@ -194,9 +195,9 @@ export const fileRuntimeInstallsStore = (path: string): RuntimeInstallsStore => 
             if (offers.length === 0) {
                 return;
             }
-            const keys = new Set(offers.map((offer) => `${offer.tool}\u0000${offer.hash}`));
+            const keys = new Set(offers.map(draftKey));
             await file.update((current) => {
-                const kept = (current.offered ?? []).filter((entry) => !keys.has(`${entry.tool}\u0000${entry.hash}`));
+                const kept = (current.offered ?? []).filter((entry) => !keys.has(draftKey(entry)));
                 return { ...current, offered: [...kept, ...offers].slice(-OFFERS_KEPT) };
             });
         },
@@ -204,8 +205,8 @@ export const fileRuntimeInstallsStore = (path: string): RuntimeInstallsStore => 
             if (offers.length === 0) {
                 return;
             }
-            const keys = new Set(offers.map((offer) => `${offer.tool}\u0000${offer.hash}`));
-            await file.update((current) => ({ ...current, offered: (current.offered ?? []).filter((entry) => !keys.has(`${entry.tool}\u0000${entry.hash}`)) }));
+            const keys = new Set(offers.map(draftKey));
+            await file.update((current) => ({ ...current, offered: (current.offered ?? []).filter((entry) => !keys.has(draftKey(entry))) }));
         },
     };
 };

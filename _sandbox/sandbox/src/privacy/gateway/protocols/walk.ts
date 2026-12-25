@@ -49,6 +49,10 @@ export const typeOf = (value: Json | undefined): Json | undefined => (isRecord(v
 export const patch = (object: JsonObject, key: string, value: Json | undefined): JsonObject =>
     value === undefined || object[key] === value ? object : { ...object, [key]: value };
 
+// The named fields an object holds.
+export const pick = (payload: JsonObject, keys: readonly string[]): JsonObject =>
+    Object.fromEntries(keys.flatMap((key) => (payload[key] === undefined ? [] : [[key, payload[key]] as const])));
+
 // `list` mapped, or `list` itself when no item changed.
 export const mapSame = (list: readonly Json[], change: (item: Json) => Json): readonly Json[] => {
     const next = list.map(change);

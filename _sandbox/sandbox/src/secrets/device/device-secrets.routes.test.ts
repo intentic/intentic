@@ -1,5 +1,5 @@
 import type { KeyringTypeInput, SignedKeyringGrant } from "@intentic/sandbox-contract/schemas/keyring";
-import { keyFingerprint, seal, unseal, verifyGrant } from "@intentic/sandbox-contract/keyring-seal";
+import { seal, unseal, verifyGrant } from "@intentic/sandbox-contract/keyring-seal";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
@@ -98,21 +98,4 @@ test("Type into… and pairing are the owner's alone", async () => {
     expect(await errorCode(call(routes.typeInto, { key: "RDP_PASSWORD", device: "rog", countdownSeconds: 3 }, { context: owner }))).toBe("FORBIDDEN");
     expect(await errorCode(call(routes.keyringPair, { a: "rog", b: "omen" }, { context: owner }))).toBe("FORBIDDEN");
     expect(rog.calls.filter((entry) => entry.procedure !== "keyringShares" && entry.procedure !== "keyringCopies")).toEqual([]);
-});
-
-test("the keyrings are listed from what each last said, and two are paired with both fingerprints answered", async () => {
-    const rog = fakeKeyring([pointerOf("VPN_PASSWORD")]);
-    const omen = fakeKeyring();
-    const { routes } = await setup({ rog, omen });
-    expect(await call(routes.keyrings, undefined, { context: owner })).toEqual({
-        keyrings: [
-            { machine: "omen", online: true, locked: false, version: "1.0.0", pendingInbox: 0, setUp: true, shared: 0 },
-            { machine: "rog", online: true, locked: false, version: "1.0.0", pendingInbox: 0, setUp: true, shared: 1 },
-        ],
-    });
-    expect(await call(routes.keyringPair, { a: "rog", b: "omen" }, { context: owner })).toEqual({
-        fingerprints: { a: keyFingerprint(rog.keys.sync.publicKey), b: keyFingerprint(omen.keys.sync.publicKey) },
-    });
-    omen.client.keyringSyncPair = async () => ({ ok: false, code: "declined", refusal: "the person said no" });
-    await expect(call(routes.keyringPair, { a: "rog", b: "omen" }, { context: owner })).rejects.toThrow("The keyring on omen did not pair: the person said no");
 });

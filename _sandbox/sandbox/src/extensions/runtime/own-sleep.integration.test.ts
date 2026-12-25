@@ -1,7 +1,7 @@
 import { ExtensionSleepFrameSchema } from "@intentic/sandbox-contract/extension-protocol";
 import { waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
-import { memoryDoorTokens } from "../../auth/tokens/door-tokens.js";
+import { memoryDoorTokens } from "../../auth/tokens/door-tokens.testing.js";
 import { testConfig } from "../../env.config.testing.js";
 import { beforeHostedSleep, setSleepBootFacts } from "./extension-sleep.js";
 import { as, framesOf, ownDaemon } from "./own-doors.testing.js";

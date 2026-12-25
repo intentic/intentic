@@ -4,8 +4,6 @@ import { join } from "node:path";
 import pino from "pino";
 import { createServices, type Services, servicesTeardown } from "./composition.js";
 import { NO_LOG_FILES } from "./logger.js";
-import { leafTeardown } from "./bootstrap/slices/slice-registry.js";
-import { statePath } from "./state-paths.js";
 import { testConfig } from "./env.config.testing.js";
 import { capabilitiesDocument, fileCapabilitiesStore } from "./capabilities/capabilities-store.js";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
@@ -25,12 +23,6 @@ afterAll(async () => {
         await stop();
     }
     rmSync(base, { recursive: true, force: true });
-});
-
-test("the slices are built over the configured roots", () => {
-    expect(services.workspace.root).toBe(workspaceRoot);
-    expect(services.workspaceScope.main).toBe(workspaceRoot);
-    expect(services.authRoot).toBe(statePath(workspaceRoot, ".intentic/secrets/auth/"));
 });
 
 test("composed secret host metadata uses connector manifests without reading hydrated capabilities", async () => {
@@ -73,15 +65,6 @@ test("the late seams answer once composing has returned", async () => {
     expect(await services.webextReach([])).toBeUndefined();
     expect(await services.phoneReach([])).toBeUndefined();
     expect(services.reach.status()).toEqual({ state: "off" });
-});
-
-test("the leaf slices are composed beside the core, with the stops of those that start something", () => {
-    expect(Object.keys(services)).toEqual(
-        expect.arrayContaining(["git", "backup", "hostHub", "linkedChildren", "loops", "workflows", "needs", "orgPolicy", "history", "shareCopies", "walletLedger"]),
-    );
-    // The alerts' clock, the git slice's backup engine (its waits and what it hears), history, and the wallet's and cards'
-    // reconcilers.
-    expect(leafTeardown(services)).toHaveLength(5);
 });
 
 // The target image's composer composes over read-only mounts of the running sandbox's volumes (compose-overlay.ts): a

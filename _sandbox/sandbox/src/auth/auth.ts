@@ -26,7 +26,7 @@ import { openDocument } from "../store/open-document.js";
 import { holdsAt } from "../store/record-revision.js";
 import { tokenEquals } from "./token-equals.js";
 import { memberRow } from "./members/member-row.js";
-import { memberCaller } from "./members/member-caller.js";
+import { memberCaller, sameEmail } from "./members/member-caller.js";
 import type { DeviceKey } from "@intentic/sandbox-contract/policy/session-proof";
 import type { Presented, SessionProofs } from "./proofs/session-proof.js";
 import { assertChannel, meetsPasskeyPolicy } from "./proofs/proof-methods.js";
@@ -392,9 +392,6 @@ export const authorizeMaintainer = async (authorizer: Authorizer, bearer: string
     }
 };
 
-// Compare emails case-insensitively because roster writes normalize them.
-const sameEmail = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
-
 // Whether this person holds the operating tier right now: the bound owner, or a maintainer on the roster. Read fresh on
 // every ask, like authorize, so a removal or a re-grade answers no on the very next one.
 export const operatesSandbox =
@@ -515,8 +512,8 @@ export const createAuthorizer = (deps: {
         }
         throw new PasskeyRequiredError(enrolled);
     };
-    // The owner's proof from a bearer, for the two doors that stay open to an owner the policy would otherwise hold
-    // out: retiring access and spending a recovery code. Neither adds power the bearer did not already have.
+    // The owner's proof from a bearer. The require-passkey policy is not asked here: retiring access and spending a
+    // recovery code stay open to an owner it would otherwise hold out, and neither adds power the bearer did not have.
     const ownerProof = async (bearer: string, presented: Presented): Promise<Proof> => {
         if (bearer === "") {
             throw new Error("missing bearer token");
@@ -551,7 +548,7 @@ export const createAuthorizer = (deps: {
             throw new Error("first-bind requires the connection token");
         }
         // Checked after the connect-token gate: a missing token is a setup problem (401), a wrong account is 403.
-        if (deps.expectedOwner !== undefined && proof.email.toLowerCase() !== deps.expectedOwner.toLowerCase()) {
+        if (deps.expectedOwner !== undefined && !sameEmail(proof.email, deps.expectedOwner)) {
             throw new ForbiddenError(`this sandbox is registered to ${deps.expectedOwner}`);
         }
         await deps.owner.write(proof.email, { emailSignIn: proof.methods.includes("email") });
@@ -590,15 +587,7 @@ export const createAuthorizer = (deps: {
         },
         authorizeOwner: async (bearer, presented = {}) => {
             await requireBrowserAccess();
-            if (bearer === "") {
-                throw new Error("missing bearer token");
-            }
-            const proof = await identify(bearer, presented);
-            const owner = await deps.owner.read();
-            if (owner === undefined || !sameEmail(proof.email, owner)) {
-                throw new ForbiddenError("not the sandbox owner");
-            }
-            await requireOwnerOptIn(proof);
+            await ownerProof(bearer, presented);
         },
         authorizeRetirement: async (bearer, presented = {}) => {
             await ownerProof(bearer, presented);

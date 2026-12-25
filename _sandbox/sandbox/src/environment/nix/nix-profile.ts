@@ -15,7 +15,7 @@ import { runCheck } from "../../workload/run-check.js";
 const NIX_ROOT = "/nix";
 // bin/environment-nix.mjs PROFILE, and bin/environment-nix-path.sh says the same path to the shells.
 const NIX_PROFILE = "/nix/var/nix/profiles/intentic";
-export const NIX_PROFILE_BIN = `${NIX_PROFILE}/bin`;
+const NIX_PROFILE_BIN = `${NIX_PROFILE}/bin`;
 // Where the profile is READ from (the card's row, its generation, what it already provides): under INTENTIC_NIX_ROOT
 // where one is set, as bin/environment-nix-store.mjs ROOT has it, so a suite reads a folder of its own whatever /nix the
 // machine running it holds. The image sets none, so it is NIX_PROFILE. PATH keeps naming /nix: the shells' snippet does.
@@ -36,7 +36,7 @@ const END = "# intentic:packages:end";
 const DEBIAN_DIRS = new Set(["/usr/sbin", "/usr/bin", "/sbin", "/bin"]);
 
 /** `path` with the profile's bin/ and Nix's right before Debian's first dir (moved there when they sat elsewhere), else last. Pure. */
-export const withNixProfile = (path: string): string => {
+const withNixProfile = (path: string): string => {
     const dirs = path.split(":").filter((dir) => dir !== "" && !NIX_DIRS.includes(dir));
     const at = dirs.findIndex((dir) => DEBIAN_DIRS.has(dir));
     return (at === -1 ? [...dirs, ...NIX_DIRS] : [...dirs.slice(0, at), ...NIX_DIRS, ...dirs.slice(at)]).join(":");
@@ -70,8 +70,10 @@ const INSTALLERS = new Map<RuntimeInstall["kind"], string>([
 const IMAGE_DIRS = ["/usr/local/cargo/bin", "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"];
 
 /**
- * Batch reader for `nixProvided`: lists `profileBin` once and checks each installer in `imageDirs` at most once,
- * turning O(N * 10) sequential stat calls during `GET /environment` into one readdir plus at most a handful of stats.
+ * Whether the Nix profile already answers a runtime install, so it asks for no overlay step: the tool itself is a command
+ * the profile has, or it was installed with a program (cargo, rustup, …) only the profile has, which a step in the
+ * overlay, built FROM the image, would not find. The profile is listed once and each installer looked up at most once,
+ * however many installs are asked about.
  */
 export const createNixProvisionReader = async (
     profileBin: string = join(nixProfilePath(), "bin"),
@@ -101,30 +103,6 @@ export const createNixProvisionReader = async (
         }
         return !(await installerInImage(installer));
     };
-};
-
-/**
- * Whether the Nix profile already answers a runtime install, so the auto-drafter writes no overlay step for it: the tool
- * itself is a command the profile has, or it was installed with a program (cargo, rustup, …) only the profile has, which
- * a step in the overlay, built FROM the image, would not find.
- */
-export const nixProvided = async (
-    entry: Pick<RuntimeInstall, "tool" | "kind">,
-    profileBin: string = join(nixProfilePath(), "bin"),
-    imageDirs: readonly string[] = IMAGE_DIRS,
-): Promise<boolean> => {
-    if (!(await pathExists(profileBin))) {
-        return false;
-    }
-    if (await pathExists(join(profileBin, entry.tool))) {
-        return true;
-    }
-    const installer = INSTALLERS.get(entry.kind);
-    if (installer === undefined || !(await pathExists(join(profileBin, installer)))) {
-        return false;
-    }
-    const inImage = await Promise.all(imageDirs.map((dir) => pathExists(join(dir, installer))));
-    return !inImage.includes(true);
 };
 
 /** The workspace's declaration (bin/environment-nix.mjs definitionDir), which `environment nix` writes on the main tree. */
@@ -197,18 +175,17 @@ export const nixProfileBytes = async (profile: string = nixProfilePath()): Promi
  * for it for this workspace) with no `block`, so no overlay Remove is offered: `environment nix remove` is how.
  */
 export const nixProfileItems = async (profile: string = nixProfilePath()): Promise<EnvironmentItem[]> => {
-    const link = await readlink(profile).catch(undefinedIfMissing);
-    if (link === undefined) {
+    const state = await nixProfileState(profile);
+    if (state === undefined) {
         return [];
     }
-    const generation = /-(\d+)-link$/.exec(link)?.[1];
     const packages = (await nixProfilePackages(profile)) ?? [];
     const commands = ((await readdir(join(profile, "bin")).catch(undefinedIfMissing)) ?? []).toSorted();
     const item: EnvironmentItem = {
         id: "nix:profile",
         name: "Nix profile",
         origin: "custom",
-        originLabel: `environment nix${generation === undefined ? "" : `, generation ${generation}`}`,
+        originLabel: `environment nix${state.generation === undefined ? "" : `, generation ${state.generation}`}`,
         state: "active",
         tools: commands.slice(0, TOOLS_SHOWN).map((name) => ({ name })),
         purpose: "Packages from nixpkgs in this sandbox's own store: kept across image updates, changed with `environment nix` without a rebuild.",

@@ -6,6 +6,7 @@ import { ORPCError } from "@orpc/server";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { Caller } from "./auth.js";
+import { sameEmail } from "./members/member-caller.js";
 import { readerView, type SealHold, sealedCard, sealedFrom, readVia } from "./seal-scope.js";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { supervisorOf } from "./principal.js";
@@ -43,8 +44,6 @@ export const provenanceOf = ({ identity, social, seal }: Pick<PersistedAgent, "i
     fresh: identity.fresh,
     seal,
 });
-
-const sameEmail = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 // Whether the caller answers for or started it: a guest's whole reach, and what a member's own counts read (attention.routes.ts).
 export const theirs = (caller: Caller, agent: Provenance): boolean =>
@@ -145,13 +144,17 @@ export const refuseUnlessListed = (caller: Caller | undefined, agent: Provenance
 // agents behind a fence are busy is itself a reading of the work the fence hides. What the hidden ones hold is summed,
 // unnamed, into `unattributed.hidden`, so the sessions shown and the rest still add up to the total.
 export const framedMetrics = (caller: Caller | undefined, metrics: SandboxMetrics, agentOf: (id: string) => Provenance | undefined): SandboxMetrics => {
-    const entries = Object.entries(metrics.sessions);
-    const shown = entries.filter(([id]) => {
+    const sessions: Record<string, SessionMetrics> = {};
+    const hidden: SessionMetrics[] = [];
+    for (const [id, session] of Object.entries(metrics.sessions)) {
         const agent = agentOf(id);
-        return agent !== undefined && listedTo(caller, agent);
-    });
-    const framed = { ...metrics, sessions: Object.fromEntries(shown) };
-    const hidden = entries.filter((entry) => !shown.includes(entry)).map(([, session]) => session);
+        if (agent !== undefined && listedTo(caller, agent)) {
+            sessions[id] = session;
+        } else {
+            hidden.push(session);
+        }
+    }
+    const framed = { ...metrics, sessions };
     if (hidden.length === 0) {
         return framed;
     }

@@ -22,14 +22,6 @@ export interface RetainedSnapshot {
     readonly files: readonly { readonly ino: number; readonly size: number }[];
 }
 
-export interface RetentionPlan {
-    // Newest first.
-    readonly keep: readonly string[];
-    readonly drop: readonly string[];
-    // What the kept ones use together.
-    readonly bytes: number;
-}
-
 export const uniqueBytes = (snapshots: readonly RetainedSnapshot[]): number => {
     const sizes = new Map<number, number>();
     for (const snapshot of snapshots) {
@@ -61,7 +53,8 @@ const newestPerSlot = (newestFirst: readonly RetainedSnapshot[], now: number, bu
     return picked;
 };
 
-export const planRetention = (snapshots: readonly RetainedSnapshot[], now: number, policy: RetentionPolicy = DEFAULT_RETENTION): RetentionPlan => {
+// The ids of the snapshots that stay, newest first.
+export const snapshotsToKeep = (snapshots: readonly RetainedSnapshot[], now: number, policy: RetentionPolicy): string[] => {
     const newestFirst = snapshots.toSorted((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1));
     const wanted = new Set([
         ...newestFirst.slice(0, Math.max(1, policy.recent)).map((snapshot) => snapshot.id),
@@ -69,11 +62,8 @@ export const planRetention = (snapshots: readonly RetainedSnapshot[], now: numbe
         ...newestPerSlot(newestFirst, now, DAY_MS, policy.dailyDays * DAY_MS),
     ]);
     const kept = newestFirst.filter((snapshot) => wanted.has(snapshot.id));
-    let bytes = uniqueBytes(kept);
-    while (bytes > policy.maxBytes && kept.length > 1) {
+    while (kept.length > 1 && uniqueBytes(kept) > policy.maxBytes) {
         kept.pop();
-        bytes = uniqueBytes(kept);
     }
-    const keep = new Set(kept.map((snapshot) => snapshot.id));
-    return { keep: [...keep], drop: newestFirst.filter((snapshot) => !keep.has(snapshot.id)).map((snapshot) => snapshot.id), bytes };
+    return kept.map((snapshot) => snapshot.id);
 };

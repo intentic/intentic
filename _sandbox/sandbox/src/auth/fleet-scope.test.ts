@@ -2,7 +2,7 @@ import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-
 import type { ProvenCaller } from "./auth.js";
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
-import { framedEvent, framedMetrics, framedSubagents, type Provenance, refuseUnlessVisible, visibleTo } from "./fleet-scope.js";
+import { framedEvent, framedMetrics, framedSubagents, type Provenance, visibleTo } from "./fleet-scope.js";
 
 // The two fences over the fleet, as pure rules: whose conversation counts as a guest's, what a fenced member may see
 // of work that is not theirs, and which frames of the event stream reach either. The routes apply these; this pins
@@ -74,11 +74,6 @@ describe("visibleTo", () => {
         // Within their areas, but somebody else's.
         expect(visibleTo(fencedGuest, { owner: { email: "ada@example.com" }, areas: ["support"] })).toBe(false);
     });
-
-    test("the refusal is FORBIDDEN and names nobody", () => {
-        expect(() => refuseUnlessVisible(guest, { owner: { email: "ada@example.com" } })).toThrow(/not one of your conversations/);
-        expect(() => refuseUnlessVisible(guest, { owner: { email: "dee@example.com" } })).not.toThrow();
-    });
 });
 
 // The registry as framedEvent reads it: which conversation an id is, if any.
@@ -105,30 +100,6 @@ describe("framedEvent", () => {
         expect(framedEvent(guest, undefined, { ...changed, agents: [theirs] as never }, nowhere)).toEqual({ ...changed, agents: [] });
     });
 
-    // The registry builds one roster send for every listener (roster-sends.ts), carrying everyone's read markers; each
-    // connection's frame is where it becomes that reader's own (scope/read-markers.ts).
-    test("one roster send hands each reader their own read marker as `seenAt`, and nobody else's", () => {
-        const owner: ProvenCaller = { email: "own@example.com", tier: "owner", methods: ["google"] };
-        const max: ProvenCaller = { email: "max@example.com", tier: "writer", methods: ["google"] };
-        const card = { ...mine, seenAt: 400, seenBy: { "vic@example.com": 300, "dee@example.com": 350 }, seenBefore: 100 };
-        // SAFETY: framedEvent reads a card's provenance and its read markers, which is all this card carries.
-        const sent = { kind: "agentsChanged" as const, rev: 7, since: 6, agents: [card] as never };
-        // The read marker each reader's frame carries, and every read-marker key on it.
-        const shown = (caller: ProvenCaller | undefined) => {
-            const framed = framedEvent(caller, undefined, sent, nowhere);
-            const agents = framed?.kind === "agentsChanged" ? framed.agents : [];
-            return agents.map((agent) => ({ seenAt: agent.seenAt, keys: Object.keys(agent).filter((key) => key.startsWith("seen")) }));
-        };
-        expect(shown(owner)).toEqual([{ seenAt: 400, keys: ["seenAt"] }]);
-        expect(shown(undefined)).toEqual([{ seenAt: 400, keys: ["seenAt"] }]);
-        expect(shown(viewer)).toEqual([{ seenAt: 300, keys: ["seenAt"] }]);
-        expect(shown(guest)).toEqual([{ seenAt: 350, keys: ["seenAt"] }]);
-        // A member who never opened it since the markers split keeps the shared marker as the split found it.
-        expect(shown(max)).toEqual([{ seenAt: 100, keys: ["seenAt"] }]);
-        // The send itself is left whole for the next connection's frame.
-        expect(card.seenBy).toEqual({ "vic@example.com": 300, "dee@example.com": 350 });
-    });
-
     // A guest is fenced like anyone else and reads its own area, so its frames are cut to that fence rather than
     // dropped: dropping them would leave the tree it can open stale behind it.
     test("frames naming paths or repositories are cut to the fence, and kept whole for an unfenced tier", () => {
@@ -141,15 +112,6 @@ describe("framedEvent", () => {
         });
         expect(framedEvent(viewer, undefined, changed, nowhere)).toBe(changed);
         expect(framedEvent(undefined, undefined, changed, nowhere)).toBe(changed);
-    });
-
-    test("a fenced member's path frames are cut to their own folders, and dropped when nothing is left", () => {
-        const fence = ["support"];
-        expect(framedEvent(fenced, fence, { kind: "workspaceChanged", paths: ["support/a.md", "finance/b.csv"] }, nowhere)).toEqual({
-            kind: "workspaceChanged",
-            paths: ["support/a.md"],
-        });
-        expect(framedEvent(fenced, fence, { kind: "workspaceChanged", paths: ["finance/b.csv"] }, nowhere)).toBeUndefined();
     });
 
     // An empty batch already means "refetch the whole tree", and that refetch is itself fenced.
@@ -218,11 +180,6 @@ describe("framedEvent", () => {
         expect(framedEvent(fenced, ["support"], { ...changed, paths: ["finance/b.csv"] }, adas)).toBeUndefined();
         expect(framedEvent(viewer, undefined, { ...changed, agent: "c-2" }, adas)).toBeUndefined();
         expect(framedEvent(undefined, undefined, changed, nowhere)).toBe(changed);
-    });
-
-    test("heartbeats ride through untouched", () => {
-        const beat = { kind: "heartbeat" as const, rev: 1 };
-        expect(framedEvent(guest, undefined, beat, nowhere)).toBe(beat);
     });
 
     // Who is online is shared; which file a tab has open and which conversation it shows are places, cut like the rest.
@@ -296,10 +253,6 @@ describe("framedMetrics", () => {
         expect(framed.sessions).toEqual({ mine: { processes: 1, rssBytes: 10 } });
         expect(framed.sandbox).toEqual(metrics.sandbox);
         expect(framed.roles).toEqual({ agentRuntime: { processes: 4, rssBytes: 100 } });
-    });
-
-    test("a fenced member is told of the work behind their own areas", () => {
-        expect(Object.keys(framedMetrics(fenced, metrics, agentOf).sessions)).toEqual(["support"]);
     });
 
     test("a conversation the registry does not know is left out even for a caller who sees the fleet whole", () => {

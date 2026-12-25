@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { CONTROL_SCOPES, type ControlScope, ControlScopeSchema } from "@intentic/sandbox-contract/policy/control-scopes";
+import { type ControlScope, ControlScopeSchema } from "@intentic/sandbox-contract/policy/control-scopes";
 import type { ControlReach } from "@intentic/sandbox-contract/protocol/route-meta";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
@@ -19,7 +19,7 @@ import { opt } from "../../opt.js";
 // At `drive` and above, a stolen token is the agent's reach; `read` is genuinely narrower, which is why it exists
 // separately.
 
-export { CONTROL_SCOPES, type ControlScope };
+export type { ControlScope };
 
 const StoredTokenSchema = z.object({
     id: z.string(),

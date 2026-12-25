@@ -6,7 +6,7 @@ import { startFakeModel, type ScriptedStep } from "@intentic/fake-model";
 import { hasTool, type ResponsesRequest, systemInstructions, toolOutputs, userMessages } from "@intentic/fake-model/responses";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { e2eTier } from "@intentic/testing/e2e";
-import type { AgentRequest, CodexCredential, TurnPolicy, TurnSpec, TurnTools } from "../agent/providers/agent-request.js";
+import type { CodexCredential, TurnPolicy, TurnSpec, TurnTools } from "../agent/providers/agent-request.js";
 import { createCodexAgent } from "../runtimes/codex/codex-agent.js";
 import { writeCodexConfig } from "../runtimes/codex/codex-config.js";
 import { IMAGEGEN_NOTE } from "../runtimes/codex/codex-instructions.js";
@@ -50,33 +50,38 @@ interface TurnResult {
     readonly codexHome: string;
 }
 
-// One real Codex turn against a scripted model; the adapter has no runner override, so it spawns and speaks JSON-RPC
-// exactly as a live turn does.
 // What a scenario changes about the turn, group by group; everything else is the plain turn below.
 interface TurnOverrides {
     readonly spec?: Partial<Pick<TurnSpec, "prompt" | "systemPrompt" | "systemAppend">>;
     readonly policy?: Pick<TurnPolicy, "unattended">;
     readonly tools?: Pick<TurnTools, "cliEnv">;
+    readonly hosted?: Extract<CodexCredential, { kind: "codex-endpoint" }>["hosted"];
 }
 
-const runTurn = async (modelId: string, script: readonly ScriptedStep[], overrides: TurnOverrides = {}): Promise<TurnResult> => {
+// Real Codex turns on one thread against a scripted model, each resuming the one before it; the adapter has no runner
+// override, so it spawns and speaks JSON-RPC exactly as a live turn does.
+const runThread = async (modelId: string, script: readonly ScriptedStep[], turns: readonly TurnOverrides[]): Promise<TurnResult> => {
     const { cwd, codexHome } = await scratch();
     const model = await startFakeModel({ script, requireKey: AUTH_TOKEN });
     const controller = new AbortController();
     const events: AgentEvent[] = [];
     const lease = rootExecution({ localCwd: cwd });
+    const agent = createCodexAgent({ codexHome });
+    let sessionId: string | undefined;
     try {
-        const agent = createCodexAgent({ codexHome });
-        for await (const event of agent({
-            execution: lease.context,
-            spec: { prompt: "do the thing", cwd, model: modelId, ...overrides.spec },
-            policy: { ...overrides.policy },
-            tools: { ...overrides.tools },
-            credential: { kind: "codex-endpoint", baseUrl: model.baseUrl, authToken: AUTH_TOKEN },
-            hooks: { cards },
-            signal: controller.signal,
-        })) {
-            events.push(event);
+        for (const { spec, policy, tools, hosted } of turns) {
+            for await (const event of agent({
+                execution: lease.context,
+                spec: { prompt: "do the thing", cwd, model: modelId, ...spec, ...opt("sessionId", sessionId) },
+                policy: { ...policy },
+                tools: { ...tools },
+                credential: { kind: "codex-endpoint", baseUrl: model.baseUrl, authToken: AUTH_TOKEN, ...opt("hosted", hosted) },
+                hooks: { cards },
+                signal: controller.signal,
+            })) {
+                events.push(event);
+                sessionId = event.kind === "session" ? event.sessionId : sessionId;
+            }
         }
         return { events, requests: [...model.requests], bearers: [...model.bearers], cwd, codexHome };
     } finally {
@@ -85,6 +90,8 @@ const runTurn = async (modelId: string, script: readonly ScriptedStep[], overrid
         await model.close();
     }
 };
+
+const runTurn = (modelId: string, script: readonly ScriptedStep[], overrides: TurnOverrides = {}): Promise<TurnResult> => runThread(modelId, script, [overrides]);
 
 type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
 
@@ -117,65 +124,22 @@ describe.skipIf(!tier.runs)(tier.title, () => {
     // Another provider's model on Codex (routes/model-routes.ts): an id outside OpenAI's catalog, on its own provider
     // block at the route's versioned root and bearer, with OpenAI's hosted tools left out of what the model is offered.
     test("a hosted route's model is reached on its own provider block, offered no OpenAI-only tool", async () => {
-        const { cwd, codexHome } = await scratch();
-        const model = await startFakeModel({ script: [{ text: "hosted answer" }], requireKey: "hosted-key" });
-        const controller = new AbortController();
-        const lease = rootExecution({ localCwd: cwd });
-        const events: AgentEvent[] = [];
-        try {
-            for await (const event of createCodexAgent({ codexHome })({
-                execution: lease.context,
-                spec: { prompt: "do the thing", cwd, model: "glm-5.3" },
-                policy: {},
-                tools: {},
-                credential: { kind: "codex-endpoint", baseUrl: model.baseUrl, authToken: "hosted-key", hosted: { id: "intentic-zai", path: "/v1", contextWindow: 200_000 } },
-                hooks: { cards },
-                signal: controller.signal,
-            })) {
-                events.push(event);
-            }
-            expect(errorsIn(events)).toEqual([]);
-            expect(proseIn(events)).toContain("hosted answer");
-            expect(model.requests[0]?.model).toBe("glm-5.3");
-            expect(new Set(model.bearers)).toEqual(new Set(["hosted-key"]));
-            expect(hasTool(model.requests[0]!, "web_search")).toBe(false);
-            expect(hasTool(model.requests[0]!, "image_generation")).toBe(false);
-            // Nor told where pictures it cannot make are filed.
-            expect(JSON.stringify(model.requests[0])).not.toContain(IMAGEGEN_NOTE);
-        } finally {
-            controller.abort();
-            lease.release();
-            await model.close();
-        }
+        const { events, requests, bearers } = await runTurn("glm-5.3", [{ text: "hosted answer" }], { hosted: { id: "intentic-zai", path: "/v1", contextWindow: 200_000 } });
+        expect(errorsIn(events)).toEqual([]);
+        expect(proseIn(events)).toContain("hosted answer");
+        expect(requests[0]?.model).toBe("glm-5.3");
+        expect(new Set(bearers)).toEqual(new Set([AUTH_TOKEN]));
+        expect(["web_search", "image_generation"].filter((tool) => hasTool(requests[0]!, tool))).toEqual([]);
+        // Nor told where pictures it cannot make are filed.
+        expect(JSON.stringify(requests[0])).not.toContain(IMAGEGEN_NOTE);
     });
 
     // Codex counts 258,400 tokens for a model it does not know, whatever `model_context_window` says, unless the model has a
     // row of its own (startup/codex-model-row.ts), and that row must carry the base prompt Codex would have sent.
     test("a hosted model's whole window reaches Codex, and nothing else about the request changes", async () => {
-        const askedWith = async (contextWindow: number | undefined): Promise<{ request: ResponsesRequest; window: number | undefined }> => {
-            const { cwd, codexHome } = await scratch();
-            const model = await startFakeModel({ script: [{ text: "hosted answer" }], requireKey: "hosted-key" });
-            const controller = new AbortController();
-            const lease = rootExecution({ localCwd: cwd });
-            let window: number | undefined;
-            try {
-                for await (const event of createCodexAgent({ codexHome })({
-                    execution: lease.context,
-                    spec: { prompt: "do the thing", cwd, model: "glm-5.4" },
-                    policy: {},
-                    tools: {},
-                    credential: { kind: "codex-endpoint", baseUrl: model.baseUrl, authToken: "hosted-key", hosted: { id: "intentic-zai", path: "/v1", ...opt("contextWindow", contextWindow) } },
-                    hooks: { cards },
-                    signal: controller.signal,
-                })) {
-                    window = event.kind === "context_usage" ? event.contextWindow : window;
-                }
-                return { request: model.requests[0]!, window };
-            } finally {
-                controller.abort();
-                lease.release();
-                await model.close();
-            }
+        const askedWith = async (contextWindow: number | undefined) => {
+            const { events, requests } = await runTurn("glm-5.4", [{ text: "hosted answer" }], { hosted: { id: "intentic-zai", path: "/v1", ...opt("contextWindow", contextWindow) } });
+            return { request: requests[0]!, window: events.findLast((event) => event.kind === "context_usage")?.contextWindow };
         };
         const unknown = await askedWith(undefined);
         const wide = await askedWith(1_048_576);
@@ -186,25 +150,18 @@ describe.skipIf(!tier.runs)(tier.title, () => {
     });
 
     describe.each([...MODELS])("$id ($surface)", ({ id: MODEL }) => {
-        test("a plain turn reaches the model, streams prose back, and ends once", async () => {
-            const { events, requests } = await runTurn(MODEL, [{ text: "the answer is 42" }]);
+        test("a plain turn reaches the selected model on its own bearer, streams prose back, and ends once", async () => {
+            const { events, requests, bearers } = await runTurn(MODEL, [{ text: "the answer is 42" }]);
 
-            expect(requests.length).toBeGreaterThan(0);
+            // An omitted model field would let the SDK's own default leak through unnoticed.
+            expect(requests[0]?.model).toBe(MODEL);
+            expect(new Set(bearers)).toEqual(new Set([AUTH_TOKEN]));
             expect(userMessages(requests[0]!).at(-1)).toBe("do the thing");
             expect(errorsIn(events)).toEqual([]);
             expect(events.map((event) => event.kind)).toContain("session");
             expect(events.filter((event) => event.kind === "done")).toHaveLength(1);
             expect(events.at(-1)?.kind).toBe("done");
             expect(proseIn(events)).toContain("the answer is 42");
-        });
-
-        // The fake model refuses any bearer but AUTH_TOKEN, so a successful turn already proves this; the assertion
-        // pins which one.
-        test("the turn's own bearer, and nothing else, authenticates the model call", async () => {
-            const { bearers, events } = await runTurn(MODEL, [{ text: "ok" }]);
-            expect(bearers.length).toBeGreaterThan(0);
-            expect(new Set(bearers)).toEqual(new Set([AUTH_TOKEN]));
-            expect(errorsIn(events)).toEqual([]);
         });
 
         // Writes a file too: an exit code and an actually-run command are different facts, only the second is the
@@ -228,7 +185,9 @@ describe.skipIf(!tier.runs)(tier.title, () => {
 
         // Both halves are asserted: presence alone would also pass for an appended prompt, so the stock prompt's
         // absence is checked across the whole request.
-        test("a custom system prompt REPLACES Codex's base prompt rather than joining it", async () => {
+        // It rides thread/start's own field (codex-instructions.ts) rather than a file Codex reads back, so concurrent turns
+        // sharing one CODEX_HOME have nothing on disk to overwrite.
+        test("a custom system prompt REPLACES Codex's base prompt rather than joining it, with no file written into CODEX_HOME", async () => {
             const OWN_PROMPT = "You are the conformance role. Say only what you are told.";
 
             const plain = await runTurn(MODEL, [{ text: "ok" }]);
@@ -241,6 +200,7 @@ describe.skipIf(!tier.runs)(tier.title, () => {
                 JSON.stringify(replaced.requests[0]),
                 "the base prompt must be GONE, not merely preceded: an append passes a presence check and is a different capability",
             ).not.toContain(stock.slice(0, 60));
+            expect(existsSync(join(replaced.codexHome, "instructions"))).toBe(false);
         });
 
         test("systemAppend adds an instruction while Codex keeps its own base prompt", async () => {
@@ -266,55 +226,20 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             expect(hasTool(unattended.requests[0]!, "request_user_input"), "an unattended turn's question waits for the owner").toBe(true);
         });
 
-        // An omitted model field lets the SDK's own default leak through unnoticed.
-        test("the selected model reaches the wire", async () => {
-            const { requests } = await runTurn(MODEL, [{ text: "ok" }]);
-            expect(requests[0]?.model).toBe(MODEL);
-        });
-
-        // holdsSession and resume are covered against a fake store elsewhere; only the real CLI shows app-server
-        // actually resumes the captured thread id.
-        test("a resumed turn continues the same thread and carries its history to the model", async () => {
-            const { cwd, codexHome } = await scratch();
-            const model = await startFakeModel({ script: [{ text: "first answer" }, { text: "second answer" }], requireKey: AUTH_TOKEN });
-            const controller = new AbortController();
-            const lease = rootExecution({ localCwd: cwd });
-            try {
-                const agent = createCodexAgent({ codexHome });
-                const base: Omit<AgentRequest<CodexCredential>, "spec"> = {
-                    execution: lease.context,
-                    policy: {},
-                    tools: {},
-                    credential: { kind: "codex-endpoint", baseUrl: model.baseUrl, authToken: AUTH_TOKEN },
-                    hooks: { cards },
-                    signal: controller.signal,
-                };
-
-                let sessionId: string | undefined;
-                for await (const event of agent({ ...base, spec: { cwd, model: MODEL, prompt: "remember the word banana" } })) {
-                    if (event.kind === "session") {
-                        sessionId = event.sessionId;
-                    }
-                }
-                expect(sessionId, "a fresh turn must publish the thread it started").toEqual(expect.any(String));
-
-                const before = model.requests.length;
-                // Spread: an explicit undefined differs from absent here and would silently start a new thread.
-                for await (const _ of agent({
-                    ...base,
-                    spec: { cwd, model: MODEL, prompt: "what was the word?", ...(sessionId === undefined ? {} : { sessionId }) },
-                })) {
-                    // Drained only; the assertion is about the resumed request.
-                }
-                expect(model.requests.length).toBeGreaterThan(before);
-                const users = userMessages(model.requests[before]!);
-                expect(users.at(-1)).toBe("what was the word?");
-                expect(users.join("\n"), "a resumed thread must carry the earlier turn's message").toContain("remember the word banana");
-            } finally {
-                controller.abort();
-                lease.release();
-                await model.close();
-            }
+        // holdsSession and resume are covered against a fake store elsewhere; only the real CLI shows app-server actually
+        // resumes the captured thread id. The prompt's field rides thread/resume too, so a resumed thread reads the wording
+        // the turn resuming it sends rather than the one that started it.
+        test("a resumed turn continues the same thread, carries its history, and reads the custom prompt it sends itself", async () => {
+            const { requests } = await runThread(MODEL, [{ text: "first answer" }, { text: "second answer" }], [
+                { spec: { prompt: "remember the word banana", systemPrompt: "The first wording." } },
+                { spec: { prompt: "what was the word?", systemPrompt: "The second wording." } },
+            ]);
+            expect(systemInstructions(requests[0]!)).toBe("The first wording.");
+            const resumed = requests.at(-1)!;
+            const users = userMessages(resumed);
+            expect(users.at(-1)).toBe("what was the word?");
+            expect(users.join("\n"), "a resumed thread must carry the earlier turn's message").toContain("remember the word banana");
+            expect(systemInstructions(resumed)).toBe("The second wording.");
         });
 
         // A refusal becomes an error frame, never a throw past the loop. Only the status is pinned: Codex retries a 429
@@ -329,74 +254,13 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             expect(events.at(-1)?.kind).toBe("done");
         });
 
-        // The prompt rides thread/start's own field (codex-instructions.ts) rather than a file Codex reads back, so
-        // concurrent turns sharing one CODEX_HOME have nothing on disk to overwrite.
-        test("a custom prompt reaches the model on the thread's own field, with no file written into the turn's CODEX_HOME", async () => {
-            const OWN_PROMPT = "thread field conformance prompt";
-            const { codexHome, requests } = await runTurn(MODEL, [{ text: "ok" }], { spec: { systemPrompt: OWN_PROMPT } });
-            expect(systemInstructions(requests[0]!)).toBe(OWN_PROMPT);
-            expect(existsSync(join(codexHome, "instructions"))).toBe(false);
-        });
-
-        // The same field rides thread/resume, so a resumed thread reads the wording the turn resuming it sends rather
-        // than the one that started it.
-        test("a resumed thread reads the custom prompt its resuming turn sends, not the one it started with", async () => {
-            const { cwd, codexHome } = await scratch();
-            const model = await startFakeModel({ script: [{ text: "first answer" }, { text: "second answer" }], requireKey: AUTH_TOKEN });
-            const controller = new AbortController();
-            const lease = rootExecution({ localCwd: cwd });
-            try {
-                const agent = createCodexAgent({ codexHome });
-                const base: Omit<AgentRequest<CodexCredential>, "spec"> = {
-                    execution: lease.context,
-                    policy: {},
-                    tools: {},
-                    credential: { kind: "codex-endpoint", baseUrl: model.baseUrl, authToken: AUTH_TOKEN },
-                    hooks: { cards },
-                    signal: controller.signal,
-                };
-
-                let sessionId: string | undefined;
-                for await (const event of agent({ ...base, spec: { cwd, model: MODEL, prompt: "first", systemPrompt: "The first wording." } })) {
-                    if (event.kind === "session") {
-                        sessionId = event.sessionId;
-                    }
-                }
-                if (sessionId === undefined) {
-                    throw new Error("a fresh turn must publish the thread it started");
-                }
-
-                const before = model.requests.length;
-                for await (const _ of agent({ ...base, spec: { cwd, model: MODEL, prompt: "second", systemPrompt: "The second wording.", sessionId } })) {
-                    // Drained only; the assertion is about the resumed request.
-                }
-                expect(systemInstructions(model.requests[0]!)).toBe("The first wording.");
-                expect(model.requests.length).toBeGreaterThan(before);
-                expect(userMessages(model.requests[before]!).at(-1), "the second turn must be the resumed thread's").toBe("second");
-                expect(systemInstructions(model.requests[before]!)).toBe("The second wording.");
-            } finally {
-                controller.abort();
-                lease.release();
-                await model.close();
-            }
-        });
-
-        // Proved from inside the process (the command prints the value) rather than trusting the adapter's env object.
-        test("cliEnv reaches the spawned app-server's shell", async () => {
-            const { requests } = await runTurn(MODEL, [{ shell: `/bin/echo "seen:$CONFORMANCE_TOKEN"` }, { text: "done" }], {
-                spec: { prompt: "print the token" },
+        // Proved from inside the process (the command prints both values) rather than trusting the adapter's env object.
+        test("cliEnv reaches the spawned app-server's shell, whose CODEX_HOME is the turn's own home", async () => {
+            const { requests, codexHome } = await runTurn(MODEL, [{ shell: `/bin/echo "seen:$CONFORMANCE_TOKEN home:$CODEX_HOME"` }, { text: "done" }], {
                 tools: { cliEnv: { CONFORMANCE_TOKEN: "env-projection-works" } },
             });
             const outputs = requests.flatMap((request) => [...toolOutputs(request).values()]);
-            expect(outputs.join("\n")).toContain("seen:env-projection-works");
-        });
-
-        // Proved from inside the process, not the adapter's env object, so a home mismatch would show up as a real
-        // string.
-        test("CODEX_HOME inside the running app-server is the turn's own home", async () => {
-            const { requests, codexHome } = await runTurn(MODEL, [{ shell: `/bin/echo "home:$CODEX_HOME"` }, { text: "done" }]);
-            const outputs = requests.flatMap((request) => [...toolOutputs(request).values()]);
-            expect(outputs.join("\n")).toContain(`home:${codexHome}`);
+            expect(outputs.join("\n")).toContain(`seen:env-projection-works home:${codexHome}`);
         });
     });
 

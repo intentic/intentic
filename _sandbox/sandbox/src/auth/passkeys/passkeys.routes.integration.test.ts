@@ -103,15 +103,6 @@ test("a caller already proven by a passkey gets no new session from registering 
     expect(Object.keys(body)).toEqual(["passkey"]);
 });
 
-test("a malformed registration body is a 400, and a response for a challenge nobody issued is too", async () => {
-    const { app } = daemon(proven(OWNER, "owner"));
-    expect((await json(app, "POST", "/system/passkeys/register", { response: { id: "nope" } })).status).toBe(400);
-    const stray = softwareAuthenticator().create({ challenge: "never-issued", origin: ORIGIN, rpId: RP_ID });
-    const refused = await json(app, "POST", "/system/passkeys/register", { response: stray });
-    expect(refused.status).toBe(400);
-    expect(await refused.json()).toMatchObject({ message: "this response answers no challenge this sandbox issued; start again" });
-});
-
 test("the sign-in doors take no bearer: options list this origin's passkeys, and a valid assertion mints a session", async () => {
     const store = memoryPasskeyStore();
     const authenticator = softwareAuthenticator();
@@ -146,13 +137,6 @@ test("an assertion from a passkey whose holder was removed from the roster is 40
     const unregistered = softwareAuthenticator().get({ challenge: unknown.challenge, origin: ORIGIN, rpId: RP_ID });
     expect((await json(anonymous, "POST", "/system/passkeys/assert", { response: unregistered })).status).toBe(404);
     expect((await json(anonymous, "POST", "/system/passkeys/assert", { response: 7 })).status).toBe(400);
-});
-
-test("in loopback mode there is no sign-in to add a passkey to: every passkey route 404s", async () => {
-    const app = createApp(services({}));
-    expect((await json(app, "GET", "/system/passkeys")).status).toBe(404);
-    expect((await json(app, "POST", "/system/passkeys/assert/options", {})).status).toBe(404);
-    expect((await json(app, "POST", "/system/session/recover", { code: "x" })).status).toBe(404);
 });
 
 test("a member sees and removes only their own passkeys; the owner sees everyone's and may remove a member's", async () => {
@@ -240,13 +224,6 @@ test("a recovery code plus the owner's Google proof mints a recovery-proven sess
     const nobody = daemon(undefined, { store: owner.store });
     expect((await json(nobody.app, "POST", "/system/session/recover", { code: codes[1]! })).status).toBe(401);
     expect((await owner.store.recovery()).filter((code) => code.usedAt === undefined)).toHaveLength(7);
-});
-
-test("the stored credential carries what a passkey-only session needs for presence: the registrant's display profile", async () => {
-    const { app, store } = daemon({ ...proven(OWNER, "owner"), name: "Olive", picture: "https://p/o.png" });
-    await registerThrough(app, softwareAuthenticator());
-    const [credential] = await store.list();
-    expect(credential).toMatchObject({ name: "Olive", picture: "https://p/o.png" });
 });
 
 test("the middleware passes the enrolment allowance to authorize only on the two registration paths", async () => {

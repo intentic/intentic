@@ -43,15 +43,12 @@ const updateEnvironmentNames = (updateEnvironment: string): string[] =>
         .map((line) => line.trim())
         .filter((line) => line !== "");
 
-/** Whether tmux already copies the owner stamp from a creating client into each new session it makes. */
-export const copiesOwnerStamp = (updateEnvironment: string): boolean => updateEnvironmentNames(updateEnvironment).includes(WORKLOAD_ENV);
-
 /**
  * The update-environment list without `held`, or undefined when it names none of them. A name on that list is copied
  * from whichever client creates a session, and UNSET in it when that client lacks it: netd's terminal client has no
  * SSH_AUTH_SOCK, so the owner's own terminals would lose the socket the server's environment gives every pane.
  */
-export const withoutHeldNames = (updateEnvironment: string, held: readonly string[]): string[] | undefined => {
+const withoutHeldNames = (updateEnvironment: string, held: readonly string[]): string[] | undefined => {
     const names = updateEnvironmentNames(updateEnvironment);
     const kept = names.filter((name) => !held.includes(name));
     return kept.length === names.length ? undefined : kept;
@@ -127,13 +124,11 @@ export const prepareTmuxServer = async (logger: Logger, serverEnv: Readonly<Reco
         if (kept !== undefined) {
             await forkedExec("tmux", ["set-option", "-g", "update-environment", kept.join(" ")], { timeout: 10_000 });
         }
-        if (!copiesOwnerStamp(stdout)) {
-            await forkedExec("tmux", ["set-option", "-ga", "update-environment", WORKLOAD_ENV], { timeout: 10_000 });
-        }
         // The owner's proof rides with the stamp (seams/workload-stamp.ts), so a session an agent made by hand can still
         // prove whose it is to the routes that read a conversation for a turn.
-        if (!updateEnvironmentNames(stdout).includes(TURN_PROOF_ENV)) {
-            await forkedExec("tmux", ["set-option", "-ga", "update-environment", TURN_PROOF_ENV], { timeout: 10_000 });
+        const copied = updateEnvironmentNames(stdout);
+        for (const name of [WORKLOAD_ENV, TURN_PROOF_ENV].filter((stamp) => !copied.includes(stamp))) {
+            await forkedExec("tmux", ["set-option", "-ga", "update-environment", name], { timeout: 10_000 });
         }
     } catch (err) {
         // No server yet: the daemon's own pin starts it from an environment that no longer holds them.
@@ -178,16 +173,11 @@ export const pinTmuxServer = async (logger: Logger, serverEnv: Readonly<Record<s
     }
 };
 
-// Undefined means no answer to give (no server, no tmux, no namespace link); only a definite mismatch, a server
-// predating this daemon, is a finding. `serverPid` when the caller knows it (the watch's arm, tmux-watch.ts), else tmux
-// is asked.
-export const tmuxServerLeaked = async (serverPid?: number): Promise<{ server: string; daemon: string } | undefined> => {
+// Undefined means no answer to give (no such process, no namespace link); only a definite mismatch, a server predating this
+// daemon, is a finding.
+const tmuxServerLeaked = async (serverPid: number): Promise<{ server: string; daemon: string } | undefined> => {
     try {
-        const pid = serverPid ?? Number((await forkedExec("tmux", ["display", "-p", "#{pid}"], { timeout: 10_000 })).stdout.trim());
-        if (!Number.isInteger(pid) || pid <= 0) {
-            return undefined;
-        }
-        const [server, daemon] = await Promise.all([readlink(`/proc/${String(pid)}/ns/mnt`), readlink(`/proc/${String(process.pid)}/ns/mnt`)]);
+        const [server, daemon] = await Promise.all([readlink(`/proc/${String(serverPid)}/ns/mnt`), readlink(`/proc/${String(process.pid)}/ns/mnt`)]);
         return server === daemon ? undefined : { server, daemon };
     } catch {
         return undefined;

@@ -1,5 +1,7 @@
-import { statSync, writeFileSync } from "node:fs";
-import { normalize } from "node:path";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, normalize } from "node:path";
+import { zstdDecompressSync } from "node:zlib";
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import { z } from "zod";
 import { TRIM_KEEPS_RESULTS } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import {
@@ -16,7 +18,8 @@ import {
     type SessionLine,
 } from "../src/agent/providers/claude/claude-session-copy.js";
 import { isInstructionFile, TRIM_REFERENCE_WINDOW, type TrimPlan, trimPlan } from "../src/agent/providers/claude/claude-session-trim.js";
-import { loadSession, sessionFiles } from "./handoff-arms.js";
+import { FROZEN } from "../src/sessions/session-freeze.js";
+import { statePath } from "../src/state-paths.js";
 
 /* TRIM BENCH: what a cold trim keeps, the policy before 2026-12-03 against today's, over the sandbox's own sessions.
    Free: no model call, nothing written but the optional JSON.
@@ -138,6 +141,22 @@ const legacyPlan = (calls: ReadonlyMap<string, Call>, results: readonly Result[]
 
 /* ---------- cuts ---------- */
 
+// The sandbox's own Claude Code sessions of at least `minBytes`, newest first. The ones the cold-session sweep
+// compressed (sessions/session-freeze.ts) count at their compressed size, about a third of the session's.
+const newestSessions = (minBytes: number, most: number): string[] => {
+    const root = statePath(WORKSPACE_ROOT, ".intentic/records/sessions/claude/", "projects");
+    return readdirSync(root, { recursive: true, encoding: "utf8" })
+        // One level down: a session's own folder below that holds its subagents' transcripts.
+        .filter((name) => name.split("/").length === 2 && (name.endsWith(".jsonl") || name.endsWith(`.jsonl${FROZEN}`)))
+        .map((name) => ({ file: join(root, name), stat: statSync(join(root, name)) }))
+        .filter(({ stat }) => stat.size >= minBytes)
+        .toSorted((a, b) => b.stat.mtimeMs - a.stat.mtimeMs)
+        .slice(0, most)
+        .map(({ file }) => file);
+};
+
+const readSession = (file: string): string => (file.endsWith(FROZEN) ? zstdDecompressSync(readFileSync(file)) : readFileSync(file)).toString("utf8");
+
 const compactedBefore = (lines: readonly SessionLine[], cut: number): boolean =>
     lines.slice(0, cut).some(({ entry }) => entry?.isCompactSummary === true || entry?.["subtype"] === "compact_boundary");
 
@@ -147,8 +166,7 @@ interface Cut {
 }
 
 const cutsOf = (file: string, minTokens: number, most: number): Cut[] => {
-    // The bench's loader and the daemon's parser read the same JSONL; the daemon's types are the ones its code takes.
-    const lines = parseSession(loadSession(file).map((line) => line.raw).join("\n"));
+    const lines = parseSession(readSession(file));
     const eligible: Cut[] = [];
     for (const [index, line] of lines.entries()) {
         if (humanText(line.entry) === undefined || compactedBefore(lines, index)) {
@@ -320,12 +338,9 @@ const main = (): void => {
     const most = Number(options.get("cuts") ?? 3);
     const minTokens = Number(options.get("min-tokens") ?? 100_000);
     // A session over a few hundred kilobytes stored is the only kind that reaches 100k tokens of context.
-    const newest = sessionFiles(300_000, { frozen: true })
-        .map((each) => ({ ...each, at: statSync(each.file).mtimeMs }))
-        .toSorted((a, b) => b.at - a.at)
-        .slice(0, sessions);
+    const newest = newestSessions(300_000, sessions);
     const all = totals();
-    for (const { file } of newest) {
+    for (const file of newest) {
         for (const cut of cutsOf(file, minTokens, most)) {
             measureCut(all, cut);
         }

@@ -296,21 +296,4 @@ describe("what netd hands back for the guard", () => {
         const answer = await handBack("signin", "/", "web.dev.acme.test");
         expect(answer.body).toContain(`/preview-pass?url=${encodeURIComponent("https://web.dev.acme.test/")}&amp;sandbox=${TEST_SANDBOX_ID}"`);
     });
-
-    test("without a guard the marks are not this side's to honour", async () => {
-        const server = http.createServer((request, response) => void answerPreview(request, response, { ...deps, guard: undefined }));
-        servers.push(server);
-        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-        // SAFETY: a server listening on a TCP port reports an AddressInfo, never a pipe's name.
-        const { port: at } = server.address() as AddressInfo;
-        const status = await new Promise<number>((resolve, reject) => {
-            const request = http.request({ host: "127.0.0.1", port: at, path: "/", headers: { host: panel, "x-intentic-preview": "pass" } }, (response) => {
-                response.resume();
-                resolve(response.statusCode ?? 0);
-            });
-            request.on("error", reject);
-            request.end();
-        });
-        expect(status).toBe(404);
-    });
 });

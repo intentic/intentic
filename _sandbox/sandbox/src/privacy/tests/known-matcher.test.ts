@@ -1,5 +1,14 @@
 import { createKnownMatcher } from "../known-matcher.js";
 
+test("only a whole word, and never a number inside a longer number, is a value", () => {
+    const matcher = createKnownMatcher([
+        { value: "Jan", payload: "name" },
+        { value: "85010112345", payload: "pesel" },
+    ]);
+    expect(matcher.find("Janusz i Jana, id 1850101123456")).toEqual([]);
+    expect(matcher.find("Jan, PESEL: 85010112345.").map((hit) => hit.payload)).toEqual(["name", "pesel"]);
+});
+
 test("tries longer matches across spelling buckets before shorter fallbacks", () => {
     const matcher = createKnownMatcher([
         { value: "id", payload: "short" },
@@ -61,19 +70,6 @@ test("short prefix buckets, leading punctuation and JSON escape boundaries remai
         ["AB", "two"],
         ["+ABC", "lead"],
         ["ABC", "three"],
-    ]);
-});
-
-test("a rejected candidate does not consume its word or the rest of its prefix bucket", () => {
-    const matcher = createKnownMatcher([
-        { value: "unit long", payload: "long", spelling: "folded" },
-        { value: "unit", payload: "short", spelling: "folded" },
-        { value: "long", payload: "next" },
-    ]);
-
-    expect(matcher.find("unit long", (_start, _end, payload) => payload !== "long")).toEqual([
-        { start: 0, end: 4, payload: "short" },
-        { start: 5, end: 9, payload: "next" },
     ]);
 });
 

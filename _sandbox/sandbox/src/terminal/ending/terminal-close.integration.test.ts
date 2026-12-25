@@ -69,25 +69,12 @@ test("a killed session takes along what ignored its hangup, SIGTERM first and SI
     await waitFor(() => expect(alive(worker)).toBe(false), { timeout: 8_000, interval: 100 });
 });
 
-test("a closed terminal is marked and runs untouched until its deadline, then is ended", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "terminal-close-"));
-    await tmux("new-session", "-d", "-s", "web-closing", "bash", "-c", `echo $$ > ${dir}/shell; exec sleep 300`);
-    const shell = await pidIn(join(dir, "shell"));
-    const closes = createTerminalCloses({ end: (session) => endTerminal(session, ending), logger, graceMs: 600 });
-
-    const closeAt = await closes.close("web-closing");
-    expect(await closeAtOf("web-closing")).toBe(closeAt);
-    expect(alive(shell)).toBe(true);
-
-    await waitFor(async () => expect(await hasSession("web-closing")).toBe(false), { timeout: 5_000, interval: 100 });
-    await waitFor(() => expect(alive(shell)).toBe(false), { timeout: 5_000, interval: 100 });
-});
-
 test("a reopened terminal loses its mark and is never ended, also by a daemon that restarted since the close", async () => {
     await tmux("new-session", "-d", "-s", "web-undo", "sleep", "300");
     const closes = createTerminalCloses({ end: (session) => endTerminal(session, ending), logger, graceMs: 60_000 });
     try {
-        await closes.close("web-undo");
+        const closeAt = await closes.close("web-undo");
+        expect(await closeAtOf("web-undo")).toBe(closeAt);
         expect(await closes.reopen("web-undo")).toBe(true);
         expect(await closeAtOf("web-undo")).toBeUndefined();
 

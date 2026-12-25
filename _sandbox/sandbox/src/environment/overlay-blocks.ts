@@ -1,5 +1,5 @@
 // Reads an overlay fragment the way a person would: name, purpose, and which commands land on PATH, from text alone (no
-// filesystem, no probing). Kept in one place and pinned in a test rather than rotting silently beside each fragment.
+// filesystem, no probing).
 // Version is never inferred: an install line is a bad source for one, so this only names candidates; version-probe.ts
 // asks them.
 
@@ -187,12 +187,12 @@ const isCommandWord = (word: string): boolean => /^[a-z][a-z0-9+._-]*$/.test(wor
 // unrelated words.
 const unfold = (body: string): string => body.replace(/\\\n\s*/g, " ");
 
-export interface BlockModule {
+interface BlockModule {
     readonly name: string;
     readonly manifest: string;
 }
 
-export interface BlockTools {
+interface BlockTools {
     // Commands worth asking for a version, best evidence first.
     readonly candidates: string[];
     // Every package installed; whatever isn't a named command is plumbing, counted rather than listed.

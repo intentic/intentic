@@ -15,7 +15,7 @@ import { type NetdiskRelay, openRelay, relayTunnel, releaseRelay } from "./netdi
 // CLI, apply handler and boot restore all go through these functions. A disk whose card names a computer to reach it
 // through (`via`) mounts through that computer's tunnel (netdisk-relay.ts), which these open and let go of around the mount.
 
-export type NetdiskEntry = TunnelEntry<NetdiskConfig>;
+type NetdiskEntry = TunnelEntry<NetdiskConfig>;
 
 // How long a boot waits for the computer a disk is reached through: its agent reconnects on its own once the sandbox is
 // back, usually within seconds, and a laptop opened later mounts the disk only when someone asks.

@@ -7,6 +7,7 @@ import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
+import { endLive } from "../auth/members/revoke-held.js";
 import { opt } from "../opt.js";
 import { revised, StaleRevision, staleCurrent } from "../store/record-revision.js";
 
@@ -60,9 +61,7 @@ export const createAreasRoutes = (services: AreasRoutesDeps) => {
             if (moved) {
                 for (const member of await services.members.list()) {
                     if (member.areas?.includes(input.id) === true) {
-                        services.auth?.connections.revoke(member.email);
-                        services.wsTickets.revoke(member.email);
-                        services.mediaTickets.revoke(member.email);
+                        endLive(services, member.email);
                     }
                 }
             }

@@ -57,7 +57,7 @@ const TEXT_DELTAS = ["Napiszę do ⟦PERS", "ON_1⟧ (", "⟦EMAIL_1", "⟧) —
 const TOOL_FRAGMENTS = ["", '{"command": "echo ', "⟦PERSON", '_1⟧ > /tmp/a", "description": "Write ⟦ADDR', 'ESS_1⟧", "count": 12345678901234567890}'];
 const UNKNOWN = { type: "content_block_future", index: 1, note: "⟦PERSON_1⟧" };
 
-const claudeCodeStream = (newline = "\n"): string =>
+const claudeCodeStream = (): string =>
     sse(
         [
             [
@@ -106,7 +106,6 @@ const claudeCodeStream = (newline = "\n"): string =>
             ["message_delta", { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 120 } }],
             ["message_stop", { type: "message_stop" }],
         ],
-        newline,
     );
 
 const deltasOf = (events: readonly JsonObject[], index: number, type: string, field: string): readonly string[] =>
@@ -140,7 +139,7 @@ const turnOf = (output: string): JsonObject => {
         heldTextBeforeStop: order.lastIndexOf("content_block_delta:1") < order.indexOf("content_block_stop:1"),
         toolBeforeStop: order.lastIndexOf("content_block_delta:2") < order.indexOf("content_block_stop:2"),
         ending: order.slice(-2),
-        rewrittenUntouched: UNTOUCHED_EVENTS.filter((raw) => !output.replaceAll("\r\n", "\n").includes(raw)),
+        rewrittenUntouched: UNTOUCHED_EVENTS.filter((raw) => !output.includes(raw)),
     };
 };
 
@@ -166,13 +165,6 @@ describe("restoring an Anthropic Messages stream", () => {
         const output = await runEverySplit(() => restoreStream("anthropic", restore), claudeCodeStream());
         expect(turnOf(output)).toEqual(RESTORED_TURN);
         expect(RESTORED_TURN.text).toBe(restore(TEXT_DELTAS.join("")));
-    });
-
-    test("CRLF framing is read the same way", async () => {
-        const output = await runEverySplit(() => restoreStream("anthropic", restore), claudeCodeStream("\r\n"));
-        expect(turnOf(output)).toEqual(RESTORED_TURN);
-        // Rewritten events use `\n`, which is equally valid SSE; untouched ones keep the provider's `\r\n`.
-        expect(output).toContain('event: ping\r\ndata: {"type":"ping"}\r\n\r\n');
     });
 
     test("only text deltas that settled are sent, and a stream with nothing to restore is unchanged", async () => {

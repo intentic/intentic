@@ -5,7 +5,6 @@ import type { Config } from "../env.config.js";
 import type { Logger } from "pino";
 import { createGoogleVerifier } from "./proofs/google-id-token.js";
 import {
-    type AuthorizeOptions,
     type Authorizer,
     createAuthorizer,
     type IdTokenVerifier,
@@ -20,7 +19,6 @@ import {
     OwnerUnreadableError,
     type PasskeyPolicy,
     type Proof,
-    type ProvenCaller,
 } from "./auth.js";
 import { authEnabled } from "./auth-enabled.js";
 import { fileBrowserAccess } from "./browser-access.js";
@@ -43,6 +41,7 @@ import { type AccessProfiles, accessProfilesDocument, fileAccessProfiles } from 
 import { fileServices, servicesDocument, type ServicesStore } from "./principals/services-store.js";
 import { type AccessRequestsStore, fileAccessRequests } from "./members/access-requests.js";
 import { type AccountConnectorsStore, fileAccountConnectors } from "./members/account-connectors.js";
+import { sameEmail } from "./members/member-caller.js";
 import { fileSealHouse, type SealHouseStore } from "./members/seal-house.js";
 import {
     createPreviewGuards,
@@ -99,19 +98,13 @@ export interface AuthSlice {
     readonly ownDomain: OwnDomainHolder;
     // When set, the daemon verifies the bearer on every route but /health and emits CORS; unset means loopback.
     readonly auth:
-        | {
-              readonly authorize: (bearer: string, firstBind: string | undefined, options?: AuthorizeOptions) => Promise<ProvenCaller>;
-              // The roster and policy for a proof the daemon verified itself: a passkey assertion, a recovery code.
-              readonly authorizeProven: (proof: Proof) => Promise<ProvenCaller>;
-              readonly authorizeOwner: Authorizer["authorizeOwner"];
-              readonly authorizeRetirement: Authorizer["authorizeRetirement"];
-              readonly authorizeRecovery: Authorizer["authorizeRecovery"];
+        | (Authorizer & {
               readonly mintSession: (proof: Proof, options?: MintOptions) => Promise<MintedSession>;
               // Re-keys the session signer, signing every browser out at once; backs 'sign out everywhere'.
               readonly rotateSessions: () => Promise<void>;
               readonly disableBrowserAccess: () => Promise<void>;
               readonly connections: AuthConnections;
-          }
+          })
         | undefined;
 }
 
@@ -149,7 +142,6 @@ const passkeysOf = (
 } => {
     const passkeys = filePasskeys(join(config.historyRoot, passkeysDocument.path));
     const appPasskeys = createAppPasskeys({ webOrigin: config.webOrigin, logger });
-    const sameEmail = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
     return {
         passkeys,
         appPasskeys,
@@ -243,11 +235,7 @@ export const createAuthSlice = (
         : undefined;
     const auth = authorizer
         ? {
-              authorize: authorizer.authorize,
-              authorizeProven: authorizer.authorizeProven,
-              authorizeOwner: authorizer.authorizeOwner,
-              authorizeRetirement: authorizer.authorizeRetirement,
-              authorizeRecovery: authorizer.authorizeRecovery,
+              ...authorizer,
               mintSession: sessions.mint,
               rotateSessions: sessions.rotate,
               disableBrowserAccess: browserAccess.disable,

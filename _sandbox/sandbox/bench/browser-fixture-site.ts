@@ -46,7 +46,7 @@ const readBody = async (request: IncomingMessage): Promise<Buffer> => {
 };
 
 /** The first file a multipart body carries, as a submission: its name and its text. */
-export const uploadedFile = (contentType: string | undefined, body: Buffer): Submission => {
+const uploadedFile = (contentType: string | undefined, body: Buffer): Submission => {
     const match = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType ?? "");
     const boundary = match?.[1] ?? match?.[2];
     if (boundary === undefined) {

@@ -2,7 +2,7 @@ import { memberAccess, tierOf } from "@intentic/sandbox-contract/schemas/members
 import type { Caller, Member, MembersStore } from "../auth.js";
 
 // Compare emails case-insensitively because roster writes normalize them.
-const sameEmail = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+export const sameEmail = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
 
 /**
  * What a roster row admits its person as, apart from how they proved who they are: the one reading behind every
@@ -23,7 +23,7 @@ export const memberCaller = (member: Member): Caller => {
 };
 
 /** The person behind an address as the roster admits them now: the bound owner, a member's row, or nobody. */
-const rosterCaller = (owner: string | undefined, members: readonly Member[], email: string): Caller | undefined => {
+export const rosterCaller = (owner: string | undefined, members: readonly Member[], email: string): Caller | undefined => {
     if (owner !== undefined && sameEmail(owner, email)) {
         return { email: owner, tier: "owner" };
     }

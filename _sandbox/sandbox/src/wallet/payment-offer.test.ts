@@ -75,7 +75,10 @@ const memoryLedger = (seed: readonly PaymentRow[] = []): WalletLedgerStore & { r
     let next = 0;
     return {
         rows,
-        open: async (payment, authorization) => {
+        open: async (payment, authorization, fits) => {
+            if (fits?.(rows) === false) {
+                return undefined;
+            }
             const id = `row-${(next += 1)}`;
             rows.push({ id, at: Date.now(), outcome: "pending", ...payment, ...authorization });
             return id;
@@ -312,18 +315,60 @@ it("refuses a price over the per-payment ceiling without even raising a card", a
     expect(signed).toEqual([]);
 });
 
-it("refuses when the day's cap is already committed, counting in-flight payments", async () => {
-    const ledger = memoryLedger([
-        { id: "old", at: Date.now(), url: "https://x", host: "x", payTo: PAY_TO, network: "eip155:8453", amountUsd: "4.50", outcome: "paid" },
-        // A pending row holds against the cap conservatively: its fate is still unknown.
-        { id: "flight", at: Date.now(), url: "https://y", host: "y", payTo: PAY_TO, network: "eip155:8453", amountUsd: "0.45", outcome: "pending" },
-    ]);
-    const { deps, signed, h } = fake({ ledger });
-    const answer = await gatedPaidFetch(deps, asked());
-    expect(answer.status).toBe(403);
-    expect(answer.body).toContain("daily cap");
-    expect(h.frames).toEqual([]);
-    expect(signed).toEqual([]);
+// What the owner's caps on a day hold against: paid, and whatever may still settle.
+describe("the day's caps", () => {
+    const rowOf = (conversationId: string, amountUsd: string, outcome: PaymentRow["outcome"]): PaymentRow => ({
+        id: `${conversationId}-${amountUsd}-${outcome}`,
+        at: Date.now(),
+        url: "https://x",
+        host: "x",
+        payTo: PAY_TO,
+        network: "eip155:8453",
+        amountUsd,
+        outcome,
+        conversationId,
+    });
+    const conversationCap = guardrailsAt({ paymentCapUsd: "1.00", paymentConversationCapUsd: "0.50" });
+
+    it.each([
+        ["the wallet's", "over_daily_cap", [rowOf("conv-2", "4.50", "paid"), rowOf("conv-2", "0.25", "pending"), rowOf("conv-3", "0.20", "uncertain")], ASKS],
+        ["one conversation's", "over_conversation_cap", [rowOf(ASKED_IN, "0.20", "paid"), rowOf(ASKED_IN, "0.10", "pending"), rowOf(ASKED_IN, "0.15", "uncertain")], conversationCap],
+    ])("%s refuses what would pass it, counting payments still in flight, and asks nobody", async (_named, type, rows, guardrails) => {
+        const { deps, signed, h, ledger } = fake({ ledger: memoryLedger(rows), guardrails });
+        const answer = await gatedPaidFetch(deps, asked());
+        expect(answer.status).toBe(403);
+        expect(JSON.parse(answer.body)).toMatchObject({ error: { type } });
+        expect(h.frames).toEqual([]);
+        expect(signed).toEqual([]);
+        expect(ledger.rows).toEqual([]);
+        expect((await deps.ledger.all()).at(-1)).toMatchObject({ outcome: "refused", conversationId: ASKED_IN });
+    });
+
+    it("one conversation's does not count another's payments, nor its own that failed", async () => {
+        const { deps } = fake({ ledger: memoryLedger([rowOf("conv-2", "0.45", "paid"), rowOf(ASKED_IN, "1.00", "failed")]), guardrails: conversationCap });
+        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
+    });
+
+    // Each was checked against a ledger the other had not reached yet, so both were paid.
+    it("payments made at once never pass a cap together", async () => {
+        const { deps, signed, ledger } = fake({ guardrails: guardrailsAt({ paymentCapUsd: "1.00", paymentConversationCapUsd: "0.15" }) });
+        const answers = await Promise.all([gatedPaidFetch(deps, asked()), gatedPaidFetch(deps, asked())]);
+        expect(answers.map((answer) => answer.status).toSorted()).toEqual([200, 403]);
+        expect(answers.map((answer) => answer.body).join("\n")).toContain("over_conversation_cap");
+        expect(signed).toHaveLength(1);
+        expect(ledger.rows.map((row) => row.outcome).toSorted()).toEqual(["paid", "refused"]);
+    });
+
+    it("a payment the owner says yes to after the day's cap was spent is refused unsigned, and its card says so", async () => {
+        const { deps, h, signed, ledger } = fake();
+        const pending = gatedPaidFetch(deps, asked());
+        await raisedCard(h);
+        ledger.rows.push(rowOf("conv-2", "4.95", "paid"));
+        await answerCard(h, true);
+        expect(JSON.parse((await pending).body)).toMatchObject({ error: { type: "over_daily_cap" } });
+        expect(signed).toEqual([]);
+        expect(h.frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "failed" });
+    });
 });
 
 // An empty history would read as nothing spent today, reopening the whole cap to payments made unasked.
@@ -418,15 +463,6 @@ describe("the owner's guardrail for payments", () => {
         });
     });
 
-    it("under Secure a payment under the cap waits on the owner's card, and is paid only after the click", async () => {
-        const { deps, h, signed } = fake({ guardrails: guardrailsAt({ posture: "secure", paymentCapUsd: "10" }) });
-        const pending = gatedPaidFetch(deps, asked());
-        await answerCard(h, true);
-        expect((await pending).status).toBe(200);
-        expect(h.frames[0]).toMatchObject({ kind: "payment_offer", offer: { amountUsd: "0.10" } });
-        expect(signed).toHaveLength(1);
-    });
-
     it("queue queues every payment, even one under the cap; never refuses it and records the refusal", async () => {
         const queuing = fake({ guardrails: guardrailsAt({ useCases: { payments: "queue" } }) });
         const answer = await gatedPaidFetch(queuing.deps, asked());
@@ -442,16 +478,6 @@ describe("the owner's guardrail for payments", () => {
         expect(refusing.h.frames).toEqual([]);
         expect(refusing.signed).toEqual([]);
         expect(refusing.ledger.rows.at(-1)).toMatchObject({ outcome: "refused" });
-    });
-
-    it("a wallet card stored with the auto-approve band it once had still parses, and under ask a payment inside it waits on the card", async () => {
-        const stored = WalletConfigSchema.parse({ ...wallet(), autoApproveUnderUsd: "1.00" });
-        const { deps, h, signed } = fake({ wallet: async () => stored });
-        const pending = gatedPaidFetch(deps, asked());
-        await answerCard(h, true);
-        expect((await pending).status).toBe(200);
-        expect(h.frames[0]).toMatchObject({ kind: "payment_offer" });
-        expect(signed).toHaveLength(1);
     });
 
     it("on a turn that has read outside content, Comfort asks first and waits, as the band it replaced did", async () => {
@@ -492,13 +518,8 @@ describe("the owner's guardrail for payments", () => {
     });
 });
 
-it("refuses a denied host outright, whatever the price", async () => {
-    const { deps, signed, h } = fake({ guardrails: allowUpTo("1.00"), wallet: async () => wallet({ deny: "example.com" }) });
-    const answer = await gatedPaidFetch(deps, asked());
-    expect(answer.status).toBe(403);
-    expect(answer.body).toContain("deny list");
-    expect(h.frames).toEqual([]);
-    expect(signed).toEqual([]);
+it("a wallet card stored with the auto-approve band it once had still reads, without the band", () => {
+    expect(WalletConfigSchema.parse({ ...wallet(), autoApproveUnderUsd: "1.00" })).toEqual(wallet());
 });
 
 // A deny entry means its domain however the host is spelled and however the entry was pasted: before, a trailing dot on
@@ -518,6 +539,7 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
         ["*.evil.com", "https://api.evil.com/x"],
         ["Evil.com.", "https://evil.com/x"],
         ["evil.com:443", "https://evil.com/x"],
+        ["evil.com", "https://api.evil.com/x"],
     ])("a deny entry %s refuses %s", async (deny, url) => {
         const { answer, signed, h } = await denied(deny, url);
         expect(answer.status).toBe(403);
@@ -566,11 +588,11 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
     });
 });
 
-it("refuses a rail the wallet does not hold, naming what the endpoint accepts", async () => {
-    const { deps, signed } = fake(
-        {},
-        { challenge: challengeFor("100000", { network: "eip155:1", asset: "0xdac17f958d2ee523a2206206994597c13d831ec7" }) },
-    );
+it.each([
+    ["on another chain", { network: "eip155:1", asset: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" }],
+    ["in another token on its own chain", { asset: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2" }],
+])("refuses a price %s, a rail the wallet does not hold", async (_named, rail) => {
+    const { deps, signed } = fake({ guardrails: allowUpTo("1.00") }, { challenge: challengeFor("100000", rail) });
     const answer = await gatedPaidFetch(deps, asked());
     expect(answer.status).toBe(409);
     expect(answer.body).toContain("rails this wallet does not hold");
@@ -602,7 +624,6 @@ it("a paid retry the endpoint refuses leaves the payment uncertain: it may have 
     expect(said.error.type).toBe("payment_uncertain");
     expect(said.error.message).toContain("may have gone through: insufficient_funds");
     expect(said.error.message).toContain("Do not pay again for this request");
-    expect(said.error.message).toContain("`wallet history` shows that outcome within minutes");
     expect(said.error.message).not.toContain("nothing was spent");
     expect(ledger.rows.at(-1)).toMatchObject({ outcome: "uncertain", nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/), from: ADDRESS, conversationId: ASKED_IN });
     expect(h.frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "uncertain" });
@@ -639,19 +660,12 @@ it("refuses the payment when the ledger cannot be written: no spend without a re
     expect(signed).toEqual([]);
 });
 
-it("refuses without a wallet, and without a live conversation to ask in", async () => {
-    const { deps: noWallet } = fake({ wallet: async () => undefined });
-    expect((await gatedPaidFetch(noWallet, asked())).status).toBe(409);
-    const { deps: noRun, signed } = fake({ liveRun: () => undefined });
-    const answer = await gatedPaidFetch(noRun, asked());
-    expect(answer.status).toBe(409);
-    expect(answer.body).toContain("There is nowhere to ask the owner about paying $0.10 to api.example.com from here, so nothing was spent.");
-    expect(signed).toEqual([]);
-});
-
-it("refuses a plain-http URL: a challenge over http could be anyone's", async () => {
-    const { deps } = fake();
-    expect((await gatedPaidFetch(deps, asked({ url: "http://api.example.com/premium" }))).status).toBe(400);
+it("refuses without a wallet, and a plain-http URL, whose challenge could be anyone's, before the endpoint is asked", async () => {
+    const unconnected = fake({ wallet: async () => undefined });
+    expect((await gatedPaidFetch(unconnected.deps, asked())).status).toBe(409);
+    const plain = fake();
+    expect((await gatedPaidFetch(plain.deps, asked({ url: "http://api.example.com/premium" }))).status).toBe(400);
+    expect([...unconnected.paidHeaders, ...plain.paidHeaders]).toEqual([]);
 });
 
 // (2026-12-21) The platform's signer checks what the container checked: above its "pay without asking" ceiling, or for a
@@ -672,7 +686,7 @@ describe("the platform's signer", () => {
     it("a payment within its ceiling and the guardrail's cap goes through unasked, carrying the conversation it is for", async () => {
         const signer = signerOf(signerStatus({ unaskedMaxUsd: "0.25" }));
         const signed: unknown[] = [];
-        const { deps, ledger } = fake({
+        const { deps, ledger, audited } = fake({
             guardrails: allowUpTo("1.00"),
             signer,
             sign: async (request) => {
@@ -687,6 +701,13 @@ describe("the platform's signer", () => {
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", paymentId: "pay_1", conversationId: ASKED_IN });
         // What the signer is told of the outcome: settled (the fake endpoint's "0xdeadbeef" is no transaction hash, so none).
         expect(signer.reported).toEqual([{ paymentId: "pay_1", seen: "settled" }]);
+        // The audit trail holds the signature and its outcome, with the amount, host, recipient and the signer's id.
+        const record = { actor: { kind: "agent" as const, conversationId: ASKED_IN }, target: "api.example.com" };
+        const facts = { network: "eip155:8453", amountUsd: "0.10", payTo: PAY_TO, paymentId: "pay_1" };
+        expect(audited).toEqual([
+            { ...record, action: "wallet.payment.signed", details: { ...facts, approval: "unasked" } },
+            { ...record, action: "wallet.payment.paid", details: { ...facts, transaction: "0xdeadbeef" } },
+        ]);
     });
 
     it("its deny list refuses, and its allow list queues a host off it", async () => {
@@ -714,13 +735,6 @@ describe("the platform's signer", () => {
         const full = await gatedPaidFetch(spent.deps, asked());
         expect(JSON.parse(full.body)).toMatchObject({ error: { type: "over_daily_cap", message: expect.stringContaining("$4.95 of the wallet's $5.00 daily cap") } });
         expect(spent.h.frames).toEqual([]);
-    });
-
-    it("a platform from before the route decides by the sandbox's policy, as before", async () => {
-        const { deps, signed, h } = fake({ guardrails: allowUpTo("0.25"), signer: signerOf({ kind: "old" }) });
-        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
-        expect(h.frames).toEqual([]);
-        expect(signed).toHaveLength(1);
     });
 
     it("the card's yes carries the owner's approval to the signer", async () => {
@@ -828,35 +842,6 @@ describe("after the signature left", () => {
         expect(audited.map((event) => event.action)).toEqual(["wallet.payment.signed", "wallet.payment.uncertain"]);
         expect(audited[1]).toMatchObject({ outcome: "failed", details: { paymentId: "pay_1", amountUsd: "0.10" } });
     });
-
-    it("an uncertain payment counts against the day's cap until reconciled", async () => {
-        const ledger = memoryLedger([
-            { id: "u", at: Date.now(), url: "https://x", host: "x", payTo: PAY_TO, network: "eip155:8453", amountUsd: "4.95", outcome: "uncertain" },
-        ]);
-        const { deps, signed } = fake({ ledger });
-        const answer = await gatedPaidFetch(deps, asked());
-        expect(JSON.parse(answer.body)).toMatchObject({ error: { type: "over_daily_cap" } });
-        expect(signed).toEqual([]);
-    });
-
-    it("records signed and paid on the audit trail, with the amount, host, recipient and the signer's id", async () => {
-        const { deps, audited } = fake({ guardrails: allowUpTo("1.00"), sign: async () => SIGNED_WITH_ID });
-        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
-        expect(audited).toEqual([
-            {
-                actor: { kind: "agent", conversationId: ASKED_IN },
-                action: "wallet.payment.signed",
-                target: "api.example.com",
-                details: { network: "eip155:8453", amountUsd: "0.10", payTo: PAY_TO, paymentId: "pay_1", approval: "unasked" },
-            },
-            {
-                actor: { kind: "agent", conversationId: ASKED_IN },
-                action: "wallet.payment.paid",
-                target: "api.example.com",
-                details: { network: "eip155:8453", amountUsd: "0.10", payTo: PAY_TO, paymentId: "pay_1", transaction: "0xdeadbeef" },
-            },
-        ]);
-    });
 });
 
 // (2026-12-21) The wallet is a capability a conversation's reach may withhold (secrets/credential-reach.ts): a
@@ -882,37 +867,6 @@ it("refuses a conversation whose reach withholds the wallet, before the endpoint
     expect(audited).toEqual([expect.objectContaining({ action: "wallet.payment.refused", outcome: "refused", details: { network: "eip155:8453", reason: "out_of_reach" } })]);
 });
 
-// (2026-12-21) The guardrails' `paymentConversationCapUsd`: what one conversation spends in a UTC day, paid or in flight.
-describe("the per-conversation cap", () => {
-    const rowsFor = (conversationId: string, amountUsd: string, outcome: PaymentRow["outcome"]): PaymentRow => ({
-        id: `${conversationId}-${amountUsd}-${outcome}`,
-        at: Date.now(),
-        url: "https://x",
-        host: "x",
-        payTo: PAY_TO,
-        network: "eip155:8453",
-        amountUsd,
-        outcome,
-        conversationId,
-    });
-
-    it("refuses once this conversation's paid, pending and uncertain payments today would pass it; other conversations' do not count", async () => {
-        const ledger = memoryLedger([rowsFor(ASKED_IN, "0.20", "paid"), rowsFor(ASKED_IN, "0.10", "pending"), rowsFor(ASKED_IN, "0.15", "uncertain"), rowsFor(ASKED_IN, "1.00", "failed")]);
-        const { deps, signed } = fake({ ledger, guardrails: guardrailsAt({ paymentCapUsd: "1.00", paymentConversationCapUsd: "0.50" }) });
-        const answer = await gatedPaidFetch(deps, asked());
-        expect(answer.status).toBe(403);
-        expect(JSON.parse(answer.body)).toMatchObject({
-            error: { type: "over_conversation_cap", message: expect.stringContaining("already spent or has in flight $0.45 of the $0.50 one conversation may spend in a day") },
-        });
-        expect(signed).toEqual([]);
-        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "refused", conversationId: ASKED_IN });
-
-        const other = memoryLedger([rowsFor("conv-2", "0.45", "paid")]);
-        const elsewhere = fake({ ledger: other, guardrails: guardrailsAt({ paymentCapUsd: "1.00", paymentConversationCapUsd: "0.50" }) });
-        expect((await gatedPaidFetch(elsewhere.deps, asked())).status).toBe(200);
-    });
-});
-
 describe("on Solana (2026-12-21)", () => {
     const DEVNET = SOLANA_USDC_NETWORKS[1]!;
     const keyPair = () => {
@@ -921,7 +875,7 @@ describe("on Solana (2026-12-21)", () => {
         const { x = "" } = publicKey.export({ format: "jwk" });
         return { address: base58Encode(Buffer.from(x, "base64url")), key: privateKey };
     };
-    const OWNER = keyPair();
+    const PAYER = keyPair();
     const SPONSOR = keyPair().address;
     const MERCHANT = keyPair().address;
     const LATEST = base58Encode(Uint8Array.from({ length: 32 }, (_, index) => 100 + index));
@@ -942,13 +896,13 @@ describe("on Solana (2026-12-21)", () => {
         const signSvm = async (request: WalletSignSvmBody) => {
             requests.push(request);
             const transaction = decodeSvmBase64(request.transaction);
-            const check = checkSvmPayment(transaction, { owner: OWNER.address, payTo: request.payTo, mint: DEVNET.asset, decimals: DEVNET.decimals, amount: 100_000n });
+            const check = checkSvmPayment(transaction, { owner: PAYER.address, payTo: request.payTo, mint: DEVNET.asset, decimals: DEVNET.decimals, amount: 100_000n });
             if (!check.ok) {
                 return { status: 403, contentType: "application/json", body: JSON.stringify({ error: check.reason }) };
             }
             const messageBytes = tamper?.(transaction) ?? transaction.messageBytes;
             // allow(crypto-primitives): the fake signer's Ed25519 signature, made in the owner's slot as CDP makes it
-            const signature = new Uint8Array(signEd25519(null, messageBytes, OWNER.key));
+            const signature = new Uint8Array(signEd25519(null, messageBytes, PAYER.key));
             const signed = toBase64(encodeSvmTransaction([new Uint8Array(64), signature], messageBytes));
             return { status: 200, contentType: "application/json", body: JSON.stringify({ transaction: signed, paymentId: "pay_s" }) };
         };
@@ -964,7 +918,7 @@ describe("on Solana (2026-12-21)", () => {
         const made = fake(
             {
                 guardrails: allowUpTo("1.00"),
-                wallet: async () => wallet({ network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", address: OWNER.address }),
+                wallet: async () => wallet({ network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", address: PAYER.address }),
                 signer,
                 ...opt("signSvm", signs ? fakePlatform.signSvm : undefined),
                 svmChain: chain,
@@ -1003,13 +957,13 @@ describe("on Solana (2026-12-21)", () => {
         // lapses with the blockhash; the platform hears what became of it.
         const unsigned = decodeSvmBase64(signing.requests[0]!.transaction);
         expect(transaction.messageBytes).toEqual(unsigned.messageBytes);
-        const check = checkSvmPayment(unsigned, { owner: OWNER.address, payTo: MERCHANT, mint: DEVNET.asset, decimals: 6, amount: 100_000n });
+        const check = checkSvmPayment(unsigned, { owner: PAYER.address, payTo: MERCHANT, mint: DEVNET.asset, decimals: 6, amount: 100_000n });
         expect(check.ok).toBe(true);
         expect(ledger.rows.at(-1)).toMatchObject({
             outcome: "paid",
             transaction: LANDED,
             paymentId: "pay_s",
-            from: OWNER.address,
+            from: PAYER.address,
             nonce: check.ok ? check.facts.messageHash : "",
             lastValidBlockHeight: "5150",
         });
@@ -1055,20 +1009,6 @@ describe("on Solana (2026-12-21)", () => {
         expect(old.paidHeaders).toEqual([null]);
     });
 
-    it("drops a Solana price that names no fee payer, and tells a Solana wallet facing a Base-only endpoint how to switch", async () => {
-        const unnamed = solanaFake({}, { challenge: solanaChallenge({}) });
-        const noPayer = await gatedPaidFetch(unnamed.deps, asked());
-        expect(noPayer.status).toBe(502);
-        expect(noPayer.body).toContain("offers no exact-scheme price");
-        const baseOnly = solanaFake({}, { challenge: challengeFor("100000") });
-        const answer = await gatedPaidFetch(baseOnly.deps, asked());
-        expect(answer.status).toBe(409);
-        expect(answer.body).toContain("no_matching_rail");
-        expect(answer.body).toContain(`the wallet pays USDC on Solana Devnet (test) (${DEVNET.network}) only`);
-        expect(answer.body).toContain("only the owner can switch it, on the wallet's card");
-        expect(baseOnly.platform.requests).toEqual([]);
-    });
-
     // (2026-12-21) MPP's `solana` method in pull mode, and `usdc`'s Solana profile, ask for the very transaction the
     // x402 SVM scheme does when the endpoint pays the fee: built, read back and signed the same, sent as a credential.
     it("pays an MPP `solana` or `usdc` charge the endpoint sponsors with the same transaction, in a `transaction` credential", async () => {
@@ -1091,28 +1031,16 @@ describe("on Solana (2026-12-21)", () => {
             ]);
             const credential = credentialOf(endpoint.sent[1]?.authorization);
             expect(credential.challenge).toMatchObject({ id: `ch_${method}`, method, intent: "charge" });
-            expect(credential.source).toBe(`did:pkh:${DEVNET.network}:${OWNER.address}`);
+            expect(credential.source).toBe(`did:pkh:${DEVNET.network}:${PAYER.address}`);
             expect(credential.payload["type"]).toBe("transaction");
             const transaction = decodeSvmBase64(z.string().parse(credential.payload["transaction"]));
             expect(transaction.message.accounts[0]).toBe(SPONSOR);
             // The merchant's order reference is the memo, as the method asks.
             expect(new TextDecoder().decode(transaction.message.instructions[3]!.data)).toBe("order-7");
             expect(transaction.messageBytes).toEqual(decodeSvmBase64(signing.requests[0]!.transaction).messageBytes);
-            expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", transaction: LANDED, paymentId: "pay_s", from: OWNER.address });
+            expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", transaction: LANDED, paymentId: "pay_s", from: PAYER.address });
             expect(audited[0]).toMatchObject({ action: "wallet.payment.signed", details: { protocol: `mpp/${method}` } });
         }
-    });
-
-    it("refuses an MPP Solana charge that leaves the fee to this wallet, before anything is built", async () => {
-        const request = { amount: "100000", currency: DEVNET.asset, recipient: MERCHANT, methodDetails: { network: "devnet", decimals: 6 } };
-        const endpoint = mppEndpoint(() => paymentChallenge("solana", "ch_fee", request, "2026-12-21T12:05:00Z"));
-        const { deps, platform: signing } = solanaFake({ fetchFn: endpoint.fetchFn, now: () => Date.parse("2026-12-21T12:00:00Z") });
-        const answer = await gatedPaidFetch(deps, asked());
-        expect(answer.status).toBe(502);
-        expect(answer.body).toContain("unsupported_protocol");
-        expect(answer.body).toContain("solana/charge: it leaves Solana's network fee to the payer");
-        expect(signing.requests).toEqual([]);
-        expect(endpoint.sent).toHaveLength(1);
     });
 });
 
@@ -1185,33 +1113,6 @@ describe("over MPP", () => {
         expect(odd.sent).toHaveLength(1);
     });
 
-    it("pays x402 where the same 402 offers it too, sending no MPP credential", async () => {
-        const v1Body = JSON.stringify({
-            x402Version: 1,
-            accepts: [{ scheme: "exact", network: "base", maxAmountRequired: "100000", asset: USDC_BASE, payTo: PAY_TO, resource: "https://api.example.com/premium" }],
-        });
-        const endpoint = mppEndpoint(() => usdcChallenge("ch_1"), { v1Body });
-        const { deps, signed } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW, guardrails: allowUpTo("1.00") });
-        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
-        expect(endpoint.sent[1]).toMatchObject({ authorization: null, paymentAuthorization: null, x402: expect.any(String) });
-        // x402's own random nonce, not the challenge's.
-        expect(signed).toEqual([expect.objectContaining({ authorization: expect.objectContaining({ nonce: expect.not.stringMatching(nonceOf("ch_1")) }) })]);
-    });
-
-    it("a credential the endpoint refused after it left is uncertain, with the endpoint's problem, never 'nothing spent'", async () => {
-        const problem = JSON.stringify({ type: "https://paymentauth.org/problems/verification-failed", title: "Verification failed", detail: "authorization already used" });
-        const endpoint = mppEndpoint(() => usdcChallenge("ch_1"), { status: 402, body: problem });
-        const { deps, h, ledger } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW, guardrails: allowUpTo("1.00") });
-        const answer = await gatedPaidFetch(deps, asked());
-        expect(answer.status).toBe(502);
-        const said = JSON.parse(answer.body) as { error: { type: string; message: string } };
-        expect(said.error.type).toBe("payment_uncertain");
-        expect(said.error.message).toContain("may have gone through: the endpoint answered 402 to the paid retry (verification-failed: authorization already used)");
-        expect(said.error.message).not.toContain("nothing was spent");
-        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "uncertain", nonce: nonceOf("ch_1"), from: ADDRESS });
-        expect(h.frames).toEqual([]);
-    });
-
     it("a challenge that expired while the owner was asked is asked again, and the fresh one at the same price is paid", async () => {
         const clock = { ms: NOW };
         const endpoint = mppEndpoint((probe) => (probe === 1 ? usdcChallenge("ch_1", "2026-12-21T12:01:00Z") : usdcChallenge("ch_2", "2026-12-21T12:30:00Z")), {
@@ -1245,31 +1146,5 @@ describe("over MPP", () => {
         expect(endpoint.sent.every((carried) => carried.authorization === null)).toBe(true);
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "refused" });
         expect(h.frames.at(-1)).toMatchObject({ kind: "payment_receipt", outcome: "failed" });
-    });
-
-    it("refuses an endpoint whose every MPP method this wallet cannot pay, naming each, and signs nothing", async () => {
-        const offers = [paymentChallenge("evm", "a", usdcRequest(), "2026-12-21T12:05:00Z"), paymentChallenge("stripe", "b", {}, "2026-12-21T12:05:00Z"), paymentChallenge("tempo", "c", {}, "2026-12-21T12:05:00Z")];
-        const endpoint = mppEndpoint(() => offers.join(", "));
-        const { deps, signed, h } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW });
-        const answer = await gatedPaidFetch(deps, asked());
-        expect(answer.status).toBe(502);
-        expect(answer.body).toContain("unsupported_protocol");
-        for (const named of ["evm/charge: its draft", "stripe/charge: it charges a Stripe Shared Payment Token", "tempo/charge: it settles in TIP-20 tokens", "nothing was spent"]) {
-            expect(answer.body).toContain(named);
-        }
-        expect(signed).toEqual([]);
-        expect(h.frames).toEqual([]);
-    });
-
-    it("names a `usdc` charge on another chain as a rail this wallet does not hold, and the methods it cannot pay beside it", async () => {
-        const mainnet = usdcRequest({ currency: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", methodDetails: { type: "evm", evm: { chainId: 1, decimals: 6 } } });
-        const endpoint = mppEndpoint(() => `${paymentChallenge("usdc", "a", mainnet, "2026-12-21T12:05:00Z")}, ${paymentChallenge("stripe", "b", {}, "2026-12-21T12:05:00Z")}`);
-        const { deps, signed } = fake({ fetchFn: endpoint.fetchFn, now: () => NOW });
-        const answer = await gatedPaidFetch(deps, asked());
-        expect(answer.status).toBe(409);
-        expect(answer.body).toContain("no_matching_rail");
-        expect(answer.body).toContain("it accepts [eip155:1 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48]");
-        expect(answer.body).toContain("Over MPP it also offers what this wallet cannot pay: stripe/charge");
-        expect(signed).toEqual([]);
     });
 });

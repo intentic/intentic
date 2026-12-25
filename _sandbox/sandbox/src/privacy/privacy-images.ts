@@ -20,7 +20,7 @@ export interface PrivacyImageArchive {
 }
 
 // A busy afternoon's screenshots; each pair is two whole pictures.
-export const PRIVACY_IMAGES_KEPT = 40;
+const PRIVACY_IMAGES_KEPT = 40;
 
 export const filePrivacyImages = (dir: string, now: () => Date = () => new Date(), kept = PRIVACY_IMAGES_KEPT): PrivacyImageArchive => {
     const written = new Set<string>();
@@ -75,31 +75,6 @@ export const filePrivacyImages = (dir: string, now: () => Date = () => new Date(
             const raw = await readFile(fileOf(id), "utf8").catch(undefinedIfMissing);
             // A pair torn by a crash mid-write reads as one no longer kept.
             return raw === undefined ? undefined : parseJsonWith(raw, PrivacyImagePairSchema);
-        },
-    };
-};
-
-// In memory, for the route suites and the request shield's tests.
-export const memoryPrivacyImages = (kept = PRIVACY_IMAGES_KEPT): PrivacyImageArchive & { readonly pairs: Map<string, PrivacyImagePair> } => {
-    const pairs = new Map<string, PrivacyImagePair>();
-    return {
-        pairs,
-        keep: async (id, before, after) => {
-            if (pairs.has(id)) {
-                return;
-            }
-            pairs.set(id, { at: new Date().toISOString(), before, after });
-            for (const oldest of [...pairs.keys()].slice(0, Math.max(0, pairs.size - kept))) {
-                pairs.delete(oldest);
-            }
-        },
-        read: async (id) => pairs.get(id),
-        expire: async (before) => {
-            const old = [...pairs].filter(([, pair]) => pair.at < before.toISOString());
-            for (const [id] of old) {
-                pairs.delete(id);
-            }
-            return old.length;
         },
     };
 };

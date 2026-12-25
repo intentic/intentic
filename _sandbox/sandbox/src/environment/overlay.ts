@@ -6,6 +6,7 @@ import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
 import type { Config } from "../env.config.js";
 import { opt } from "../opt.js";
+import { customPathOf } from "./auto-drafts.js";
 import { splitBlocks, uniqueBlocks, withoutRepeats } from "./overlay-blocks.js";
 import { liveEnvironmentNow } from "./live/live-environment.js";
 import { privacyPackFragments } from "./privacy-pack.js";
@@ -18,7 +19,7 @@ import { statePath } from "../state-paths.js";
 
 // The composed overlay, written where `ic` copies it from; and the owner-approved custom section, one of its inputs.
 export const approvedPath = (services: Services): string => statePath(services.workspace.root, ".intentic/local/environment.approved.Dockerfile");
-export const customPath = (services: Services): string => statePath(services.workspace.root, ".intentic/config/environment.custom.Dockerfile");
+export const customPath = (services: Services): string => customPathOf(services.workspace.root);
 
 // Extends the image this sandbox is actually on, not a fixed tag, so a rebuild can't silently roll it back.
 const RELEASE_IMAGE = "ghcr.io/intentic/sandbox:stable";
@@ -73,7 +74,7 @@ export const writeComposed = async (services: Services, path: string, content: s
 
 // On a hosted VM, already root over the whole machine, `# intentic:runtime` lines (privileges for a docker-run
 // executor) are meaningless; stripped here along with any fragment left with no real instruction after they're gone.
-export const withoutRuntimeDirectives = (fragments: readonly string[]): string[] =>
+const withoutRuntimeDirectives = (fragments: readonly string[]): string[] =>
     fragments
         .map((fragment) =>
             fragment

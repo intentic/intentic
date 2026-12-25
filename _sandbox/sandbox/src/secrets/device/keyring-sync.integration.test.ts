@@ -57,15 +57,6 @@ test("an exchange collects what a keyring sent and hands each keyring what is se
     expect(sync.syncOf("omen")).toEqual({ key: omen.keys.sync.publicKey, peers: [] });
 });
 
-test("pairing asks each keyring to pair with the other, by device and sync key, and answers both fingerprints", async () => {
-    const rog = fakeKeyring();
-    const omen = fakeKeyring();
-    const sync = createKeyringSync({ devices: () => fakeDevices({ rog, omen }), mailboxPath: await mailboxPath(), logger: { warn: () => {} } });
-    expect(await sync.pair("rog", "omen")).toEqual({ a: keyFingerprint(rog.keys.sync.publicKey), b: keyFingerprint(omen.keys.sync.publicKey) });
-    expect(rog.calls.find((call) => call.procedure === "keyringSyncPair")?.input).toEqual({ peer: { device: "omen", key: omen.keys.sync.publicKey }, self: "rog" });
-    expect(omen.calls.find((call) => call.procedure === "keyringSyncPair")?.input).toEqual({ peer: { device: "rog", key: rog.keys.sync.publicKey }, self: "omen" });
-});
-
 test("pairing hands each side the other's post-quantum key, and shows full fingerprints, only when both have one", async () => {
     const rog = fakeKeyring();
     const omen = fakeKeyring();

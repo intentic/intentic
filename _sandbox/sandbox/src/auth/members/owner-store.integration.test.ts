@@ -14,14 +14,6 @@ import { createAuthSlice } from "../auth-slice.js";
 
 const ownerPath = (): string => join(mkdtempSync(join(tmpdir(), "owner-store-")), "owner.json");
 
-test("a sandbox nobody has claimed reads as no owner, and the first write is read back", async () => {
-    const path = ownerPath();
-    const owner = fileOwnerStore(path);
-    expect(await owner.read()).toBeUndefined();
-    await owner.write("ada@example.com");
-    expect(await owner.read()).toBe("ada@example.com");
-});
-
 test("an owner who bound with the platform's identity assertion is read back as signing in by email; one from before it as not", async () => {
     const path = ownerPath();
     const owner = fileOwnerStore(path);

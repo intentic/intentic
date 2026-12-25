@@ -1,6 +1,4 @@
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile } from "@intentic/base/fs";
 import type {
     Environment,
@@ -14,12 +12,13 @@ import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
 import { listPacks } from "../image/packs.js";
 import { cacheProblem } from "./apt-cache-rule.js";
-import { AUTO_MARKER, autoDraftedTools, draftContent, draftFileName, named, stepFor } from "./auto-drafts.js";
+import { AUTO_MARKER, autoDraftedTools, draftContent, draftFileName, draftFiles, draftsDirOf, draftTool, named, stepFor } from "./auto-drafts.js";
 import { containerBornAtMs, installLive, SAME_BIRTH_MS } from "./drift.js";
 import { createNixProvisionReader } from "./nix/nix-profile.js";
 import { adviseInstall, groupInstalls, isStale } from "./advice/install-advice.js";
 import { composeEnvironment, containerFacts, customPath, runningBuild, writeComposed } from "./overlay.js";
 import { type OverlayBlock, renderBlocks, splitBlocks, uniqueBlocks } from "./overlay-blocks.js";
+import { draftKey } from "./runtime-installs.js";
 import { statePath } from "../state-paths.js";
 import { opt } from "../opt.js";
 
@@ -36,10 +35,7 @@ const invalidProposal = (content: string): boolean =>
 
 // Where an agent writes what it needs, one file per tool. Not the proposal itself: parallel worktree-isolated agents
 // sharing one file would race, and naming by tool lets two agents needing the same thing converge on one entry.
-export const draftsDir = (services: Services): string => statePath(services.workspace.root, ".intentic/config/environment.d/");
-
-// The tool a draft file is named after, which is also the name of its block once composed.
-const draftTool = (file: string): string => file.slice(0, -".Dockerfile".length);
+export const draftsDir = (services: Services): string => draftsDirOf(services.workspace.root);
 
 // One pending draft file: the tool it is named after, its steps, and where it sits.
 interface DraftFile {
@@ -49,17 +45,14 @@ interface DraftFile {
 }
 
 // How a settled draft is remembered: its tool and the hash of its trimmed steps.
-const settledKey = (tool: string, body: string): string => `${tool}\u0000${sha256Hex(body.trim())}`;
+const settledKey = (tool: string, body: string): string => draftKey({ tool, hash: sha256Hex(body.trim()) });
 const settledKeys = async (services: Services): Promise<ReadonlySet<string>> =>
-    new Set(((await services.runtimeInstalls.read()).settled ?? []).map((entry) => `${entry.tool}\u0000${entry.hash}`));
+    new Set(((await services.runtimeInstalls.read()).settled ?? []).map(draftKey));
 
 const listDrafts = async (services: Services): Promise<DraftFile[]> => {
-    const dir = draftsDir(services);
-    // A listing that failed throws: read as "no drafts", it would drop the standing proposal.
-    const names = ((await readdir(dir).catch(undefinedIfMissing)) ?? []).filter((name) => name.endsWith(".Dockerfile")).toSorted();
     const drafts = await Promise.all(
-        names.map(async (name): Promise<DraftFile> => {
-            const path = join(dir, name);
+        (await draftFiles(services.workspace.root)).map(async (name): Promise<DraftFile> => {
+            const path = join(draftsDir(services), name);
             return { tool: draftTool(name), body: ((await services.files.read(path)) ?? "").trim(), path };
         }),
     );
@@ -322,58 +315,51 @@ const recomposeProposal = async (services: Services): Promise<void> => {
 // card approves that agent's steps, not whatever else happens to be waiting. Answers the composed overlay's hash, which
 // the running container matches once it has been rebuilt from it.
 export const approveDraft = async (services: Services, tool: string): Promise<{ readonly hash: string | undefined } | { readonly problem: string }> => {
-    const file = draftFileName(tool);
-    const path = file === undefined ? undefined : join(draftsDir(services), file);
-    const draft = path === undefined ? undefined : (await services.files.read(path))?.trim();
-    if (file === undefined || path === undefined || draft === undefined || draft === "") {
+    const draft = await draftOf(services, tool);
+    if (draft === undefined) {
         return { problem: `no draft is waiting for ${tool}` };
     }
-    const problem = draftProblem(draft);
+    const problem = draftProblem(draft.body);
     if (problem !== undefined) {
         return { problem };
     }
     const custom = ((await services.files.read(customPath(services))) ?? "").trim();
     // Named as its file names it, as the proposal drew it (readDrafts): a raw spelling here ("ImageMagick") left the
     // approved block and the settled record under different names, so a removed tool's copy came back with a land.
-    const merged = renderBlocks(uniqueBlocks([...splitBlocks(custom), { name: draftTool(file), body: draft }]));
+    const merged = renderBlocks(uniqueBlocks([...splitBlocks(custom), { name: draft.tool, body: draft.body }]));
     await writeComposed(services, customPath(services), `${merged}\n`);
-    await settleDrafts(services, [{ tool: draftTool(file), body: draft }]);
-    await services.files.remove(path);
+    await settleDrafts(services, [draft]);
+    await services.files.remove(draft.path);
     await recomposeProposal(services);
     return { hash: (await composeEnvironment(services))?.hash };
 };
 
 // Drops ONE tool's draft; the rest stay pending.
 export const rejectDraft = async (services: Services, tool: string): Promise<void> => {
-    const file = draftFileName(tool);
-    if (file === undefined) {
-        return;
-    }
-    const path = join(draftsDir(services), file);
-    const draft = (await services.files.read(path))?.trim();
-    if (draft !== undefined && draft !== "") {
-        await settleDrafts(services, [{ tool: draftTool(file), body: draft }]);
+    const draft = await draftOf(services, tool);
+    if (draft !== undefined) {
+        await settleDrafts(services, [draft]);
         // Settling alone left the sweep free to draft it again, and the copy it wrote was deleted on the next read as
         // answered: a file appearing and vanishing every ten minutes, and back as a question once its dates moved.
-        await declineAutoDrafted(services, [{ name: draftTool(file), body: draft }]);
+        await declineAutoDrafted(services, [draft]);
+        await services.files.remove(draft.path);
     }
-    await services.files.remove(path);
     await recomposeProposal(services);
 };
 
-// One tool's pending draft file, if it has one.
-const draftOf = async (services: Services, block: string): Promise<DraftFile | undefined> => {
-    const file = draftFileName(block);
+// One tool's pending draft, if it has one, under the name its file gives it.
+const draftOf = async (services: Services, tool: string): Promise<DraftFile | undefined> => {
+    const file = draftFileName(tool);
     if (file === undefined) {
         return undefined;
     }
     const path = join(draftsDir(services), file);
     const body = ((await services.files.read(path)) ?? "").trim();
-    return body === "" ? undefined : { tool: block, body, path };
+    return body === "" ? undefined : { tool: draftTool(file), body, path };
 };
 
 // A tool the daemon drafted from runtime installs is declined as well, or the sweep would draft it again.
-const declineAutoDrafted = async (services: Services, blocks: readonly OverlayBlock[]): Promise<void> => {
+const declineAutoDrafted = async (services: Services, blocks: readonly Pick<OverlayBlock, "body">[]): Promise<void> => {
     const marked = blocks.find((entry) => entry.body.startsWith(`${AUTO_MARKER} `));
     const tool = marked?.body.split("\n", 1)[0]?.slice(AUTO_MARKER.length).trim() ?? "";
     if (tool !== "") {
@@ -476,7 +462,6 @@ export const toolStanding = async (
     const custom = splitBlocks(((await services.files.read(customPath(services))) ?? "").trim());
     return custom.some((block) => fileNamed(block.name) === name) ? "approved" : "gone";
 };
-
 
 // Drops the drafts too, or the next read composes the rejected proposal right back. Auto-drafted ones are also
 // tombstoned, so the sweep can't just re-earn and recreate them; agent-written ones are simply deleted, free to be

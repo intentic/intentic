@@ -5,7 +5,6 @@ import {
     createConversationReach,
     accountGranted,
     accountReachAllows,
-    outOfReachNote,
     peopleOf,
     REACH_ALL,
     reachAllows,
@@ -21,7 +20,7 @@ import {
 const OWNER = "ada@example.com";
 const roster: Member[] = [
     { email: "bob@example.com", tier: "collaborator", credentials: { capabilities: ["github", "reddit"], secrets: ["DATABASE_URL"] } },
-    { email: "cy@example.com", tier: "collaborator", credentials: { capabilities: ["github"], secrets: [] } },
+    { email: "cy@example.com", tier: "collaborator", credentials: { capabilities: ["github"], secrets: ["DEPLOY_KEY"] } },
     { email: "dee@example.com", tier: "collaborator" },
     { email: "eve@example.com", tier: "maintainer" },
     // Managing the sandbox and spending all of it are separate answers: a maintainer may be held to some of it.
@@ -45,6 +44,7 @@ test("a conversation reaches only what every person in it may, whatever the case
     expect(reachAllows(reach, "capability", "github")).toBe(true);
     expect(reachAllows(reach, "capability", "reddit")).toBe(false);
     expect(reachAllows(reach, "secret", "DATABASE_URL")).toBe(false);
+    expect(reachAllows(reach, "secret", "DEPLOY_KEY")).toBe(false);
     expect(reach).toMatchObject({ kind: "some", who: ["bob@example.com", "cy@example.com"] });
 });
 
@@ -62,23 +62,12 @@ test("a reach decides only the kinds that hold something a turn can be denied", 
             { id: "reddit", kind: "browser" as const },
             { id: "laptop", kind: "device" as const },
             { id: "docker", kind: "docker" as const },
+            { id: "wallet", kind: "wallet" as const },
         ],
         reach,
     );
     expect(kept.map((capability) => capability.id)).toEqual(["github", "docker"]);
-    expect(withheld.map((capability) => capability.id)).toEqual(["reddit", "laptop"]);
-});
-
-// (2026-12-21) The wallet reached every turn with a shell. Now a reach decides it like any other capability: a person whose
-// row does not list it keeps their conversations from spending it (`wallet fetch` refused, its skill left out), while the
-// owner and anyone with no reach on their row keep it.
-test("a reach decides the wallet: a conversation whose people were not given it does not hold it", () => {
-    const wallet = { id: "wallet", kind: "wallet" as const };
-    const narrowed = withinReach([wallet], reachOfPeople(["cy@example.com"], roster, OWNER));
-    expect(narrowed.withheld).toEqual([wallet]);
-    expect(withinReach([wallet], reachOfPeople([OWNER, "eve@example.com"], roster, OWNER)).kept).toEqual([wallet]);
-    const given = reachOfPeople(["cy@example.com"], [{ email: "cy@example.com", tier: "collaborator", credentials: { capabilities: ["wallet"], secrets: [] } }], OWNER);
-    expect(reachAllows(given, "capability", "wallet")).toBe(true);
+    expect(withheld.map((capability) => capability.id)).toEqual(["reddit", "laptop", "wallet"]);
 });
 
 test("a withheld connector loses every variable carrying its suffix, its gateway address included", () => {
@@ -133,14 +122,6 @@ test("the owner alone never reads the roster, and a roster that cannot be read r
     const reach = await unreadable("parent");
     expect(reachAllows(reach, "capability", "github")).toBe(false);
     expect(reach).toMatchObject({ kind: "some", unreadable: "members.json is not a roster" });
-});
-
-test("the model is told what is left out and that nobody can be asked for it, only when something is", () => {
-    expect(outOfReachNote(REACH_ALL, [])).toBeUndefined();
-    const note = outOfReachNote(reachOfPeople(["cy@example.com"], roster, OWNER), [{ id: "reddit" }]);
-    expect(note?.text).toContain("`reddit`");
-    expect(note?.text).toContain("cy@example.com");
-    expect(note?.text).toContain("only the sandbox owner decides who may use what, on the Access page");
 });
 
 // A service acts for its steward, held to its profile: a turn running as one spends what both allow, on AI accounts both

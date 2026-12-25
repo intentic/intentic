@@ -31,8 +31,6 @@ export interface SnapshotPlan {
     readonly steps: readonly SnapshotStep[];
     readonly reused: number;
     readonly copied: number;
-    // What the copies will read, by the sizes the walk saw.
-    readonly copyBytes: number;
 }
 
 // `live` comes parents first (walkRoot), and so do the steps.
@@ -41,7 +39,6 @@ export const planSnapshot = (live: readonly TreeEntry[], previous: readonly Stor
     let changed = previous === undefined || previous.length !== live.length;
     let reused = 0;
     let copied = 0;
-    let copyBytes = 0;
     const steps = live.map((entry): SnapshotStep => {
         const was = before.get(entryKey(entry));
         const same = was !== undefined && sameEntry(was, entry);
@@ -54,8 +51,7 @@ export const planSnapshot = (live: readonly TreeEntry[], previous: readonly Stor
             return { entry, action: "reuse", from: was };
         }
         copied += 1;
-        copyBytes += entry.size;
         return { entry, action: "copy" };
     });
-    return { changed, steps, reused, copied, copyBytes };
+    return { changed, steps, reused, copied };
 };

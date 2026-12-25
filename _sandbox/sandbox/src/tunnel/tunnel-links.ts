@@ -59,7 +59,7 @@ export async function* tunnelUp(
     await markUp(marker.dir, marker.path);
 }
 
-export interface TunnelRestore<Config> {
+interface TunnelRestore<Config> {
     readonly automatic: (config: Config) => boolean;
     // Up or on its way up: nothing to restore.
     readonly isUp: (entry: TunnelEntry<Config>) => Promise<boolean>;

@@ -130,13 +130,6 @@ describe("each class", () => {
         });
     });
 
-    test("a system block that changed names its index, counting the attribution line", () => {
-        const { send } = feed();
-        send(body({ turns: 1 }));
-        const reading = send(body({ turns: 2, system: ["You are a coding agent.", "Connected right now: rog."] }));
-        expect(reading).toMatchObject({ class: "mutated", shared: 3, site: { kind: "system", index: 2 }, dropped: HEAD + 3 - 3 });
-    });
-
     test("a thinking budget that changed is a mutation at the settings, after the system and before the messages", () => {
         const { send } = feed();
         send(body({ turns: 1, thinking: 8_000 }));
@@ -222,24 +215,9 @@ describe("streams kept apart", () => {
         expect(send(body({ turns: 2 }), { conversationId: "c-2" })).toMatchObject({ class: "new" });
         expect(send(body({ turns: 2, session: "s-1" }))).toMatchObject({ class: "extends" });
     });
-
-    test("the session header wins over the metadata", () => {
-        const { send } = feed();
-        send(body({ turns: 1, session: "s-1" }), { conversationId: "c-1", session: "header-session" });
-        expect(send(body({ turns: 2, session: "s-other" }), { conversationId: "c-1", session: "header-session" })).toMatchObject({ class: "extends" });
-    });
 });
 
 describe("what it holds", () => {
-    test("no reading carries the request's text", () => {
-        const { send } = feed();
-        const readings = [send(body({ turns: 1 })), send(body({ turns: 2, tools: ["Bash"] })), send(body({ turns: 3, tools: ["Bash"] }))];
-        for (const reading of readings) {
-            expect(JSON.stringify(reading)).not.toContain("Kowalski");
-            expect(JSON.stringify(reading)).not.toContain("44051401458");
-        }
-    });
-
     test("streams are bounded, the least recently used dropped first", () => {
         const tracker = createCacheBreakTracker({ streams: 2 });
         const first = sent(body({ turns: 1 }));

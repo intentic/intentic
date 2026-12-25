@@ -41,9 +41,8 @@ const loadedOrigin = (
     text: string | undefined,
     capabilities: readonly Capability[],
 ): Pick<SkillSummary, "origin"> & Partial<Pick<SkillSummary, "owner" | "removable">> => {
-    const feature = FEATURE_SKILLS[name];
-    if (feature !== undefined) {
-        return { origin: "builtin", owner: feature };
+    if (Object.hasOwn(FEATURE_SKILLS, name)) {
+        return { origin: "builtin", owner: FEATURE_SKILLS[name] };
     }
     if (text !== undefined && retiredSkillReason(name, text) !== undefined) {
         return { origin: "builtin", owner: RETIRED_OWNER };
@@ -155,7 +154,7 @@ const bakedDescription = (name: string): string => parseSkillFile(bakedSkillText
 
 // One skill as read by id: its text, the folder it lives in when there is one to list, and that folder as the workspace
 // names it when it is the copy the agent reads.
-export interface ReadSkill {
+interface ReadSkill {
     readonly name: string;
     readonly text: string;
     // Absolute; absent for a baked tool, whose text is a string in the registry.
@@ -202,12 +201,6 @@ export const readSkill = async (services: Services, id: string): Promise<ReadSki
         return baked === undefined ? undefined : { name: bare, text: baked };
     }
     return loaded === undefined ? undefined : { name: bare, text: loaded, dir: loadedDir, folder: workspaceFolder(root, loadedDir) };
-};
-
-/** The text alone, for a caller with no use for where it lives. */
-export const readSkillText = async (services: Services, id: string): Promise<{ readonly name: string; readonly text: string } | undefined> => {
-    const found = await readSkill(services, id);
-    return found === undefined ? undefined : { name: found.name, text: found.text };
 };
 
 const workspaceFolder = (root: string, dir: string): string => relative(root, dir).split(sep).join("/");

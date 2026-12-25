@@ -6,14 +6,13 @@ import type { WalletConfig } from "@intentic/sandbox-contract/schemas/capabiliti
 import { type SolanaUsdcNetwork, solanaUsdcNetworkOf } from "@intentic/sandbox-contract/x402";
 import type { GuardrailDecision } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { z } from "zod";
 import type { DrawnCard } from "../guard/card-offers.js";
 import { type CliAnswer, refusalAnswer } from "../http/cli-answer.js";
 import { opt } from "../opt.js";
 import { walletActor, walletAuditEvent, type WalletAuditFacts, type WalletAuditKind } from "./wallet-audit.js";
-import type { OpenedPayment, PaymentOutcome, SettledFacts, SignedAuthorization, WalletLedgerStore } from "./wallet-ledger.js";
+import type { OpenedPayment, PaymentOutcome, PaymentRow, SettledFacts, SignedAuthorization, WalletLedgerStore } from "./wallet-ledger.js";
 import { buildSvmPayment, publicSvmChain, type SvmChain, SVM_LANDS_WITHIN_S } from "./wallet-pay-svm.js";
-import type { SignRequest, WalletSigner } from "./wallet-signer.js";
+import { platformRefusal, type SignRequest, type WalletSigner } from "./wallet-signer.js";
 import { mintAuthorization, parseChallenge, type PaymentHeader, paymentHeader, type PaymentQuote, settlementOf, svmPaymentHeader } from "./x402.js";
 
 /* PAYING ONE PRICED REQUEST, once payment-offer.ts has decided it may be paid and who let it. Opens a pending row first
@@ -61,6 +60,12 @@ export interface PaymentDecision {
     readonly source: QueuedNeed["source"];
 }
 
+// A cap the payment would pass, as its refusal says it.
+export interface OverCap {
+    readonly type: string;
+    readonly message: string;
+}
+
 // What a priced request carries through the gate: the challenge's quote, the policy it was checked against, the
 // ledger's row, and the conversation it is paid for.
 export interface Priced {
@@ -70,6 +75,8 @@ export interface Priced {
     readonly address: string;
     readonly opened: OpenedPayment;
     readonly spentToday: bigint;
+    // The cap this price would pass beside the ledger's rows as they stand; undefined where it fits.
+    readonly overLedgerCaps: (rows: readonly PaymentRow[]) => OverCap | undefined;
     readonly host: string;
     // The owner's guardrail for it, queue or ask by the time a card goes up (payment-offer.ts `paymentRule`).
     readonly decision: PaymentDecision;
@@ -127,16 +134,7 @@ export const factsOf = (priced: Pick<Priced, "opened">, more: Partial<WalletAudi
     ...more,
 });
 
-// A refusal from the signer: its `error`, said as a sentence or as one with a `message`.
-const SignerRefusalSchema = z.object({
-    error: z.union([z.string(), z.object({ message: z.string() }).transform((error) => error.message)]),
-});
-
-// The sentence a refusal from the signer carries: its `error`, else its text.
-const signerWords = (body: string): string => {
-    const refusal = SignerRefusalSchema.safeParse(parseJsonOr(body, undefined));
-    return (refusal.success ? refusal.data.error : body).slice(0, 300);
-};
+const signerWords = (body: string): string => platformRefusal(body).slice(0, 300);
 
 // One payment past its ledger row: what every step after it needs.
 interface Paying {
@@ -436,11 +434,20 @@ export const pay = async (deps: PayDeps, request: PaidFetchRequest, offered: Pri
     if (!("sign" in instrument)) {
         return refusedUnsigned(deps, priced, approved, instrument);
     }
-    let rowId: string;
+    // Checked again as the row is written: a payment made beside this one, or while the owner was asked, may have taken
+    // what was left under a cap.
+    const caps: { over?: OverCap | undefined } = {};
+    let rowId: string | undefined;
     try {
-        rowId = await deps.ledger.open({ ...opened, auto: approved.by === "unasked" }, instrument.authorization);
+        rowId = await deps.ledger.open({ ...opened, auto: approved.by === "unasked" }, instrument.authorization, (rows) => {
+            caps.over = priced.overLedgerCaps(rows);
+            return caps.over === undefined;
+        });
     } catch {
         return refusalAnswer(500, "ledger_unwritable", "The wallet ledger could not be written, so the payment was refused: no spend without a record.");
+    }
+    if (rowId === undefined) {
+        return refusedUnsigned(deps, priced, approved, refusalAnswer(403, caps.over?.type ?? "over_daily_cap", caps.over?.message ?? "Nothing was spent."));
     }
     const paying = payingOf(deps, request, priced, approved, rowId);
     const signed = await signatureOf(paying, await instrument.sign(), instrument, askOwner);

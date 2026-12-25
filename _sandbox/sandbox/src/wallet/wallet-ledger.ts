@@ -88,8 +88,10 @@ export interface SettledFacts {
 }
 
 export interface WalletLedgerStore {
-    // Appends a pending row, id for settle(); throws when unwritable, which the gate reads as refuse.
-    readonly open: (payment: OpenedPayment, authorization?: SignedAuthorization) => Promise<string>;
+    // Appends a pending row, id for settle(); throws when unwritable, which the gate reads as refuse. `fits` is asked of
+    // the rows in the same write, so payments made at once cannot each fit a cap alone: false writes nothing, and answers
+    // undefined.
+    readonly open: (payment: OpenedPayment, authorization?: SignedAuthorization, fits?: (rows: readonly PaymentRow[]) => boolean) => Promise<string | undefined>;
     // Moves a row on: from `pending` to anything, from `uncertain` only to `paid` or `failed` (what the platform or the
     // chain said), and never out of an outcome that is final, so a late writer cannot undo what reconciling found.
     readonly settle: (id: string, outcome: PaymentOutcome, facts?: SettledFacts) => Promise<void>;
@@ -98,11 +100,6 @@ export interface WalletLedgerStore {
     // Throws when the ledger exists but cannot be read: an empty history would reopen the whole daily cap.
     readonly all: () => Promise<readonly PaymentRow[]>;
 }
-
-// UTC, and the refusal message says so ("the cap resets at midnight UTC", payment-offer.ts). A spending cap keyed to
-// the owner's own midnight would move every time they changed the setting, and a cap that moves is not a cap.
-// The shared spelling rather than a local one, so every UTC bucket in the tree is findable from one name.
-const utcDay = utcDayOf;
 
 // Whether a row's money may have moved or may still: what the caps hold against.
 const holdsSpend = (outcome: PaymentOutcome): boolean => outcome === "paid" || outcome === "pending" || outcome === "uncertain";
@@ -113,26 +110,29 @@ export const isOpen = (outcome: PaymentOutcome): boolean => outcome === "pending
 // Today's payments in USDC atomic units: `paid` plus everything whose fate is unknown (pending, uncertain), so the cap
 // stays conservative until the chain says otherwise. `conversationId` narrows it to the rows one conversation paid.
 export const spentTodayAtomic = (rows: readonly PaymentRow[], nowMs: number, usdToAtomic: (usd: string) => bigint, conversationId?: string): bigint => {
-    const today = utcDay(nowMs);
+    // UTC, and the refusal message says so ("the cap resets at midnight UTC", payment-offer.ts): a cap keyed to the owner's
+    // own midnight would move every time they changed the setting.
+    const today = utcDayOf(nowMs);
     let total = 0n;
     for (const row of rows) {
-        if (holdsSpend(row.outcome) && utcDay(row.at) === today && (conversationId === undefined || row.conversationId === conversationId)) {
+        if (holdsSpend(row.outcome) && utcDayOf(row.at) === today && (conversationId === undefined || row.conversationId === conversationId)) {
             total += usdToAtomic(row.amountUsd);
         }
     }
     return total;
 };
 
-// The rows kept once the ledger passes its cap: the oldest go first, but never one of today (the daily caps read them)
-// nor one still open (what it became is still owed), so a busy day can hold the ledger above the cap until it ends.
-export const trimRows = (rows: readonly PaymentRow[], cap: number, nowMs: number): PaymentRow[] => {
+// The rows kept once a record of spending passes its cap (this ledger, and cards/card-store.ts): the oldest go first, but
+// never one of today (the daily caps read them) nor one still `open` (what it became is still owed), so a busy day can
+// hold the record above the cap until it ends.
+export const trimRows = <T extends { readonly at: number }>(rows: readonly T[], cap: number, nowMs: number, open: (row: T) => boolean): T[] => {
     let excess = rows.length - cap;
     if (excess <= 0) {
         return [...rows];
     }
-    const today = utcDay(nowMs);
+    const today = utcDayOf(nowMs);
     return rows.filter((row) => {
-        if (excess > 0 && !isOpen(row.outcome) && utcDay(row.at) !== today) {
+        if (excess > 0 && !open(row) && utcDayOf(row.at) !== today) {
             excess -= 1;
             return false;
         }
@@ -184,19 +184,25 @@ export const fileWalletLedger = (path: string, now: () => number = Date.now, cap
         // The cap's only memory of today's spend: a fresh ledger over an unreadable one would forget it.
         onUnreadable: "refuse",
     });
-    const append = async (row: PaymentRow): Promise<void> => {
-        await file.update((rows) => trimRows([...rows, row], cap, now()));
+    const append = async (row: PaymentRow, fits: (rows: readonly PaymentRow[]) => boolean = () => true): Promise<boolean> => {
+        let fitted = false;
+        await file.update((rows) => {
+            fitted = fits(rows);
+            return fitted ? trimRows([...rows, row], cap, now(), (kept) => isOpen(kept.outcome)) : rows;
+        });
+        return fitted;
     };
     return {
-        open: async (payment, authorization) => {
+        open: async (payment, authorization, fits) => {
             const row = rowOf(payment, now(), "pending", authorization);
-            await append(row);
-            return row.id;
+            return (await append(row, fits)) ? row.id : undefined;
         },
         settle: async (id, outcome, facts) => {
             await file.update((rows) => rows.map((row) => (row.id === id ? settledRow(row, outcome, facts) : row)));
         },
-        record: (payment, outcome) => append(rowOf(payment, now(), outcome)),
+        record: async (payment, outcome) => {
+            await append(rowOf(payment, now(), outcome));
+        },
         all: async () => {
             const state = await file.state();
             if (state.unreadable) {

@@ -3,6 +3,7 @@ import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { provesOwner } from "../../seams/workload-stamp.js";
 import type { Caller } from "../auth.js";
+import { rosterCaller } from "../members/member-caller.js";
 import { type ConversationReader, conversationReader, registryProvenance } from "./conversation-reader.js";
 
 /* WHAT A TURN MAY READ OF THE FLEET (2026-11-04). An agent's CLIs (`agents show`, `agents find`, its children's reports)
@@ -16,8 +17,6 @@ import { type ConversationReader, conversationReader, registryProvenance } from 
 // Nobody in particular: reads a conversation only where no rule narrows it, so never a home but one's own (none) and never a private one.
 const NOBODY: Caller = { email: "", tier: "collaborator" };
 
-const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
-
 // The people a conversation acts for, as callers the roster makes of them now; someone off the roster is nobody.
 const chainOf = async (services: Pick<Services, "agents" | "members" | "ownerEmail">, conversationId: string): Promise<Caller[]> => {
     const entry = services.agents.entry(conversationId);
@@ -29,13 +28,7 @@ const chainOf = async (services: Pick<Services, "agents" | "members" | "ownerEma
     // Unattended work with nobody in it acts for the sandbox's owner.
     const named = people.length === 0 && owner !== undefined ? [owner] : people;
     const members = await services.members.list();
-    return named.map((email): Caller => {
-        if (owner !== undefined && same(email, owner)) {
-            return { email, tier: "owner" };
-        }
-        const member = members.find((held) => same(held.email, email));
-        return member === undefined ? NOBODY : { email, tier: member.tier, ...(member.areas === undefined ? {} : { areas: member.areas }) };
-    });
+    return named.map((email) => rosterCaller(owner, members, email) ?? NOBODY);
 };
 
 /** The reader for a fleet read: the person behind a bearer, else the proven turn's people, else nobody. */

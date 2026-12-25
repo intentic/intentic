@@ -1,4 +1,3 @@
-import { memoryPrivacyLeaks } from "../privacy/leaks/leak-store.js";
 import { opt } from "../opt.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +35,7 @@ import { geminiSliceFake } from "../runtimes/gemini/gemini-provider.testing.js";
 import { grokSliceFake } from "../runtimes/grok/grok-provider.testing.js";
 import { kimiSliceFake } from "../runtimes/kimi/kimi-provider.testing.js";
 import { mintedSliceFake } from "../runtimes/minted/minted-provider.testing.js";
-import { privacySliceFake } from "../privacy/privacy-slice.testing.js";
+import { memoryPrivacyLeaks, privacySliceFake } from "../privacy/privacy-slice.testing.js";
 import { translatorGatewayFake } from "../agent/providers/translator-gateway.testing.js";
 import { secretsSliceFake } from "../secrets/secrets-slice.testing.js";
 import { memoryConversationGrants } from "../roles/conversation-grants.js";

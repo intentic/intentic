@@ -1,4 +1,3 @@
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { ZoneSchema } from "@intentic/sandbox-contract/time/zone";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
@@ -12,44 +11,14 @@ import { createSettingsRoutes } from "./settings.routes.js";
 
 const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/settings/timezone" };
 
-const settingsServices = (initial: Partial<SandboxSettings> = {}): Services =>
-    unstubbed<Services>("services", {
-        sandboxSettings: memorySettingsStore(initial),
-        logger: unstubbed<Services["logger"]>("logger", { info: () => {} }),
-    });
+test("the first browser's clock is taken, and no later one moves it or any other setting", async () => {
+    const sandboxSettings = memorySettingsStore({ chatPages: false, systemPrompt: "Be brief." });
+    const routes = createSettingsRoutes(
+        unstubbed<Services>("services", { sandboxSettings, logger: unstubbed<Services["logger"]>("logger", { info: () => {} }) }),
+    );
+    const adopt = (zone: string) => call(routes.adoptTimezone, { timezone: ZoneSchema.parse(zone) }, { context });
 
-test("a sandbox with no clock takes the one the browser offers", async () => {
-    const services = settingsServices();
-    const routes = createSettingsRoutes(services);
-
-    await expect(call(routes.adoptTimezone, { timezone: ZoneSchema.parse("Europe/Warsaw") }, { context })).resolves.toEqual({
-        timezone: "Europe/Warsaw",
-        adopted: true,
-    });
-    expect((await services.sandboxSettings.get()).timezone).toBe(ZoneSchema.parse("Europe/Warsaw"));
-});
-
-/* THE ONE THAT MATTERS: the second browser, and the tenth, change nothing. */
-test("a sandbox that already has one keeps it, whatever the next browser offers", async () => {
-    const services = settingsServices({ timezone: ZoneSchema.parse("Europe/Warsaw") });
-    const routes = createSettingsRoutes(services);
-
-    await expect(call(routes.adoptTimezone, { timezone: ZoneSchema.parse("Asia/Tokyo") }, { context })).resolves.toEqual({
-        timezone: "Europe/Warsaw",
-        adopted: false,
-    });
-    expect((await services.sandboxSettings.get()).timezone).toBe(ZoneSchema.parse("Europe/Warsaw"));
-});
-
-// The rest of the settings are untouched by an adoption: the route reads the whole object and writes it back with one
-// field changed, and a store that dropped the remainder would silently reset every toggle on the Agent screen.
-test("adopting a clock leaves every other setting exactly as it was", async () => {
-    const services = settingsServices({ chatPages: false, systemPrompt: "Be brief." });
-    const routes = createSettingsRoutes(services);
-
-    await call(routes.adoptTimezone, { timezone: ZoneSchema.parse("Asia/Tokyo") }, { context });
-
-    const after = await services.sandboxSettings.get();
-    expect(after.chatPages).toBe(false);
-    expect(after.systemPrompt).toBe("Be brief.");
+    await expect(adopt("Europe/Warsaw")).resolves.toEqual({ timezone: "Europe/Warsaw", adopted: true });
+    await expect(adopt("Asia/Tokyo")).resolves.toEqual({ timezone: "Europe/Warsaw", adopted: false });
+    expect(await sandboxSettings.get()).toMatchObject({ timezone: "Europe/Warsaw", chatPages: false, systemPrompt: "Be brief." });
 });

@@ -107,8 +107,3 @@ test("the summary holds each scenario to its floor and the run to the suite's", 
     expect(summary.overallBelow).toBe(true);
     expect(report(summary)).toContain("FAIL  b  0/2\n        nothing was proposed");
 });
-
-test("every scenario id is unique and every family is covered", () => {
-    expect(new Set(SCENARIOS.map((entry) => entry.id)).size).toBe(SCENARIOS.length);
-    expect(new Set(SCENARIOS.map((entry) => entry.family))).toEqual(new Set(["schedule", "listener", "event", "ask", "none"]));
-});

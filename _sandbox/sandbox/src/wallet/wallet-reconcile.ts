@@ -168,17 +168,18 @@ export const reconcilePayments = async (deps: ReconcileDeps): Promise<ReconcileR
     return { closed, open: open.length - closed };
 };
 
-export interface WalletReconciler {
+export interface Reconciler<R> {
     // One pass now, or the one already running.
-    readonly run: () => Promise<ReconcileResult>;
+    readonly run: () => Promise<R>;
     // Arms the timer where it is not armed: a row was just left open.
     readonly kick: () => void;
     readonly stop: () => void;
 }
+export type WalletReconciler = Reconciler<ReconcileResult>;
 
-/** The passes, one at a time, and the timer that runs them while a row stays open. */
-export const createWalletReconciler = (deps: ReconcileDeps, everyMs = RECONCILE_EVERY_MS): WalletReconciler => {
-    let running: Promise<ReconcileResult> | undefined;
+/** Passes one at a time, and the timer that runs them while a pass leaves a row open; cards/card-reconcile.ts runs its own on it. */
+export const createReconciler = <R extends { readonly open: number }>(pass: () => Promise<R>, warn: (error: Error) => void, everyMs: number): Reconciler<R> => {
+    let running: Promise<R> | undefined;
     let timer: NodeJS.Timeout | undefined;
     let stopped = false;
     const arm = (): void => {
@@ -187,12 +188,12 @@ export const createWalletReconciler = (deps: ReconcileDeps, everyMs = RECONCILE_
         }
         timer = setTimeout(() => {
             timer = undefined;
-            void run().catch((error: Error) => deps.warn(error));
+            void run().catch(warn);
         }, everyMs);
         timer.unref();
     };
-    const run = (): Promise<ReconcileResult> => {
-        running ??= reconcilePayments(deps)
+    const run = (): Promise<R> => {
+        running ??= pass()
             .then((result) => {
                 if (result.open > 0) {
                     arm();
@@ -214,3 +215,5 @@ export const createWalletReconciler = (deps: ReconcileDeps, everyMs = RECONCILE_
         },
     };
 };
+
+export const createWalletReconciler = (deps: ReconcileDeps): WalletReconciler => createReconciler(() => reconcilePayments(deps), deps.warn, RECONCILE_EVERY_MS);

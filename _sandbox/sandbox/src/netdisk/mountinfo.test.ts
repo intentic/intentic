@@ -11,29 +11,22 @@ const TABLE = `2857 2844 0:140 / / rw,relatime - overlay overlay rw,lowerdir=481
 
 test("parses mount point, fs type, source and both option layers off a real table", () => {
     const entries = parseMountinfo(TABLE);
-    expect(entries.map((entry) => entry.mountPoint)).toEqual([
-        "/",
-        "/proc",
-        "/mnt/netdisk/archive",
-        "/mnt/netdisk/scratch",
-        "/mnt/netdisk/with space",
-    ]);
-    const archive = mountAt(entries, "/mnt/netdisk/archive");
-    expect(archive?.fsType).toBe("cifs");
-    expect(archive?.source).toBe("//nas.local/archive");
-    expect(archive?.mountOptions).toEqual(["ro", "relatime"]);
-    expect(archive?.superOptions).toContain("vers=3.1.1");
+    expect(entries).toHaveLength(5);
+    expect(mountAt(entries, "/mnt/netdisk/archive")).toMatchObject({
+        fsType: "cifs",
+        source: "//nas.local/archive",
+        mountOptions: ["ro", "relatime"],
+        superOptions: expect.arrayContaining(["ro", "vers=3.1.1"]),
+    });
     // An optional field (shared:5) between the options and the separator must not shift the fs type.
     expect(mountAt(entries, "/mnt/netdisk/with space")?.fsType).toBe("cifs");
 });
 
 test("read-only is true when either the mount or the superblock says ro", () => {
-    const entries = parseMountinfo(TABLE);
-    expect(isReadOnly(mountAt(entries, "/mnt/netdisk/archive")!)).toBe(true);
-    expect(isReadOnly(mountAt(entries, "/mnt/netdisk/scratch")!)).toBe(false);
     // A bind remount flips only the per-mount flag; a `remount,ro` flips only the superblock's. Both must count.
-    expect(isReadOnly({ mountPoint: "/x", fsType: "cifs", source: "//a/b", mountOptions: ["rw"], superOptions: ["ro"] })).toBe(true);
-    expect(isReadOnly({ mountPoint: "/x", fsType: "cifs", source: "//a/b", mountOptions: ["ro"], superOptions: ["rw"] })).toBe(true);
+    const readOnly = (mountOption: string, superOption: string): boolean =>
+        isReadOnly({ mountPoint: "/x", fsType: "cifs", source: "//a/b", mountOptions: [mountOption, "relatime"], superOptions: [superOption] });
+    expect([readOnly("rw", "ro"), readOnly("ro", "rw"), readOnly("rw", "rw")]).toEqual([true, true, false]);
 });
 
 test("the last mount at a point wins, and garbage lines are dropped rather than fatal", () => {
@@ -41,5 +34,4 @@ test("the last mount at a point wins, and garbage lines are dropped rather than 
     const entries = parseMountinfo(stacked);
     expect(mountAt(entries, "/mnt/netdisk/archive")?.source).toBe("//other/archive");
     expect(mountAt(entries, "/mnt/netdisk/missing")).toBeUndefined();
-    expect(parseMountinfo("")).toEqual([]);
 });

@@ -20,7 +20,7 @@ const ZONES = ["America/Los_Angeles", "UTC", "Asia/Tokyo"] as const;
 // Groups run under node --test, as ADEMark grades, whatever runtime the bench itself runs on (bun).
 const NODE = "node";
 
-export const ITEMS = ["W1", "W2", "W3", "W4"] as const;
+const ITEMS = ["W1", "W2", "W3", "W4"] as const;
 export type Item = (typeof ITEMS)[number];
 
 // One handoff code per work item.

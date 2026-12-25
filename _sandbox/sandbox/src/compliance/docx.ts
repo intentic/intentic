@@ -26,13 +26,14 @@ const runs = (text: string): string =>
 const paragraph = (text: string, style?: string): string =>
     `<w:p>${style === undefined ? "" : `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`}${runs(text)}</w:p>`;
 
+// A `|` inside a cell is written `\|` (drafts.ts `cell`).
 const cells = (line: string): string[] =>
     line
         .trim()
         .replace(/^\|/u, "")
-        .replace(/\|$/u, "")
-        .split("|")
-        .map((cell) => cell.trim());
+        .replace(/(?<!\\)\|$/u, "")
+        .split(/(?<!\\)\|/u)
+        .map((cell) => cell.trim().replaceAll("\\|", "|"));
 
 const table = (lines: readonly string[]): string => {
     const [head, , ...body] = lines;
@@ -50,7 +51,7 @@ const table = (lines: readonly string[]): string => {
 };
 
 // Block by block: a run of `|` lines is a table, `#` a heading, `- ` a bullet, anything else a paragraph.
-export const markdownToDocumentXml = (markdown: string): string => {
+const markdownToDocumentXml = (markdown: string): string => {
     const lines = markdown.split("\n");
     const body: string[] = [];
     for (let index = 0; index < lines.length; index++) {
@@ -112,7 +113,7 @@ const DOCUMENT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 // A zip of deflated entries: local headers, then the central directory, then its end record (APPNOTE 4.3). No zip64,
 // no data descriptors: a document is a few kilobytes.
-export const zip = (files: Readonly<Record<string, string>>): Buffer => {
+const zip = (files: Readonly<Record<string, string>>): Buffer => {
     const locals: Buffer[] = [];
     const centrals: Buffer[] = [];
     let offset = 0;

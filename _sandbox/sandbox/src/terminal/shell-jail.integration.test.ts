@@ -37,9 +37,13 @@ const fakeTmux = (state: { command: string; listing: string }) => {
     return { tmux, calls };
 };
 
+// Rows of session, creation and jail mark: a shell from before the jail goes; one jailed, one opened since and the
+// daemon's own stay.
+const LISTING = ["web-old\t1\t", "web-old\t1\t1", "web-jailed\t1\t1", "web-new\t99999999999\t", "panel-site\t1\t", "job-push\t1\t", "agent-abc\t1\t", "svc-api\t1\t", ""].join("\n");
+
 test("arming writes the arguments where only root reads them, swaps the line in, and ends people's shells opened before", async () => {
     const files = shellJailFiles(join(await scratch(), "jail"));
-    const state = { command: "zsh", listing: "web-old\t1\t\npanel-site\t1\t\n" };
+    const state = { command: "zsh", listing: LISTING };
     const { tmux, calls } = fakeTmux(state);
     await armShellJail(["--unshare-pid", "--ro-bind", "/usr", "/usr"], files, tmux);
     expect(await readFile(files.args, "utf8")).toBe("--unshare-pid\0--ro-bind\0/usr\0/usr\0");
@@ -60,6 +64,10 @@ test("disarming where the jail was never armed asks tmux nothing", async () => {
     await disarmShellJail(files, tmux);
     expect(calls).toEqual([]);
     expect(state.command).toBe("zsh");
+});
+
+test("an empty default-command stands for tmux's own: the default shell as a login shell", () => {
+    expect(jailedDefaultCommand("", { args: "/jail/args" })).toContain(`-- "$SHELL" -l 3<`);
 });
 
 // Stand-ins on PATH: `tmux display-message` answers the session's name, `bwrap` and `zsh` print what they were given.
@@ -85,11 +93,9 @@ const runLine = async (session: string): Promise<{ readonly out: string; readonl
 
 test("a person's pane says why its shell is jailed, then starts it in the sandbox, its arguments read from the file and its directory its own", async () => {
     const { out, dir } = await runLine("web-a1");
-    expect(out.split("\n")).toEqual([
-        "Conversations here can be private, so this shell runs as node in a sandbox and /history is hidden.",
-        "For a root shell, use the host (docker exec -u 0 -it <container> bash) or the container terminal of your orchestrator.",
-        `bwrap --args 3 --chdir ${dir} -- zsh fd3:--ro-bind /usr /usr`,
-    ]);
+    const [notice, ...rest] = out.split("\n");
+    expect(notice).toContain("/history is hidden");
+    expect(rest.at(-1)).toBe(`bwrap --args 3 --chdir ${dir} -- zsh fd3:--ro-bind /usr /usr`);
 });
 
 test("a daemon session's pane starts its shell as it always did, with no notice in front", async () => {

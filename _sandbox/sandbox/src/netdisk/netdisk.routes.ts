@@ -9,7 +9,7 @@ import { mountNetdisk, netdiskLink, netdiskLinks, unmountNetdisk } from "./netdi
 // operation performed many times over one stored disk, by the operator from the card and by the agent through the
 // `netdisk` CLI, which calls these same routes. Both therefore observe one implementation.
 
-export type NetdiskRoutesDeps = Pick<Services, "capabilities" | "deviceTunnels">;
+type NetdiskRoutesDeps = Pick<Services, "capabilities" | "deviceTunnels">;
 
 export const createNetdiskRoutes = (services: NetdiskRoutesDeps) => {
     const i = implement(netdiskContract).$context<OrpcContext>();

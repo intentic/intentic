@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blockEnv, blockPathDirs, coverageOf, migratableBlocks, parseKept, staysInImage, uncoveredOf } from "./nix-coverage.js";
+import { coverageOf, migratableBlocks, parseKept, uncoveredOf } from "./nix-coverage.js";
 
 // What a hand-written block gives the container against what the Nix profile gives: the evidence `environment retire`
 // is held to, read off folders of the suite's own (a profile, dpkg's lists, the image's bin dirs, a block's PATH dir).
@@ -11,7 +11,8 @@ const APT = (packages: string): string =>
 
 const RUST = `# ---- rust ----
 # Rust, with rustup under /usr/local.
-ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
+ENV RUSTUP_HOME="/usr/local/rust up" CARGO_HOME='/usr/local/cargo'
+ENV LEGACY a value
 ENV PATH="CARGO_BIN:\${PATH}"
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y && rustc --version`;
 
@@ -24,30 +25,17 @@ const BUNDLE = `# ---- desktop-bundle ----
 # The bundler's inputs; the Docker engine is mentioned here only in prose.
 ${APT("xdg-utils file")}`;
 
-describe("what a block's ENV lines say", () => {
-    it("reads both spellings, quoted values, and the PATH directories a block adds", () => {
-        const env = blockEnv(`ENV A=1 B="two words" C='x'\nENV LEGACY a value\nENV PATH="/opt/flutter/bin:/usr/local/bin:\${PATH}"`);
-        expect(Object.fromEntries(env)).toEqual({
-            A: "1",
-            B: "two words",
-            C: "x",
-            LEGACY: "a value",
-            PATH: "/opt/flutter/bin:/usr/local/bin:${PATH}",
-        });
-        expect(blockPathDirs(env)).toEqual(["/opt/flutter/bin"]);
-    });
-});
-
 describe("a block that reads as the image's alone", () => {
-    it("is told by its instructions, never by its prose", () => {
-        expect(staysInImage(`# ---- cuda ----\nRUN apt-get install -y nvidia-cuda-toolkit`)).toMatch(/GPU/);
-        expect(staysInImage(`RUN curl -fsSL https://x/vendor.deb -o /tmp/v.deb && dpkg -i /tmp/v.deb`)).toMatch(/\.deb/);
-        expect(staysInImage(`# intentic:app apt gimp\n# gimp, installed by name.\nRUN apt-get install -y gimp`)).toMatch(/installed by name/);
-        expect(staysInImage(BUNDLE.split("\n").slice(1).join("\n"))).toBeUndefined();
-    });
-
+    // Told by its instructions, never by its prose.
     it("is left out of the blocks the card offers to move, as is one an agent recorded as staying", () => {
-        const custom = [RUST, FD, `# ---- cuda ----\nRUN apt-get install -y nvidia-cuda-toolkit`, BUNDLE].join("\n\n");
+        const custom = [
+            RUST,
+            FD,
+            "# ---- cuda ----\nRUN apt-get install -y nvidia-cuda-toolkit",
+            "# ---- vendor ----\nRUN curl -fsSL https://x/vendor.deb -o /tmp/v.deb && dpkg -i /tmp/v.deb",
+            "# ---- gimp ----\n# intentic:app apt gimp\n# gimp, installed by name.\nRUN apt-get install -y gimp",
+            BUNDLE,
+        ].join("\n\n");
         expect(migratableBlocks(custom, {})).toEqual(["rust", "fd", "desktop-bundle"]);
         expect(migratableBlocks(custom, parseKept(`{"fd": "pinned"}`))).toEqual(["rust", "desktop-bundle"]);
         expect(parseKept("not json")).toEqual({});
@@ -118,6 +106,7 @@ describe("what a block gives against the profile", () => {
             variables: [
                 { name: "RUSTUP_HOME", nix: false },
                 { name: "CARGO_HOME", nix: false },
+                { name: "LEGACY", nix: false },
             ],
         });
         // The link the block made, and the name dpkg says its package installs.
@@ -125,7 +114,7 @@ describe("what a block gives against the profile", () => {
             { name: "fd", nix: true, at: join(root, "usr-local-bin") },
             { name: "fdfind", nix: false, at: join(root, "usr-bin") },
         ]);
-        expect(uncoveredOf(rust!)).toEqual(["rustup", "RUSTUP_HOME", "CARGO_HOME"]);
+        expect(uncoveredOf(rust!)).toEqual(["rustup", "RUSTUP_HOME", "CARGO_HOME", "LEGACY"]);
         // `file` is the base image's too, so only xdg-mime would go with the block.
         expect(bundle?.commands).toEqual([{ name: "xdg-mime", nix: false, at: join(root, "usr-bin") }]);
     });

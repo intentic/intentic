@@ -6,7 +6,7 @@ import { opt } from "../../src/opt.js";
 // The arms harbor-bench.ts runs, and what each one's Harbor job is given: kept apart from the script so the job config
 // each arm gets can be read and tested without starting a run.
 
-export const HARBOR = "harbor==0.27.0";
+const HARBOR = "harbor==0.27.0";
 const MODEL = "anthropic/claude-opus-5-5";
 export const EFFORT = "high";
 // Claude Code's version in the sandbox image the Intentic arm runs, so the Claude Code arms run the same harness underneath:
@@ -18,8 +18,8 @@ export const CLAUDE_VERSION: string = JSON.parse(
 ).claudeCodeVersion;
 // FreeHand (github.com/microsoft/FreeHand, arXiv 2612.02442) at the commit the arm was built against. Its Harbor adapter
 // imports Harbor, so it is installed beside the pinned Harbor (`uvx --with`), from the commit's archive.
-export const FREEHAND_COMMIT = "1ac2ba45d915e765b5ad701dcc50dddd1ba31b7d";
-export const FREEHAND = `freehand-ai @ https://github.com/microsoft/FreeHand/archive/${FREEHAND_COMMIT}.tar.gz`;
+const FREEHAND_COMMIT = "1ac2ba45d915e765b5ad701dcc50dddd1ba31b7d";
+const FREEHAND = `freehand-ai @ https://github.com/microsoft/FreeHand/archive/${FREEHAND_COMMIT}.tar.gz`;
 
 // The credential an arm's agent signs its model requests with, read from this process's environment and passed on with
 // `--ae`, and what to say when it is missing.

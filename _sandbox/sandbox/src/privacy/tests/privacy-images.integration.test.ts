@@ -31,8 +31,9 @@ test("past the cap the oldest pair goes", async () => {
     const archive = filePrivacyImages(dir, undefined, 2);
     for (const n of [1, 2, 3]) {
         await archive.keep(id(n), before, after);
-        // Distinct write times, so which is oldest is never a tie.
-        await new Promise((resolve) => setTimeout(resolve, 15));
+        // An hour apart, so which is oldest is never a tie.
+        const at = new Date(Date.UTC(2026, 0, 1, n));
+        await utimes(join(dir, `${id(n)}.json`), at, at);
     }
     expect((await readdir(dir)).toSorted()).toEqual([`${id(2)}.json`, `${id(3)}.json`]);
     expect(await archive.read(id(1))).toBeUndefined();

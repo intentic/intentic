@@ -31,7 +31,7 @@ import { declaredNixPackages, nixPackagesPath, nixProfileBytes, nixProfilePackag
 // Where the boot's background rebuild logs (bin/environment-nix-store.mjs RESTORE_LOG), so a person finds both in one.
 const restoreLog = (): string => process.env["INTENTIC_NIX_RESTORE_LOG"] ?? join(HISTORY_ROOT, "logs/environment-nix-restore.log");
 
-export interface NixCatchUpDeps {
+interface NixCatchUpDeps {
     readonly workspaceRoot: string;
     // The attributes the profile carries, undefined for no profile (nix-profile.ts nixProfilePackages).
     readonly profile?: () => Promise<readonly string[] | undefined>;
@@ -68,11 +68,9 @@ const nixLacking = (declared: readonly string[], profile: readonly string[] | un
     return declared.filter((attr) => !has.has(attr));
 };
 
-/**
- * What a build may add to the disk: the parent's profile less what this one holds already, and never less than any job
- * must find free, since a rebuild relocked to a newer image downloads packages both had. Pure.
- */
-export const nixBuildBytes = (parentBytes: number | undefined, ownBytes: number | undefined): number =>
+// What a build may add to the disk: the parent's profile less what this one holds already, and never less than any job
+// must find free, since a rebuild relocked to a newer image downloads packages both had.
+const nixBuildBytes = (parentBytes: number | undefined, ownBytes: number | undefined): number =>
     Math.max(MIN_JOB_BYTES, (parentBytes ?? 0) - (ownBytes ?? 0));
 
 /** What a parent sent: its declaration's files, and what its own profile takes on disk when it could measure it. */

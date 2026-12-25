@@ -6,7 +6,7 @@ import { opt } from "../../opt.js";
  * policy, reach or the platform, and one the owner declined. The actor is the conversation whose agent asked; what
  * reconciling finds later is the sandbox's own record. Never a card's number, CVC or expiry. */
 
-export const CARD_AUDIT_ACTIONS = {
+const CARD_AUDIT_ACTIONS = {
     issued: "wallet.card.issued",
     uncertain: "wallet.card.uncertain",
     used: "wallet.card.used",
@@ -18,7 +18,7 @@ export const CARD_AUDIT_ACTIONS = {
 } as const;
 export type CardAuditKind = keyof typeof CARD_AUDIT_ACTIONS;
 
-export interface CardAuditFacts {
+interface CardAuditFacts {
     readonly merchantHost: string;
     readonly rail: string;
     readonly amount: string;

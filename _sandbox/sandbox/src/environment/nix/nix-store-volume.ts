@@ -13,7 +13,7 @@ export const NIX_VOLUME_MARK = "environment-nix-store.json";
 const MOUNTINFO = "/proc/self/mountinfo";
 
 /** The root of what is mounted at /nix (the last mount there wins, as the kernel shows it), undefined for none. Pure. */
-export const nixMountRoot = (mountinfo: string): string | undefined => {
+const nixMountRoot = (mountinfo: string): string | undefined => {
     let root: string | undefined;
     for (const line of mountinfo.split("\n")) {
         const fields = line.split(" ");
@@ -28,7 +28,7 @@ export const nixMountRoot = (mountinfo: string): string | undefined => {
  * Whether a mount root is the sandbox's own volume rather than the /history/nix bind a container that may mount makes
  * in its place (whose root is a `nix` folder; a volume's is its data folder). Pure.
  */
-export const isNixVolumeRoot = (root: string | undefined): boolean => root !== undefined && (root === "/" || !root.endsWith("/nix"));
+const isNixVolumeRoot = (root: string | undefined): boolean => root !== undefined && (root === "/" || !root.endsWith("/nix"));
 
 /**
  * Whether something is mounted at /nix now (the volume, or the /history/nix bind): a store `environment nix` can use.

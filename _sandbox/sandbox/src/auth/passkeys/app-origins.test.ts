@@ -1,4 +1,4 @@
-import { apkKeyHashOrigin, AssetLinksSchema, appOriginsOf, createAppRelyingParty } from "./app-origins.js";
+import { apkKeyHashOrigin, AssetLinksSchema, appOriginsOf, createAppPasskeys } from "./app-origins.js";
 
 /* Which native apps may sign in with the editor's passkeys is the editor's own Digital Asset Links file, read the way
  * Android reads it: only a `get_login_creds` grant to an Android app admits that app's signing certificate, and it signs
@@ -38,11 +38,6 @@ const editorHost = (answer: () => Response | Promise<Response>) => {
     return { asked, fetcher };
 };
 
-test("a certificate's origin is the base64url of its SHA-256, exactly as Credential Manager writes it", () => {
-    expect(apkKeyHashOrigin(PLAY)).toBe(PLAY_ORIGIN);
-    expect(apkKeyHashOrigin(PLAY.toLowerCase())).toBe(PLAY_ORIGIN);
-});
-
 test("only a get_login_creds grant to an Android app admits its well-formed fingerprints", () => {
     expect([...appOriginsOf(AssetLinksSchema.parse(statements))]).toEqual([PLAY_ORIGIN, UPLOAD_ORIGIN]);
     expect(AssetLinksSchema.safeParse({ not: "a list" }).success).toBe(false);
@@ -50,7 +45,7 @@ test("only a get_login_creds grant to an Android app admits its well-formed fing
 
 test("an admitted app signs for the editor's rpId; a stranger's certificate and a web origin sign for nothing", async () => {
     const { asked, fetcher } = editorHost(() => Response.json(statements));
-    const appRelyingParty = createAppRelyingParty({ webOrigin: "https://*.preview.example.test, https://app.example.test", logger: silent, fetcher });
+    const { relyingParty: appRelyingParty } = createAppPasskeys({ webOrigin: "https://*.preview.example.test, https://app.example.test", logger: silent, fetcher });
     expect(await appRelyingParty(PLAY_ORIGIN)).toBe("app.example.test");
     expect(await appRelyingParty(UPLOAD_ORIGIN)).toBe("app.example.test");
     expect(await appRelyingParty(STRANGER_ORIGIN)).toBeUndefined();
@@ -64,7 +59,7 @@ test("the statement is read again after ten minutes, and an outage keeps the las
     const answers: (() => Response)[] = [() => Response.json(statements), () => new Response("down", { status: 503 }), () => Response.json([])];
     const { asked, fetcher } = editorHost(() => (answers.shift() ?? (() => Response.json([])))());
     const logger = { warn: jest.fn() };
-    const appRelyingParty = createAppRelyingParty({ webOrigin: "https://app.example.test", logger, fetcher, now: () => clock.now });
+    const { relyingParty: appRelyingParty } = createAppPasskeys({ webOrigin: "https://app.example.test", logger, fetcher, now: () => clock.now });
 
     expect(await appRelyingParty(PLAY_ORIGIN)).toBe("app.example.test");
     clock.now += 9 * 60_000;
@@ -86,7 +81,7 @@ test("the statement is read again after ten minutes, and an outage keeps the las
 test("a sandbox whose editor has no exact https origin admits no app, and asks nobody", async () => {
     const { asked, fetcher } = editorHost(() => Response.json(statements));
     for (const webOrigin of ["http://localhost:5173", "https://*.example.test"]) {
-        expect(await createAppRelyingParty({ webOrigin, logger: silent, fetcher })(PLAY_ORIGIN)).toBeUndefined();
+        expect(await createAppPasskeys({ webOrigin, logger: silent, fetcher }).relyingParty(PLAY_ORIGIN)).toBeUndefined();
     }
     expect(asked).toEqual([]);
 });

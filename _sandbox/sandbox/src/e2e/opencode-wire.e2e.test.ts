@@ -48,7 +48,6 @@ interface Scenario {
 // with a tool call answers by what the request already holds: the call first, then prose once its result is back.
 const SCENARIOS = {
     plain: { marker: "MARKER-PLAIN", step: { text: "the answer is 42" } },
-    model: { marker: "MARKER-MODEL", step: { text: "ok" } },
     appendOff: { marker: "MARKER-APPEND-OFF", step: { text: "ok" } },
     appendOn: { marker: "MARKER-APPEND-ON", step: { text: "ok" } },
     // 400, not 429: a 429 costs ~70s of OpenCode's own retry backoff; this scenario targets the error path only.
@@ -170,16 +169,11 @@ describe.skipIf(!tier.runs)(tier.title, () => {
 
         expect(requests.length, "the prompt must have reached the scripted model").toBeGreaterThan(0);
         expect(userMessages(requests[0]!).join("\n")).toContain(SCENARIOS.plain.marker);
+        // OpenCode resolves providerID/modelID against config fixed at spawn; a mismatch fails outright.
+        expect(requests[0]?.model).toBe(MODEL_ID);
         expect(errorsIn(events)).toEqual([]);
         expect(proseIn(events)).toContain("the answer is 42");
         expect(events.at(-1)?.kind).toBe("done");
-    });
-
-    // OpenCode resolves providerID/modelID against config fixed at spawn; a mismatch fails outright rather than falling
-    // back.
-    test("the selected model reaches the backend", async () => {
-        const { requests } = await runTurn(SCENARIOS.model);
-        expect(requests[0]?.model).toBe(MODEL_ID);
     });
 
     // OpenCode has no seam to replace its base prompt, so this runtime only appends via systemAppend; both on/off

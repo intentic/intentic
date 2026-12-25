@@ -22,8 +22,7 @@ import { bearerFrom, tokenEquals } from "../auth.js";
 // `ensure` mints on first look and returns the same value until rotated; `rotate` invalidates a leaked URL without
 // re-teaching the caller its id.
 
-export const DOOR_KINDS = ["automation", "gate", "intake", "wake"] as const;
-export type DoorKind = (typeof DOOR_KINDS)[number];
+export type DoorKind = "automation" | "gate" | "intake" | "wake";
 
 const StoredDoorsSchema = z.object({
     automation: z.record(z.string(), z.string()).default({}),
@@ -126,35 +125,6 @@ export const doorChange = <T>(work: Promise<T>): Promise<T> =>
         }
         throw error;
     });
-
-// The in-memory twin, for tests and for a composition with no workspace to persist into.
-export const memoryDoorTokens = (): DoorTokens => {
-    const doors: Record<DoorKind, Map<string, string>> = { automation: new Map(), gate: new Map(), intake: new Map(), wake: new Map() };
-    return {
-        ensure: async (kind, id) => {
-            const existing = doors[kind].get(id);
-            if (existing !== undefined) {
-                return existing;
-            }
-            const minted = mintFor(kind);
-            doors[kind].set(id, minted);
-            return minted;
-        },
-        peek: async (kind, id) => doors[kind].get(id),
-        verify: async (kind, id, presented) => {
-            const token = doors[kind].get(id);
-            return token !== undefined && presented !== "" && tokenEquals(presented, token);
-        },
-        rotate: async (kind, id) => {
-            const minted = mintFor(kind);
-            doors[kind].set(id, minted);
-            return minted;
-        },
-        remove: async (kind, id) => {
-            doors[kind].delete(id);
-        },
-    };
-};
 
 // The credential a door's caller presented: a webhook sender can only carry a URL, so `?token=` stays accepted
 // everywhere.

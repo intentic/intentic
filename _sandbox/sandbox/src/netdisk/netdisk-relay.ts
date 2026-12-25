@@ -18,7 +18,7 @@ life, like the rest of ~/.intentic-netdisk): the kernel reconnects to the addres
 under a live mount reopens the tunnel on that same port, standing, before the computer has reconnected. Two disks on
 one server through one computer share one tunnel, which closes with the last of them. */
 
-export const SMB_PORT = 445;
+const SMB_PORT = 445;
 
 // What a disk asks of the daemon's device tunnels.
 export type NetdiskRelay = Pick<DeviceTunnels, "open" | "close" | "list" | "whenOnline">;

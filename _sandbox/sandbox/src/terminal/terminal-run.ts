@@ -36,7 +36,7 @@ export interface TerminalRunOptions {
     readonly direct?: boolean;
 }
 
-export interface TerminalRunResult {
+interface TerminalRunResult {
     readonly code: number;
     readonly output: string;
 }

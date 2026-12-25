@@ -72,10 +72,10 @@ export const payloads = (text: string): readonly JsonObject[] =>
 
 // An SSE body from `[event, payload]` pairs, the way Anthropic and the Responses API frame them. A string payload is
 // sent as written (`[DONE]`, a body that is not JSON).
-export const sse = (events: readonly (readonly [string | undefined, Json])[], newline = "\n"): string =>
+export const sse = (events: readonly (readonly [string | undefined, Json])[]): string =>
     events
         .map(([event, payload]) => {
             const data = isText(payload) ? payload : JSON.stringify(payload);
-            return `${event === undefined ? "" : `event: ${event}${newline}`}data: ${data}${newline}${newline}`;
+            return `${event === undefined ? "" : `event: ${event}\n`}data: ${data}\n\n`;
         })
         .join("");

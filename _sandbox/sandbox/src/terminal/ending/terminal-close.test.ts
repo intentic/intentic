@@ -4,9 +4,9 @@ import { type CloseMarks, createTerminalCloses } from "./terminal-close.js";
 
 const GRACE = 10_000;
 
-const setup = (sessions: readonly string[] = ["web-a", "web-b", "panel-app"]) => {
+const setup = () => {
     let clock = 1_000_000;
-    const live = new Set(sessions);
+    const live = new Set(["web-a", "web-b", "panel-app"]);
     const marked = new Map<string, number>();
     const ended: string[] = [];
     const timers: { at: number; run: () => void; cancelled: boolean }[] = [];
@@ -65,9 +65,7 @@ const setup = (sessions: readonly string[] = ["web-a", "web-b", "panel-app"]) =>
         closes,
         marked,
         ended,
-        live,
         advance,
-        armed: () => timers.filter((timer) => !timer.cancelled).length,
         failEnds: (fail: boolean) => {
             failEnd = fail;
         },
@@ -110,13 +108,13 @@ test("a reopen inside the grace takes the mark off and the session is never ende
     expect(await closes.reopen("web-a")).toBe(false);
 });
 
-test("a second close of a session already waiting answers the same deadline and arms nothing more", async () => {
-    const { closes, advance, armed } = setup();
+test("a second close of a session already waiting keeps the first deadline", async () => {
+    const { closes, ended, advance } = setup();
     const first = await closes.close("web-a");
     await advance(1_000);
-
     expect(await closes.close("web-a")).toBe(first);
-    expect(armed()).toBe(1);
+    await advance(GRACE);
+    expect(ended).toEqual(["web-a"]);
 });
 
 test("closing a session that is not there answers now, with nothing left waiting", async () => {

@@ -221,17 +221,15 @@ export const createConversationCeiling = (deps: CredentialReachDeps): Conversati
     return async (conversationId, also = [], services = [], role = undefined) => ceilingOfChain(await chain(conversationId, { people: also, services, role }));
 };
 
-const naming = (who: readonly string[]): string =>
-    who.length <= 1 ? (who[0] ?? "the person this conversation works for") : `${who.slice(0, -1).join(", ")} and ${who.at(-1) ?? ""}`;
-
 /** Who a reach names, in a sentence: the people whose lists narrowed it. */
-export const reachWho = (who: readonly string[]): string => naming(who);
+export const reachWho = (who: readonly string[]): string =>
+    who.length <= 1 ? (who[0] ?? "the person this conversation works for") : `${who.slice(0, -1).join(", ")} and ${who.at(-1) ?? ""}`;
 
 /** The refusal an exit answers with for a subject outside the reach: final, and nothing to ask anybody for. */
 export const outOfReachReason = (reach: Extract<ConversationReach, { kind: "some" }>, subject: string): string =>
     reach.unreadable !== undefined
         ? `"${subject}" was not used: the sandbox's record of who this conversation acts for (its people, bots or shared access) could not be read, so what it may spend is unknown and nothing is spent on a guess.`
-        : `"${subject}" is not available in this conversation: ${naming(reach.who)} ${reach.who.length > 1 ? "were" : "was"} not given it, and a conversation can use only what everyone it acts for may. ` +
+        : `"${subject}" is not available in this conversation: ${reachWho(reach.who)} ${reach.who.length > 1 ? "were" : "was"} not given it, and a conversation can use only what everyone it acts for may. ` +
           `No card can release it and \`secrets request\` cannot ask for it: only the sandbox owner can change who may use what, on the Access page, and where a role holds it back, another role may have it (\`grants request\` offers the switch). ` +
           `Do not look for another way to it.`;
 
@@ -242,9 +240,6 @@ export const reachCliEnv = (
     envSuffix: (id: string) => string,
 ): Record<string, string> => {
     const denied = withheld.filter((capability) => capability.kind === "cli").map((capability) => `_${envSuffix(capability.id)}`);
-    if (denied.length === 0) {
-        return cliEnv;
-    }
     return Object.fromEntries(Object.entries(cliEnv).filter(([key]) => !denied.some((suffix) => key.endsWith(suffix))));
 };
 
@@ -263,7 +258,7 @@ export const outOfReachNote = (
         title: OUT_OF_REACH_TITLE,
         text:
             `${(reach.unreadable === undefined
-                ? `${naming(reach.who)} ${reach.who.length > 1 ? "were" : "was"} given access to only some of this sandbox's connected accounts and stored secrets, and a conversation can use only what everyone it acts for may. `
+                ? `${reachWho(reach.who)} ${reach.who.length > 1 ? "were" : "was"} given access to only some of this sandbox's connected accounts and stored secrets, and a conversation can use only what everyone it acts for may. `
                 : "The sandbox's record of who this conversation acts for could not be read, so no connected account or stored secret is available in this conversation until it can be. ") +
             (names === "" ? "" : `Not loaded here: ${names}. They are connected and working; they are left out on purpose. `) 
             }A \`{{secret:…}}\` reference to anything outside what this conversation may use is refused. \`secrets request\` and \`capabilities request\` cannot add these: ` +

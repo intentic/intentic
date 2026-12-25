@@ -13,7 +13,7 @@ import { trimPlan } from "./claude-session-trim.js";
 
    When a spent allowance holds a turn and the prompt cache has gone cold, resuming the session re-reads all of it, and
    every call of the next turn reads it again. Most of it is old tool output (~94% by characters, measured over 400
-   sessions: sandbox/bench/handoff-bench.ts). A trimmed copy keeps every word the person and the agent wrote and every
+   sessions). A trimmed copy keeps every word the person and the agent wrote and every
    tool call, and replaces the tool results it does not need with a one-line stub naming what was there: those a later
    result shows again, and the old ones nothing recent names, short of guidance (claude-session-trim.ts says which). It
    strips thinking too, since an edited history invalidates the thinking after it and no other session can read it.

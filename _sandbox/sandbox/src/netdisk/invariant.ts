@@ -1,7 +1,7 @@
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { CapabilitiesStore } from "../capabilities/capabilities-store.js";
 import type { InvariantCheck } from "../invariants/invariants.js";
-import { isReadOnly, type MountEntry, readMountinfo } from "./mountinfo.js";
+import { isReadOnly, mountAt, type MountEntry, readMountinfo } from "./mountinfo.js";
 import { MOUNT_ROOT, mountPoint } from "./netdisk-paths.js";
 
 // The one promise the access switch makes, un-checked after the mount: a disk added as read-only stays read-only. The
@@ -31,7 +31,7 @@ export const checks = ({ capabilities, mounts = readMountinfo }: NetdiskInvarian
             }
             const table = await mounts();
             const drifted = disks.filter((disk) => {
-                const entry = table.findLast((candidate) => candidate.mountPoint === mountPoint(disk.id));
+                const entry = mountAt(table, mountPoint(disk.id));
                 return disk.access === "read" && entry !== undefined && entry.fsType === "cifs" && !isReadOnly(entry);
             });
             if (drifted.length > 0) {

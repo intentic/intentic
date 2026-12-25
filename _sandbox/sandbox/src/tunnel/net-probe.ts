@@ -73,7 +73,7 @@ export const processAlive = async (pid: number, expectedCommand: string): Promis
 };
 
 // Pid a client wrote to its pidfile, or undefined when absent or garbage; a pidfile that exists but can't be read throws.
-export const readPid = async (path: string): Promise<number | undefined> => {
+const readPid = async (path: string): Promise<number | undefined> => {
     const raw = await readFile(path, "utf8").catch(undefinedIfMissing);
     const pid = raw === undefined ? Number.NaN : Number.parseInt(raw.trim(), 10);
     return Number.isInteger(pid) && pid > 0 ? pid : undefined;

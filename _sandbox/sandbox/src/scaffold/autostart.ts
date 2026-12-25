@@ -24,7 +24,7 @@ const AutostartSchema = z.object({ apps: z.array(AutostartAppSchema) });
 
 export const autostartDocument = defineDocument({ path: stateRelPath(".intentic/config/autostart.json"), schema: AutostartSchema });
 
-export type AutostartApp = z.infer<typeof AutostartAppSchema>;
+type AutostartApp = z.infer<typeof AutostartAppSchema>;
 type Autostart = z.infer<typeof AutostartSchema>;
 
 const store = (root: string) => openDocument(autostartDocument, join(root, autostartDocument.path), { fallback: (): Autostart => ({ apps: [] }) });
@@ -44,14 +44,14 @@ const packageName = (appDir: string): string | undefined => {
     }
 };
 
-export interface AutostartOutcome {
+interface AutostartOutcome {
     readonly started: readonly string[];
     readonly skipped: readonly { readonly key: string; readonly why: string }[];
 }
 
 // The three dependencies a boot step needs: workspace root, preview URL/zone config, and the process manager. Picked
 // individually so a test only needs to stand up three members, not all of `Services`.
-export type AutostartDeps = Pick<Services, "config" | "processes" | "workspace">;
+type AutostartDeps = Pick<Services, "config" | "processes" | "workspace">;
 
 // Starts everything the file names (or only the keys in `only`), using the same spec builder, zone and sandbox id as
 // the Start button, so the result matches a manual start. Per-entry failures are reported, not thrown, so one bad app

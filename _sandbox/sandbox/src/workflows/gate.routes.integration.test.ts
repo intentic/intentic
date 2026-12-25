@@ -3,7 +3,7 @@ import type { Workflow } from "@intentic/sandbox-contract/schemas/workflows";
 import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
-import { memoryDoorTokens } from "../auth/tokens/door-tokens.js";
+import { memoryDoorTokens } from "../auth/tokens/door-tokens.testing.js";
 import { PAYLOAD_MAX } from "../automations/fire/run-fire.js";
 import type { Services } from "../composition.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";

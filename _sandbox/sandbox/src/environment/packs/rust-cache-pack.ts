@@ -36,7 +36,7 @@ const nixAttrs = (declared: string): string[] =>
 // Whether these overlay steps (capability fragments and the custom section) install Rust, or the Nix declaration lists a
 // Rust toolchain, without a wrapper of the steps' own; comments do not count, since recipes explain themselves in words
 // like "cargo check".
-export const rustCacheWanted = (steps: readonly string[], nixPackages: readonly string[] = []): boolean => {
+const rustCacheWanted = (steps: readonly string[], nixPackages: readonly string[] = []): boolean => {
     const lines = instructionLines(steps);
     const rust = lines.some((line) => RUST_TOOLCHAIN.test(line)) || nixPackages.flatMap(nixAttrs).some((attr) => NIX_RUST_TOOLCHAIN.test(attr));
     return rust && !lines.some((line) => OWN_WRAPPER.test(line));

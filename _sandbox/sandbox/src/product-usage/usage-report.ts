@@ -1,6 +1,5 @@
 import type { IngressInput, SandboxUsage } from "@intentic/api-contract/ingress";
 import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
-import type { Logger } from "pino";
 import { extensionInventory } from "../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../composition.js";
 import { readSkillLoadsOn } from "../store/skills/skill-uses.js";
@@ -34,9 +33,8 @@ const DAY_MS = 24 * 3_600_000;
 
 export type Delivery = "sent" | "dropped" | "retry";
 
-export interface UsageReportDeps {
+interface UsageReportDeps {
     readonly historyRoot: string;
-    readonly logger: Pick<Logger, "info" | "warn">;
     // The owner's `productAnalytics` setting, read fresh at every pass.
     readonly allowed: () => Promise<boolean>;
     // Whether this sandbox is registered with its platform now (the announcer's verdict).
@@ -60,35 +58,30 @@ const daysToSend = (through: string, now: number): string[] => {
     return days;
 };
 
-/** One pass: what it sent, by day, and what it only marked dealt with. */
-export const reportUsage = async (deps: UsageReportDeps): Promise<{ readonly sent: readonly string[] }> => {
+/** One pass: sends each finished day not yet dealt with, and marks it. */
+export const reportUsage = async (deps: UsageReportDeps): Promise<void> => {
     const now = (deps.now ?? Date.now)();
     const today = utcDayOf(now);
     const { through } = await readUsageTally(deps.historyRoot);
     if (!(await deps.allowed())) {
         await markTallyThrough(deps.historyRoot, today, now);
-        return { sent: [] };
+        return;
     }
     if (through === undefined) {
         await markTallyThrough(deps.historyRoot, (await deps.isNew(today)) ? utcDayOf(now - DAY_MS) : today, now);
-        return { sent: [] };
+        return;
     }
     if (!deps.registered()) {
-        return { sent: [] };
+        return;
     }
-    const sent: string[] = [];
     for (const day of daysToSend(through, now)) {
         const summary = await deps.assemble(day);
         const delivery = summary === undefined ? "dropped" : await deps.deliver(summary);
         if (delivery === "retry") {
             break;
         }
-        if (delivery === "sent") {
-            sent.push(day);
-        }
         await markTallyThrough(deps.historyRoot, day, now);
     }
-    return { sent };
 };
 
 /** One day's records, read where the sandbox keeps them, made into its summary. */
@@ -152,7 +145,6 @@ export const startUsageReports = (services: Services): (() => void) => {
         pass(accepted, (registered) =>
             reportUsage({
                 historyRoot,
-                logger,
                 allowed,
                 registered,
                 isNew: async (day) => (await services.usage.turns({ to: day })).every((turn) => turn.day >= day),

@@ -24,7 +24,7 @@ import { askRoleModel, roleModelIsSet } from "../models/role-model.js";
      trim     resume a copy with older tool output cleared (Claude Code sessions: claude-session-copy.ts)
      summary  a fresh session opened with a summary a smaller model wrote, beside the recent conversation and the
               sandbox's own "where the work stands" note
-   Measured before it was built (sandbox/bench/handoff-bench.ts, 4 real cuts): carry 93% of probe questions right,
+   Measured before it was built (2026-10-09, 4 real cuts): carry 93% of probe questions right,
    trim 91% at a half to a third of the cost above ~200k, a Haiku summary 85%, and the short record hand-off alone 50%. */
 
 // What a summary adds to a fresh session's opening, in tokens: measured summaries ran 3-6k.

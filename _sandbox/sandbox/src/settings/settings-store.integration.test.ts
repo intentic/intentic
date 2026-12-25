@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,36 +14,24 @@ const tempStore = () => {
     return { store: fileSandboxSettingsStore(path), path };
 };
 
+const write = async (path: string, text: string): Promise<void> => {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text);
+};
+
 /* Store defaults come from the schema, so this test cannot drift with a duplicated list. */
 const DEFAULTS: SandboxSettings = SandboxSettingsSchema.parse({});
 
-test("get returns the defaults when the file is absent", async () => {
-    const { store } = tempStore();
-    expect(await store.get()).toEqual(DEFAULTS);
-});
-
-// A sandbox that never wrote the file is a new one (an older one had it written at boot, earlier-defaults-step.ts).
-test("a sandbox with no manifest runs with the project map on", async () => {
-    const { store } = tempStore();
-    expect((await store.get()).workspaceMap).toBe(true);
-});
-
-test("set then get round-trips the full settings object", async () => {
-    const { store } = tempStore();
-    const enabled: SandboxSettings = { ...DEFAULTS, workspaceMap: false, chatPages: false, agentRetentionDays: 0 };
-    await store.set(enabled);
-    expect(await store.get()).toEqual(enabled);
-    await store.set(DEFAULTS);
-    expect(await store.get()).toEqual(DEFAULTS);
-});
-
-test("a corrupt or schema-invalid manifest reads as the defaults rather than throwing", async () => {
+// The owner's hand-edited manifest: what this build can't parse reads as the defaults, says so, and is theirs to fix;
+// replacing it would lose every pick.
+test.each(["{ not valid json", JSON.stringify({ workspaceMap: "yes" })])("a file this build cannot read (%s) stands as the defaults and is never written over", async (bytes) => {
     const { store, path } = tempStore();
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, "{ not valid json");
-    expect(await store.get()).toEqual(DEFAULTS);
-    await writeFile(path, JSON.stringify({ workspaceMap: "yes" }));
-    expect(await store.get()).toEqual(DEFAULTS);
+    expect(await store.load()).toEqual({ settings: DEFAULTS, unreadable: false });
+    await write(path, bytes);
+    expect(await store.load()).toEqual({ settings: DEFAULTS, unreadable: true });
+    await expect(store.set(DEFAULTS)).rejects.toBeInstanceOf(ManifestUnreadableError);
+    expect(await readFile(path, "utf8")).toBe(bytes);
+    expect(await readdir(dirname(path))).toEqual(["settings.json"]);
 });
 
 // (2026-12-21) The file says what was chosen. Every save wrote all of it before, so a key at its default could be the
@@ -64,9 +52,8 @@ describe("the file", () => {
 
     test("a file an earlier release wrote whole reads as it did, and the next save keeps what was chosen", async () => {
         const { store, path } = tempStore();
-        await mkdir(dirname(path), { recursive: true });
         const whole = { ...DEFAULTS, chatPages: false, gpu: { shells: "all", pausedFor: "rog reported a GPU reset" } };
-        await writeFile(path, JSON.stringify(whole));
+        await write(path, JSON.stringify(whole));
         expect(await store.get()).toEqual({ ...DEFAULTS, chatPages: false, gpu: { shells: "all" } });
         // Read, never rewritten: the file is tracked, and an edit nobody commits would refuse the next land.
         expect(await onDisk(path)).toEqual(JSON.parse(JSON.stringify(whole)));
@@ -76,8 +63,7 @@ describe("the file", () => {
 
     test("keeps what a newer build wrote, in a group left at its defaults too", async () => {
         const { store, path } = tempStore();
-        await mkdir(dirname(path), { recursive: true });
-        await writeFile(path, JSON.stringify({ workspaceMap: true, retention: { newerDays: 3 }, newer: { on: true } }));
+        await write(path, JSON.stringify({ workspaceMap: true, retention: { newerDays: 3 }, newer: { on: true } }));
         await store.patch(() => ({ chatPages: false }));
         expect(await onDisk(path)).toEqual({ workspaceMap: true, chatPages: false, retention: { newerDays: 3 }, newer: { on: true } });
     });
@@ -111,41 +97,13 @@ describe("a change to some settings", () => {
     });
 });
 
-// The owner's hand-edited manifest: what this build can't parse is theirs to fix; replacing it would lose every pick.
-test("set refuses to write over a file this build could not read, and leaves the bytes alone", async () => {
-    const { store, path } = tempStore();
-    await mkdir(dirname(path), { recursive: true });
-    for (const bytes of ["{ not valid json", JSON.stringify({ workspaceMap: "yes" })]) {
-        await writeFile(path, bytes);
-        await expect(store.set(DEFAULTS)).rejects.toBeInstanceOf(ManifestUnreadableError);
-        expect(await readFile(path, "utf8")).toBe(bytes);
-        expect(await readdir(dirname(path))).toEqual(["settings.json"]);
-    }
-});
-
-test("load says when the defaults stand in for a file this build could not read", async () => {
-    const { store, path } = tempStore();
-    expect(await store.load()).toEqual({ settings: DEFAULTS, unreadable: false });
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ workspaceMap: "yes" }));
-    expect(await store.load()).toEqual({ settings: DEFAULTS, unreadable: true });
-});
-
 // A manifest written before a flag existed is missing that key, which the schema fills with the flag's own
 // default, so the owner's OTHER picks survive the upgrade instead of the whole object being discarded. The flag whose
 // default turned on (2026-11-04) is the exception: a file that names it keeps it, one that does not keeps the old default.
 test("an older manifest missing a flag keeps its picks and defaults the new one", async () => {
     const { store, path } = tempStore();
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ chatPages: false }));
+    await write(path, JSON.stringify({ chatPages: false }));
     expect(await store.get()).toEqual({ ...DEFAULTS, chatPages: false, workspaceMap: false });
-});
-
-test("a manifest from before the project map turned on keeps it off", async () => {
-    const { store, path } = tempStore();
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ agentRetentionDays: 7 }));
-    expect(await store.get()).toEqual({ ...DEFAULTS, agentRetentionDays: 7, workspaceMap: false });
 });
 
 // Agents carry on by themselves in every sandbox once nobody has been at the editor for half an hour (2026-12-22, night
@@ -155,8 +113,7 @@ test("when away: on with no file and with one from before it, and off where the 
     const { store, path } = tempStore();
     const usual = { carryOn: true, afterMinutes: 30 } as const;
     expect((await store.get()).whenAway).toEqual(usual);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00", to: "07:00", questions: "decide" } }));
+    await write(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00", to: "07:00", questions: "decide" } }));
     expect((await store.get()).whenAway).toEqual(usual);
     await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { daily: false, from: "22:00" } }));
     expect((await store.get()).whenAway).toEqual({ ...usual, carryOn: false });
@@ -170,10 +127,7 @@ test("when away: on with no file and with one from before it, and off where the 
 // wrote under the old keys takes those, a period of the owner's own carries over, and a zero under the new keys stays.
 test("retention: an old stored zero for converted documents and raw output takes the new defaults", async () => {
     const { store, path } = tempStore();
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(
-        path,
-        JSON.stringify({
+    await write(path, JSON.stringify({
             workspaceMap: true,
             retention: { transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheDays: 0, rawOutputDays: 0 },
         }),
@@ -187,14 +141,13 @@ test("retention: an old stored zero for converted documents and raw output takes
 
 // What acts by a setting re-reads on its write rather than on its next beat (the resume pass's answers, 2026-10-20).
 test("a write is heard once it is down, and not after the listener leaves", async () => {
-    const { store } = tempStore();
-    const read: SandboxSettings[] = [];
-    const unhear = store.onSet(() => void store.get().then((settings) => read.push(settings)));
-    await store.set({ ...DEFAULTS, workspaceMap: false });
+    const { store, path } = tempStore();
+    const read: string[] = [];
+    const unhear = store.onSet(() => read.push(readFileSync(path, "utf8")));
+    await store.set({ ...DEFAULTS, workspaceMap: false, chatPages: false });
     unhear();
     await store.set(DEFAULTS);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(read.map((settings) => settings.workspaceMap)).toEqual([false]);
+    expect(read.map((text) => JSON.parse(text))).toEqual([{ chatPages: false }]);
 });
 
 // A hands-off sandbox owns its land, version and back-up rules (sandbox-mode.ts): every read hands them back standing,
@@ -207,7 +160,7 @@ describe("a hands-off sandbox", () => {
         const { store, path } = tempStore();
         await mkdir(dirname(path), { recursive: true });
         const written = JSON.stringify({ mode: "hands-off" });
-        await writeFile(path, written);
+        await write(path, written);
 
         expect(managedIds(await store.get())).toEqual(["auto-land", "auto-version", "auto-push"]);
         expect((await store.load()).settings.rules).toHaveLength(3);
@@ -225,18 +178,12 @@ describe("a hands-off sandbox", () => {
         expect(managedIds(onDisk)).toEqual(["auto-land", "auto-version", "auto-push"]);
     });
 
-    test("leaves a hands-on sandbox's rules exactly as the owner set them", async () => {
-        const { store } = tempStore();
-        await store.set({ ...DEFAULTS, mode: "hands-on" });
-        expect((await store.get()).rules).toEqual([]);
-    });
-
     // Its backups need the remote's work in (git/remote/backup/backup-status.ts), so following the remote stands too.
     test("reads following the remote as on whatever the file says, and a hands-on sandbox's switch as written", async () => {
         const { store, path } = tempStore();
         await mkdir(dirname(path), { recursive: true });
         const written = JSON.stringify({ mode: "hands-off", followOrigin: false });
-        await writeFile(path, written);
+        await write(path, written);
         expect((await store.get()).followOrigin).toBe(true);
         expect(await readFile(path, "utf8")).toBe(written);
 

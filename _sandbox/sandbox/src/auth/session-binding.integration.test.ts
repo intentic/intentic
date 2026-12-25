@@ -17,6 +17,8 @@ import { testConfig } from "../env.config.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { createAuthorizer } from "./auth.js";
 import { createSessionProofs } from "./proofs/session-proof.js";
+import { createAuthConnections } from "./connections.js";
+import { isOwnerBearer } from "./owner-gates.js";
 import { createSessions } from "./session.js";
 
 // A session bound to a device, over the daemon's own HTTP surface: what the browser that asked for it can do with it, and
@@ -62,7 +64,7 @@ const daemon = async () => {
         expect(answer.status).toBe(200);
         return DaemonSessionSchema.parse(await answer.json());
     };
-    return { sessions, call, session };
+    return { sessions, authorizer, call, session };
 };
 
 const browser = async () => {
@@ -96,11 +98,18 @@ test("a session asked for with a key opens nothing for whoever copied it, and ev
 });
 
 test("a route that asks again who is calling takes the proof the request already gave", async () => {
-    const { sessions, call, session } = await daemon();
+    const { sessions, authorizer, call, session } = await daemon();
     const { key, prove } = await browser();
     const held = await session("google-token", { key });
     // Signing everyone out asks for the operating tier itself, behind the bearer gate.
     expect((await call("POST", "/system/sessions/revoke", held.token)).status).toBe(401);
+    // One that refuses nobody and only turns on who it is reads the same proof, and only one already given.
+    const proof = await prove(held.token);
+    const headers = new Headers({ authorization: `Bearer ${held.token}`, [SESSION_PROOF_HEADER]: proof });
+    const auth = { ...authorizer, mintSession: sessions.mint, rotateSessions: sessions.rotate, disableBrowserAccess: async () => {}, connections: createAuthConnections() };
+    expect(await isOwnerBearer({ auth }, headers)).toBe(false);
+    expect((await call("GET", "/system/terminals", held.token, proof)).status).toBe(200);
+    expect(await isOwnerBearer({ auth }, headers)).toBe(true);
     expect((await call("POST", "/system/sessions/revoke", held.token, await prove(held.token))).status).toBe(200);
     await expect(sessions.verify(held.token)).rejects.toThrow();
 });

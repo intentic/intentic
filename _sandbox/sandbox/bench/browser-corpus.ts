@@ -14,7 +14,7 @@ import { transcriptFiles } from "./transcripts.js";
 
 // Every server whose tools drive a page or a screen: the sandbox's two browsers, its desktop, the owner's own browser,
 // and the connected computers.
-export const COMPUTER_USE_SERVERS = ["web", "browser", "desktop", "chrome", "devices"] as const;
+const COMPUTER_USE_SERVERS = ["web", "browser", "desktop", "chrome", "devices"] as const;
 export type ComputerUseServer = (typeof COMPUTER_USE_SERVERS)[number];
 
 // `devices` also runs commands and moves files; only its screen, element and browser tools are computer use.
@@ -24,7 +24,7 @@ const ServerSchema = z.enum(COMPUTER_USE_SERVERS);
 const TOOL_NAME = /^mcp__([a-z]+)__(.+)$/;
 
 /** The server and tool a call's full name names, or undefined when it is not a computer-use call. */
-export const computerUseTool = (name: string): { readonly server: ComputerUseServer; readonly tool: string } | undefined => {
+const computerUseTool = (name: string): { readonly server: ComputerUseServer; readonly tool: string } | undefined => {
     const match = TOOL_NAME.exec(name);
     const server = ServerSchema.safeParse(match?.[1]);
     const tool = match?.[2];
@@ -199,7 +199,7 @@ const answersIn = (line: Line, asked: Map<string, Asked>): RecordedCall[] =>
     });
 
 /** Every computer-use call one transcript's text holds whose answer arrived, in answer order. */
-export const readComputerUseCalls = (text: string, file: string): RecordedCall[] => {
+const readComputerUseCalls = (text: string, file: string): RecordedCall[] => {
     const asked = new Map<string, Asked>();
     const calls: RecordedCall[] = [];
     for (const raw of text.split("\n")) {
@@ -273,7 +273,7 @@ export interface CorpusStats {
 }
 
 /** Nearest-rank percentiles, mean and max of a list; all 0 for an empty one. */
-export const distributionOf = (values: readonly number[]): Distribution => {
+const distributionOf = (values: readonly number[]): Distribution => {
     if (values.length === 0) {
         return { p50: 0, p90: 0, max: 0, mean: 0 };
     }

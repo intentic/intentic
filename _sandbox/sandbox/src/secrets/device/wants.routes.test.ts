@@ -35,12 +35,3 @@ test("a want naming a conversation without its turn's proof is refused before an
     expect(await errorCode(call(routes.want, { origin: { kind: "site", host: "github.com" }, why: "push", conversationId: "c-other" }, { context: agent }))).toBe("FORBIDDEN");
     expect(rog.calls.filter((entry) => entry.procedure === "keyringNeed")).toEqual([]);
 });
-
-test("the wants read lists only this sandbox's wants still waiting", async () => {
-    const rog = fakeKeyring();
-    rog.need = async () => ({ ok: false, code: "pending", refusal: "waits" });
-    const { routes } = await setup({ rog });
-    await call(routes.want, { origin: { kind: "site", host: "gitlab.com" }, why: "clone" }, { context: agent });
-    const { needs } = await call(routes.wants, undefined, { context: agent });
-    expect(needs).toEqual([expect.objectContaining({ state: "pending", machine: "rog", origin: { kind: "site", host: "gitlab.com" } })]);
-});

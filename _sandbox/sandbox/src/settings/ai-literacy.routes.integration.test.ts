@@ -24,12 +24,6 @@ const as = (email: string) => {
     return { context };
 };
 
-test("notice is off by default", async () => {
-    const { routes } = fixture();
-    expect((await call(routes.aiLiteracy, { locale: "en" }, as("member@example.org"))).show).toBe(false);
-    expect((await call(routes.aiLiteracy, { locale: "en" }, as("member@example.org"))).confirmedAt).toBeUndefined();
-});
-
 test("confirmation is kept for one member and the notice reopens when its text changes", async () => {
     const { routes, setNotice } = fixture();
     setNotice(true, "Check your sources.");

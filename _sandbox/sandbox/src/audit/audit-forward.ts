@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { AuditSettings } from "@intentic/sandbox-contract/schemas/data-protection";
 import type { AuditStatus } from "@intentic/sandbox-contract/schemas/audit";
 import { z } from "zod";
+import { opt } from "../opt.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 import type { AuditLog } from "./audit-store.js";
@@ -39,7 +40,6 @@ export interface AuditForwarderDeps {
     // A stored secret's value by name; undefined when no secret of that name is stored.
     readonly secretValue: (name: string) => Promise<string | undefined>;
     readonly fetch?: typeof fetch;
-    readonly now?: () => number;
     readonly warn: (message: string) => void;
 }
 
@@ -52,11 +52,10 @@ export interface AuditForwarder {
     readonly stop: () => void;
 }
 
-export const backoffMs = (failures: number): number => Math.min(MAX_BACKOFF_MS, FIRST_BACKOFF_MS * 2 ** Math.max(0, failures - 1));
+const backoffMs = (failures: number): number => Math.min(MAX_BACKOFF_MS, FIRST_BACKOFF_MS * 2 ** Math.max(0, failures - 1));
 
 export const createAuditForwarder = (deps: AuditForwarderDeps): AuditForwarder => {
     const send = deps.fetch ?? fetch;
-    const now = deps.now ?? Date.now;
     const cursorFile = openDocument<typeof auditForwardDocument, ForwardCursor | undefined>(
         auditForwardDocument,
         join(deps.historyRoot, auditForwardDocument.path),
@@ -68,6 +67,8 @@ export const createAuditForwarder = (deps: AuditForwarderDeps): AuditForwarder =
     let lastError: string | undefined;
     let nextAttemptAt: number | undefined;
     let stopped = false;
+    // Asked again while a round was running: its last look at the trail may have been before the record that asked.
+    let again = false;
 
     // The cursor for this address: kept when it names it, else started at the newest record already written.
     const cursorFor = async (url: string): Promise<ForwardCursor> => {
@@ -115,7 +116,7 @@ export const createAuditForwarder = (deps: AuditForwarderDeps): AuditForwarder =
             }
             for (const { record, line } of batch) {
                 await deliver(settings.forwardUrl, line, settings);
-                cursor = { url: settings.forwardUrl, sentThrough: record.at, lastSentAt: now() };
+                cursor = { url: settings.forwardUrl, sentThrough: record.at, lastSentAt: Date.now() };
                 const sent = cursor;
                 await cursorFile.update(() => sent);
             }
@@ -126,7 +127,7 @@ export const createAuditForwarder = (deps: AuditForwarderDeps): AuditForwarder =
 
     const schedule = (): void => {
         const delay = backoffMs(failures);
-        nextAttemptAt = now() + delay;
+        nextAttemptAt = Date.now() + delay;
         retry = setTimeout(() => {
             retry = undefined;
             nextAttemptAt = undefined;
@@ -137,8 +138,10 @@ export const createAuditForwarder = (deps: AuditForwarderDeps): AuditForwarder =
 
     const kick = (): void => {
         if (running !== undefined || retry !== undefined || stopped) {
+            again = running !== undefined;
             return;
         }
+        again = false;
         running = drain()
             .catch((error: Error) => {
                 failures += 1;
@@ -148,6 +151,9 @@ export const createAuditForwarder = (deps: AuditForwarderDeps): AuditForwarder =
             })
             .finally(() => {
                 running = undefined;
+                if (again) {
+                    kick();
+                }
             });
     };
 
@@ -162,19 +168,14 @@ export const createAuditForwarder = (deps: AuditForwarderDeps): AuditForwarder =
                 return undefined;
             }
             const cursor = await cursorFile.read();
-            const sentThrough = cursor?.url === settings.forwardUrl ? cursor.sentThrough : Number.POSITIVE_INFINITY;
-            const pending = Number.isFinite(sentThrough) ? (await deps.log.after(sentThrough, Number.MAX_SAFE_INTEGER)).length : 0;
-            const forwarding: NonNullable<AuditStatus["forwarding"]> = { url: settings.forwardUrl, pending };
-            if (cursor?.url === settings.forwardUrl && cursor.lastSentAt !== undefined) {
-                forwarding.lastSentAt = cursor.lastSentAt;
-            }
-            if (lastError !== undefined) {
-                forwarding.lastError = lastError;
-            }
-            if (nextAttemptAt !== undefined) {
-                forwarding.nextAttemptAt = nextAttemptAt;
-            }
-            return forwarding;
+            const current = cursor?.url === settings.forwardUrl ? cursor : undefined;
+            return {
+                url: settings.forwardUrl,
+                pending: current === undefined ? 0 : (await deps.log.after(current.sentThrough, Number.MAX_SAFE_INTEGER)).length,
+                ...opt("lastSentAt", current?.lastSentAt),
+                ...opt("lastError", lastError),
+                ...opt("nextAttemptAt", nextAttemptAt),
+            };
         },
         stop: () => {
             stopped = true;

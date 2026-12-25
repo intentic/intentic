@@ -8,12 +8,15 @@ import { tempWorkspace } from "../harness/route-fakes.testing.js";
 import { fakeProcesses } from "../processes/processes-slice.testing.js";
 import { testConfig } from "../env.config.testing.js";
 import type { WorkspacePaths } from "../workspace/workspace.js";
-import { type PanelsRoutesDeps, type PanelsRoutesOptions, createPanelsRoutes } from "./panels.routes.js";
+import { createPanelsRoutes } from "./panels.routes.js";
 
 // Operator-panel routes, tested over real repos on disk since these routes report exactly what is in the workspace.
 // Panel token auth is the app's middleware, checked there.
 
-const panelsClient = (workspace: WorkspacePaths, { windows = async () => [], ...overrides }: Partial<PanelsRoutesDeps> & PanelsRoutesOptions = {}) =>
+type Deps = Parameters<typeof createPanelsRoutes>[0];
+type Options = NonNullable<Parameters<typeof createPanelsRoutes>[1]>;
+
+const panelsClient = (workspace: WorkspacePaths, { windows = async () => [], ...overrides }: Partial<Deps> & Options = {}) =>
     routesClient(
         panelsContract,
         createPanelsRoutes(
@@ -30,8 +33,8 @@ const panelsClient = (workspace: WorkspacePaths, { windows = async () => [], ...
         ),
     );
 
-// What Start runs for tempWorkspace's `panel: true` repo, an operator/ with a `dev` script.
-const devStart = { from: "operator", command: "pnpm dev" } as const;
+// Zone from the public URL; hostname's sandbox id from the connect token (sha256("token")[0:12]=3c469e9d6c58).
+const publicConfig = { ...testConfig, connectToken: "token", sandbox: { ...testConfig.sandbox, publicUrl: "https://sandbox-abc.example.com" } };
 
 // Listens on an OS-assigned port and returns it; the probe behind `servers` dials it for real.
 const serve = async (server: http.Server): Promise<number> => {
@@ -40,69 +43,34 @@ const serve = async (server: http.Server): Promise<number> => {
     return typeof address === "object" && address !== null ? address.port : 0;
 };
 
-test("panels.list enumerates every repo with its operator panel + runtime status", async () => {
-    const workspace = tempWorkspace([{ name: "app", panel: true }, { name: "notes" }]);
-    const client = panelsClient(workspace, {
-        // Zone from the public URL; hostname's sandbox id from the connect token (sha256("token")[0:12]=3c469e9d6c58).
-        config: { ...testConfig, connectToken: "token", sandbox: { ...testConfig.sandbox, publicUrl: "https://sandbox-abc.example.com" } },
-        // "app" answers on a dead port (unhealthy); neither repo gets a previewUrl since neither is routable.
-        processes: fakeProcesses({ app: 1 }),
-    });
-    const facts = { directoryUi: false, monorepo: false, tests: false, userStories: false, docs: false };
-    expect(await client.list()).toEqual({
-        panels: [
-            { repo: "app", hasPanel: true, start: devStart, installed: false, running: true, healthy: false, servers: [], port: 1, ...facts },
-            { repo: "notes", hasPanel: false, installed: true, running: false, healthy: false, servers: [], ...facts },
-        ],
-    });
-});
-
-test("panels.list advertises previewUrl only while the preview hostname really serves the repo", async () => {
-    const workspace = tempWorkspace([{ name: "app", panel: true }]);
-    const server = http.createServer((_request, response) => response.end("ok"));
-    const port = await serve(server);
-    const config = { ...testConfig, connectToken: "token", sandbox: { ...testConfig.sandbox, publicUrl: "https://sandbox-abc.example.com" } };
-    const url = "https://preview-app-3c469e9d6c58.example.com";
-
-    // Assigned port answers: the ordinary scaffolded app.
-    const running = panelsClient(workspace, { config, processes: fakeProcesses({ app: port }) });
-    expect((await running.list()).panels[0]?.previewUrl).toBe(url);
-
-    // Pinned its own port; assigned port silent: still one address, still previewable.
-    const pinned = panelsClient(workspace, {
-        config,
-        processes: fakeProcesses({ app: 1 }),
-        scanPorts: async () => [{ port, host: "127.0.0.1", forwardable: true, cwd: join(workspace.root, "app") }],
-    });
-    expect((await pinned.list()).panels[0]?.previewUrl).toBe(url);
-
-    // Three servers on their own ports: healthy, but no single hostname can stand for it.
-    const fanned = panelsClient(workspace, {
-        config,
-        processes: fakeProcesses({ app: 1 }),
-        scanPorts: async () => [
-            { port, host: "127.0.0.1", forwardable: true, cwd: join(workspace.root, "app", "_editor", "web") },
-            { port: port + 1, host: "127.0.0.1", forwardable: true, cwd: join(workspace.root, "app", "_site", "site") },
-        ],
-    });
-    const several = (await fanned.list()).panels[0];
-    expect(several?.healthy).toBe(true);
-    expect(several?.previewUrl).toBeUndefined();
-    server.close();
-});
-
-test("panels.list reports the content facts extensions detect on", async () => {
-    const workspace = tempWorkspace([{ name: "extra" }]);
+test("panels.list enumerates every repo with its operator panel, runtime status and the content facts extensions detect on", async () => {
+    const workspace = tempWorkspace([{ name: "app", panel: true }, { name: "extra" }]);
     const dir = join(workspace.root, "extra");
     writeFileSync(join(dir, "pnpm-workspace.yaml"), "packages: []");
     writeFileSync(join(dir, "turbo.json"), "{}");
-    mkdirSync(join(dir, `${STATE_DIR}`, "ui"), { recursive: true });
-    writeFileSync(join(dir, `${STATE_DIR}`, "ui", "index.html"), "<html></html>");
+    mkdirSync(join(dir, STATE_DIR, "ui"), { recursive: true });
+    writeFileSync(join(dir, STATE_DIR, "ui", "index.html"), "<html></html>");
     mkdirSync(join(dir, "docs", "user-stories"), { recursive: true });
     mkdirSync(join(dir, "docs", "architecture"), { recursive: true });
-    const client = panelsClient(workspace);
+    // "app" is assigned a dead port: running, unhealthy, and nothing to preview.
+    const client = panelsClient(workspace, { config: publicConfig, processes: fakeProcesses({ app: 1 }) });
     expect(await client.list()).toEqual({
         panels: [
+            {
+                repo: "app",
+                hasPanel: true,
+                start: { from: "operator", command: "pnpm dev" },
+                installed: false,
+                running: true,
+                healthy: false,
+                servers: [],
+                port: 1,
+                directoryUi: false,
+                monorepo: false,
+                tests: false,
+                userStories: false,
+                docs: false,
+            },
             {
                 repo: "extra",
                 hasPanel: false,
@@ -120,29 +88,42 @@ test("panels.list reports the content facts extensions detect on", async () => {
     });
 });
 
-test("panels.list advertises no previewUrl without a connect token (loopback: nothing would resolve)", async () => {
+test("panels.list advertises previewUrl only while the preview hostname really serves the repo", async () => {
     const workspace = tempWorkspace([{ name: "app", panel: true }]);
-    const client = panelsClient(workspace, {
-        config: { ...testConfig, sandbox: { ...testConfig.sandbox, publicUrl: "https://sandbox-abc.example.com" } },
+    const server = http.createServer((_request, response) => response.end("ok"));
+    const port = await serve(server);
+    const url = "https://preview-app-3c469e9d6c58.example.com";
+
+    // Assigned port answers: the ordinary scaffolded app.
+    const running = panelsClient(workspace, { config: publicConfig, processes: fakeProcesses({ app: port }) });
+    expect((await running.list()).panels[0]?.previewUrl).toBe(url);
+
+    // Without a connect token nothing would resolve.
+    const loopback = panelsClient(workspace, { config: { ...publicConfig, connectToken: "" }, processes: fakeProcesses({ app: port }) });
+    expect((await loopback.list()).panels[0]).toMatchObject({ healthy: true, port });
+    expect((await loopback.list()).panels[0]?.previewUrl).toBeUndefined();
+
+    // Pinned its own port; assigned port silent: still one address, still previewable.
+    const pinned = panelsClient(workspace, {
+        config: publicConfig,
+        processes: fakeProcesses({ app: 1 }),
+        scanPorts: async () => [{ port, host: "127.0.0.1", forwardable: true, cwd: join(workspace.root, "app") }],
     });
-    expect(await client.list()).toEqual({
-        panels: [
-            {
-                repo: "app",
-                hasPanel: true,
-                start: devStart,
-                installed: false,
-                running: false,
-                healthy: false,
-                servers: [],
-                directoryUi: false,
-                monorepo: false,
-                tests: false,
-                userStories: false,
-                docs: false,
-            },
+    expect((await pinned.list()).panels[0]?.previewUrl).toBe(url);
+
+    // Three servers on their own ports: healthy, but no single hostname can stand for it.
+    const fanned = panelsClient(workspace, {
+        config: publicConfig,
+        processes: fakeProcesses({ app: 1 }),
+        scanPorts: async () => [
+            { port, host: "127.0.0.1", forwardable: true, cwd: join(workspace.root, "app", "_editor", "web") },
+            { port: port + 1, host: "127.0.0.1", forwardable: true, cwd: join(workspace.root, "app", "_site", "site") },
         ],
     });
+    const several = (await fanned.list()).panels[0];
+    expect(several?.healthy).toBe(true);
+    expect(several?.previewUrl).toBeUndefined();
+    server.close();
 });
 
 // A server outside the sandbox has no session; that absence is itself meaningful, not a gap.

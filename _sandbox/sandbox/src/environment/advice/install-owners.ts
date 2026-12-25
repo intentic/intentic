@@ -68,8 +68,8 @@ const installedText = (line: string): string[] =>
     });
 
 // The owners among files already read, scripts before Dockerfiles (a script is the stronger "the repo handles it") and
-// by path within each, one per tool. Pure, so the matching is tested without a walk.
-export const ownersIn = (files: readonly { readonly path: string; readonly content: string }[], tools: readonly string[]): InstallOwner[] => {
+// by path within each, one per tool.
+const ownersIn = (files: readonly { readonly path: string; readonly content: string }[], tools: readonly string[]): InstallOwner[] => {
     const ordered = files
         .map((file) => ({ ...file, image: isImageFile(file.path) }))
         .toSorted((left, right) => Number(left.image) - Number(right.image) || left.path.localeCompare(right.path));

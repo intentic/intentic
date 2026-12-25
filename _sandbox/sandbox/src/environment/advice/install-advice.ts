@@ -8,7 +8,7 @@ import type { InstallAdvice, InstallOwner } from "@intentic/sandbox-contract/sch
 // without it, and no session missed it enough to install it again.
 export const STALE_MS = 14 * 24 * 60 * 60_000;
 
-export interface AdviceFacts {
+interface AdviceFacts {
     readonly sessions: number;
     readonly live: boolean;
     readonly lastAt: number;

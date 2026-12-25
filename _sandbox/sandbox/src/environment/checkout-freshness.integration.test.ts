@@ -1,7 +1,15 @@
-import { mkdir, mkdtemp, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describeMissingDep, missingDepsFromImage, parsePnpmLock, readCheckoutFreshness } from "./checkout-freshness.js";
+
+const roots: string[] = [];
+const tempRoot = async (): Promise<string> => {
+    const root = await mkdtemp(join(tmpdir(), "checkout-freshness-"));
+    roots.push(root);
+    return root;
+};
+afterEach(() => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))));
 
 const write = async (path: string, content: string, mtimeMs?: number): Promise<void> => {
     await mkdir(dirname(path), { recursive: true });
@@ -47,7 +55,7 @@ snapshots:
 
 // Builds a matched container + checkout tree where everything is current as of `bootedAt`.
 const fixture = async (bootedAt: number) => {
-    const root = await mkdtemp(join(tmpdir(), "checkout-freshness-"));
+    const root = await tempRoot();
     const sandboxRoot = join(root, "opt-sandbox");
     const checkoutDir = join(root, "dev-checkout");
     const localBinDir = join(root, "usr-local-bin");
@@ -101,29 +109,24 @@ const fixture = async (bootedAt: number) => {
     await write(join(checkoutDir, ".git/HEAD"), "ref: refs/heads/main\n");
     await write(join(checkoutDir, ".git/refs/heads/main"), "05ed31dacfb8a90c1234567890abcdef12345678\n");
 
-    const check = (over: { readonly devMounts?: boolean; readonly bootedAtMs?: number } = {}) =>
-        readCheckoutFreshness({ sandboxRoot, checkoutDir, localBinDir, bootedAtMs: over.bootedAtMs ?? bootedAt, devMounts: over.devMounts ?? true });
+    const check = (devMounts = true) => readCheckoutFreshness({ sandboxRoot, checkoutDir, localBinDir, bootedAtMs: bootedAt, devMounts });
 
-    return { sandboxRoot, checkoutDir, localBinDir, check };
+    return { sandboxRoot, checkoutDir, check };
 };
 
-test("returns undefined when no checkout is mounted", async () => {
-    const root = await mkdtemp(join(tmpdir(), "checkout-none-"));
+test("reports nothing when no checkout is mounted", async () => {
+    const root = await tempRoot();
     expect(await readCheckoutFreshness({ sandboxRoot: root, checkoutDir: join(root, "missing") })).toBeUndefined();
 });
 
-test("reports current with short git HEAD when checkout matches the running daemon and image", async () => {
-    const boot = Date.now() - 10_000;
-    const { check } = await fixture(boot);
-    expect(await check()).toEqual({ state: "current", changes: [], devMounts: true, head: "05ed31da" });
-});
-
-test("editing only a test file leaves checkout current", async () => {
+test("a checkout matching the daemon and image is current, and stays so when only its tests are edited", async () => {
     const boot = Date.now() - 10_000;
     const { checkoutDir, check } = await fixture(boot);
+    const current = { state: "current" as const, changes: [], devMounts: true, head: "05ed31da" };
+    expect(await check()).toEqual(current);
     await write(join(checkoutDir, "_sandbox/sandbox/src/main.test.ts"), "test('ok', () => {});\n", boot + 5_000);
     await write(join(checkoutDir, "_sandbox/netd/crates/netd/src/main_tests.blood"), "fn t() {}\n", boot + 5_000);
-    expect(await check()).toEqual({ state: "current", changes: [], devMounts: true, head: "05ed31da" });
+    expect(await check()).toEqual(current);
 });
 
 test("reports restart when daemon source, compiled dist, workspace dep, or netd moved past boot", async () => {
@@ -151,7 +154,7 @@ test("promotes a code change to rebuild with no-dev-mounts when dist is not bind
     const boot = Date.now() - 10_000;
     const { checkoutDir, check } = await fixture(boot);
     await write(join(checkoutDir, "_sandbox/sandbox/src/main.ts"), "export const x = 2;\n", boot + 1_000);
-    expect(await check({ devMounts: false })).toEqual({
+    expect(await check(false)).toEqual({
         state: "rebuild",
         changes: ["no-dev-mounts", "source"],
         devMounts: false,
@@ -172,8 +175,7 @@ test("reports rebuild when image-only files or daemon third-party dependencies d
         `${CHECKOUT_LOCK.replace("version: 4.6.7", "version: 4.6.8")}      mediaplex:\n        specifier: 1.0.0\n        version: 1.0.0\n`,
     );
 
-    const result = await check();
-    expect(result).toEqual({
+    expect(await check()).toEqual({
         state: "rebuild",
         changes: ["dockerfile", "dependencies", "bins", "skills", "policy"],
         missingDeps: ["mediaplex 1.0.0", "zod 4.6.7 → 4.6.8"],

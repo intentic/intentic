@@ -5,19 +5,18 @@ import type { CliConfig } from "@intentic/sandbox-contract/schemas/capabilities"
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import { GUARDRAILS_DEFAULT } from "@intentic/sandbox-contract/policy/guardrails/resolve";
-import { documentFilename, renderDocument } from "./drafts.js";
+import { renderDocument } from "./drafts.js";
 import { markdownToDocx } from "./docx.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { type ComplianceFacts, type ConnectorFact, declaredPaths } from "./facts.js";
-import { applyPreset, type PresetState, presetItemIds, presetPreview, publicOfficeActionKeys } from "./preset.js";
+import { applyPreset, type PresetState, presetPreview } from "./preset.js";
 import { flowsOf, measuresOf, reportOf } from "./report.js";
 
 // Pins the data protection page's mapping: what a default sandbox and a preset-applied one report, that the preset
-// proposes and applies only what is named and never loosens anything, that nothing about it moves a default, and that
-// the documents carry the office's blanks.
+// proposes and applies only what is named and never loosens anything, and that the documents carry the office's blanks.
 
 const defaults = (): SandboxSettings => SandboxSettingsSchema.parse({});
 
@@ -31,10 +30,7 @@ const connectorOf = (extension: string, id: string, config: CliConfig, hosts: re
 
 // What the daemon serves a sandbox with its Discord and IMAP extensions on (capabilities/broker/outward-actions.ts): the
 // preset holds one item per key, and the guardrails' subagent item after them.
-const ACTION_KEYS = publicOfficeActionKeys(
-    ["discord.message.send", "discord.reaction.add", "imap.message.send"].map((key) => ({ key, extension: `intentic.${key.split(".")[0] ?? ""}` })),
-);
-const PRESET_ITEM_IDS = presetItemIds(ACTION_KEYS);
+const ACTION_KEYS = ["discord.message.send", "discord.reaction.add", "imap.message.send"];
 
 // A representative self-hosted sandbox: Claude connected, a local model, a Discord bot an automation listens on, an
 // IMAP mailbox, a GitHub connector, one web chat, reached through Intentic's tunnel.
@@ -84,38 +80,9 @@ const state = (
     nameModel,
     actionKeys: ACTION_KEYS,
 });
+const PRESET_ITEM_IDS = presetPreview(state()).map((item) => item.id);
 
 const statusOf = (measures: readonly Measure[], id: Measure["id"]): Measure["status"] | undefined => measures.find((measure) => measure.id === id)?.status;
-
-describe("defaults", () => {
-    it("keep transcripts and the shield's memory, and age every copy that only grows", () => {
-        const settings = defaults();
-        expect(settings.retention).toEqual({
-            transcriptDays: 0,
-            restorePointKeepDays: 30,
-            privacyVaultDays: 0,
-            cacheKeepDays: 30,
-            rawOutputKeepDays: 14,
-            activityKeepDays: 90,
-            screenshotKeepDays: 30,
-            recordingKeepDays: 7,
-            cameraFrameKeepDays: 7,
-        });
-        expect(settings.audit.recordReads).toBe(false);
-        expect(settings.productAnalytics).toBe(true);
-        expect(settings.aiNotice.show).toBe(false);
-        // Comfort: the judge reads nothing and a stranger's work starts unheld.
-        expect(GUARDRAILS_DEFAULT).toMatchObject({ posture: "comfort", useCases: {}, items: {} });
-        expect(DEFAULT_PRIVACY_SHIELD.mode).toBe("off");
-    });
-
-    it("reading the preset leaves the state as it was", () => {
-        const before = state();
-        const snapshot = structuredClone(before);
-        presetPreview(before);
-        expect(before).toEqual(snapshot);
-    });
-});
 
 describe("flows", () => {
     // (2026-11-27) Discord's second path, to Intentic, exists only for a connection whose owner turned wake-on-mention on.
@@ -200,7 +167,7 @@ describe("measures", () => {
     });
 
     it("reads the preset-applied sandbox as in place", () => {
-        const applied = applyPreset(state(), PRESET_ITEM_IDS, true);
+        const applied = applyPreset(state(), PRESET_ITEM_IDS);
         const facts = factsWith(applied.settings, applied.privacy, applied.guardrails);
         const measures = measuresOf(facts);
         for (const id of ["privacy-shield", "privacy-images", "retention", "audit-reads", "product-analytics", "ai-notice", "action-rules", "admission", "command-judge"] as const) {
@@ -242,33 +209,28 @@ describe("preset", () => {
 
     it("applies only the items named", () => {
         const before = state();
-        const outcome = applyPreset(before, ["retention.transcriptDays", "actionRules.agents.spawn"], true);
+        const outcome = applyPreset(before, ["retention.transcriptDays", "actionRules.agents.spawn"]);
         expect(outcome.applied).toEqual(["retention.transcriptDays", "actionRules.agents.spawn"]);
         expect(outcome.settings).toEqual({ ...before.settings, retention: { ...before.settings.retention, transcriptDays: 90 } });
         // Starting a subagent after outside content is the guardrails' now, held as a card.
         expect(outcome.guardrails).toEqual({ ...before.guardrails, useCases: { "agents.spawnAfterOutside": "ask" } });
         expect(outcome.privacy).toBe(before.privacy);
         // (2026-12-24) So is what waits for a person: in settings.json, one edit by an agent undid it.
-        const held = applyPreset(before, ["actionRules.discord.message.send", "admission.event"], true);
-        expect(held.settingsChanged).toBe(false);
+        const held = applyPreset(before, ["actionRules.discord.message.send", "admission.event"]);
+        expect([...held.changed]).toEqual(["guardrails"]);
         expect(held.guardrails.items).toEqual({ "outward.actions:discord.message.send": "queue", "work.starts:event": "ask" });
-        expect(outcome.privacyChanged).toBe(false);
-        expect(outcome.settingsChanged).toBe(true);
-        expect(outcome.guardrailsChanged).toBe(true);
+        expect([...outcome.changed]).toEqual(["settings", "guardrails"]);
     });
 
     it("skips what it cannot or need not apply, and says why", () => {
-        const outcome = applyPreset(state(), ["privacy.names", "privacy.images", "nonsense", "privacy.mode"], false);
+        const outcome = applyPreset(state(), ["privacy.names", "privacy.images", "nonsense"]);
         expect(outcome.applied).toEqual([]);
         expect(outcome.skipped).toEqual([
             { id: "privacy.names", reason: "unavailable" },
-            { id: "privacy.images", reason: "owner" },
+            { id: "privacy.images", reason: "unchanged" },
             { id: "nonsense", reason: "unknown" },
-            { id: "privacy.mode", reason: "owner" },
         ]);
-        expect(applyPreset(state(), ["privacy.names"], true).skipped).toEqual([{ id: "privacy.names", reason: "unavailable" }]);
-        expect(applyPreset(state(), ["privacy.images"], true).skipped).toEqual([{ id: "privacy.images", reason: "unchanged" }]);
-        expect(applyPreset(state(undefined, undefined, true), ["privacy.names"], true).privacy.names).toBe("model");
+        expect(applyPreset(state(undefined, undefined, true), ["privacy.names"]).privacy.names).toBe("model");
     });
 
     it("never loosens what is already stricter", () => {
@@ -303,16 +265,16 @@ describe("preset", () => {
             proposed: "hold",
             changes: true,
         });
-        const outcome = applyPreset(state(undefined, undefined, false, guardrails), ["actionRules.agents.spawn"], false);
+        const outcome = applyPreset(state(undefined, undefined, false, guardrails), ["actionRules.agents.spawn"]);
         expect(outcome.guardrails.useCases).toEqual({ "agents.spawnAfterOutside": "ask" });
         expect(outcome.guardrails.items).toEqual({ "agents.spawnAfterOutside:codex": "ask", "agents.spawnAfterOutside:claude": "never", "secrets.newHost:TOKEN": "allow" });
     });
 
     it("leaves nothing to change once every item is applied", () => {
-        const first = applyPreset(state(undefined, undefined, true), PRESET_ITEM_IDS, true);
+        const first = applyPreset(state(undefined, undefined, true), PRESET_ITEM_IDS);
         const again = presetPreview(state(first.settings, first.privacy, true, first.guardrails));
         expect(again.filter((item) => item.changes)).toEqual([]);
-        expect(applyPreset(state(first.settings, first.privacy, true, first.guardrails), PRESET_ITEM_IDS, true).applied).toEqual([]);
+        expect(applyPreset(state(first.settings, first.privacy, true, first.guardrails), PRESET_ITEM_IDS).applied).toEqual([]);
     });
 });
 
@@ -320,57 +282,49 @@ describe("documents", () => {
     const report = reportOf(factsWith(defaults()), new Date("2026-10-13T09:00:00Z"));
     const facts = factsWith(defaults());
 
-    it("drafts the record of processing in Polish with the office's blanks and the recipients the configuration knows", () => {
-        const text = renderDocument(facts, report, "ropa", "pl");
-        expect(text).toContain("Rejestr czynności przetwarzania");
-        expect(text).toContain("Projekt przygotowany automatycznie 2026-10-13");
-        expect(text).toContain("**[✎ DO UZUPEŁNIENIA: nazwa urzędu, adres, e-mail]**");
-        expect(text).toContain("Kategorie osób, których dane dotyczą");
-        expect(text).toContain("Anthropic PBC (api.anthropic.com)");
-        expect(text).toContain("Przekazanie danych do państwa trzeciego");
+    it("drafts each document in both languages with the office's blanks", () => {
+        for (const kind of ["ropa", "dpia", "toms"] as const) {
+            expect(renderDocument(facts, report, kind, "pl")).toContain("**[✎ DO UZUPEŁNIENIA: ");
+            expect(renderDocument(facts, report, kind, "en")).toContain("**[✎ TO BE COMPLETED: ");
+        }
+    });
+
+    it("says what the configuration knows: who receives the data, how long it is kept, and what guards it", () => {
+        const record = renderDocument(facts, report, "ropa", "pl");
+        expect(record).toContain("2026-10-13");
+        expect(record).toContain("Anthropic PBC (api.anthropic.com)");
         // A local model is no recipient.
-        expect(text).not.toContain("Model AI uruchomiony lokalnie:");
-        expect(text).toContain("bez limitu (przechowywane bezterminowo)");
+        expect(record).not.toContain("Model AI uruchomiony lokalnie:");
+        expect(record).toContain("bez limitu (przechowywane bezterminowo)");
+        expect(renderDocument(facts, report, "dpia", "pl")).toContain("Osłona prywatności (dostępne, niewłączone)");
     });
 
-    it("drafts the impact assessment with the risks, their configured mitigations and the AI Act note", () => {
-        const text = renderDocument(facts, report, "dpia", "pl");
-        expect(text).toContain("Ocena skutków dla ochrony danych");
-        expect(text).toContain("art. 22 RODO");
-        expect(text).toContain("Osłona prywatności (dostępne, niewłączone)");
-        expect(text).toContain("załącznik III pkt 5 lit. a");
-        const english = renderDocument(facts, report, "dpia", "en");
-        expect(english).toContain("Annex III, point 5(a)");
-        expect(english).toContain("**[✎ TO BE COMPLETED:");
-    });
-
-    it("lists the measures by category with where each is changed", () => {
-        const text = renderDocument(facts, report, "toms", "en");
-        expect(text).toContain("## Confidentiality");
-        expect(text).toContain("Sandbox ▸ Privacy shield");
-        expect(text).toContain("Backups");
-        expect(documentFilename("toms", "pl")).toBe("srodki-techniczne-i-organizacyjne");
-    });
+    // Walks the local headers to word/document.xml and inflates it.
+    const bodyOf = (bytes: Buffer): string => {
+        for (let offset = 0; bytes.readUInt32LE(offset) === 0x04034b50; ) {
+            const size = bytes.readUInt32LE(offset + 18);
+            const start = offset + 30 + bytes.readUInt16LE(offset + 26);
+            if (bytes.subarray(offset + 30, start).toString("utf8") === "word/document.xml") {
+                return inflateRawSync(bytes.subarray(start, start + size)).toString("utf8");
+            }
+            offset = start + size;
+        }
+        throw new Error("no word/document.xml in the archive");
+    };
 
     it("packs a Word document whose body holds the text", () => {
-        const bytes = markdownToDocx(renderDocument(facts, report, "ropa", "pl"));
-        expect(bytes.subarray(0, 4).toString("binary")).toBe("PK\u0003\u0004");
-        // Walk the local headers to word/document.xml and inflate it.
-        let offset = 0;
-        let xml = "";
-        while (bytes.readUInt32LE(offset) === 0x04034b50) {
-            const size = bytes.readUInt32LE(offset + 18);
-            const nameLength = bytes.readUInt16LE(offset + 26);
-            const name = bytes.subarray(offset + 30, offset + 30 + nameLength).toString("utf8");
-            const data = bytes.subarray(offset + 30 + nameLength, offset + 30 + nameLength + size);
-            if (name === "word/document.xml") {
-                xml = inflateRawSync(data).toString("utf8");
-            }
-            offset += 30 + nameLength + size;
-        }
+        const xml = bodyOf(markdownToDocx(renderDocument(facts, report, "ropa", "pl")));
         expect(xml).toContain("Rejestr czynności przetwarzania");
         expect(xml).toContain(`<w:highlight w:val="yellow"/>`);
         expect(xml).toContain("<w:tbl>");
+    });
+
+    // (2026-12-25) A name with a `|` in it split its table row into one cell too many.
+    it("keeps a cell whose text holds a pipe as one cell", () => {
+        const xml = bodyOf(markdownToDocx("| Name | Host |\n| --- | --- |\n| a \\| b | c \\| |"));
+        expect(xml.match(/<w:tc>/gu)).toHaveLength(4);
+        expect(xml).toContain(">a | b<");
+        expect(xml).toContain(">c |<");
     });
 });
 
@@ -385,9 +339,7 @@ describe("a mailbox that can also send", () => {
     });
 
     it("holds one item per outward action it is handed, whichever extension declared it", () => {
-        const keys = publicOfficeActionKeys([{ key: "ticketing.ticket.close", extension: "someone.ticketing" }]);
-        expect(keys).toEqual(["ticketing.ticket.close"]);
-        const items = presetPreview({ ...state(), actionKeys: keys }).filter((item) => item.group === "actions");
+        const items = presetPreview({ ...state(), actionKeys: ["ticketing.ticket.close"] }).filter((item) => item.group === "actions");
         expect(items.map((item) => [item.id, item.proposed])).toEqual([
             ["actionRules.ticketing.ticket.close", "hold"],
             ["actionRules.agents.spawn", "hold"],

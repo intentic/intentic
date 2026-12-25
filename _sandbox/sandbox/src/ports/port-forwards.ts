@@ -48,6 +48,12 @@ export const createPortForwards = (
         return undefined;
     };
     const slotOf = (port: number): string | undefined => slotOfOn(undefined, port);
+    const release = (slot: string | undefined): void => {
+        if (slot !== undefined) {
+            assigned.delete(slot);
+            publishRuntimeChange("ports");
+        }
+    };
     // Its own slot, else a free one, else the least recently used.
     const claim = (own: string | undefined): string =>
         own ??
@@ -76,13 +82,7 @@ export const createPortForwards = (
             }
             return slot;
         },
-        unforward: (port) => {
-            const slot = slotOf(port);
-            if (slot !== undefined) {
-                assigned.delete(slot);
-                publishRuntimeChange("ports");
-            }
-        },
+        unforward: (port) => release(slotOf(port)),
         slotOf,
         forwardRunner: (runner, port) => {
             const slot = claim(slotOfOn(runner, port));
@@ -90,13 +90,7 @@ export const createPortForwards = (
             publishRuntimeChange("ports");
             return slot;
         },
-        unforwardRunner: (runner, port) => {
-            const slot = slotOfOn(runner, port);
-            if (slot !== undefined) {
-                assigned.delete(slot);
-                publishRuntimeChange("ports");
-            }
-        },
+        unforwardRunner: (runner, port) => release(slotOfOn(runner, port)),
         slotOfRunner: slotOfOn,
         targetOf: (slot) => {
             const entry = assigned.get(slot);

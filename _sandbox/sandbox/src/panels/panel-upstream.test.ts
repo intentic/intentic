@@ -19,79 +19,49 @@ const panel = (repo: string, listeners: readonly ListeningPort[], assignedPort?:
     assignedPort,
 });
 
-describe("what a panel hostname resolves to", () => {
-    it("prefers the assigned port whenever something is on it, even with no cwd to attribute it by", () => {
-        expect(resolvePanelUpstream(panel("app", [listener(33199)], 33199))).toEqual({ state: "serving", port: 33199, assigned: true });
-    });
+const serving = (port: number, assigned = false) => ({ state: "serving", port, assigned }) as const;
 
-    it("falls back to the single port the repo really bound, whoever started it", () => {
-        // The scaffolded case inverted: PORT was injected and ignored, or nobody injected anything because the
-        // dev server was started by hand in a terminal. Either way the repo is answering at ONE address.
-        expect(resolvePanelUpstream(panel("app", [listener(3000, "/work/app")], 33199))).toEqual({ state: "serving", port: 3000, assigned: false });
-        expect(resolvePanelUpstream(panel("app", [listener(3000, "/work/app")]))).toEqual({ state: "serving", port: 3000, assigned: false });
-    });
-
-    it("names the servers instead of picking one when the repo's dev command fans out", () => {
-        const upstream = resolvePanelUpstream(
-            panel(
-                "intentic",
-                [
-                    listener(47145, "/work/intentic/_editor/web"),
-                    listener(4321, "/work/intentic/_site/site"),
-                    listener(6480, "/work/intentic/_platform/api"),
-                ],
-                33199,
-            ),
-        );
-        expect(upstream).toEqual({
+test.each([
+    // The assigned port wins whenever something is on it, even with no cwd to attribute it by.
+    ["the assigned port", panel("app", [listener(33199), listener(3000, "/work/app")], 33199), serving(33199, true)],
+    // PORT was injected and ignored, or the server was started by hand: the repo answers at one address either way.
+    ["the port the repo bound itself", panel("app", [listener(3000, "/work/app")], 33199), serving(3000)],
+    ["a server started by hand", panel("app", [listener(3000, "/work/app")]), serving(3000)],
+    // A Vite's HMR and optimizer sockets don't read as three apps.
+    ["one server per package", panel("app", [listener(3001, "/work/app"), listener(3000, "/work/app")]), serving(3000)],
+    [
+        "every server when the dev command fans out",
+        panel("intentic", [listener(47145, "/work/intentic/_editor/web"), listener(4321, "/work/intentic/_site/site")], 33199),
+        {
             state: "several",
             servers: [
                 { port: 4321, dir: "_site/site" },
-                { port: 6480, dir: "_platform/api" },
                 { port: 47145, dir: "_editor/web" },
             ],
-        });
-    });
-
-    it("keeps one server per package, so a Vite's HMR and optimizer sockets don't read as three apps", () => {
-        expect(resolvePanelUpstream(panel("app", [listener(3000, "/work/app"), listener(3001, "/work/app"), listener(3002, "/work/app")]))).toEqual({
-            state: "serving",
-            port: 3000,
-            assigned: false,
-        });
-    });
-
-    it("leaves a nested repo's servers to that repo", () => {
-        const nested = [listener(5000, "/work/scratch/notes")];
-        expect(resolvePanelUpstream(panel("scratch/notes", nested))).toEqual({ state: "serving", port: 5000, assigned: false });
-        // `/work/app` is not its parent; the one that IS (a repo cloned inside another) must not swallow it.
-        expect(resolvePanelUpstream({ dir: "/work", siblings: DIRS, listeners: nested, assignedPort: undefined })).toEqual({ state: "stopped" });
-    });
-
-    it("ignores a bind nothing here could dial (a loopback alias)", () => {
-        expect(resolvePanelUpstream(panel("app", [listener(3000, "/work/app", false)]))).toEqual({ state: "stopped" });
-    });
-
-    it("separates starting from stopped by whether the daemon assigned a port at all", () => {
-        expect(resolvePanelUpstream(panel("app", [], 33199))).toEqual({ state: "starting" });
-        expect(resolvePanelUpstream(panel("app", []))).toEqual({ state: "stopped" });
-    });
+        },
+    ],
+    ["a nested repo's own server", panel("scratch/notes", [listener(5000, "/work/scratch/notes")]), serving(5000)],
+    [
+        "nothing for the repo around a nested one",
+        { dir: "/work", siblings: DIRS, listeners: [listener(5000, "/work/scratch/notes")], assignedPort: undefined },
+        { state: "stopped" },
+    ],
+    ["nothing for a bind nothing here could dial", panel("app", [listener(3000, "/work/app", false)]), { state: "stopped" }],
+    ["starting once a port is assigned", panel("app", [], 33199), { state: "starting" }],
+    ["stopped with none", panel("app", []), { state: "stopped" }],
+] as const)("a panel hostname resolves to %s", (_name, sockets, expected) => {
+    expect(resolvePanelUpstream(sockets)).toEqual(expected);
 });
 
-describe("whose directory a panel key names", () => {
-    it("reads a repo key, including a nested repo's escaped form", () => {
-        expect(panelDirOf(ROOT, REPOS, "app")).toBe("/work/app");
-        expect(panelDirOf(ROOT, REPOS, "scratch--notes")).toBe("/work/scratch/notes");
-    });
-
-    it("reads `<repo>--<app>` as one app instance of a monorepo", () => {
-        expect(panelDirOf(ROOT, REPOS, "intentic--shop")).toBe("/work/intentic/_apps/shop");
-    });
-
-    it("answers nothing for a key no repo in the workspace owns", () => {
-        expect(panelDirOf(ROOT, REPOS, "ghost")).toBeUndefined();
-        expect(panelDirOf(ROOT, REPOS, "ghost--web")).toBeUndefined();
-    });
+test.each([
+    ["app", "/work/app"],
+    ["scratch--notes", "/work/scratch/notes"],
+    // `<repo>--<app>` is one app instance of a monorepo.
+    ["intentic--shop", "/work/intentic/_apps/shop"],
+    ["ghost", undefined],
+    ["ghost--web", undefined],
+])("the panel key %s names %p", (key, dir) => {
+    expect(panelDirOf(ROOT, REPOS, key)).toBe(dir);
 });
 
 describe("the live resolver", () => {

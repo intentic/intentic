@@ -10,6 +10,8 @@ import type { Services } from "../../composition.js";
 import { bearerFrom, type Caller, ForbiddenError, OWNER_UNREADABLE, OwnerUnreadableError, type Proof } from "../auth.js";
 import { presentedBy } from "../proofs/session-proof.js";
 import type { MintedSession } from "../session.js";
+import { endLive } from "../members/revoke-held.js";
+import { sameEmail } from "../members/member-caller.js";
 import { ensureOwner } from "../owner-gates.js";
 import { mintRecoveryCodes, PasskeyError, type StoredCredential, summaryOf } from "./passkey-store.js";
 import { readBoundedJson } from "../../http/bounded-body.js";
@@ -20,8 +22,6 @@ import { defineRawRoutes } from "../../http/raw-route-server.js";
 // out. The anonymous doors are plain routes: each mints the bearer it could not have been asked for.
 
 export type PasskeyRoutesDeps = Pick<Services, "auth" | "passkeys" | "passkeyCeremonies" | "ownerEmail" | "members" | "wsTickets" | "mediaTickets">;
-
-const sameEmail = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
 
 // A ceremony's refusal answers with its own status; anything else is the daemon's fault and propagates as a 500.
 const refused = (c: Context, error: unknown): Response => {
@@ -150,7 +150,7 @@ export const createPasskeysRoutes = (services: PasskeyRoutesDeps) => {
             return { passkey: summaryOf(credential), session: sessionOf(await auth.mintSession(proof), identity.email) };
         }),
         remove: i.remove.handler(async ({ input, context }) => {
-            const { auth, identity } = signedIn(services, context, "no verified identity");
+            const { identity } = signedIn(services, context, "no verified identity");
             const credential = await services.passkeys.find(input.id);
             if (credential === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "no such passkey" });
@@ -165,9 +165,7 @@ export const createPasskeysRoutes = (services: PasskeyRoutesDeps) => {
             await services.passkeys.remove(credential.id);
             // Sessions from this passkey are refused per request from here on; the transports already open under them
             // are closed so a lost device's live streams end now, not at their next request.
-            auth.connections.revoke(credential.email);
-            services.wsTickets.revoke(credential.email);
-            services.mediaTickets.revoke(credential.email);
+            endLive(services, credential.email);
             return { ok: true as const };
         }),
         setPolicy: i.setPolicy.handler(async ({ input, context }) => {
@@ -187,9 +185,7 @@ export const createPasskeysRoutes = (services: PasskeyRoutesDeps) => {
             await services.passkeys.setRecovery(hashes);
             // Streams opened under a proof with no passkey would otherwise run on; closing them makes every browser
             // re-enter the authorizer, where the policy now asks.
-            services.auth?.connections.revoke();
-            services.wsTickets.revoke();
-            services.mediaTickets.revoke();
+            endLive(services);
             return { required: true, codes: [...codes] };
         }),
         // A fresh set of codes, the old ones forgotten.

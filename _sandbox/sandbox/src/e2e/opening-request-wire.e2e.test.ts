@@ -68,19 +68,19 @@ const tier = e2eTier("opening request wire", { enabledBy: "INTENTIC_E2E_PROVIDER
 
 const KEY = "intentic-opening-request";
 const TURN_TIMEOUT_MS = 180_000;
-const PREVIOUS_HOME = process.env.HOME;
-const PREVIOUS_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+const PREVIOUS_HOME = process.env["HOME"];
+const PREVIOUS_CONFIG_HOME = process.env["XDG_CONFIG_HOME"];
 
 const restoreEnvironment = (): void => {
     if (PREVIOUS_HOME === undefined) {
-        delete process.env.HOME;
+        delete process.env["HOME"];
     } else {
-        process.env.HOME = PREVIOUS_HOME;
+        process.env["HOME"] = PREVIOUS_HOME;
     }
     if (PREVIOUS_CONFIG_HOME === undefined) {
-        delete process.env.XDG_CONFIG_HOME;
+        delete process.env["XDG_CONFIG_HOME"];
     } else {
-        process.env.XDG_CONFIG_HOME = PREVIOUS_CONFIG_HOME;
+        process.env["XDG_CONFIG_HOME"] = PREVIOUS_CONFIG_HOME;
     }
 };
 
@@ -156,8 +156,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         tree = join(root, "tree");
         await mkdir(tree);
         // A developer's global skills and provider configuration are not part of a released CLI's opening request.
-        process.env.HOME = root;
-        process.env.XDG_CONFIG_HOME = join(root, `config`);
+        process.env["HOME"] = root;
+        process.env["XDG_CONFIG_HOME"] = join(root, `config`);
         codexHome = join(root, "codex");
         await writeCodexConfig(codexHome, "");
         openCode = createOpenCodeService(join(root, "xdg"), {

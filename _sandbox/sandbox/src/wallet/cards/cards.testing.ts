@@ -1,36 +1,22 @@
 import type { CardCredentials, WalletCardIssueBody, WalletCardRails, WalletCardRow } from "@intentic/api-contract/ingress";
 import { opt } from "../../opt.js";
 import type { CardPlatform, PlatformAnswer } from "./card-platform.js";
-import { type CardPurchaseRow, type CardStore, newPurchaseId, patchedRow } from "./card-store.js";
+import { type CardPurchaseRow, type CardStore, patchedRow, rowOf } from "./card-store.js";
 
 /* Fakes for the card gate's tests: a record with the real store's rules, and a platform that makes cards the way the
  * real one answers (api-contract ingress walletCard*), with what each call was asked kept for the test to read. */
 
 export const memoryCardStore = (seed: readonly CardPurchaseRow[] = [], now: () => number = Date.now): CardStore & { readonly rows: CardPurchaseRow[] } => {
     const rows: CardPurchaseRow[] = [...seed];
-    const opened = (purchase: Parameters<CardStore["open"]>[0], status: CardPurchaseRow["status"]): CardPurchaseRow => ({
-        id: newPurchaseId(),
-        at: now(),
-        rail: purchase.rail,
-        merchantUrl: purchase.merchantUrl,
-        merchantHost: purchase.merchantHost,
-        amount: purchase.amount,
-        amountMinor: purchase.amountMinor,
-        currency: purchase.currency,
-        limit: purchase.limit,
-        status,
-        ...opt("why", purchase.why),
-        ...opt("conversationId", purchase.conversationId),
-    });
     return {
         rows,
         open: async (purchase, approval) => {
-            const row = { ...opened(purchase, "issuing"), approval: approval.by, ...opt("approvalId", approval.approvalId) };
+            const row = { ...rowOf(purchase, now(), "issuing"), approval: approval.by, ...opt("approvalId", approval.approvalId) };
             rows.push(row);
             return row;
         },
         record: async (purchase, status, reason) => {
-            rows.push({ ...opened(purchase, status), ...opt("reason", reason) });
+            rows.push({ ...rowOf(purchase, now(), status), ...opt("reason", reason) });
         },
         update: async (id, patch) => {
             const index = rows.findIndex((row) => row.id === id);

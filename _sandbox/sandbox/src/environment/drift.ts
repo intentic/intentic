@@ -136,7 +136,6 @@ export const collapseDriftPaths = (paths: readonly string[], limit = MAX_PATHS):
     return out.length > limit ? [...out.slice(0, limit), `… and ${out.length - limit} more`] : out;
 };
 
-
 /* HOW LONG THE WALK MAY TAKE (2026-11-06). It stats every file under the roots, about 150,000 on a sandbox measured, most
    of them SDKs and installs baked into /opt, and on a machine short of memory those inodes are read from disk again
    each time. A fixed minute killed it on three nights running (daemon.log: "drift sweep failed", find SIGTERM), and

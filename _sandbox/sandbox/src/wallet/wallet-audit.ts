@@ -7,7 +7,7 @@ import { opt } from "../opt.js";
  * the conversation whose agent asked; what reconciling finds later is the sandbox's own record. A record names the amount,
  * the host and the recipient, never the request's body or the authorization's signature. */
 
-export const WALLET_AUDIT_ACTIONS = {
+const WALLET_AUDIT_ACTIONS = {
     signed: "wallet.payment.signed",
     paid: "wallet.payment.paid",
     uncertain: "wallet.payment.uncertain",

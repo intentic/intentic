@@ -6,7 +6,7 @@ import type { HostHub } from "../../hosts/host-peer.js";
 import { opt } from "../../opt.js";
 import { onRuntimeChange } from "../../seams/runtime-feed.js";
 import type { NamedSecret } from "../secret-registry.js";
-import type { DevicePointer, KeyringDevices, KeyringLinkRunner, KeyringLogger } from "./keyring-link.js";
+import { type DevicePointer, type KeyringDevices, type KeyringLinkRunner, type KeyringLogger, preferred } from "./keyring-link.js";
 import type { ReleasedDeviceValues } from "./keyring-stores.js";
 import type { KeyringSync, KeyringSyncDevices } from "./keyring-sync.js";
 
@@ -83,9 +83,7 @@ const onePerName = (pointers: readonly DevicePointer[]): DevicePointer[] => {
     const byName = new Map<string, DevicePointer>();
     for (const entry of pointers) {
         const held = byName.get(entry.pointer.name);
-        const better =
-            held === undefined || Number(entry.online) > Number(held.online) || (entry.online === held.online && entry.pointer.updatedAt > held.pointer.updatedAt);
-        if (better) {
+        if (held === undefined || preferred(entry, held) < 0) {
             byName.set(entry.pointer.name, entry);
         }
     }

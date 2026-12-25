@@ -3,8 +3,6 @@ import { noteAudit } from "../audit/audit-http.js";
 import { errorMessage } from "@intentic/base/errors";
 import { privacyContract } from "@intentic/sandbox-contract/contracts/privacy.contract";
 import {
-    PRIVACY_PATTERN_MAX,
-    type PrivacyPatternProblem,
     type PrivacyShieldPolicy,
     patternProblem,
 } from "@intentic/sandbox-contract/schemas/privacy";
@@ -17,6 +15,7 @@ import { nerInstalled } from "./ner.js";
 import { shieldedInReplies } from "./shielded-replies.js";
 import { privacyPinRefusal } from "../compliance/org-pins.js";
 import { provesOwner } from "../seams/workload-stamp.js";
+import { PATTERN_PROBLEMS } from "./leaks/hardening.js";
 import {
     applyProposal,
     dismissProposal,
@@ -35,25 +34,15 @@ import {
 // (those the owner's alone too), and the taught datasets.
 // Teaching masks more, so the agent may; forgetting masks less, so only the owner may.
 
-// Unreadable stores are an error here, not an empty answer: an empty policy would read as the shield being off.
-const failing = (error: unknown): ORPCError<"INTERNAL_SERVER_ERROR", unknown> =>
-    new ORPCError("INTERNAL_SERVER_ERROR", { message: errorMessage(error), cause: error });
-
-// The read, or a store that cannot be read as the error it is.
+// The read, or a store that cannot be read as the error it is, not an empty answer: an empty policy would read as the
+// shield being off.
 const orFailing = async <T>(read: Promise<T>): Promise<T> => {
     try {
         return await read;
     } catch (error) {
-        throw failing(error);
+        throw new ORPCError("INTERNAL_SERVER_ERROR", { message: errorMessage(error), cause: error });
     }
 };
-
-const PATTERN_PROBLEMS = {
-    invalid: "is not a regular expression the shield can read",
-    tooLong: `is longer than ${PRIVACY_PATTERN_MAX} characters`,
-    empty: "matches empty text, so it would mask nothing and cost every request",
-    nested: "repeats a group that repeats inside itself, like (a+)+, which can hold the daemon for minutes on one line; write it without the nested repeat",
-} as const satisfies Record<PrivacyPatternProblem, string>;
 
 // Why a rule the save adds or changes cannot run. A pattern already saved stands as it is, so a build that judges more
 // strictly never refuses a whole policy for what an earlier one took.
@@ -147,11 +136,7 @@ export const createPrivacyRoutes = (services: PrivacyServices) => {
     const savePolicy = policySaver(services);
     const mayReveal = revealer(services);
     return {
-        status: i.status.handler(async () =>
-            shield.status().catch((error: unknown) => {
-                throw failing(error);
-            }),
-        ),
+        status: i.status.handler(async () => orFailing(shield.status())),
         setPolicy: i.setPolicy.handler(async ({ input }) => {
             await savePolicy(input);
             return { ok: true } as const;
@@ -174,11 +159,7 @@ export const createPrivacyRoutes = (services: PrivacyServices) => {
                 ),
             );
         }),
-        reveal: i.reveal.handler(async ({ input }) =>
-            shield.reveal(input.tokens).catch((error: unknown) => {
-                throw failing(error);
-            }),
-        ),
+        reveal: i.reveal.handler(async ({ input }) => orFailing(shield.reveal(input.tokens))),
         image: i.image.handler(async ({ input }) => {
             const pair = await shield.images.read(input.id);
             if (pair === undefined) {
@@ -192,11 +173,7 @@ export const createPrivacyRoutes = (services: PrivacyServices) => {
             return nameDictionary(input.query, policy.dictionary, detectorFor(policy).lexicon);
         }),
         preview: i.preview.handler(async ({ input }) => orFailing(shield.preview(input.text))),
-        sources: i.sources.handler(async () =>
-            shield.sources().catch((error: unknown) => {
-                throw failing(error);
-            }),
-        ),
+        sources: i.sources.handler(async () => orFailing(shield.sources())),
         learn: i.learn.handler(async ({ input }) => shield.learn(input.source, input.values)),
         forget: i.forget.handler(async ({ input }) => ({ forgotten: await shield.forget(input.source) })),
         leaks: i.leaks.handler(async ({ context }) => orFailing(leaksView(leaks, await mayReveal(context)))),

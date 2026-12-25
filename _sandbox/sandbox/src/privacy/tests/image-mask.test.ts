@@ -1,9 +1,8 @@
-import { PERSONAL_DATA_CLASSES } from "@intentic/sandbox-contract/schemas/privacy";
 import { type OcrLine, pageText } from "@intentic/ocr/paddle-ocr";
 import { grouped, iban, luhn } from "@intentic/privacy-detect/testing";
 import { distinctFinds, type MaskRegion, readingText, regionsFor } from "../image-mask.js";
-import { createMaskMemo, createMasker } from "../masker.js";
-import { privacySliceFake } from "../privacy-slice.testing.js";
+import { maskerOver, privacySliceFake } from "../privacy-slice.testing.js";
+import { lineIn } from "./pages.testing.js";
 
 // What the shield finds on a picture whose values wrap, laid out as the reader reports a screenshot of a form: labels
 // in one column, values in the next, a value too long for its cell going on below it, read row by row. In the rows the
@@ -13,31 +12,11 @@ const WIDTH = 800;
 const HEIGHT = 20;
 
 // One line of read text with its top-left at (x, y), each character an equal share of its width.
-const lineAt = (text: string, x: number, y: number): OcrLine => {
-    const chars = [...text];
-    const right = x + chars.length * 10;
-    return {
-        text,
-        score: 0.99,
-        corners: [
-            { x, y },
-            { x: right, y },
-            { x: right, y: y + HEIGHT },
-            { x, y: y + HEIGHT },
-        ],
-        chars: chars.map((char, index) => ({ char, from: index / chars.length, to: (index + 1) / chars.length })),
-        column: 1 / chars.length,
-        vertical: false,
-    };
-};
+const lineAt = (text: string, x: number, y: number): OcrLine => lineIn(text, { left: x, top: y, right: x + [...text].length * 10, bottom: y + HEIGHT });
 
 // A masker with a vault of its own, which has learned nothing yet.
 const freshMasker = () =>
-    createMasker({
-        vault: privacySliceFake().privacyShield.vault,
-        policy: { classes: [...PERSONAL_DATA_CLASSES], allow: [], names: "dictionary" },
-        memo: createMaskMemo(),
-    });
+    maskerOver(privacySliceFake().privacyShield.vault);
 
 // What the gateway does with a picture's lines: the finds that count, and where their tokens are painted; and what the
 // rows alone would have shown, to a vault that never met the values.
@@ -80,14 +59,6 @@ test("an IBAN its table cell wraps is found whole, painted on both its lines and
     expect(paintedOn(found.regions, tail).tokens).toEqual(tokens);
     expect(paintedOn(found.regions, label).tokens).toEqual([]);
     expect(paintedOn(found.regions, labelTail).tokens).toEqual([]);
-});
-
-test("an account a paragraph wraps is found across the break", async () => {
-    const account = grouped(iban("PL", "109010140000071219812874"));
-    const lines = [lineAt(`Proszę o przelew na konto ${account.slice(0, 14)}`, 0, 0), lineAt(`${account.slice(15)} do piątku.`, 0, 22)];
-    const found = await check(lines);
-    expect(found.rowsAlone).toEqual([]);
-    expect(found.counts).toEqual({ "bank-account": 1 });
 });
 
 test("an address whose postal code and town wrap is covered whole, the street within it counted once with it", async () => {

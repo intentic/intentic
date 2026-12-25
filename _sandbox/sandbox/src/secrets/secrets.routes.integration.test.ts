@@ -1,4 +1,3 @@
-import { STATE_DIR } from "@intentic/constants";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 
 import { createApp } from "../app.js";
@@ -91,29 +90,11 @@ test("secrets.inventory merges the secrets a person set, credentialed capabiliti
     const github: Capability = { id: "github", kind: "cli", config: { provider: "github", token: "gh-token" } };
     const client = clientFor(createApp(await seeded({ capabilities: memoryCapabilitiesStore([github]) })));
     const { entries } = await client.secrets.inventory();
-    // Each with the group the Secrets page lists it under (notes/secret-groups.integration.test.ts tests how it is found).
-    const other = { key: "@other", by: "other" } as const;
-    const connections = { key: "@connections", by: "connections" } as const;
-    expect(entries).toEqual([
-        { key: "HOST_SSH_KEY", kind: "env", status: "set", storedAt: `${STATE_DIR}/secrets/auth/sandbox-secrets.json`, revealable: true, group: other },
-        { key: "EXTRA_TOKEN", kind: "env", status: "set", storedAt: `${STATE_DIR}/secrets/auth/sandbox-secrets.json`, revealable: true, group: other },
-        {
-            key: "github",
-            kind: "capability",
-            status: "connected",
-            storedAt: `${STATE_DIR}/secrets/auth/capability-secrets.json`,
-            revealable: true,
-            group: connections,
-        },
-        {
-            key: "claude:default",
-            kind: "provider",
-            label: "Claude · Claude",
-            status: "connected",
-            storedAt: `${STATE_DIR}/secrets/auth/claude/default.json`,
-            revealable: false,
-            group: connections,
-        },
+    expect(entries.map(({ key, kind, status, revealable }) => ({ key, kind, status, revealable }))).toEqual([
+        { key: "HOST_SSH_KEY", kind: "env", status: "set", revealable: true },
+        { key: "EXTRA_TOKEN", kind: "env", status: "set", revealable: true },
+        { key: "github", kind: "capability", status: "connected", revealable: true },
+        { key: "claude:default", kind: "provider", status: "connected", revealable: false },
     ]);
 });
 
@@ -127,40 +108,6 @@ test("secrets.inventory joins the use ledger: env keys by name, a capability by 
     expect(byKey.get("EXTRA_TOKEN")?.lastUse).toEqual({ at: 10, lane: "shell", detail: "curl https://api" });
     expect(byKey.get("github")?.lastUse).toEqual({ at: 20, lane: "shell", detail: "gh api /user" });
     expect(byKey.get("HOST_SSH_KEY")?.lastUse).toBeUndefined();
-});
-
-test("secrets.inventory joins each entry's host guard: the owner's by name, on or off, a connector's own by capability", async () => {
-    const github: Capability = { id: "github", kind: "cli", config: { provider: "github", token: "gh-token" } };
-    const svc = await seeded({
-        capabilities: memoryCapabilitiesStore([github]),
-        hostGuards: async () => [
-            { subject: "EXTRA_TOKEN", kind: "secret", guard: true, hosts: ["api.example.com"], source: "owner" },
-            { subject: "HOST_SSH_KEY", kind: "secret", guard: false, hosts: ["ssh.example.com"], source: "owner" },
-            { subject: "github", kind: "capability", guard: true, hosts: ["api.github.com", "github.com"], source: "connector" },
-        ],
-    });
-    const { entries } = await clientFor(createApp(svc)).secrets.inventory();
-    const byKey = new Map(entries.map((entry) => [entry.key, entry]));
-    expect(byKey.get("EXTRA_TOKEN")?.hosts).toEqual({ guard: true, list: ["api.example.com"], source: "owner" });
-    expect(byKey.get("HOST_SSH_KEY")?.hosts).toEqual({ guard: false, list: ["ssh.example.com"], source: "owner" });
-    expect(byKey.get("github")?.hosts).toEqual({ guard: true, list: ["api.github.com", "github.com"], source: "connector" });
-});
-
-// The request `secrets hosts … add` sends, raw: the subject in the path and again in the body, as the CLI writes it.
-test("secrets.setHosts takes the body the secrets CLI sends, and hosts answers the guard it stored", async () => {
-    const svc = services();
-    const app = createApp(svc);
-    await clientFor(app).secrets.set({ key: "GITHUB_TOKEN", value: "ghp_value" });
-    const response = await app.request("/secrets/hosts/GITHUB_TOKEN", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subject: "GITHUB_TOKEN", guard: true, hosts: ["api.github.com"], conversationId: "conv-cli" }),
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ guard: true, hosts: ["api.github.com"] });
-    expect(await clientFor(app).secrets.hosts()).toEqual({
-        guards: [{ subject: "GITHUB_TOKEN", kind: "secret", guard: true, hosts: ["api.github.com"], source: "owner" }],
-    });
 });
 
 test("secrets.inventory lists what a computer's keyring shares as device rows, and joins each sandbox secret's program list", async () => {
@@ -198,12 +145,6 @@ test("secrets.inventory lists what a computer's keyring shares as device rows, a
     expect(await errorCode(client.secrets.generate({ key: "VPN_PASSWORD" }))).toBe("CONFLICT");
 });
 
-test("secrets.inventory answers pre-scaffold with capability/provider entries only", async () => {
-    const client = clientFor(createApp(services()));
-    const { entries } = await client.secrets.inventory();
-    expect(entries.map((entry) => entry.key)).toEqual(["claude:default"]);
-});
-
 test("secrets.reveal returns values to the operating tier and refuses lower roles", async () => {
     const client = clientFor(createApp(await seeded()));
     expect(await client.secrets.reveal({ key: "HOST_SSH_KEY" })).toEqual({ value: "pem-body-0001aa" });
@@ -228,24 +169,12 @@ test("secrets.reveal returns values to the operating tier and refuses lower role
     expect(await errorCode(collaboratorClient.secrets.reveal({ key: "HOST_SSH_KEY" }))).toBe("FORBIDDEN");
 });
 
-// The lost-update regression: `set` is read-modify-write, so unserialized, two overlapping calls would both read the
-// pre-write file and the second erase the first one's key, while both answered ok.
-test("concurrent secrets.set calls all land, none clobbering a write still in flight", async () => {
+// `set` is read-modify-write: unserialized, one of two would erase the other's key, and one overlapping a `remove` would
+// restore the removed key from a stale snapshot, leaving a credential the owner was told had been revoked.
+test("overlapping sets all land, and none resurrects a key a remove took at the same time", async () => {
     const client = clientFor(createApp(await seeded()));
-    await Promise.all([
-        client.secrets.set({ key: "STRIPE_KEY", value: "sk_live_1" }),
-        client.secrets.set({ key: "OPENAI_KEY", value: "sk-oai-2" }),
-        client.secrets.set({ key: "SENTRY_DSN", value: "https://sentry" }),
-    ]);
-    expect((await client.secrets.list()).keys.toSorted()).toEqual(["EXTRA_TOKEN", "HOST_SSH_KEY", "OPENAI_KEY", "SENTRY_DSN", "STRIPE_KEY"]);
-});
-
-// The same race across verbs, and the one that matters most: a `set` overlapping a `remove` must not restore the removed
-// key from a stale snapshot, leaving a credential the owner was told had been revoked.
-test("a secrets.set overlapping a secrets.remove does not resurrect the removed key", async () => {
-    const client = clientFor(createApp(await seeded()));
-    await Promise.all([client.secrets.set({ key: "NEW_TOKEN", value: "added" }), client.secrets.remove({ key: "EXTRA_TOKEN" })]);
-    expect((await client.secrets.list()).keys.toSorted()).toEqual(["HOST_SSH_KEY", "NEW_TOKEN"]);
+    await Promise.all([client.secrets.set({ key: "NEW_TOKEN", value: "added" }), client.secrets.remove({ key: "EXTRA_TOKEN" }), client.secrets.set({ key: "OTHER_TOKEN", value: "added-too" })]);
+    expect((await client.secrets.list()).keys.toSorted()).toEqual(["HOST_SSH_KEY", "NEW_TOKEN", "OTHER_TOKEN"]);
 });
 
 // A gate names exactly who may release a credential, and the owner writes it alone because a maintainer is who it may

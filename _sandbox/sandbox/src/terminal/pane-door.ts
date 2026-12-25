@@ -23,7 +23,7 @@ import { agentPaneLine, type NamespaceEntryReference } from "../workload/namespa
 // refused, and a pane this door did not open is not one it answers for.
 
 // tmux-run's epitaph for a finished pane; the same text it sets itself in root mode (bin/tmux-run, `epitaph`).
-export const PANE_EPITAPH =
+const PANE_EPITAPH =
     "#{?#{==:#{pane_dead_status},0},#[fg=green]✓ finished,#[fg=red]✗ #{?#{!=:#{pane_dead_signal},},signal #{pane_dead_signal},exit #{pane_dead_status}}}#[default] · #{t:pane_dead_time}";
 
 const SESSION = new RegExp(`^${AGENT_SESSION_PREFIX}[A-Za-z0-9_-]{1,8}$`, "u");
@@ -41,7 +41,7 @@ export interface PaneDoor {
     readonly close: () => Promise<void>;
 }
 
-export interface PaneDoorDeps {
+interface PaneDoorDeps {
     // The conversation the domain's sessions are stamped with (@intentic_owner, the value tmux-run stamps in root mode).
     readonly owner: string | undefined;
     readonly logger: Pick<Logger, "warn">;
@@ -246,14 +246,6 @@ export const openPaneDoor = async (deps: PaneDoorDeps): Promise<PaneDoor> => {
     const server = createServer((request, response) => {
         void handle(request, response);
     });
-    // A name nobody else knows, in a directory only the daemon writes; anything at it is an earlier daemon's leftover.
-    try {
-        await unlink(socket);
-    } catch (error) {
-        if (errnoCode(error) !== "ENOENT") {
-            throw error;
-        }
-    }
     await new Promise<void>((resolve, reject) => {
         server.once("error", reject);
         server.listen(socket, () => {

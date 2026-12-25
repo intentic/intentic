@@ -9,7 +9,7 @@ import type { TunnelEntry, TunnelKindName } from "./tunnel-links.js";
 // its data and the three verbs its links layer already owns.
 
 // On-disk half of a driver; both kinds' SPIs carry exactly these three.
-export interface TunnelDriverFiles<Config> {
+interface TunnelDriverFiles<Config> {
     readonly write: (id: string, config: Config) => Promise<void>;
     readonly erase: (id: string, config: Config) => Promise<void>;
     // A rename's carry for a driver whose files hold something re-applying cannot remake (a tailnet's sign-in).
@@ -17,7 +17,7 @@ export interface TunnelDriverFiles<Config> {
     readonly missingTool: () => Promise<string | undefined>;
 }
 
-export interface TunnelKind<Config> {
+interface TunnelKind<Config> {
     readonly kind: TunnelKindName;
     // Skill the agent drives this kind through: shared by every entry of the kind, dropped with the last.
     readonly skill: { readonly name: string; readonly text: string };

@@ -7,38 +7,25 @@
 // "A rebuild" here is what the runner does: build whatever overlay is on disk, stamp its hash on the new container,
 // and start a daemon whose boot composes again. Nothing is mocked below the daemon's own modules: the composer, the
 // needs service and kind, the drift sweep and the ledger are the real ones.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { STATE_DIR } from "@intentic/constants";
-import { repoRoot } from "@intentic/constants/node";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import { DEFAULT_PRIVACY_SHIELD } from "@intentic/sandbox-contract/schemas/privacy";
 import type { EnvironmentDrift } from "@intentic/sandbox-contract/schemas/environment";
 import type { Need, NeedAsk, NeedTold } from "@intentic/sandbox-contract/schemas/needs";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../composition.js";
-import { environmentSourcesOf } from "../environment-composers.js";
 import { environmentNeed } from "../needs/kinds/environment-need.js";
-import type { NeedKindHandler, NeedKinds } from "../needs/need-kinds.js";
+import type { NeedKinds } from "../needs/need-kinds.js";
 import { createNeeds, type Needs } from "../needs/needs.js";
-import { PROVIDER_MODULES } from "../runtimes/runtime-table.js";
 import { memoryNeedsStore } from "../needs/needs-store.testing.js";
-import { readWorkspaceFile, removeWorkspacePath, writeWorkspaceFile } from "../workspace/files/workspace-files.js";
+import { readWorkspaceFile, writeWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { APP_MARKER, appDeclaration, appSteps, declareApp, removeApp } from "./apps/apps.js";
 import { createDriftSweep } from "./drift-sweep.js";
+import { environmentServices } from "./environment-services.testing.js";
 import { approvedBlock, declaredNix, readNixCoverage } from "./nix/nix-coverage.js";
 import { approveDraft, approveEnvironment, decideRuntimeInstall, draftsDir, proposalPath, proposeDraft, readEnvironment, rejectDraft, rejectEnvironment, removeFromEnvironment, toolStanding } from "./environment.js";
 import { approvedPath, composeEnvironment, customPath } from "./overlay.js";
-import { fileRuntimeInstallsStore } from "./runtime-installs.js";
-
-// No base image bakes any pack here, whatever machine runs the suite.
-process.env["INTENTIC_PACK_STAMPS_DIR"] = mkdtempSync(join(tmpdir(), "lifecycle-stamps-"));
-// Nor does a Nix profile provide any tool: its root here holds none (nix/nix-profile.ts).
-process.env["INTENTIC_NIX_ROOT"] = mkdtempSync(join(tmpdir(), "lifecycle-no-nix-"));
-
-const EXTENSIONS_DIR = join(repoRoot(import.meta.url), "_extensions");
+import { runtimeInstallsDocument } from "./runtime-installs.js";
 
 const FFMPEG = `# ffmpeg, for screen recordings.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\
@@ -53,56 +40,18 @@ const vpn: Capability = { id: "office", kind: "vpn", config: { provider: "wiregu
 
 interface World {
     readonly services: Services;
-    // The runner's stamp on the running container, mutable as a rebuild changes it.
-    readonly sandbox: Services["config"]["sandbox"];
+    // What the sandbox's owner has connected, and the overlay the runner stamped, both changed as a test goes.
     readonly capabilities: Capability[];
-    readonly kind: NeedKindHandler;
     readonly needs: Needs;
     readonly told: { conversationId: string; prompt: string }[];
-    readonly ledgerPath: string;
 }
 
 const world = (): World => {
     const capabilities: Capability[] = [];
-    const sandbox: Services["config"]["sandbox"] = {
-        profile: "container",
-        port: 8787,
-        host: "0.0.0.0",
-        publicUrl: "",
-        vm: false,
-        grant: "",
-        allowUnauthenticated: false,
-        environmentHash: "",
-        name: "intentic-sandbox-lifecycle",
-        image: "",
-        baseImage: "",
-        baseDigest: "",
-        channel: "",
-        previousImage: "",
-        definitionSeed: "",
-        devRoot: undefined,
-        manager: undefined,
-        composeCredentials: undefined,
-        prewarm: false,
-        projectDir: "",
-    };
-    const ledgerPath = join(mkdtempSync(join(tmpdir(), "lifecycle-ledger-")), "runtime-installs.json");
-    const services: Services = unstubbed<Services>("services", {
-        environmentSources: environmentSourcesOf(() => services),
-        providerModules: PROVIDER_MODULES,
-        config: unstubbed<Services["config"]>("config", { sandbox, extensionsDir: EXTENSIONS_DIR, openaiApiKey: "" }),
-        workspace: unstubbed<Services["workspace"]>("workspace", { root: mkdtempSync(join(tmpdir(), "lifecycle-")) }),
-        files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile, write: writeWorkspaceFile, remove: removeWorkspacePath }),
-        runtimeInstalls: fileRuntimeInstallsStore(ledgerPath),
-        logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined, info: () => undefined }),
-        // The card names installing sessions by their titles; none is known here.
-        agents: unstubbed<Services["agents"]>("agents", { get: () => undefined }),
+    const services: Services = {
+        ...environmentServices(),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => capabilities }),
-        authRoot: mkdtempSync(join(tmpdir(), "lifecycle-auth-")),
-        // Composing reads the shield's policy for its readers' pack (privacy-pack.ts): the default, off, so none rides along.
-        privacyShield: unstubbed<Services["privacyShield"]>("privacyShield", { policy: async () => ({ ...DEFAULT_PRIVACY_SHIELD }) }),
-        openCode: unstubbed<Services["openCode"]>("openCode", { connected: async () => false }),
-    });
+    };
     // Wired exactly as needs-slice.ts wires it.
     const kind = environmentNeed({
         propose: (tool, steps) => proposeDraft(services, tool, steps),
@@ -147,7 +96,7 @@ const world = (): World => {
         pollMs: 60_000,
         newId: () => `need-${(next += 1)}`,
     });
-    return { services, sandbox, capabilities, kind, needs, told, ledgerPath };
+    return { services, capabilities, needs, told };
 };
 
 // An agent's `environment propose <tool>`: the draft on the main tree and a card in its chat.
@@ -160,6 +109,18 @@ const ask = async (w: World, tool: string, steps: string, conversationId = "conv
     return need;
 };
 
+// The daemon's own look at what the container was installed at runtime, corroborating `apt`; never under a live turn here.
+const sweep = async (w: World, apt: string): Promise<void> => {
+    const drift: EnvironmentDrift = { bornAt: 0, at: 0, apt: [apt], paths: [] };
+    const { workspace, runtimeInstalls, logger } = w.services;
+    await createDriftSweep({ workspace, runtimeInstalls, logger, conversations: { liveSessionIds: () => [] }, probe: async () => drift }).refresh();
+};
+
+const draftPath = (w: World, tool: string): string => join(draftsDir(w.services), `${tool}.Dockerfile`);
+const approveAll = async (w: World): Promise<void> => {
+    expect(await approveEnvironment(w.services, (await readEnvironment(w.services)).proposal?.hash ?? "")).toBeUndefined();
+};
+
 const approveCard = (w: World, need: Need): Promise<Need> => w.needs.answer(need.id, { kind: "approve" }, { email: "owner@acme.dev" });
 
 // What the runner does: builds the overlay on disk (or the one handed in), stamps its hash, and the new daemon's boot
@@ -169,7 +130,7 @@ const rebuild = async (w: World, built?: string): Promise<void> => {
     if (overlay === undefined) {
         throw new Error("nothing to build");
     }
-    (w.sandbox as { environmentHash: string }).environmentHash = sha256Hex(overlay);
+    (w.services.config.sandbox as { environmentHash: string }).environmentHash = sha256Hex(overlay);
     await w.services.files.write(approvedPath(w.services), overlay);
     await composeEnvironment(w.services);
 };
@@ -197,19 +158,7 @@ describe("a tool asked for in the chat ends where the image is", () => {
         expect(w.told.map((entry) => entry.prompt).filter((prompt) => prompt.includes("is in the sandbox image now"))).toHaveLength(3);
     });
 
-    test("a tool approved after a rebuild waits for the next one, and the cards already met stay met", async () => {
-        const w = world();
-        const first = await ask(w, "ffmpeg", FFMPEG);
-        await approveCard(w, first);
-        await rebuild(w);
-        const second = await ask(w, "bun", BUN);
-        await approveCard(w, second);
-        expect(await statuses(w, [first.id, second.id])).toEqual(["met", "working"]);
-        await rebuild(w);
-        expect(await statuses(w, [first.id, second.id])).toEqual(["met", "met"]);
-    });
-
-    test("a rebuild from an overlay composed before the approval does not meet it", async () => {
+    test("a rebuild from an overlay composed before the approval does not meet it; the next one does", async () => {
         const w = world();
         const early = await ask(w, "ffmpeg", FFMPEG);
         await approveCard(w, early);
@@ -218,23 +167,16 @@ describe("a tool asked for in the chat ends where the image is", () => {
         await approveCard(w, late);
         await rebuild(w, beforeBun);
         expect(await statuses(w, [early.id, late.id])).toEqual(["met", "working"]);
+        await rebuild(w);
+        expect(await statuses(w, [early.id, late.id])).toEqual(["met", "met"]);
     });
 
     // Every capability change and every daemon update composes again; the rebuild builds whatever is newest.
-    test("a capability changing the overlay between the approval and the rebuild still meets the card", async () => {
+    test("a capability and a revision of the tool changing the overlay before the rebuild still meet the card", async () => {
         const w = world();
         const card = await ask(w, "ffmpeg", FFMPEG);
         await approveCard(w, card);
         w.capabilities.push(vpn);
-        await composeEnvironment(w.services);
-        await rebuild(w);
-        expect(await statuses(w, [card.id])).toEqual(["met"]);
-    });
-
-    test("a revision of the tool approved before the rebuild still meets the tool's first card", async () => {
-        const w = world();
-        const card = await ask(w, "ffmpeg", FFMPEG);
-        await approveCard(w, card);
         expect(await proposeDraft(w.services, "ffmpeg", `${FFMPEG} libavcodec-extra`)).toEqual({ file: "ffmpeg.Dockerfile" });
         expect(await approveDraft(w.services, "ffmpeg")).toHaveProperty("hash");
         await rebuild(w);
@@ -249,9 +191,9 @@ describe("a tool asked for in the chat ends where the image is", () => {
         for (const card of cards) {
             await approveCard(w, card);
         }
-        const ledger = JSON.parse((await readWorkspaceFile(w.ledgerPath)) ?? "{}") as Record<string, unknown>;
-        delete ledger["compositions"];
-        await writeWorkspaceFile(w.ledgerPath, JSON.stringify(ledger));
+        const path = join(w.services.workspace.root, runtimeInstallsDocument.path);
+        const { compositions: _dropped, ...ledger } = JSON.parse((await readWorkspaceFile(path)) ?? "{}") as Record<string, unknown>;
+        await writeWorkspaceFile(path, JSON.stringify(ledger));
         await rebuild(w);
         expect(await statuses(w, cards.map((card) => card.id))).toEqual(["met", "met"]);
     });
@@ -261,8 +203,10 @@ describe("a card answered somewhere else follows the answer", () => {
     test("Approve all on the Environment card: the chat's Approve catches up instead of refusing, and the rebuild meets it", async () => {
         const w = world();
         const cards = [await ask(w, "ffmpeg", FFMPEG), await ask(w, "bun", BUN)];
-        const { proposal } = await readEnvironment(w.services);
-        expect(await approveEnvironment(w.services, proposal?.hash ?? "")).toBeUndefined();
+        await approveAll(w);
+        // Nothing is left in the owner's Changes as a copy of what was just approved.
+        expect(await readWorkspaceFile(proposalPath(w.services))).toBeUndefined();
+        expect(await readWorkspaceFile(draftPath(w, "ffmpeg"))).toBeUndefined();
         expect(await statuses(w, cards.map((card) => card.id))).toEqual(["open", "open"]);
         // Pressed afterwards: there is no draft left to approve, and that is not an error.
         expect((await approveCard(w, cards[0]!)).status).toBe("working");
@@ -270,11 +214,20 @@ describe("a card answered somewhere else follows the answer", () => {
         expect(await statuses(w, cards.map((card) => card.id))).toEqual(["met", "met"]);
     });
 
-    test("one tool rejected on the Environment card: its chat card is declined, the other stays", async () => {
+    const noes: readonly (readonly [string, (w: World, card: Need) => Promise<unknown>])[] = [
+        ["rejected on its own", (w) => rejectDraft(w.services, "ffmpeg")],
+        ["taken out while pending", (w) => removeFromEnvironment(w.services, "ffmpeg")],
+        ["thrown away by hand (the Changes panel's discard)", (w) => w.services.files.remove(draftPath(w, "ffmpeg"))],
+        ["approved, then taken out before the rebuild", async (w, card) => {
+            await approveCard(w, card);
+            await removeFromEnvironment(w.services, "ffmpeg");
+        }],
+    ];
+    test.each(noes)("a tool %s: its chat card is declined and says so, the other stays", async (_how, answer) => {
         const w = world();
         const [ffmpeg, bun] = [await ask(w, "ffmpeg", FFMPEG), await ask(w, "bun", BUN)];
-        await rejectDraft(w.services, "ffmpeg");
-        expect(await statuses(w, [ffmpeg!.id, bun!.id])).toEqual(["declined", "open"]);
+        await answer(w, ffmpeg);
+        expect(await statuses(w, [ffmpeg.id, bun.id])).toEqual(["declined", "open"]);
         expect(w.told.some((entry) => entry.prompt.includes("ffmpeg was turned down or taken out"))).toBe(true);
     });
 
@@ -285,26 +238,10 @@ describe("a card answered somewhere else follows the answer", () => {
         expect(await statuses(w, cards.map((card) => card.id))).toEqual(["declined", "declined"]);
     });
 
-    test("an approved tool taken out before the rebuild: its card is declined, not left waiting for a rebuild", async () => {
-        const w = world();
-        const card = await ask(w, "ffmpeg", FFMPEG);
-        await approveCard(w, card);
-        expect(await removeFromEnvironment(w.services, "ffmpeg")).toBeUndefined();
-        expect(await statuses(w, [card.id])).toEqual(["declined"]);
-    });
-
-    test("a draft thrown away by hand (the Changes panel's discard): its card is declined", async () => {
-        const w = world();
-        const card = await ask(w, "ffmpeg", FFMPEG);
-        await w.services.files.remove(join(draftsDir(w.services), "ffmpeg.Dockerfile"));
-        expect(await statuses(w, [card.id])).toEqual(["declined"]);
-    });
-
     test("a tool already built when its card is first answered is met at once", async () => {
         const w = world();
         const card = await ask(w, "ffmpeg", FFMPEG);
-        const { proposal } = await readEnvironment(w.services);
-        await approveEnvironment(w.services, proposal?.hash ?? "");
+        await approveAll(w);
         await rebuild(w);
         // Raced with the check: whichever reaches the card first, it ends met.
         const answered = await approveCard(w, card).catch(async () => (await w.needs.get(card.id))!);
@@ -319,16 +256,8 @@ describe("approving leaves nothing behind in the owner's Changes", () => {
             await approveCard(w, card);
         }
         expect(await readWorkspaceFile(proposalPath(w.services))).toBeUndefined();
-        expect(await readWorkspaceFile(join(draftsDir(w.services), "ffmpeg.Dockerfile"))).toBeUndefined();
+        expect(await readWorkspaceFile(draftPath(w, "ffmpeg"))).toBeUndefined();
         expect((await readEnvironment(w.services)).proposal).toBeUndefined();
-    });
-
-    test("Approve all: no proposal file left as a copy of what was just approved", async () => {
-        const w = world();
-        await ask(w, "ffmpeg", FFMPEG);
-        const { proposal } = await readEnvironment(w.services);
-        await approveEnvironment(w.services, proposal?.hash ?? "");
-        expect(await readWorkspaceFile(proposalPath(w.services))).toBeUndefined();
     });
 
     // What an approval made before this fix left on disk, or a land brought back: read once, and gone.
@@ -344,36 +273,25 @@ describe("approving leaves nothing behind in the owner's Changes", () => {
 // The daemon's own drafts: a recurring runtime install (the sweep corroborates apt installs against the drift
 // snapshot), and a cache-rule revision of an approved block.
 describe("a draft the daemon wrote and the owner threw away stays thrown away", () => {
-    const DRIFT: EnvironmentDrift = { bornAt: 0, at: 0, apt: ["p7zip-full"], paths: [] };
-    const AUTO = join(STATE_DIR, "config", "environment.d", "p7zip-full.Dockerfile");
-
     // Two sessions installing it at runtime is what earns an auto-draft.
     const recurring = async (w: World): Promise<void> => {
         for (const session of ["s1", "s2"]) {
             await w.services.runtimeInstalls.record([{ kind: "apt", tool: "p7zip-full" }], "apt-get install -y p7zip-full", session, 1_000);
         }
     };
-    const sweep = (w: World) =>
-        createDriftSweep({
-            workspace: w.services.workspace,
-            runtimeInstalls: w.services.runtimeInstalls,
-            conversations: { liveSessionIds: () => [] },
-            logger: { info: () => undefined, warn: () => undefined } as never,
-            probe: async () => DRIFT,
-        });
-    const draftOnDisk = (w: World): Promise<string | undefined> => readWorkspaceFile(join(w.services.workspace.root, AUTO));
+    const draftOnDisk = (w: World): Promise<string | undefined> => readWorkspaceFile(draftPath(w, "p7zip-full"));
 
     test("an auto-draft discarded with its proposal is read as a no: declined, and neither file comes back", async () => {
         const w = world();
         await recurring(w);
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         expect(await draftOnDisk(w)).toContain("p7zip-full");
         expect((await readEnvironment(w.services)).proposal?.content).toContain("p7zip-full");
         // The Changes panel's discard: both files gone, nothing on any card.
-        await w.services.files.remove(join(w.services.workspace.root, AUTO));
+        await w.services.files.remove(draftPath(w, "p7zip-full"));
         await w.services.files.remove(proposalPath(w.services));
-        await sweep(w).refresh();
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
+        await sweep(w, "p7zip-full");
         expect(await draftOnDisk(w)).toBeUndefined();
         expect((await readEnvironment(w.services)).proposal).toBeUndefined();
         const ledger = await w.services.runtimeInstalls.read();
@@ -385,10 +303,10 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
         const w = world();
         await recurring(w);
         await proposeDraft(w.services, "bun", BUN);
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         await readEnvironment(w.services);
-        await w.services.files.remove(join(w.services.workspace.root, AUTO));
-        await sweep(w).refresh();
+        await w.services.files.remove(draftPath(w, "p7zip-full"));
+        await sweep(w, "p7zip-full");
         const { proposal } = await readEnvironment(w.services);
         expect(proposal?.content).toContain("# ---- bun ----");
         expect(proposal?.content).not.toContain("p7zip-full");
@@ -399,9 +317,9 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
     test("an auto-draft rejected from its own Reject is not drafted again", async () => {
         const w = world();
         await recurring(w);
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         await rejectDraft(w.services, "p7zip-full");
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         expect(await draftOnDisk(w)).toBeUndefined();
         expect((await w.services.runtimeInstalls.read()).installs[0]?.declinedAt).toEqual(expect.any(Number));
     });
@@ -409,9 +327,9 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
     test("an approved auto-draft is forgotten as an offer, never declined", async () => {
         const w = world();
         await recurring(w);
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         await approveDraft(w.services, "p7zip-full");
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         const ledger = await w.services.runtimeInstalls.read();
         expect(ledger.offered ?? []).toEqual([]);
         expect(ledger.installs[0]?.declinedAt).toBeUndefined();
@@ -421,9 +339,9 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
     test("an offered draft somebody rewrote is theirs: kept as written, forgotten as an offer, not declined", async () => {
         const w = world();
         await recurring(w);
-        await sweep(w).refresh();
-        await w.services.files.write(join(w.services.workspace.root, AUTO), "RUN apt-get install -y p7zip-full p7zip-rar\n");
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
+        await w.services.files.write(draftPath(w, "p7zip-full"), "RUN apt-get install -y p7zip-full p7zip-rar\n");
+        await sweep(w, "p7zip-full");
         expect(await draftOnDisk(w)).toBe("RUN apt-get install -y p7zip-full p7zip-rar\n");
         const ledger = await w.services.runtimeInstalls.read();
         expect(ledger.offered ?? []).toEqual([]);
@@ -433,12 +351,12 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
     test("dismissed then restored on the card: the sweep may draft it again, and it is not deleted as answered", async () => {
         const w = world();
         await recurring(w);
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         await decideRuntimeInstall(w.services, { tool: "p7zip-full", decision: "dismiss" });
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         expect(await draftOnDisk(w)).toBeUndefined();
         await decideRuntimeInstall(w.services, { tool: "p7zip-full", decision: "restore" });
-        await sweep(w).refresh();
+        await sweep(w, "p7zip-full");
         expect((await readEnvironment(w.services)).proposal?.content).toContain("p7zip-full");
         expect(await draftOnDisk(w)).toContain("p7zip-full");
     });
@@ -447,31 +365,43 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
         const w = world();
         await w.services.runtimeInstalls.record([{ kind: "apt", tool: "p7zip-full" }], "apt-get install -y p7zip-full", "s1", 1_000);
         expect(await decideRuntimeInstall(w.services, { tool: "p7zip-full", decision: "adopt" })).toBeUndefined();
-        await w.services.files.remove(join(w.services.workspace.root, AUTO));
-        await sweep(w).refresh();
+        await w.services.files.remove(draftPath(w, "p7zip-full"));
+        await sweep(w, "p7zip-full");
         expect((await w.services.runtimeInstalls.read()).installs[0]?.declinedAt).toEqual(expect.any(Number));
     });
 
-    const LEGACY = "# ffmpeg\nRUN apt-get update \\\n    && apt-get install -y --no-install-recommends ffmpeg \\\n    && rm -rf /var/lib/apt/lists/*";
-    const REVISION = join(STATE_DIR, "config", "environment.d", "ffmpeg.Dockerfile");
+    // Blocks approved before the apt cache rule (apt-cache-rule.ts) download everything again on every rebuild. The daemon
+    // drafts the corrected copy of each, and of no other block, as an ordinary draft the owner answers once.
+    test("a cache-rule revision is drafted for the block that breaks it, once: not over a waiting draft, nor after a no or a yes", async () => {
+        const legacy = "# ---- ffmpeg ----\n# ffmpeg, for recordings.\nRUN apt-get update \\\n    && apt-get install -y ffmpeg \\\n    && rm -rf /var/lib/apt/lists/*\n";
+        const revisable = async (): Promise<World> => {
+            const w = world();
+            await w.services.files.write(customPath(w.services), `${legacy}\n# ---- gimp ----\n${appSteps("apt", "gimp")}\n# ---- bun ----\n${BUN}\n`);
+            return w;
+        };
+        const thrown = await revisable();
+        await sweep(thrown, "none");
+        const revision = await readWorkspaceFile(draftPath(thrown, "ffmpeg"));
+        expect(revision).toStartWith("# ffmpeg, for recordings.\n");
+        expect(revision).toContain("--mount=type=cache,target=/var/lib/apt/lists");
+        expect(revision).not.toContain("rm -rf");
+        expect(await readWorkspaceFile(draftPath(thrown, "gimp"))).toBeUndefined();
+        await thrown.services.files.remove(draftPath(thrown, "ffmpeg"));
+        await sweep(thrown, "none");
+        await sweep(thrown, "none");
+        expect(await readWorkspaceFile(draftPath(thrown, "ffmpeg"))).toBeUndefined();
 
-    test("a cache-rule revision thrown away is not offered again; an approved one leaves nothing to revise", async () => {
-        const thrown = world();
-        await thrown.services.files.write(customPath(thrown.services), `# ---- ffmpeg ----\n${LEGACY}\n`);
-        await sweep(thrown).refresh();
-        expect(await readWorkspaceFile(join(thrown.services.workspace.root, REVISION))).toContain("--mount=type=cache,target=/var/lib/apt/lists");
-        await thrown.services.files.remove(join(thrown.services.workspace.root, REVISION));
-        await sweep(thrown).refresh();
-        await sweep(thrown).refresh();
-        expect(await readWorkspaceFile(join(thrown.services.workspace.root, REVISION))).toBeUndefined();
-
-        const taken = world();
-        await taken.services.files.write(customPath(taken.services), `# ---- ffmpeg ----\n${LEGACY}\n`);
-        await sweep(taken).refresh();
+        const taken = await revisable();
+        await sweep(taken, "none");
         expect(await approveDraft(taken.services, "ffmpeg")).toHaveProperty("hash");
-        await sweep(taken).refresh();
-        expect(await readWorkspaceFile(join(taken.services.workspace.root, REVISION))).toBeUndefined();
+        await sweep(taken, "none");
+        expect(await readWorkspaceFile(draftPath(taken, "ffmpeg"))).toBeUndefined();
         expect(await readWorkspaceFile(customPath(taken.services))).not.toContain("rm -rf /var/lib/apt/lists");
+
+        const waiting = await revisable();
+        await waiting.services.files.write(draftPath(waiting, "ffmpeg"), "RUN echo an agent's own revision\n");
+        await sweep(waiting, "none");
+        expect(await readWorkspaceFile(draftPath(waiting, "ffmpeg"))).toBe("RUN echo an agent's own revision\n");
     });
 });
 
@@ -479,35 +409,23 @@ describe("a draft the daemon wrote and the owner threw away stays thrown away", 
 // same card, and the ledger marks it asked for by name, so the sweep's recurrence drafting leaves it alone. `environment
 // remove gimp` takes approved steps out on a card of its own, and withdraws a proposal nobody approved on the spot.
 describe("an app installed by name is declared like any tool, and comes back out the same way", () => {
-    const DRIFT: EnvironmentDrift = { bornAt: 0, at: 0, apt: ["gimp"], paths: [] };
-    const DRAFT = join(STATE_DIR, "config", "environment.d", "gimp.Dockerfile");
     const app = async (w: World, remove = false): Promise<Awaited<ReturnType<Needs["ask"]>>> => {
         const asked: NeedAsk = remove ? { kind: "environment", tool: "gimp", app: "apt", remove: true } : { kind: "environment", tool: "gimp", app: "apt" };
         return w.needs.ask({ raise: { ask: asked, wait: 0 }, conversationId: "conv-1", signal: new AbortController().signal });
     };
-    const sweep = (w: World) =>
-        createDriftSweep({
-            workspace: w.services.workspace,
-            runtimeInstalls: w.services.runtimeInstalls,
-            conversations: { liveSessionIds: () => [] },
-            // SAFETY: the sweep logs through info and warn alone, which these two stand in for.
-            logger: { info: () => undefined, warn: () => undefined } as never,
-            probe: async () => DRIFT,
-        });
-
     test("installed, approved and rebuilt: met, with no second draft from the sweep; removed: out of the overlay", async () => {
         const w = world();
         const raised = await app(w);
         const card = "need" in raised ? raised.need : undefined;
         expect(card?.title).toBe("Add gimp to the sandbox image");
-        expect(await readWorkspaceFile(join(w.services.workspace.root, DRAFT))).toBe(appSteps("apt", "gimp"));
+        expect(await readWorkspaceFile(draftPath(w, "gimp"))).toBe(appSteps("apt", "gimp"));
         expect((await w.services.runtimeInstalls.read()).installs).toEqual([
             expect.objectContaining({ tool: "gimp", kind: "apt", sessions: ["conv-1"], explicitAt: expect.any(Number) }),
         ]);
         // A second session installing it too would earn an auto-draft for any other tool; this one already has its own.
         await w.services.runtimeInstalls.record([{ kind: "apt", tool: "gimp" }], "apt-get install -y gimp", "conv-2", 2_000);
-        await sweep(w).refresh();
-        expect(await readWorkspaceFile(join(w.services.workspace.root, DRAFT))).toBe(appSteps("apt", "gimp"));
+        await sweep(w, "gimp");
+        expect(await readWorkspaceFile(draftPath(w, "gimp"))).toBe(appSteps("apt", "gimp"));
         expect((await readEnvironment(w.services)).recurring).toBeUndefined();
 
         await approveCard(w, card!);
@@ -530,9 +448,9 @@ describe("an app installed by name is declared like any tool, and comes back out
         const w = world();
         await app(w);
         expect(await app(w, true)).toMatchObject({ state: "met", message: expect.stringContaining("proposal is withdrawn") });
-        expect(await readWorkspaceFile(join(w.services.workspace.root, DRAFT))).toBeUndefined();
+        expect(await readWorkspaceFile(draftPath(w, "gimp"))).toBeUndefined();
         expect((await readEnvironment(w.services)).proposal).toBeUndefined();
-        await writeWorkspaceFile(join(w.services.workspace.root, DRAFT), appSteps("apt", "gimp"));
+        await writeWorkspaceFile(draftPath(w, "gimp"), appSteps("apt", "gimp"));
         expect((await readEnvironment(w.services)).proposal).toBeUndefined();
     });
 });

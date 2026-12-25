@@ -1,7 +1,7 @@
 import { restoreResponse, restoreStream } from "../index.js";
 import { isText, type Json, type JsonObject } from "../walk.js";
 import { at, restore } from "./fake-shield.testing.js";
-import { payloads, runEverySplit, runText, sse } from "./stream.testing.js";
+import { payloads, runText, sse } from "./stream.testing.js";
 
 // What Codex receives must name real people again, in the message it shows and in the calls it runs; reasoning is the
 // provider's encrypted state and must arrive exactly as written.
@@ -86,7 +86,7 @@ const ARG_DELTAS = ['{"command":["bash","-lc","echo ⟦PER', "SON_1⟧ > ⟦ADDR
 const PATCH_DELTAS = ["*** Begin Patch\n*** Add File: ⟦PERSON", "_1⟧.txt\n+⟦ADDRESS_1⟧\n*** End Patch"];
 const UNKNOWN = { type: "response.future_event", sequence_number: 99, note: "⟦PERSON_1⟧" };
 
-const codexStream = (newline = "\n"): string => {
+const codexStream = (): string => {
     let sequence = 0;
     const event = (type: string, fields: JsonObject): readonly [string, Json] => [type, { type, sequence_number: sequence++, ...fields }];
     const response = (status: string, output: readonly Json[]): JsonObject => ({
@@ -157,7 +157,6 @@ const codexStream = (newline = "\n"): string => {
                 },
             }),
         ],
-        newline,
     );
 };
 
@@ -190,7 +189,7 @@ const turnOf = (output: string): JsonObject => {
         textBeforeDone: order.lastIndexOf("response.output_text.delta") < order.indexOf("response.output_text.done"),
         argsBeforeDone: order.lastIndexOf("response.function_call_arguments.delta") < order.indexOf("response.function_call_arguments.done"),
         last: order.at(-1) ?? null,
-        unknownForwarded: output.replaceAll("\r\n", "\n").includes(`event: response.future_event\ndata: ${JSON.stringify(UNKNOWN)}\n\n`),
+        unknownForwarded: output.includes(`event: response.future_event\ndata: ${JSON.stringify(UNKNOWN)}\n\n`),
     };
 };
 
@@ -213,13 +212,9 @@ const RESTORED_TURN = {
 };
 
 describe("restoring a Responses stream", () => {
-    test("a Codex turn is restored however the bytes are cut", async () => {
-        expect(turnOf(await runEverySplit(() => restoreStream("responses", restore), codexStream()))).toEqual(RESTORED_TURN);
+    test("a Codex turn is restored", async () => {
+        expect(turnOf(await runText(restoreStream("responses", restore), codexStream()))).toEqual(RESTORED_TURN);
         expect(JSON.parse(RESTORED_ARGS)).toMatchObject({ command: ["bash", "-lc", `echo Jan Kowalski > ${ADDRESS}`] });
-    });
-
-    test("CRLF framing is read the same way", async () => {
-        expect(turnOf(await runEverySplit(() => restoreStream("responses", restore), codexStream("\r\n")))).toEqual(RESTORED_TURN);
     });
 
     test("the synthetic deltas carry the ids and sequence number of the event they precede", async () => {

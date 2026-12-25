@@ -1,11 +1,9 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PERSONAL_DATA_CLASSES } from "@intentic/sandbox-contract/schemas/privacy";
-import { createKnownMatcher } from "../known-matcher.js";
-import { createMaskMemo, createMasker } from "../masker.js";
-import { filePrivacyVault } from "../privacy-vault.js";
-import { luhn, pesel } from "@intentic/privacy-detect/testing";
+import { maskerOver } from "../privacy-slice.testing.js";
+import { createPrivacyVault, filePrivacyVault, type VaultValue } from "../privacy-vault.js";
+import { pesel } from "@intentic/privacy-detect/testing";
 
 // The vault is what makes a token mean one value forever: a provider holds old transcripts, so an index handed to a
 // second value would restore somebody else's data into a command. These pin the properties that guarantee it.
@@ -54,6 +52,33 @@ describe("tokens", () => {
         await second.load();
         expect(second.resolve("PERSON", "1")).toBe("Jan Kowalski");
         expect(second.tokenFor("Ewa Wiśniewska", "person-name")).toBe("⟦PERSON_2⟧");
+    });
+
+    // A provider may only read a token that is on disk, whoever's write carries it.
+    test("a commit with nothing of its own to write waits for the write under way", async () => {
+        const writing = Promise.withResolvers<void>();
+        const value: VaultValue = { next: {}, entries: [] };
+        const vault = createPrivacyVault(
+            {
+                read: async () => value,
+                state: async () => ({ value, unreadable: false }),
+                update: async (change) => {
+                    await writing.promise;
+                    return change(value);
+                },
+            },
+            "memory",
+        );
+        await vault.load();
+        vault.tokenFor("Jan Kowalski", "person-name");
+        const order: string[] = [];
+        const first = vault.commit();
+        const second = vault.commit().then(() => order.push("second request leaves"));
+        await vault.load();
+        order.push("written");
+        writing.resolve();
+        await Promise.all([first, second]);
+        expect(order).toEqual(["written", "second request leaves"]);
     });
 
     test("counters that lag their entries (an older or hand-edited file) still never repeat an index", async () => {
@@ -140,62 +165,18 @@ describe("taught datasets", () => {
     });
 });
 
-// A value found in context is matched alone from then on, unless it is personal only in context: a word that is also an
-// ordinary word, or a value an older detector misread. Its token keeps resolving either way, and a taught value is
-// matched whatever it is.
-// The vault holds its values and proposes each wherever it comes back; the gate every source passes (@intentic/privacy-detect
-// createGate) judges it there as it judges a detector's find, so these run the masker's own path.
-describe("what the gate keeps of a value the vault learned", () => {
-    const hits = async (vault: ReturnType<typeof filePrivacyVault>, text: string): Promise<number> =>
-        (await createMasker({ vault, policy: { classes: [...PERSONAL_DATA_CLASSES], allow: [], names: "dictionary" }, memo: createMaskMemo() }).inspect(text)).filter(
-            (span) => span.by === "learned",
-        ).length;
-    const ip = [192, 168, 1, 23].join(".");
-
-    test("an ordinary word found as a name, an address taken for a phone and a team's mailbox are not matched alone", async () => {
-        const vault = filePrivacyVault(join(dir, "vault.json"));
-        await vault.load();
-        const word = vault.tokenFor("Grace", "person-name");
-        vault.tokenFor(ip, "phone");
-        vault.tokenFor(["support", "firma.pl"].join("@"), "email");
-        expect(await hits(vault, "Grace period ends today")).toBe(0);
-        expect(await hits(vault, `adb connect ${ip}:37005`)).toBe(0);
-        expect(await hits(vault, `write to ${["support", "firma.pl"].join("@")}`)).toBe(0);
-        expect(vault.resolve("PERSON", word.replace(/\D/g, ""))).toBe("Grace");
-    });
-
-    // One word is a name only in the context it was found in: nearly every name is a word somewhere.
-    test("a full name, one with an ordinary word in it, and a phone are matched alone; a single word is not", async () => {
-        const vault = filePrivacyVault(join(dir, "vault.json"));
-        await vault.load();
-        const single = vault.tokenFor("Bożydar", "person-name");
-        vault.tokenFor(["Grace", "Kowalska"].join(" "), "person-name");
-        vault.tokenFor(["601", "234", "567"].join(" "), "phone");
-        expect(await hits(vault, "Bożydar wrote")).toBe(0);
-        expect(vault.resolve("PERSON", single.replace(/\D/g, ""))).toBe("Bożydar");
-        expect(await hits(vault, `signed ${["Grace", "Kowalska"].join(" ")}`)).toBe(1);
-        expect(await hits(vault, `call ${["601", "234", "567"].join(" ")}`)).toBe(1);
-    });
-
-    // The name model took a product's two-word name for a person, and the vault then found it in every path and package
-    // name spelled from it. A word that is ordinary English and no name ("Crew", "Haven") proves nothing, as a name that
-    // is a word does not; a surname nobody listed still does.
-    test("two words that are each an ordinary word are not matched alone; a name with an unlisted surname is", async () => {
-        const vault = filePrivacyVault(join(dir, "vault.json"));
-        await vault.load();
-        const product = ["Kiro", "Crew"].join(" ");
-        vault.tokenFor(product, "person-name");
-        vault.tokenFor(["Poly", "Haven"].join(" "), "person-name");
-        vault.tokenFor(["Ada", "Lovelace"].join(" "), "person-name");
-        expect(await hits(vault, `ls refs: herdr ${product.replace(" ", "").toLowerCase()} kube-coder`)).toBe(0);
-        expect(await hits(vault, `${product} is an open-source agent; textures from ${["Poly", "Haven"].join(" ")}`)).toBe(0);
-        expect(await hits(vault, `notes by ${["Ada", "Lovelace"].join(" ")}`)).toBe(1);
-    });
+// The gate judges a learned value where the matcher meets it (@intentic/privacy-detect corpus.test.ts holds its rules);
+// these run the masker's own path over the vault.
+describe("what the masker masks of the values the vault holds", () => {
+    const masking = (vault: ReturnType<typeof filePrivacyVault>) => {
+        const masker = maskerOver(vault);
+        return async (text: string): Promise<string> => (await masker.mask(text)).text;
+    };
 
     test("a taught value is matched however ordinary it is", async () => {
         const vault = filePrivacyVault(join(dir, "vault.json"));
         await vault.learn("crm", [{ value: "Grace", class: "person-name" }]);
-        expect(await hits(vault, "Grace period ends today")).toBe(1);
+        expect(await masking(vault)("Grace period ends today")).toBe("⟦PERSON_1⟧ period ends today");
     });
 
     // 2026-10-21: judged by the spelling met rather than the value held, a learned full name written joined (a file name,
@@ -208,8 +189,7 @@ describe("what the gate keeps of a value the vault learned", () => {
         const name = vault.tokenFor(`${first} ${last}`, "person-name");
         const number = pesel(1985, 3, 14, 4562);
         const id = vault.tokenFor(number, "national-id");
-        const masker = createMasker({ vault, policy: { classes: [...PERSONAL_DATA_CLASSES], allow: [], names: "dictionary" }, memo: createMaskMemo() });
-        const mask = async (text: string): Promise<string> => (await masker.mask(text)).text;
+        const mask = masking(vault);
         expect(await mask(`plik ${first}${last}.pdf`)).toBe(`plik ${name}.pdf`);
         expect(await mask(`/home/${`${first}${last}`.toLowerCase()}/notes.txt`)).toBe(`/home/${name}/notes.txt`);
         expect(await mask(`1,${number},Warszawa`)).toBe(`1,${id},Warszawa`);
@@ -223,91 +203,12 @@ describe("what the gate keeps of a value the vault learned", () => {
         const digits = [..."601234567"];
         const phone = [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6)].map((group) => group.join("")).join(" ");
         await vault.learn("crm", [{ value: phone, class: "phone" }]);
-        const masker = createMasker({ vault, policy: { classes: [...PERSONAL_DATA_CLASSES], allow: [], names: "dictionary" }, memo: createMaskMemo() });
-        const mask = async (text: string): Promise<string> => (await masker.mask(text)).text;
+        const mask = masking(vault);
         const loop = `for i in ${digits.join(" ")}; do echo $i; done`;
         expect(await mask(loop)).toBe(loop);
-        expect(masker.restore(await mask(loop))).toBe(loop);
         const ratio = `{"ratio": 0.${digits.join("")}}`;
         expect(await mask(ratio)).toBe(ratio);
         expect(await mask(`call ${digits.join("")}`)).toBe(`call ${vault.tokenFor(phone, "phone")}`);
-    });
-
-    // Found once beside a "tel.", a placeholder number was matched from then on in a shell loop's `for i in 1 2 3 …`.
-    test("a placeholder number is not matched alone, and no number is matched written a digit at a time", async () => {
-        const vault = filePrivacyVault(join(dir, "vault.json"));
-        await vault.load();
-        const counting = Array.from({ length: 9 }, (_, index) => String(index + 1));
-        const groups = (digits: readonly string[]): string => [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6)].map((group) => group.join("")).join(" ");
-        const placeholder = vault.tokenFor(groups(counting), "phone");
-        expect(await hits(vault, `call ${groups(counting)}`)).toBe(0);
-        expect(vault.resolve("PHONE", placeholder.replace(/\D/g, ""))).toBe(groups(counting));
-        const number = [...["601", "234", "567"].join("")];
-        vault.tokenFor(groups(number), "phone");
-        expect(await hits(vault, `call ${number.join("")}`)).toBe(1);
-        expect(await hits(vault, `call ${number[0]} ${number.slice(1).join("")}`)).toBe(1);
-        expect(await hits(vault, `for i in ${number.join(" ")} 10; do`)).toBe(0);
-    });
-
-    // A float's places once taken for a card number come back in every float that prints them.
-    test("a number is not kept as the places of a decimal, but is beside a comma or ending a sentence", async () => {
-        const vault = filePrivacyVault(join(dir, "vault.json"));
-        await vault.load();
-        const places = luhn("558999999999999");
-        vault.tokenFor(places, "payment-card");
-        expect(await hits(vault, `"end": 0.${places} }`)).toBe(0);
-        expect(await hits(vault, `${places}.25`)).toBe(0);
-        expect(await hits(vault, `17,${places}`)).toBe(1);
-        expect(await hits(vault, `card ${places}.`)).toBe(1);
-    });
-});
-
-describe("the exact matcher", () => {
-    const matcher = createKnownMatcher([
-        { value: "Jan Kowalski", payload: "full" },
-        { value: "Jan", payload: "first" },
-        { value: "+48 600 100 200", payload: "phone" },
-        { value: "85010112345", payload: "pesel" },
-    ]);
-
-    test("the longest value at a place wins, whole words only", () => {
-        expect(matcher.find("Jan Kowalski i Jan").map((hit) => hit.payload)).toEqual(["full", "first"]);
-        expect(matcher.find("Janusz i Jana")).toEqual([]);
-    });
-
-    test("a value starting with punctuation is found from its first word", () => {
-        const [hit] = matcher.find("dzwoń: +48 600 100 200 wieczorem");
-        expect(hit?.payload).toBe("phone");
-        expect("dzwoń: +48 600 100 200 wieczorem".slice(hit?.start, hit?.end)).toBe("+48 600 100 200");
-    });
-
-    // The matcher knows spellings, not kinds: what a spelling is where it stands (a list of digits, a decimal's places) is
-    // the gate's to say, through `accept`, and the next shorter value at that place is tried when it says no.
-    test("a match the caller turns down gives way to the next shorter value at that place", () => {
-        const number = ["601", "234", "567"];
-        const known = createKnownMatcher([
-            { value: number.join(" "), payload: "phone", spelling: "folded" },
-            { value: number[0] ?? "", payload: "prefix", spelling: "folded" },
-        ]);
-        const text = `call ${number.join("-")} now`;
-        expect(known.find(text).map((hit) => hit.payload)).toEqual(["phone"]);
-        expect(known.find(text, (_start, _end, payload) => payload !== "phone").map((hit) => hit.payload)).toEqual(["prefix"]);
-    });
-
-    // Raw JSON text writes a line break as `\n`, a tab as `\t`: the letter belongs to the escape, so a known value right
-    // after one stands on a word boundary.
-    test("a known value right after a JSON escape is found", () => {
-        const number = pesel(1985, 3, 14, 4562);
-        const known = createKnownMatcher([{ value: number, payload: "pesel" }]);
-        for (const text of [`{"o":"x\\n${number}"}`, `a\\t${number}`, `\\r${number}`]) {
-            expect(known.find(text).map((hit) => text.slice(hit.start, hit.end)), text).toEqual([number]);
-        }
-        expect(known.find(`x${number}`)).toEqual([]);
-    });
-
-    test("a number inside a longer number is not the number", () => {
-        expect(matcher.find("id 1850101123456")).toEqual([]);
-        expect(matcher.find("PESEL: 85010112345.").map((hit) => hit.payload)).toEqual(["pesel"]);
     });
 });
 

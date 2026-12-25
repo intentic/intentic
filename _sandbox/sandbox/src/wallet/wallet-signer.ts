@@ -8,7 +8,7 @@ import {
     WalletSignerStatusSchema,
 } from "@intentic/api-contract/ingress";
 import { parseJsonOr } from "@intentic/base/json";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Config } from "../env.config.js";
 import type { CliAnswer } from "../http/cli-answer.js";
 import { callPlatform } from "../system/platform-relay.js";
@@ -19,6 +19,10 @@ import { callPlatform } from "../system/platform-relay.js";
 // sentence (no platform, wallet signing not enabled there, secrets key unset).
 export const relayWalletEnsure = (config: Config, network: string): Promise<CliAnswer> =>
     callPlatform(config, { route: "walletEnsure", input: { network }, unreached: "nothing was charged" });
+
+// The platform's refusal in its own words: `{error: "..."}`, `{error: {message}}` or the body as it came, cut short.
+const RefusalSchema = z.object({ error: z.union([z.string(), z.object({ message: z.string() }).transform((error) => error.message)]) });
+export const platformRefusal = (body: string): string => RefusalSchema.safeParse(parseJsonOr(body, undefined)).data?.error ?? body.slice(0, 300);
 
 // The EIP-712 domain off the challenge, relayed so the platform signs what the facilitator will check, and the amount
 // and host for the platform's own ledger row: what this payment was, in the owner's terms. (2026-12-21) With the owner's

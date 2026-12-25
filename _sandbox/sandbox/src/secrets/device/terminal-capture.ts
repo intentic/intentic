@@ -35,7 +35,7 @@ const paneTty = async (session: string): Promise<string | undefined> => {
 };
 
 // `ps` marks the terminal's foreground process group with `+`; the last of them is the program asking.
-export const foregroundCommand = (psOut: string): string | undefined =>
+const foregroundCommand = (psOut: string): string | undefined =>
     psOut
         .split("\n")
         .map((line) => line.trim().match(/^(\S+)\s+(.+)$/u))

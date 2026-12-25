@@ -30,7 +30,7 @@ const NETWORK_FS: ReadonlySet<string> = new Set([
     "davfs",
 ]);
 
-export const isNetworkMount = (entry: Pick<MountEntry, "fsType">): boolean => NETWORK_FS.has(entry.fsType);
+const isNetworkMount = (entry: Pick<MountEntry, "fsType">): boolean => NETWORK_FS.has(entry.fsType);
 
 const moved = new Set<() => void>();
 
@@ -41,7 +41,7 @@ export const netdisksMoved = (): void => {
     }
 };
 
-export interface NetworkMounts extends Activity {
+interface NetworkMounts extends Activity {
     // Reads the table again; resolves once its answer stands.
     readonly look: () => Promise<void>;
     readonly stop: () => void;

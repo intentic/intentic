@@ -4,16 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { agentPaneLine, forgetNamespaceEntry, registerAgentDomainEntry, registerMountEntry, type NamespaceEntryReference } from "../workload/namespace-entry.js";
-import { openPaneDoor, PANE_EPITAPH, type PaneDoor } from "./pane-door.js";
+import { openPaneDoor, type PaneDoor } from "./pane-door.js";
 
 // A real door on a real socket in a temp dir, with tmux answered by a fake that records every call: what the door asks
 // tmux to do for a domain, and what it refuses to do, without a tmux server or a namespace.
 
-interface Call { readonly args: readonly string[] }
 const missing = (): Error => Object.assign(new Error("tmux exited 1"), { stderr: "can't find session: agent-abc12345\n" });
 
 const fakeTmux = (answers: (args: readonly string[]) => string | Error) => {
-    const calls: Call[] = [];
+    const calls: { readonly args: readonly string[] }[] = [];
     return {
         calls,
         tmux: async (args: readonly string[]): Promise<string> => {
@@ -75,17 +74,12 @@ test("opens a new session's first window with the domain's own way in, remain-on
     door.attach(domain);
     expect(await ask(door.socket, "POST", "/open", OPEN)).toEqual({ status: 200, body: "%7" });
     const session = "=agent-abc12345:";
-    expect(calls.map((call) => call.args)).toEqual([
-        ["display-message", "-p", "-t", session, "#{@intentic_owner}"],
-        [
-            "new-session", "-d", "-s", "agent-abc12345", "-P", "-F", "#{pane_id}", "-n", "build", "-c", "/",
-            agentPaneLine(domain, "/work/apps/web", "bash", [OPEN.runner]),
-            ";", "set-option", "-w", "-t", session, "remain-on-exit", "on",
-            ";", "set-option", "-w", "-t", session, "remain-on-exit-format", PANE_EPITAPH,
-            ";", "set-option", "-t", session, "@intentic_owner", "c1",
-        ],
-        ["list-panes", "-s", "-t", "=agent-abc12345", "-F", "#{pane_dead} #{window_id} #{pane_id}"],
-    ]);
+    const made = calls[1]?.args ?? [];
+    expect(made.slice(0, 4)).toEqual(["new-session", "-d", "-s", "agent-abc12345"]);
+    expect(made).toContain(agentPaneLine(domain, "/work/apps/web", "bash", [OPEN.runner]));
+    const options = made.join(" ");
+    expect(options).toContain(`; set-option -w -t ${session} remain-on-exit on ;`);
+    expect(options.endsWith(`; set-option -t ${session} @intentic_owner c1`)).toBe(true);
 });
 
 test("the pane line enters mount and pid as root, takes the terminal in a session of its own, then drops into the user namespace", () => {

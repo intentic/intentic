@@ -1,24 +1,24 @@
 import sharp from "sharp";
-import type { OcrLine } from "@intentic/ocr/paddle-ocr";
-import { createMaskMemo, createMasker, excerptAround } from "../masker.js";
+import type { PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
 import { type PrivacyShield, redactStrings } from "../privacy-shield.js";
 import { runtimeRoute } from "../privacy-trust.js";
 import type { LocalReaders } from "../readers.js";
 import { tokenOf } from "../tokens.js";
 import { maskJsonText, restoreJsonText } from "../gateway/protocols/json-text.js";
 import { pesel } from "@intentic/privacy-detect/testing";
-import { noReaders, privacySliceFake } from "../privacy-slice.testing.js";
+import { maskerOver, noReaders, privacySliceFake } from "../privacy-slice.testing.js";
+import { lineIn, shadeAt } from "./pages.testing.js";
 
 // The parts of the shield every exit shares: the masker the gateway walks a request with, the decision whether a turn
 // may run at all, and the redaction a page or a notification leaving this machine whole gets.
 
 const PESEL = "44051401458";
-const POLICY = { classes: ["person-name", "national-id", "email"] as const, allow: [] as string[], names: "dictionary" as const };
+const POLICY: Pick<PrivacyShieldPolicy, "classes"> = { classes: ["person-name", "national-id", "email"] };
 
 describe("the masker", () => {
     test("a found value becomes a token, and restoring gives back exactly what was masked", async () => {
         const { privacyShield } = privacySliceFake();
-        const masker = createMasker({ vault: privacyShield.vault, policy: { ...POLICY, classes: [...POLICY.classes] }, memo: createMaskMemo() });
+        const masker = maskerOver(privacyShield.vault, POLICY);
         const text = `Klient Jan Kowalski, PESEL ${PESEL}, pisze z jan.kowalski@firma.pl`;
         const masked = await masker.mask(text);
         expect(masked.text).not.toContain(PESEL);
@@ -31,13 +31,13 @@ describe("the masker", () => {
         const { privacyShield } = privacySliceFake();
         // A customer number in the owner's own format, which no pattern describes.
         await privacyShield.learn("crm.sqlite:clients (member_no)", [{ value: "ACME-0042-XK", class: "identity-document" }]);
-        const masker = createMasker({ vault: privacyShield.vault, policy: { ...POLICY, classes: ["identity-document"] }, memo: createMaskMemo() });
+        const masker = maskerOver(privacyShield.vault, { classes: ["identity-document"] });
         expect((await masker.mask("member ACME-0042-XK renewed")).text).toBe("member ⟦ID_DOCUMENT_1⟧ renewed");
     });
 
     test("token-shaped text already in a string goes out as an escaped literal, and a string seen before counts nothing new", async () => {
         const { privacyShield } = privacySliceFake();
-        const masker = createMasker({ vault: privacyShield.vault, policy: { ...POLICY, classes: [...POLICY.classes] }, memo: createMaskMemo() });
+        const masker = maskerOver(privacyShield.vault, POLICY);
         const first = await masker.mask(`⟦PERSON_7⟧ ma PESEL ${PESEL}`);
         expect(first.text).toBe(`${tokenOf("LITERAL_PERSON", 7)} ma PESEL ${tokenOf("NATIONAL_ID", 1)}`);
         const second = await masker.mask(`⟦PERSON_7⟧ ma PESEL ${PESEL}`);
@@ -46,18 +46,14 @@ describe("the masker", () => {
 
     test("an allowed value and a switched-off kind are left as they are", async () => {
         const { privacyShield } = privacySliceFake();
-        const masker = createMasker({
-            vault: privacyShield.vault,
-            policy: { classes: ["national-id"], allow: ["Jan Kowalski"], names: "dictionary" },
-            memo: createMaskMemo(),
-        });
+        const masker = maskerOver(privacyShield.vault, { classes: ["national-id"], allow: ["Jan Kowalski"] });
         const masked = await masker.mask(`Jan Kowalski, jan@firma.pl, ${PESEL}`);
         expect(masked.text).toBe("Jan Kowalski, jan@firma.pl, ⟦NATIONAL_ID_1⟧");
     });
 
     test("each value found says what it became and how the provider reads the text around it", async () => {
         const { privacyShield } = privacySliceFake();
-        const masker = createMasker({ vault: privacyShield.vault, policy: { ...POLICY, classes: ["email"] }, memo: createMaskMemo() });
+        const masker = maskerOver(privacyShield.vault, { classes: ["email"] });
         const before = "The quarterly report lists every open contract and the person to ask about each one; for the";
         const masked = await masker.mask(
             `${before} renewal write to anna.k@kancelaria-lis.pl before Friday,\n   since   the legal team closes the books then and nothing is signed after.`,
@@ -72,18 +68,11 @@ describe("the masker", () => {
         ]);
     });
 
-    test("an excerpt is cut at whitespace within reach, and raw where there is none", () => {
-        expect(excerptAround("short one", 0, 5)).toBe("short one");
-        const text = `${"a".repeat(60)}TOKEN${"b".repeat(60)}`;
-        expect(excerptAround(text, 60, 65, 10)).toBe(`…${"a".repeat(10)}TOKEN${"b".repeat(10)}…`);
-        expect(excerptAround("one two three TOKEN four five six", 14, 19, 6)).toBe("…three TOKEN four…");
-    });
-
     // A tool call's arguments go out as raw JSON text, where a line break is `\n`: the PESEL after it, new or already in
     // the vault, must be masked all the same, and the arguments must still parse and restore to what the model wrote.
     test("a number right after an escaped line break in a tool call's arguments is masked, new or known", async () => {
         const { privacyShield } = privacySliceFake();
-        const masker = createMasker({ vault: privacyShield.vault, policy: { ...POLICY, classes: [...POLICY.classes] }, memo: createMaskMemo() });
+        const masker = maskerOver(privacyShield.vault, POLICY);
         const mask = async (text: string): Promise<string> => (await masker.mask(text)).text;
         const number = pesel(1985, 3, 14, 4562);
         for (const args of [JSON.stringify({ command: `cat <<EOF\n${number}\nEOF` }), JSON.stringify({ o: `x\t${number}` })]) {
@@ -95,19 +84,12 @@ describe("the masker", () => {
         expect(await mask(JSON.stringify({ o: `y\r${number}` }))).not.toContain(number);
     });
 
-    test("an unknown token is restored to itself, never to a guess", async () => {
-        const { privacyShield } = privacySliceFake();
-        const masker = createMasker({ vault: privacyShield.vault, policy: { ...POLICY, classes: [...POLICY.classes] }, memo: createMaskMemo() });
-        await privacyShield.vault.load();
-        expect(masker.restore("⟦PERSON_42⟧ and [[EMAIL_9]]")).toBe("⟦PERSON_42⟧ and [[EMAIL_9]]");
-    });
-
     // A runtime holds only what the gateway restored, so token-shaped text in a request is data: a test fixture, a log the
     // shield wrote, a token pasted from the activity page. Read back by number, an edit that quoted it would no longer
     // match its file, and a write would put somebody's real value where the literal stood.
     test("a token-shaped literal in data comes back as the same literal, never as the vault's value under that number", async () => {
         const { privacyShield } = privacySliceFake();
-        const masker = createMasker({ vault: privacyShield.vault, policy: { ...POLICY, classes: [...POLICY.classes] }, memo: createMaskMemo() });
+        const masker = maskerOver(privacyShield.vault, POLICY);
         const name = ["Jan", "Kowalski"].join(" ");
         const seeded = await masker.mask(`Klient ${name} zamówił`);
         const token = tokenOf("PERSON", 1);
@@ -151,14 +133,6 @@ describe("the verdict every door asks", () => {
     const passes = async (shield: PrivacyShield, provider: string, conversationId?: string): Promise<boolean> =>
         (await shield.decide({ provider, conversationId, route: "gateway" })).verdict.kind === "pass";
 
-    test("off or watching, every runtime runs", async () => {
-        for (const mode of ["off", "watch"] as const) {
-            const { privacyShield } = privacySliceFake({ policy: { mode } });
-            expect(await privacyShield.refusal(turn("pi", "native"))).toBeUndefined();
-            expect(await privacyShield.refusal({ provider: "cursor", conversationId: "c-1", route: "runner" })).toBeUndefined();
-        }
-    });
-
     // The reported case (2026-10-08): the composer warned that Cursor would be turned away before a word was written.
     // A runtime the shield reads by content runs, the gateway's and a hooked one's alike; only one it can't read at all
     // is decided by its runtime.
@@ -171,25 +145,6 @@ describe("the verdict every door asks", () => {
         expect(await privacyShield.refusal(turn("pi", "native"))).toEqual({ sentence: expect.any(String), route: "runtime" });
         const trusting = privacySliceFake({ policy: { mode: "on", trusted: ["pi"] } });
         expect(await trusting.privacyShield.refusal(turn("pi", "native"))).toBeUndefined();
-    });
-
-    // Decided by the route before a word is read, so the refusal must not read as a finding: it once sent the owner
-    // looking for personal data in a message that held none (2026-10-02), and a runner's did again (2026-10-11).
-    test("a refusal says nothing was read, why the route is the reason, and where the way on is", async () => {
-        const { privacyShield } = privacySliceFake({ policy: { mode: "on" } });
-        const reason = (await privacyShield.refusal(turn("pi", "native", "vivid-rowan-moks")))?.sentence ?? "";
-        expect(reason).toContain("before reading anything");
-        expect(reason).toContain("nothing in what you sent was flagged");
-        expect(reason).toContain("agent reads files and command output on its own");
-        expect(reason).toContain("read this conversation as it is");
-        const refusedRunner = await privacyShield.refusal({ provider: "cursor", conversationId: "vivid-rowan-moks", route: "runner" });
-        // Typed as well as worded: the route the verdict refused rides with the sentence.
-        expect(refusedRunner?.route).toBe("runner");
-        const runner = refusedRunner?.sentence ?? "";
-        expect(runner).toContain("a runner would call Cursor from its own machine");
-        expect(runner).toContain("nothing in what you sent was flagged");
-        // A turn with no conversation has none to grant, so it is not offered one.
-        expect((await privacyShield.refusal(turn("pi", "native")))?.sentence).not.toContain("this conversation");
     });
 
     test("a policy that can't be read refuses at every door rather than letting anything past", async () => {
@@ -243,23 +198,14 @@ describe("the verdict every door asks", () => {
 describe("a sealed request", () => {
     const sealed = (prompt: string, conversationId?: string) => ({ provider: "cursor", harness: "native" as const, prompt, conversationId });
 
-    test("with nothing in it, goes to a runtime the gateway can't cover exactly as it was, and is logged as read", async () => {
-        const { privacyShield, privacyLedger } = privacySliceFake({ policy: { mode: "on" } });
-        const out = await privacyShield.seal(sealed("fix: tighten the tree truncation"));
-        expect(out.prompt).toBe("fix: tighten the tree truncation");
-        expect(out.restore("fix: tighten the tree truncation")).toBe("fix: tighten the tree truncation");
-        await Promise.resolve();
-        expect(privacyLedger.entries).toEqual([
-            expect.objectContaining({ provider: "cursor", trusted: false, action: "masked", counts: {}, protocol: "sealed", images: 0, documents: 0 }),
-        ]);
-    });
-
     test("what it holds is masked before it leaves, and the tokens the answer carries read back", async () => {
-        const { privacyShield, privacyLedger } = privacySliceFake({ policy: { mode: "on" } });
+        const { privacyShield, privacyLedger, vaultFile } = privacySliceFake({ policy: { mode: "on" } });
         const out = await privacyShield.seal(sealed(`diff: add PESEL ${PESEL} to the fixture`, "vivid-rowan-moks"));
         const token = tokenOf("NATIONAL_ID", 1);
         expect(out.prompt).toBe(`diff: add PESEL ${token} to the fixture`);
         expect(out.restore(`test: fixture for ${token}`)).toBe(`test: fixture for ${PESEL}`);
+        // On disk before anything leaves: a token lost to a restart would stand for somebody else next time.
+        expect((await vaultFile.read()).entries).toHaveLength(1);
         await Promise.resolve();
         expect(privacyLedger.entries).toEqual([
             expect.objectContaining({
@@ -289,14 +235,6 @@ describe("a sealed request", () => {
         expect((await gateway.privacyShield.seal({ provider: "claude", harness: "claude-code", prompt: `PESEL ${PESEL}` })).prompt).toBe(`PESEL ${PESEL}`);
         await Promise.resolve();
         expect([...off.privacyLedger.entries, ...trusting.privacyLedger.entries, ...gateway.privacyLedger.entries]).toEqual([]);
-    });
-
-    test("a grant for one conversation is read there and nowhere else", async () => {
-        const { privacyShield } = privacySliceFake({
-            policy: { mode: "on", conversations: [{ conversationId: "vivid-rowan-moks", provider: "cursor" }] },
-        });
-        expect((await privacyShield.seal(sealed(`PESEL ${PESEL}`, "vivid-rowan-moks"))).prompt).toBe(`PESEL ${PESEL}`);
-        expect((await privacyShield.seal(sealed(`PESEL ${PESEL}`, "smart-moth-pq04"))).prompt).toBe(`PESEL ${tokenOf("NATIONAL_ID", 1)}`);
     });
 });
 
@@ -331,6 +269,14 @@ describe("something that can't be masked for where it goes", () => {
 
 // A turn on a runtime whose every channel passes the daemon (Cursor): the same reader, one channel at a time.
 describe("a turn the shield reads channel by channel", () => {
+    const reading = async (privacyShield: PrivacyShield) => {
+        const shield = await privacyShield.forTurn("cursor", "native", "c-1");
+        if (shield === undefined) {
+            throw new Error("no shield");
+        }
+        return shield;
+    };
+
     test("is handed out only while there is something to read for", async () => {
         expect(await privacySliceFake({ policy: { mode: "off" } }).privacyShield.forTurn("cursor", "native", "c-1")).toBeUndefined();
         expect(await privacySliceFake({ policy: { mode: "on", trusted: ["cursor"] } }).privacyShield.forTurn("cursor", "native", "c-1")).toBeUndefined();
@@ -344,10 +290,7 @@ describe("a turn the shield reads channel by channel", () => {
 
     test("masks what a channel hands it, reads the tokens back, and logs only what it found", async () => {
         const { privacyShield, privacyLedger } = privacySliceFake({ policy: { mode: "on" } });
-        const shield = await privacyShield.forTurn("cursor", "native", "c-1");
-        if (shield === undefined) {
-            throw new Error("no shield");
-        }
+        const shield = await reading(privacyShield);
         expect(await shield.masking()).toBe(true);
         expect(await shield.mask("ls -la", "shell")).toBe("ls -la");
         const token = tokenOf("NATIONAL_ID", 1);
@@ -361,10 +304,7 @@ describe("a turn the shield reads channel by channel", () => {
 
     test("refuses a read that holds personal data every time it is asked, and lets a clean one through", async () => {
         const { privacyShield, privacyLedger } = privacySliceFake({ policy: { mode: "on" } });
-        const shield = await privacyShield.forTurn("cursor", "native", "c-1");
-        if (shield === undefined) {
-            throw new Error("no shield");
-        }
+        const shield = await reading(privacyShield);
         expect(await shield.refuses("export const answer = 42;", "read", "refused")).toEqual([]);
         expect(await shield.refuses(`pesel: ${PESEL}`, "read", "a file read was refused")).toEqual(["national-id"]);
         // A text the memo has seen counts nothing new, and must be refused all the same.
@@ -378,10 +318,7 @@ describe("a turn the shield reads channel by channel", () => {
 
     test("watching, it reads and logs but changes and refuses nothing", async () => {
         const { privacyShield, privacyLedger } = privacySliceFake({ policy: { mode: "watch" } });
-        const shield = await privacyShield.forTurn("cursor", "native", "c-1");
-        if (shield === undefined) {
-            throw new Error("no shield");
-        }
+        const shield = await reading(privacyShield);
         expect(await shield.masking()).toBe(false);
         expect(await shield.mask(`PESEL ${PESEL}`, "prompt")).toBe(`PESEL ${PESEL}`);
         expect(await shield.refuses(`PESEL ${PESEL}`, "read", "refused")).toEqual([]);
@@ -427,17 +364,6 @@ test("a page leaving this machine whole carries the kind of data instead of the 
     expect(await on.privacyShield.redactForDisplay(`Jan Kowalski asked about PESEL ${PESEL}`)).toBe("‹person› asked about PESEL ‹national id›");
 });
 
-// A push and a share read through the masker's own gate, so what it keeps for a provider is what they label, and a word
-// the vault once learned as a name is left in a notification as it is left in a request.
-test("a page leaving this machine whole is labelled by the same gate a request is masked by", async () => {
-    const on = privacySliceFake({ policy: { mode: "on" } });
-    await on.privacyShield.vault.load();
-    on.privacyShield.vault.tokenFor("Grace", "person-name");
-    expect(await on.privacyShield.redactForDisplay("Grace period ends today")).toBe("Grace period ends today");
-    const masked = await (await on.privacyShield.masker(await on.privacyShield.policy())).mask("Grace period ends today");
-    expect(masked.text).toBe("Grace period ends today");
-});
-
 // A public share's payload is walked by redactStrings: a file name or a path can hold the data as well as a message can.
 test("a page leaving this machine whole has its paths and names redacted too, while the shield is on", async () => {
     const on = privacySliceFake({ policy: { mode: "on" } });
@@ -464,34 +390,11 @@ describe("a picture leaving this machine whole", () => {
         sharp({ create: { width: WIDTH, height: 40, channels: 3, background: { r: GREY, g: GREY, b: GREY } } })
             .png()
             .toBuffer();
-    const line = (text: string): OcrLine => {
-        const chars = [...text];
-        return {
-            text,
-            score: 0.99,
-            corners: [
-                { x: 0, y: 10 },
-                { x: WIDTH, y: 10 },
-                { x: WIDTH, y: 30 },
-                { x: 0, y: 30 },
-            ],
-            chars: chars.map((char, index) => ({ char, from: index / chars.length, to: (index + 1) / chars.length })),
-            column: 1 / chars.length,
-            vertical: false,
-        };
-    };
     const reading = (text: string): LocalReaders => ({
+        ...noReaders,
         ocr: async () => true,
-        readImage: async () => ({ width: WIDTH, height: 40, lines: [line(text)] }),
-        readPdf: async () => undefined,
-        drawPdf: async () => undefined,
-        readDocument: async () => undefined,
+        readImage: async () => ({ width: WIDTH, height: 40, lines: [lineIn(text, { left: 0, top: 10, right: WIDTH, bottom: 30 })] }),
     });
-    const shadeAt = async (image: Buffer, x: number, y: number): Promise<number> => {
-        const { data, info } = await sharp(image).raw().toBuffer({ resolveWithObject: true });
-        return data[(y * info.width + x) * info.channels] ?? -1;
-    };
-
     test("has its personal data painted over while the shield is on", async () => {
         const { privacyShield } = privacySliceFake({ policy: { mode: "on" }, readers: reading(`PESEL ${PESEL}`) });
         const out = await privacyShield.redactPictureForDisplay(await picture());

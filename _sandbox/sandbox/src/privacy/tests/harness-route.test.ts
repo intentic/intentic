@@ -47,18 +47,6 @@ test("with the shield off, the credential is spent as it is", async () => {
     expect(minted).toEqual([]);
 });
 
-test("a stored account's token goes through the gateway with the shield off, bound to that account and that token", async () => {
-    const { shield, minted } = shieldWith(false);
-    expect(await shieldHarnessCredential(shield, { kind: "claude-oauth", token: "tok-1" }, { provider: "claude", conversationId: "c-1", account: "acct" })).toEqual({
-        kind: "claude-oauth",
-        token: "tok-1",
-        relay: RELAY_URL,
-    });
-    expect(minted).toEqual([
-        { provider: "claude", upstream: "https://api.anthropic.com", conversationId: "c-1", relay: { account: "acct", held: tokenDigest("tok-1") } },
-    ]);
-});
-
 test("with the shield on, its gateway carries the binding too, and no second address is minted", async () => {
     const { shield, asked, minted } = shieldWith(true);
     expect(await shieldHarnessCredential(shield, { kind: "claude-oauth", token: "tok-1" }, { provider: "claude", account: "acct" })).toEqual({

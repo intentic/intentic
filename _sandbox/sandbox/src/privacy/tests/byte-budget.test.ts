@@ -1,8 +1,9 @@
+import { DEFAULT_PRIVACY_SHIELD } from "@intentic/sandbox-contract/schemas/privacy";
 import { byteBudgeted, stringBytes } from "../byte-budget.js";
 import { createReadingMemo } from "../gateway/request-shield.js";
 import { createSentForms, sentScope } from "../gateway/sent-forms.js";
-import { createMasker, type MaskMemo } from "../masker.js";
-import { privacySliceFake } from "../privacy-slice.testing.js";
+import { createMasker, createMaskMemo, type MaskMemo } from "../masker.js";
+import { maskerOver, privacySliceFake } from "../privacy-slice.testing.js";
 
 describe("byteBudgeted", () => {
     test("drops the least recently used first, and holds what it keeps under the budget in bytes, not characters", () => {
@@ -57,7 +58,7 @@ describe("what the shield remembers of a string it left as it was", () => {
                 entries.set(key, value);
             },
         };
-        const masker = createMasker({ vault, policy: { classes: ["person-name"], allow: [], names: "dictionary" }, memo });
+        const masker = maskerOver(vault, { classes: ["person-name"] }, memo);
         const plain = "Release the build on Friday and ask Qwertyna Oxendale about the logs.";
         expect((await masker.mask(plain)).text).toBe(plain);
         expect((await masker.mask(plain)).text).toBe(plain);
@@ -68,6 +69,26 @@ describe("what the shield remembers of a string it left as it was", () => {
         expect(masked).toMatch(/^Release the build on Friday and ask ⟦PERSON_\d+⟧ about the logs\.$/u);
         expect((await masker.mask(plain)).text).toBe(masked);
         expect(sizes).toEqual([undefined, masked.length]);
+    });
+
+    test("a value the vault gained while a string waited on the name model is still looked for in it", async () => {
+        const { vault } = privacySliceFake().privacyShield;
+        const reading = Promise.withResolvers<[]>();
+        const masker = createMasker({
+            vault,
+            policy: { ...DEFAULT_PRIVACY_SHIELD, classes: ["person-name"] },
+            memo: createMaskMemo(),
+            recognizer: { find: () => reading.promise },
+        });
+        const text = "ask Qwertyna Oxendale about the logs";
+        const first = masker.mask(text);
+        await vault.load();
+        // Another request names her while this one waits.
+        await Promise.resolve();
+        vault.tokenFor("Qwertyna Oxendale", "person-name");
+        reading.resolve([]);
+        await first;
+        expect((await masker.mask(text)).text).toBe("ask ⟦PERSON_1⟧ about the logs");
     });
 
     test("a string sent as it came goes out as it came again, under the pass it was sent by alone", () => {

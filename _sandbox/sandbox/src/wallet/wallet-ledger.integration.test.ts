@@ -25,7 +25,7 @@ test("a ledger never written reads as no payments, and an opened row reads back 
     const id = await ledger.open(payment);
     expect(await ledger.all()).toEqual([
         {
-            id,
+            id: id ?? "",
             at: 1_000,
             url: payment.url,
             host: payment.host,
@@ -48,10 +48,21 @@ test("a ledger that cannot be read refuses the read and every write, and is left
     expect(await readFile(path, "utf8")).toBe(garbled);
 });
 
+test("a row that does not fit beside the rows already there is not written: of two opened at once, one is", async () => {
+    const ledger = fileWalletLedger(ledgerPath());
+    const alone = (rows: readonly unknown[]): boolean => rows.length === 0;
+    const opened = await Promise.all([ledger.open(payment, undefined, alone), ledger.open(payment, undefined, alone)]);
+    expect(opened.filter((id) => id !== undefined)).toHaveLength(1);
+    expect(await ledger.all()).toHaveLength(1);
+});
+
 test("a row opened with its authorization keeps what reconciling needs, and the cap keeps today's and open rows", async () => {
     let now = Date.UTC(2026, 11, 20, 12);
     const ledger = fileWalletLedger(ledgerPath(), () => now, 5);
     const open = await ledger.open({ ...payment, conversationId: "conv-1" }, { from: "0x857b06519E91e3A54538791bDbb0E22373e36b66", nonce: `0x${"1".repeat(64)}`, validBefore: "1800000060" });
+    if (open === undefined) {
+        throw new Error("nothing refused the row");
+    }
     await ledger.settle(open, "uncertain");
     for (let index = 0; index < 6; index += 1) {
         await ledger.record(payment, "refused");

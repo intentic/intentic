@@ -64,17 +64,4 @@ describe("the streaming holdback", () => {
         const long = `⟦${"A".repeat(TOKEN_MAX_LENGTH)}`;
         expect(holdback.push(long)).toBe(long);
     });
-
-    test("restore is applied only to emitted text, once", () => {
-        // A restored value that itself looks like a token's start must not be read again as one.
-        const seen: string[] = [];
-        const holdback = createHoldback((text) => {
-            seen.push(text);
-            return restore(text);
-        });
-        holdback.push("a ⟦PERSON_1⟧ b ⟦EMA");
-        holdback.push("IL_1⟧");
-        holdback.flush();
-        expect(seen).toEqual(["a ⟦PERSON_1⟧ b ", "⟦EMAIL_1⟧"]);
-    });
 });

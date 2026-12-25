@@ -1,10 +1,7 @@
 import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { SecretInventoryEntry } from "@intentic/sandbox-contract/schemas/secrets";
 import { z } from "zod";
-import { unstubbed } from "@intentic/testing";
 import { createApp } from "../../app.js";
-import { grantsOf } from "../../auth/grants.js";
-import type { ControlTokens } from "../../auth/tokens/control-tokens.js";
 import { memoryCapabilitiesStore } from "../../capabilities/capabilities-slice.testing.js";
 import { clientFor, errorCode } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
@@ -106,18 +103,6 @@ test("a person files an entry under a group of their own, and an agent's CLI can
     // A person moves their own pick back under the group the sandbox works out.
     expect(await client.secrets.group({ key: "STRIPE_KEY" })).toEqual({ ok: true });
     expect(await groupOf("STRIPE_KEY")).toEqual({ key: "@other", by: "other" });
-});
-
-test("the agent token reaches the group route, and never the inventory it is listed in", async () => {
-    const agent = grantsOf({
-        panelToken: "panel",
-        agentToken: "agent",
-        controlTokens: unstubbed<ControlTokens>("controlTokens", {}),
-        verifySync: async () => ({ kind: "enrolled", id: "laptop", card: "laptop" }),
-        verifyExtension: () => undefined,
-    }).find((grant) => grant.header === "x-intentic-agent");
-    const reaches = async (method: string, path: string): Promise<string | undefined> => (await agent?.authorize("agent", method, path))?.verdict;
-    expect({ group: await reaches("POST", "/secrets/group"), inventory: await reaches("GET", "/secrets/inventory") }).toEqual({ group: "ok", inventory: "out-of-scope" });
 });
 
 test("a group is only for an entry the inventory lists, and a removed secret's group and story go with it", async () => {

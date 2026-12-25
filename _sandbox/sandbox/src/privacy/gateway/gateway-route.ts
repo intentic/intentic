@@ -6,7 +6,7 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/forward-headers.js";
 import { GATEWAY_PATH, type PrivacyShield, type ShieldDecision } from "../privacy-shield.js";
-import { type GatewayProtocol, protocolOf, restoreResponse, restoreStream, shieldRequest } from "./protocols/index.js";
+import { type GatewayProtocol, isEventStreamType, isJsonType, protocolOf, restoreResponse, restoreStream, shieldRequest } from "./protocols/index.js";
 import { compactAnthropicTools } from "./protocols/anthropic-tools.js";
 import { isRecord, isText, type Json, toJson } from "./protocols/walk.js";
 import type { Masker } from "../masker.js";
@@ -76,8 +76,6 @@ const refusal = (protocol: GatewayProtocol | undefined, message: string): Respon
     return new Response(JSON.stringify(body), { status: 400, headers: { "content-type": "application/json" } });
 };
 
-const isJson = (type: string | null): boolean => type !== null && /^application\/([\w.+-]*\+)?json\b/iu.test(type);
-
 // The request's bytes as the runtime sent them; none for a method that carries no body.
 const requestBody = async (c: Context<AppEnv>): Promise<Uint8Array<ArrayBuffer> | undefined> =>
     c.req.method === "GET" || c.req.method === "HEAD" ? undefined : new Uint8Array(await c.req.arrayBuffer());
@@ -85,15 +83,13 @@ const requestBody = async (c: Context<AppEnv>): Promise<Uint8Array<ArrayBuffer> 
 // What the relay sends of a body it does not mask: the same bytes, an Anthropic request's less its tools' dialect lines. A
 // body the shield masks is replaced whole further on (maskedBody), so it is left as it came here.
 const relayedBody = (masking: boolean, protocol: GatewayProtocol | undefined, contentType: string | null, raw: Uint8Array<ArrayBuffer> | undefined) =>
-    masking || protocol !== "anthropic" || raw === undefined || !isJson(contentType) ? raw : compactAnthropicTools(raw);
+    masking || protocol !== "anthropic" || raw === undefined || !isJsonType(contentType) ? raw : compactAnthropicTools(raw);
 
 // The masked body as it goes, an Anthropic one less its tools' dialect lines like every relayed one.
 const maskedBody = (protocol: GatewayProtocol, shielded: Json): Uint8Array<ArrayBuffer> => {
     const bytes = new TextEncoder().encode(JSON.stringify(shielded));
     return protocol === "anthropic" ? compactAnthropicTools(bytes) : bytes;
 };
-
-const isEventStream = (type: string | null): boolean => type !== null && /^text\/event-stream\b/iu.test(type);
 
 // A request that leans on the provider's own record of the conversation (a Responses `previous_response_id`) carries
 // only what is new, so what the model may write back is everything any request of its conversation gave it.
@@ -151,11 +147,11 @@ const answered = async (upstream: Response, restoring: Restoring | undefined, wa
             warn(coinedLine(coined, session));
         }
     };
-    if (isEventStream(type)) {
+    if (isEventStreamType(type)) {
         const reported = new TransformStream<Uint8Array, Uint8Array>({ flush: report });
         return new Response(upstream.body.pipeThrough(restoreStream(protocol, restore, noteCoinedCall)).pipeThrough(reported), init);
     }
-    if (!isJson(type)) {
+    if (!isJsonType(type)) {
         return new Response(upstream.body, init);
     }
     const text = await upstream.text();
@@ -213,7 +209,8 @@ export const createGatewayRoute = (deps: GatewayRouteDeps) => {
             return c.json({ error: "unknown privacy gateway session" }, 404);
         }
         const rest = restOf(c, token);
-        const protocol = protocolOf(rest.split("?")[0] ?? rest);
+        const path = rest.split("?")[0] ?? rest;
+        const protocol = protocolOf(path);
         let decision: ShieldDecision;
         try {
             decision = await shield.decide({ provider: session.provider, conversationId: session.conversationId, route: "gateway" });
@@ -235,13 +232,13 @@ export const createGatewayRoute = (deps: GatewayRouteDeps) => {
         let given = new Set<string>();
 
         if ((masking || watching) && raw !== undefined && raw.byteLength > 0) {
-            if (protocol === undefined || !isJson(contentType)) {
+            if (protocol === undefined || !isJsonType(contentType)) {
                 // A body on a path no walker knows: masked, it could not be read for what it carries, so it does not go.
                 if (masking) {
-                    record(session, verdict, { action: "refused", protocol: "other", detail: `unrecognised request ${rest.split("?")[0] ?? ""}` });
+                    record(session, verdict, { action: "refused", protocol: "other", detail: `unrecognised request ${path}` });
                     return refusal(
                         protocol,
-                        `The privacy shield does not recognise this request (${c.req.method} ${rest.split("?")[0] ?? ""}), so it was not sent.`,
+                        `The privacy shield does not recognise this request (${c.req.method} ${path}), so it was not sent.`,
                     );
                 }
             } else {

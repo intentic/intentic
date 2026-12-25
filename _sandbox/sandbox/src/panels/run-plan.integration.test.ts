@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { parseProcfile, procfileCommand, runPlanOf } from "./run-plan.js";
+import { runPlanOf } from "./run-plan.js";
 
 // What Start runs, read off real repositories on disk, since the answer is exactly what the files say.
 
@@ -18,14 +18,6 @@ const repo = (files: Record<string, string>): string => {
 const pkg = (scripts: Record<string, string>): string => JSON.stringify({ name: "app", scripts });
 const crate = (name: string, extra = ""): string => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n${extra}`;
 
-test("a Procfile is read the way foreman reads it: comments, blanks and a repeated name skipped", () => {
-    expect(parseProcfile("# the stack\nweb: pnpm dev --port $PORT\n\n  worker:   cargo run --bin worker  \nweb: ignored\nnot an entry\n")).toEqual([
-        { name: "web", command: "pnpm dev --port $PORT" },
-        { name: "worker", command: "cargo run --bin worker" },
-    ]);
-    expect(parseProcfile("# nothing here\n\n")).toEqual([]);
-});
-
 test("a Procfile wins over every other way to start, and a Node repo still installs first", async () => {
     const dir = repo({ Procfile: "web: pnpm dev\n", "package.json": pkg({ dev: "vite" }), "Cargo.toml": crate("game"), "src/main.rs": "fn main() {}" });
     expect(await runPlanOf(dir)).toEqual({
@@ -35,7 +27,11 @@ test("a Procfile wins over every other way to start, and a Node repo still insta
         command: "test -d node_modules || pnpm install && pnpm dev",
         installed: false,
     });
-    const several = repo({ Procfile: "game: cargo run\ntools: cargo run --bin tools\n", "Cargo.toml": crate("game") });
+    // Read the way foreman does: comments, blanks, what is no entry and a repeated name are skipped.
+    const several = repo({
+        Procfile: "# the stack\ngame: cargo run\n\n  tools:   cargo run --bin tools  \ngame: ignored\nnot an entry\n",
+        "Cargo.toml": crate("game"),
+    });
     const plan = await runPlanOf(several);
     expect(plan?.shown).toBe("Procfile: game, tools");
     // A Cargo-only Procfile has nothing for pnpm to install; its first build is what target/ says.
@@ -64,11 +60,12 @@ const runAsJob = (command: string, env: Record<string, string>): Promise<string>
 
 test("several Procfile entries run together: only `web` gets the port, and when it ends the rest end with it", async () => {
     const ready = join(repo({}), "worker-ready");
-    const command = procfileCommand([
-        { name: "worker", command: `echo "worker:\${PORT:-none}"; touch '${ready}'; sleep 30; echo late` },
-        { name: "web", command: `until [ -f '${ready}' ]; do sleep 0.01; done; echo "web:$PORT"` },
-    ]);
-    const out = await runAsJob(command, { PORT: "4321" });
+    const plan = await runPlanOf(
+        repo({
+            Procfile: `worker: echo "worker:\${PORT:-none}"; touch '${ready}'; sleep 30; echo late\nweb: until [ -f '${ready}' ]; do sleep 0.01; done; echo "web:$PORT"\n`,
+        }),
+    );
+    const out = await runAsJob(plan?.command ?? "", { PORT: "4321" });
     expect(out.split("\n").filter(Boolean).toSorted()).toEqual(["web:4321", "worker:none"]);
     // runAsJob's hang bound is below the worker's sleep: a survivor cannot keep the run open.
 });
@@ -139,10 +136,9 @@ test("a workspace runs its one member with a binary, narrowed by default-members
     );
 });
 
-test("a Cargo.toml that is not TOML starts nothing rather than failing the list", async () => {
-    expect(await runPlanOf(repo({ "Cargo.toml": "[package\nname = ", "src/main.rs": "" }))).toBeUndefined();
-});
-
-test("a repository with none of these has nothing to start", async () => {
-    expect(await runPlanOf(repo({ "README.md": "# notes" }))).toBeUndefined();
+test.each([
+    ["a Cargo.toml that is not TOML", { "Cargo.toml": "[package\nname = ", "src/main.rs": "" }],
+    ["none of these files", { "README.md": "# notes" }],
+])("%s starts nothing rather than failing the list", async (_name, files) => {
+    expect(await runPlanOf(repo(files))).toBeUndefined();
 });

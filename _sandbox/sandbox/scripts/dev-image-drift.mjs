@@ -11,7 +11,7 @@ import { parseAllDocuments } from "yaml";
 import { REPO_ROOT, SANDBOX_ROOT } from "./dev-baked-packages.mjs";
 
 const DAEMON_IMPORTER = "_sandbox/sandbox";
-export const IMAGE_LOCKFILE = `${SANDBOX_ROOT}/pnpm-lock.yaml`;
+const IMAGE_LOCKFILE = `${SANDBOX_ROOT}/pnpm-lock.yaml`;
 
 // `1.7.0(zod@4.6.5)` is `1.7.0` installed: the suffix records how its peers resolved, not another package.
 const bare = (version) => version.split("(")[0];
@@ -26,7 +26,7 @@ const add = (closure, name, version) => {
 };
 
 // name → versions, as the checkout's root lockfile resolves the daemon and every workspace package it links. Pure.
-export const checkoutClosure = (lock) => {
+const checkoutClosure = (lock) => {
     const closure = new Map();
     const seen = new Set();
     const walk = (importer) => {
@@ -49,7 +49,7 @@ export const checkoutClosure = (lock) => {
 // The same, off a deploy lockfile: the daemon is its one importer, and each workspace package it carries is a
 // `<name>@file:` snapshot holding that package's own dependencies. An importer names each as `{ specifier, version }`,
 // a snapshot as the version alone. Pure.
-export const imageClosure = (lock) => {
+const imageClosure = (lock) => {
     const closure = new Map();
     const seen = new Set();
     const visit = (versions) => {
@@ -88,7 +88,7 @@ export const describeMissing = ({ name, version, baked }) =>
 
 // pnpm 12 opens its lockfile with a document of its own (the package manager's pin, `packageManagerDependencies`)
 // before the one describing the install; the install is the document with packages in it. Pure.
-export const parseLock = (text) => {
+const parseLock = (text) => {
     const documents = parseAllDocuments(text).map((document) => document.toJS() ?? {});
     return documents.findLast((document) => document.snapshots !== undefined) ?? documents.at(-1) ?? {};
 };

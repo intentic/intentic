@@ -5,6 +5,7 @@ import type { Services } from "../composition.js";
 import type { AppEnv, OrpcContext } from "../app-env.js";
 import { bearerFrom, ForbiddenError } from "./auth.js";
 import { presentedBy } from "./proofs/session-proof.js";
+import { endLive } from "./members/revoke-held.js";
 import { ensureMaintainer } from "./owner-gates.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
@@ -43,9 +44,7 @@ const createAccessRoutes = (services: AccessRoutesDeps) => ({
         }
         await services.auth?.disableBrowserAccess();
         await services.auth?.rotateSessions();
-        services.auth?.connections.revoke();
-        services.wsTickets.revoke();
-        services.mediaTickets.revoke();
+        endLive(services);
         return c.json({ ok: true });
     },
 });
@@ -60,9 +59,7 @@ export const createSignInRoutes = (services: AccessRoutesDeps) => {
         revokeSessions: i.revokeSessions.handler(async ({ context }) => {
             await ensureMaintainer(services, context.headers);
             await services.auth?.rotateSessions();
-            services.auth?.connections.revoke();
-            services.wsTickets.revoke();
-            services.mediaTickets.revoke();
+            endLive(services);
             return { ok: true as const };
         }),
     };

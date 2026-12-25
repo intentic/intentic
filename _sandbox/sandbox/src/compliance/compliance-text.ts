@@ -14,8 +14,6 @@ import type {
 
 export interface Words {
     readonly blank: (what: string) => string;
-    readonly yes: string;
-    readonly no: string;
     readonly unknown: string;
     readonly none: string;
     readonly various: string;
@@ -35,8 +33,6 @@ export interface Words {
 
 const PL: Words = {
     blank: (what) => `**[✎ DO UZUPEŁNIENIA: ${what}]**`,
-    yes: "tak",
-    no: "nie",
     unknown: "nieustalone",
     none: "brak",
     various: "różne",
@@ -248,8 +244,6 @@ const PL: Words = {
 
 const EN: Words = {
     blank: (what) => `**[✎ TO BE COMPLETED: ${what}]**`,
-    yes: "yes",
-    no: "no",
     unknown: "not determined",
     none: "none",
     various: "various",

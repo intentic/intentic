@@ -17,16 +17,13 @@ container. The container being recreated takes the marker with it, and the run l
 
 const MOVED = ["SANDBOX_PREVIOUS_IMAGE", "SANDBOX_BASE_DIGEST", "SANDBOX_CHANNEL"] as const;
 
-/** The values the marker moves, believed: empty when there is none, it does not parse, it is not done, or it moved them from other values. Pure. */
-export const liveUpdateEnvOf = (text: string | undefined, env: Readonly<Record<string, string | undefined>>): Record<string, string> => {
-    if (text === undefined || text.trim() === "") {
-        return {};
-    }
+// The values the marker moves, believed: empty when there is none (every container no live update touched), it does not
+// parse (one cut short is no marker), it is not done, or it moved them from other values.
+const readLiveUpdate = async (path: string, env: Readonly<Record<string, string | undefined>>): Promise<Record<string, string>> => {
     let raw: unknown;
     try {
-        raw = JSON.parse(text);
+        raw = JSON.parse(await readFile(path, "utf8"));
     } catch {
-        // allow(silent-catch): a marker cut short is no marker; the run line's values stand.
         return {};
     }
     const parsed = LiveUpdateSchema.safeParse(raw);
@@ -46,14 +43,7 @@ export const liveUpdateEnvOf = (text: string | undefined, env: Readonly<Record<s
 
 /** Puts the values a live update moved into `env` (this process's, by default), and says which it put. */
 export const adoptLiveUpdate = async (env: Record<string, string | undefined> = process.env, path: string = LIVE_UPDATE_PATH): Promise<Record<string, string>> => {
-    let text: string | undefined;
-    try {
-        text = await readFile(path, "utf8");
-    } catch {
-        // allow(silent-catch): no marker is the usual case, every container no live update touched.
-        return {};
-    }
-    const moved = liveUpdateEnvOf(text, env);
+    const moved = await readLiveUpdate(path, env);
     Object.assign(env, moved);
     return moved;
 };

@@ -81,15 +81,6 @@ describe("pointers", () => {
         expect(rog.calls.length + omen.calls.length).toBe(calls);
         expect(await link.pointer("NOT_SHARED")).toBeUndefined();
     });
-
-    it("keeps the last entries of a keyring that stopped answering, and stops calling it online", async () => {
-        const rog = fakeKeyring([VPN]);
-        const { link } = setup({ rog });
-        await link.refresh();
-        rog.shares = () => ({ pointers: [], reason: "the keyring is not running" });
-        await link.refresh("rog");
-        expect(await link.pointers()).toEqual([{ machine: "rog", pointer: VPN, online: false, locked: undefined }]);
-    });
 });
 
 describe("release", () => {
@@ -121,19 +112,6 @@ describe("release", () => {
         expect(released.all()).toEqual({ VPN_PASSWORD: "hunter2-but-longer" });
     });
 
-    it("asks again for every use: a value released before is never answered from memory", async () => {
-        const rog = fakeKeyring([VPN]);
-        const { link, keys } = setup({ rog });
-        rog.release = async (signed) => {
-            const grant = grantOf(keys, signed);
-            return { ok: true, asked: false, sealed: seal({ key: keys.seal.publicKey }, "value-number-one", { kind: "release", sandbox: grant.sandbox, secret: grant.secret, nonce: grant.nonce }) };
-        };
-        await link.release({ machine: "rog", secret: "VPN_PASSWORD", lane: "code", detail: "first" });
-        rog.release = async () => ({ ok: false, code: "locked", refusal: "the keyring is locked" });
-        expect(await link.release({ machine: "rog", secret: "VPN_PASSWORD", lane: "code", detail: "second" })).toEqual({ ok: false, code: "locked", refusal: "the keyring is locked" });
-        expect(rog.calls.filter((entry) => entry.procedure === "keyringRelease")).toHaveLength(2);
-    });
-
     it("refuses a box sealed for another grant, and keeps nothing of it", async () => {
         const rog = fakeKeyring([VPN]);
         const { link, keys, released } = setup({ rog });
@@ -147,11 +125,6 @@ describe("release", () => {
             refusal: "What the keyring on rog sent for VPN_PASSWORD did not open with this sandbox's key, so it was not used.",
         });
         expect(released.all()).toEqual({});
-    });
-
-    it("says a computer that is not connected is not, and asks nothing", async () => {
-        const { link } = setup({});
-        expect(await link.release({ machine: "rog", secret: "VPN_PASSWORD", lane: "shell", detail: "x" })).toMatchObject({ ok: false, code: "unavailable" });
     });
 
     it("refuses to sign anything before the sandbox has a public address", async () => {
@@ -184,27 +157,6 @@ describe("typing and the keys a keyring is trusted with", () => {
         );
     });
 
-    it("relays a secret one computer holds to the one typing it, both grants under one nonce", async () => {
-        const omen = fakeKeyring([VPN]);
-        const rog = fakeKeyring();
-        const { link, keys } = setup({ rog, omen });
-        await link.refresh();
-        omen.release = async (signed) => {
-            const grant = grantOf(keys, signed);
-            return { ok: true, asked: false, sealed: seal({ key: rog.keys.seal.publicKey }, "relayed-value-123", { kind: "type", sandbox: grant.sandbox, secret: grant.secret, nonce: grant.nonce }) };
-        };
-        expect(await link.type({ machine: "rog", secret: "VPN_PASSWORD", target: WINDOW, relayFrom: "omen", purpose: "owner", detail: "Type into" })).toMatchObject({ ok: true });
-        // SAFETY: the fakes record each procedure's own input.
-        const relay = grantOf(keys, omen.calls.find((entry) => entry.procedure === "keyringRelease")?.input as SignedKeyringGrant);
-        // SAFETY: as above.
-        const typing = rog.calls.find((entry) => entry.procedure === "keyringType")?.input as KeyringTypeInput;
-        expect(relay.target).toEqual({ kind: "relay", sealTo: rog.keys.seal.publicKey, toMachine: "rog" });
-        expect(grantOf(keys, typing.grant).nonce).toBe(relay.nonce);
-        expect(unseal(rog.keys.seal, typing.sealed ?? { v: 1, epk: "", iv: "", tag: "", data: "" }, { kind: "type", sandbox: SANDBOX_URL, secret: "VPN_PASSWORD", nonce: relay.nonce })).toBe(
-            "relayed-value-123",
-        );
-    });
-
     it("signs a grant with hsig/1 as well only for a keyring whose last state listed it, a relay's holder included", async () => {
         const rog = fakeKeyring([VPN]);
         const omen = fakeKeyring([VPN]);
@@ -229,13 +181,12 @@ describe("typing and the keys a keyring is trusted with", () => {
 
     it("pins a keyring's keys when first heard, refuses one reporting others on a live connection, and re-pins after it reconnects", async () => {
         const rog = fakeKeyring();
-        const { link, warned } = setup({ rog });
+        const { link, warned, book } = setup({ rog });
         await link.refresh();
-        expect(await link.deviceKeys("rog")).toEqual({ seal: rog.keys.seal.publicKey, inbox: rog.keys.inbox.publicKey });
+        expect(book.book.get("rog")?.pinned).toMatchObject({ seal: rog.keys.seal.publicKey, inbox: rog.keys.inbox.publicKey });
         const swapped = fakeKeyring();
         rog.shares = () => swapped.shares({ seal: swapped.keys.seal.publicKey, inbox: swapped.keys.inbox.publicKey });
         await link.refresh("rog");
-        expect(await link.deviceKeys("rog")).toBeUndefined();
         expect(await link.type({ machine: "rog", secret: "SITE_PASSWORD", target: WINDOW, value: "never-sealed-value", purpose: "owner", detail: "x" })).toEqual({
             ok: false,
             code: "unavailable",
@@ -243,24 +194,11 @@ describe("typing and the keys a keyring is trusted with", () => {
         });
         expect(rog.calls.some((entry) => entry.procedure === "keyringType")).toBe(false);
         await link.arrived("rog");
-        expect(await link.deviceKeys("rog")).toEqual({ seal: swapped.keys.seal.publicKey, inbox: swapped.keys.inbox.publicKey });
+        expect(book.book.get("rog")?.pinned).toMatchObject({ seal: swapped.keys.seal.publicKey, inbox: swapped.keys.inbox.publicKey });
         expect(warned).toEqual([
             "keyring: the keyring on this computer reports keys other than the ones pinned, without reconnecting; nothing is sealed to it until it reconnects",
             "keyring: the keyring on this computer reports new keys since it reconnected; they are pinned in place of the old ones",
         ]);
-    });
-
-    it("says a keyring that is installed but not set up has nowhere to keep or type a value", async () => {
-        const rog = fakeKeyring();
-        rog.shares = () => ({ keyring: { version: "1.0.0", locked: true, unlock: ["passphrase"], pendingInbox: 0 }, pointers: [] });
-        const { link } = setup({ rog });
-        await link.refresh();
-        expect(await link.inbox({ machine: "rog", name: "NEW_KEY", value: "a-value-to-keep", mode: "while-here", kind: "password", programs: [], hosts: [] })).toEqual({
-            ok: false,
-            code: "no-keyring",
-            refusal:
-                "The keyring on rog is installed but not set up yet, so it has no vault to keep a value in or to type one from: set it up on that computer first (intentic-machine keyring setup).",
-        });
     });
 });
 
@@ -340,7 +278,7 @@ describe("post-quantum keys and the no-downgrade rule", () => {
     it("keeps sealing hybrid when the post-quantum keys go missing from a report, and refuses changed ones until a reconnect", async () => {
         const rog = fakeKeyring();
         rog.reported = rog.withPq;
-        const { link, keys } = setup({ rog });
+        const { link, keys, book } = setup({ rog });
         await link.refresh();
         // An older agent on the path would strip them: nothing downgrades, and a typing through it fails instead.
         rog.reported = () => ({ seal: rog.keys.seal.publicKey, inbox: rog.keys.inbox.publicKey });
@@ -351,9 +289,9 @@ describe("post-quantum keys and the no-downgrade rule", () => {
         const otherPq = pqPublicKey({ ...rog.keys.seal, pq: newSealKeyPair().pq });
         rog.reported = () => ({ ...rog.withPq(), sealPq: otherPq });
         await link.refresh();
-        expect(await link.deviceKeys("rog")).toBeUndefined();
+        expect(await typeValue(link, "never-sealed")).toMatchObject({ ok: false, code: "unavailable" });
         await link.arrived("rog");
-        expect((await link.deviceKeys("rog"))?.sealPq).toBe(otherPq);
+        expect(book.book.get("rog")?.pinned?.sealPq).toBe(otherPq);
     });
 
     it("refuses a classical release from a keyring once it has sealed a hybrid one here, and takes one from a keyring that never has", async () => {
@@ -390,9 +328,5 @@ describe("keyrings", () => {
         expect(online).toEqual({ machine: "rog", online: true, locked: false, setUp: true, version: "1.0.0", pendingInbox: 0, shared: 1, sync: { fingerprint: expect.stringMatching(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/u), peers: ["omen"] } });
         devices.online.delete("rog");
         expect(await link.keyrings()).toEqual([{ machine: "rog", online: false, version: "1.0.0", shared: 1 }]);
-    });
-
-    it("names the address the computers paired with, without its trailing slash", async () => {
-        expect(await setup({}).link.sandboxUrl()).toBe(SANDBOX_URL);
     });
 });

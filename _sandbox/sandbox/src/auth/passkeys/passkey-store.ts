@@ -13,6 +13,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import { tokenEquals, type VerifiedIdentity } from "../auth.js";
 import { rpIdOf } from "../browser-origins.js";
+import { sameEmail } from "../members/member-caller.js";
 import type { AppRelyingParty } from "./app-origins.js";
 import { type Ceremony, createChallenges } from "./challenges.js";
 import { ACCEPTED_ALGORITHMS, base64url, verifyAuthentication, verifyRegistration } from "./webauthn.js";
@@ -149,7 +150,7 @@ const CODE_LENGTH = 20;
 export const RECOVERY_CODE_COUNT = 8;
 
 // Spelling differences a person introduces copying a code (case, spaces, dashes) are not differences.
-export const normalizeRecoveryCode = (input: string): string => input.toLowerCase().replaceAll(/[^a-z0-9]/g, "");
+const normalizeRecoveryCode = (input: string): string => input.toLowerCase().replaceAll(/[^a-z0-9]/g, "");
 
 export const hashRecoveryCode = (code: string): string => sha256Hex(normalizeRecoveryCode(code));
 
@@ -270,6 +271,21 @@ const relyingPartyOf =
 const descriptorsFor = (credentials: readonly StoredCredential[], rpId: string) =>
     credentials.filter((credential) => credential.rpId === rpId).map((credential) => ({ type: "public-key" as const, id: credential.id, transports: credential.transports }));
 
+// The registered credential a response names, on the relying party it was asked for.
+const credentialFor = async (store: PasskeyStore, id: string, rpId: string): Promise<StoredCredential> => {
+    const credential = await store.find(id);
+    if (credential === undefined || credential.rpId !== rpId) {
+        throw new PasskeyError(404, "no passkey registered with this sandbox answers that id");
+    }
+    return credential;
+};
+
+// Records a verified assertion on its credential, and answers the credential as it now stands.
+const advanced = async (store: PasskeyStore, credential: StoredCredential, assertion: ReturnType<typeof verifyAuthentication>, at: number): Promise<StoredCredential> => {
+    await store.used(credential.id, assertion.counter, assertion.backedUp, at);
+    return { ...credential, counter: assertion.counter, backedUp: assertion.backedUp, lastUsedAt: at };
+};
+
 // (2026-11-28) A passkey co-signing an approval, beside the sign-in ceremonies: the same relying party and verifier, a
 // challenge the caller computed, and only the person's own passkeys.
 const cosignCeremonies = (deps: PasskeyCeremonyDeps, now: () => number): Pick<PasskeyCeremonies, "cosignOptions" | "cosign"> => {
@@ -277,23 +293,18 @@ const cosignCeremonies = (deps: PasskeyCeremonyDeps, now: () => number): Pick<Pa
     return {
         cosignOptions: async ({ email, origin, challenge }) => {
             const rp = await relyingParty(origin);
-            const own = (await deps.store.list()).filter((credential) => credential.email.toLowerCase() === email.toLowerCase());
+            const own = (await deps.store.list()).filter((credential) => sameEmail(credential.email, email));
             const allowCredentials = descriptorsFor(own, rp.rpId);
             return { rpId: rp.rpId, challenge, timeout: CEREMONY_TIMEOUT_MS, userVerification: "required", allowCredentials, available: allowCredentials.length > 0 };
         },
         cosign: async ({ email, origin, challenge, response }) => {
             const rp = await relyingParty(origin);
-            const credential = await deps.store.find(response.id);
-            if (credential === undefined || credential.rpId !== rp.rpId) {
-                throw new PasskeyError(404, "no passkey registered with this sandbox answers that id");
-            }
-            if (credential.email.toLowerCase() !== email.toLowerCase()) {
+            const credential = await credentialFor(deps.store, response.id, rp.rpId);
+            if (!sameEmail(credential.email, email)) {
                 throw new PasskeyError(403, "that passkey is someone else's: approve with one of your own");
             }
             const assertion = verified(() => verifyAuthentication(response, { challenge, ...rp, publicKey: credential.publicKey, counter: credential.counter }));
-            const at = now();
-            await deps.store.used(credential.id, assertion.counter, assertion.backedUp, at);
-            return { credential: { ...credential, counter: assertion.counter, backedUp: assertion.backedUp, lastUsedAt: at }, rpId: rp.rpId };
+            return { credential: await advanced(deps.store, credential, assertion, now()), rpId: rp.rpId };
         },
     };
 };
@@ -341,7 +352,7 @@ export const createPasskeyCeremonies = (deps: PasskeyCeremonyDeps): PasskeyCerem
     return {
         registrationOptions: async ({ identity, origin }) => {
             const rp = await relyingParty(origin);
-            const own = (await deps.store.list()).filter((credential) => credential.email.toLowerCase() === identity.email.toLowerCase());
+            const own = (await deps.store.list()).filter((credential) => sameEmail(credential.email, identity.email));
             const challenge = challenges.issue({ kind: "create", email: identity.email, ...rp });
             return {
                 rp: { id: rp.rpId, name: deps.sandboxName === "" ? "intentic" : deps.sandboxName },
@@ -405,15 +416,10 @@ export const createPasskeyCeremonies = (deps: PasskeyCeremonyDeps): PasskeyCerem
         authenticate: async ({ origin, response }) => {
             const rp = await relyingParty(origin);
             const challenge = answered(response.response.clientDataJSON, { kind: "get", ...rp }, "this sign-in was started from another origin");
-            const credential = await deps.store.find(response.id);
-            if (credential === undefined || credential.rpId !== rp.rpId) {
-                throw new PasskeyError(404, "no passkey registered with this sandbox answers that id");
-            }
+            const credential = await credentialFor(deps.store, response.id, rp.rpId);
             const assertion = verified(() => verifyAuthentication(response, { challenge, ...rp, publicKey: credential.publicKey, counter: credential.counter }));
             spend(challenge);
-            const at = now();
-            await deps.store.used(credential.id, assertion.counter, assertion.backedUp, at);
-            return { ...credential, counter: assertion.counter, backedUp: assertion.backedUp, lastUsedAt: at };
+            return advanced(deps.store, credential, assertion, now());
         },
         ...cosignCeremonies(deps, now),
         spendRecoveryCode: async (code) => {

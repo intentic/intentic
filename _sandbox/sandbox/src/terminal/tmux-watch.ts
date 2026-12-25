@@ -83,7 +83,7 @@ const tmuxSocketPath = (env: NodeJS.ProcessEnv = process.env, uid: number = proc
     return join(base === undefined || base === "" ? "/tmp" : base, `tmux-${String(uid)}`, "default");
 };
 
-export interface TmuxWatchDeps {
+interface TmuxWatchDeps {
     readonly logger: Pick<Logger, "warn">;
     // The server's pid each time a server (re)appears to the watch: what the namespace check reads (tmux-server.ts).
     readonly onServer?: (pid: number) => void;
@@ -96,7 +96,7 @@ export interface TmuxWatchDeps {
     readonly watchDir?: (dir: string, onEvent: (name: string | null) => void, onError: () => void) => () => void;
 }
 
-export interface TmuxFollow {
+interface TmuxFollow {
     /** Moves whenever tmux may have changed since; undefined while nothing follows tmux, when every read lists afresh. */
     readonly generation: () => number | undefined;
     /** A listing begun at generation `at` printed this stamp: an arm printing the same has nothing new to say. */
@@ -203,7 +203,7 @@ interface Known {
 
 // What an arm's stamp says against what the watch knew: whether tmux may have changed unheard (a new server, or a count
 // that moved since the last arm and since the last listing at this generation), and the new server's pid when it is one.
-export interface StampReading {
+interface StampReading {
     readonly moved: boolean;
     readonly server: number | undefined;
 }
@@ -434,12 +434,12 @@ export interface TmuxPane {
     readonly dead: boolean;
 }
 
-export interface TmuxListed {
+interface TmuxListed {
     readonly panes: readonly TmuxPane[];
 }
 
 // What one listing printed: the server's stamp (TMUX_STAMP_FORMAT), when it has a server, and its panes.
-export interface TmuxPrinted {
+interface TmuxPrinted {
     readonly stamp: string | undefined;
     readonly panes: TmuxPane[];
 }

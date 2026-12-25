@@ -1,10 +1,9 @@
 import { join } from "node:path";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { withAptCaches } from "./apt-cache-rule.js";
-import { draftFileName } from "./auto-drafts.js";
+import { customPathOf, draftFileName, draftsDirOf, draftTool } from "./auto-drafts.js";
 import { splitBlocks, uniqueBlocks } from "./overlay-blocks.js";
-import type { RuntimeInstallsStore } from "./runtime-installs.js";
-import { statePath } from "../state-paths.js";
+import { draftKey, type RuntimeInstallsStore } from "./runtime-installs.js";
 
 // Offers the owner a corrected copy of every approved block that breaks the apt cache rule (apt-cache-rule.ts). The rule
 // is checked when an agent proposes, but blocks approved before it existed were never checked again, and each one
@@ -25,23 +24,20 @@ interface CacheRevisionDeps {
     readonly runtimeInstalls: Pick<RuntimeInstallsStore, "read">;
 }
 
-const customPathOf = (root: string): string => statePath(root, ".intentic/config/environment.custom.Dockerfile");
-const draftsDirOf = (root: string): string => statePath(root, ".intentic/config/environment.d/");
-
 // Writes a revision draft for every approved block that needs one and has none waiting; returns the blocks drafted, for
 // the sweep's log line. Spawn-free, file reads only, so it rides the drift sweep's tick.
 export const synthesizeCacheRevisions = async (deps: CacheRevisionDeps): Promise<string[]> => {
     const custom = (await deps.files.read(customPathOf(deps.workspace.root))) ?? "";
-    const settled = new Set(((await deps.runtimeInstalls.read()).settled ?? []).map((entry) => `${entry.tool}\u0000${entry.hash}`));
+    const settled = new Set(((await deps.runtimeInstalls.read()).settled ?? []).map(draftKey));
     const drafted: string[] = [];
     for (const block of uniqueBlocks(splitBlocks(custom.trim()))) {
         const file = draftFileName(block.name);
         // An unnamed block (text before the first marker) cannot be replaced by name, so it has no draft to be.
-        if (block.name === "" || file === undefined || file.slice(0, -".Dockerfile".length) !== block.name) {
+        if (block.name === "" || file === undefined || draftTool(file) !== block.name) {
             continue;
         }
         const revised = withAptCaches(block.body);
-        if (revised === undefined || settled.has(`${block.name}\u0000${sha256Hex(revised.trim())}`)) {
+        if (revised === undefined || settled.has(draftKey({ tool: block.name, hash: sha256Hex(revised.trim()) }))) {
             continue;
         }
         const path = join(draftsDirOf(deps.workspace.root), file);

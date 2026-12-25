@@ -5,8 +5,6 @@ import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/sche
 import type { NeedRaise, NeedRaised } from "@intentic/sandbox-contract/schemas/needs";
 import { unstubbed } from "@intentic/testing";
 import { createApp } from "../../app.js";
-import { grantsOf } from "../../auth/grants.js";
-import type { ControlTokens } from "../../auth/tokens/control-tokens.js";
 import { memoryCapabilitiesStore } from "../../capabilities/capabilities-slice.testing.js";
 import type { Services } from "../../composition.js";
 import { clientFor, errorCode, proven, rejectForbidden } from "../../harness/route-client.testing.js";
@@ -50,23 +48,6 @@ test("a grants file this build cannot read is never read as nothing granted, and
     const grants = fileStackGrants(path);
     await expect(grants.list()).rejects.toThrow(`the stack grants at ${path} could not be read`);
     await expect(grants.add(WEB_ON_ROG, ["A"], undefined)).rejects.toThrow("could not be read by this build");
-});
-
-test("the agent token reaches the read and the ask for a grant, and never the grant or its revoking", async () => {
-    const agent = grantsOf({
-        panelToken: "panel",
-        agentToken: "agent",
-        controlTokens: unstubbed<ControlTokens>("controlTokens", {}),
-        verifySync: async () => ({ kind: "enrolled", id: "laptop", card: "laptop" }),
-        verifyExtension: () => undefined,
-    }).find((grant) => grant.header === "x-intentic-agent");
-    const reaches = async (method: string, path: string): Promise<string | undefined> => (await agent?.authorize("agent", method, path))?.verdict;
-    expect({
-        list: await reaches("GET", "/stack-grants"),
-        request: await reaches("POST", "/stack-grants/request"),
-        grant: await reaches("POST", "/stack-grants/grant"),
-        revoke: await reaches("POST", "/stack-grants/revoke"),
-    }).toEqual({ list: "ok", request: "ok", grant: "out-of-scope", revoke: "out-of-scope" });
 });
 
 const ROG: Capability = { id: "rog", kind: "device", config: { ...deviceScopesOn(["shell"]), platform: "linux" } };

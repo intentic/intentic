@@ -1,3 +1,4 @@
+import { waitFor } from "@intentic/testing/bun";
 import { MUX_FRAME_BYTES, MUX_MAX_CHANNELS, MUX_REFUSED_HEADER } from "@intentic/sandbox-contract/protocol/stream-mux";
 import { servedFromHere } from "../../auth/browser-origins.js";
 import { LAN_DOOR_HEADER, listenerIn, LOOPBACK_LISTENER } from "../../auth/proofs/listener.js";
@@ -26,29 +27,25 @@ const counted = (chunks: readonly string[]) => {
     return { state, body };
 };
 
-test("a channel answers its call's head, its body and its end, as the app answered it", async () => {
+test("a call reaches the app as sent, and its channel answers with the head, body and end the app gave", async () => {
     const asked: Request[] = [];
     const mux = muxHarness(async (request) => {
         asked.push(request);
-        return Response.json({ path: new URL(request.url).pathname, query: new URL(request.url).search }, { status: 201, headers: { "x-own": "kept" } });
+        return Response.json({ got: await request.json() }, { status: 201, headers: { "x-own": "kept" } });
     });
-    const response = await mux.fetch(new Request("http://sandbox-test.local/workspace/children?path=src", { headers: { authorization: "Bearer t" } }));
-    expect(response.status).toBe(201);
-    expect(response.headers.get("x-own")).toBe("kept");
-    expect(await response.json()).toEqual({ path: "/workspace/children", query: "?path=src" });
-    expect(asked[0]?.headers.get("authorization")).toBe("Bearer t");
-});
-
-test("a POST's body reaches the app as sent", async () => {
-    const mux = muxHarness(async (request) => Response.json({ got: await request.json(), method: request.method }));
     const response = await mux.fetch(
-        new Request("http://sandbox-test.local/system/presence", {
+        new Request("http://sandbox-test.local/system/presence?from=tab", {
             method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ clientId: "c1", idle: true }),
+            headers: { authorization: "Bearer t", "content-type": "application/json" },
+            body: JSON.stringify({ clientId: "c1" }),
         }),
     );
-    expect(await response.json()).toEqual({ got: { clientId: "c1", idle: true }, method: "POST" });
+    expect(response.status).toBe(201);
+    expect(response.headers.get("x-own")).toBe("kept");
+    expect(await response.json()).toEqual({ got: { clientId: "c1" } });
+    expect(asked[0]?.method).toBe("POST");
+    expect(new URL(asked[0]?.url ?? "").search).toBe("?from=tab");
+    expect(asked[0]?.headers.get("authorization")).toBe("Bearer t");
 });
 
 test("a call says nothing of how it reached the daemon: netd's word and the browser's come off the upgrade", async () => {
@@ -184,8 +181,7 @@ test("a socket full for longer than the stall allows is closed, and its calls ca
     const mux = muxHarness(async () => new Response(body), { held: true, limits: { highWaterBytes: 100, stallMs: 20 } });
     mux.buffered = 101;
     await mux.fetch(new Request("http://sandbox-test.local/events"));
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(mux.closedWith?.code).toBe(1013);
+    await waitFor(() => expect(mux.closedWith?.code).toBe(1013));
     expect(state.cancelled).toBe(true);
 });
 

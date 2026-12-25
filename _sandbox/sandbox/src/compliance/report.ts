@@ -286,7 +286,7 @@ export const flowsOf = (facts: ComplianceFacts): DataFlow[] => {
     const enabledChats = facts.webchats.filter((chat) => chat.enabled);
     const localModels = facts.endpoints.filter((entry) => entry.kind === "localmodel");
     const pushShield: ShieldCover = facts.privacy.mode === "on" ? "masked" : "none";
-    const webPersonal: PersonalDataReach = "possible";
+    const publicHost = hostOf(facts.ingress.publicUrl);
     return [
         ...modelFlows(facts),
         ...facts.connectors.flatMap(connectorFlows),
@@ -296,7 +296,7 @@ export const flowsOf = (facts: ComplianceFacts): DataFlow[] => {
             kind: "webchat",
             name: "web chat",
             hosts: [
-                ...(hostOf(facts.ingress.publicUrl) === undefined ? [] : [hostOf(facts.ingress.publicUrl) ?? ""]),
+                ...(publicHost === undefined ? [] : [publicHost]),
                 ...(enabledChats.some((chat) => chat.turnstile) ? ["challenges.cloudflare.com"] : []),
                 ...(enabledChats.some((chat) => chat.googleSignIn) ? ["www.googleapis.com"] : []),
             ],
@@ -308,9 +308,9 @@ export const flowsOf = (facts: ComplianceFacts): DataFlow[] => {
         ...speechServiceFlows(facts),
         ...speechFlows(facts),
         // Search runs as the model provider's own tool, so the query rides the provider's traffic, unmasked.
-        { id: "web-search", group: "web", kind: "web-search", name: "web search", hosts: [], active: anyModel, personalData: webPersonal, shield: "none" },
-        { id: "web-fetch", group: "web", kind: "web-fetch", name: "web pages", hosts: [], active: anyModel, personalData: webPersonal, shield: "none", switch: "actionRules" },
-        { id: "browser", group: "web", kind: "browser", name: "browser", hosts: [], active: true, personalData: webPersonal, shield: "none" },
+        { id: "web-search", group: "web", kind: "web-search", name: "web search", hosts: [], active: anyModel, personalData: "possible", shield: "none" },
+        { id: "web-fetch", group: "web", kind: "web-fetch", name: "web pages", hosts: [], active: anyModel, personalData: "possible", shield: "none", switch: "actionRules" },
+        { id: "browser", group: "web", kind: "browser", name: "browser", hosts: [], active: true, personalData: "possible", shield: "none" },
         {
             id: "platform-link",
             group: "platform",

@@ -54,10 +54,10 @@ export interface MppRead {
     readonly refusals: readonly string[];
 }
 
-// How long an authorization may be valid for, at most, as x402's mint caps it.
-const VALIDITY_CAP_S = 300;
+// How long an authorization may be valid for, at most, whichever protocol asked for it.
+export const VALIDITY_CAP_S = 300;
 // Starts a minute in the past so a merchant clock running slightly behind still accepts it.
-const CLOCK_SKEW_S = 60;
+export const CLOCK_SKEW_S = 60;
 
 // The methods this wallet cannot pay, and what each would take. Anything unlisted is a method it does not know.
 const OTHER_METHODS = new Map([
@@ -179,7 +179,7 @@ const solanaNetworkOf = (cluster: string | undefined): string | undefined => {
 };
 
 // A blockhash hint is 32 bytes of base58; anything else is ignored and the wallet reads its own.
-const blockhashOf = (hint: string | undefined): string | undefined => (hint !== undefined && hint.length <= 44 && base58Decode(hint)?.length === 32 ? hint : undefined);
+export const blockhashOf = (hint: string | undefined): string | undefined => (hint !== undefined && hint.length <= 44 && base58Decode(hint)?.length === 32 ? hint : undefined);
 
 // The memo a transfer carries: the merchant's reference, which clients SHOULD write (draft-solana-charge-00 §5) and
 // servers MAY check, else none here and a random one where the transaction is built, as for x402, so two payments are

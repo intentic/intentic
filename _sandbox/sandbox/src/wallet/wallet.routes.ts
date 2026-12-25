@@ -22,12 +22,12 @@ import { turnClaimOf, unprovenTurnWords } from "../seams/workload-stamp.js";
 /* Wallet routes are scoped to the agent token. */
 
 // The wallet capability: its id (what a conversation's reach names) and its config.
-interface WalletEntry {
+export interface WalletEntry {
     readonly id: string;
     readonly config: WalletConfig;
 }
 
-const walletEntry = async (services: Services): Promise<WalletEntry | undefined> => {
+export const walletEntry = async (services: Services): Promise<WalletEntry | undefined> => {
     const entry = (await services.capabilities.list()).find((capability) => capability.kind === "wallet");
     return entry?.kind === "wallet" ? { id: entry.id, config: entry.config } : undefined;
 };
@@ -35,21 +35,34 @@ const walletEntry = async (services: Services): Promise<WalletEntry | undefined>
 // How long a read waits on reconciling the open rows before it answers with what the ledger holds: the pass goes on.
 const RECONCILE_WAIT_MS = 8_000;
 
-const reconciled = async (services: Services): Promise<void> => {
+export const reconciled = async (run: () => Promise<unknown>, failed: (error: Error) => void): Promise<void> => {
     let timer: NodeJS.Timeout | undefined;
     const waited = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, RECONCILE_WAIT_MS);
     });
-    const pass = services.walletReconcile.run().then(
-        () => undefined,
-        (error: Error) => services.logger.warn({ err: error }, "wallet: reconciling open payments failed; the read answers from the ledger as it stands"),
-    );
     try {
-        await Promise.race([pass, waited]);
+        await Promise.race([run().catch(failed), waited]);
     } finally {
         clearTimeout(timer);
     }
 };
+
+const paymentsReconciled = (services: Services): Promise<void> =>
+    reconciled(services.walletReconcile.run, (error) =>
+        services.logger.warn({ err: error }, "wallet: reconciling open payments failed; the read answers from the ledger as it stands"),
+    );
+
+// Why this conversation may not spend the wallet: a capability its reach may withhold, what everyone it acts for may
+// spend, read live, as every credential exit reads it.
+export const walletWithheld =
+    (services: Services, entry: WalletEntry | undefined) =>
+    async (conversationId: string | undefined): Promise<string | undefined> => {
+        if (entry === undefined) {
+            return undefined;
+        }
+        const reach = await services.credentialReach(conversationId);
+        return reach.kind === "some" && !reachAllows(reach, "capability", entry.id) ? outOfReachReason(reach, entry.id) : undefined;
+    };
 
 // The signer's numbers as `wallet status` prints them: null where it could not say, with why.
 const signerSummary = (view: SignerView) => {
@@ -84,7 +97,7 @@ const balanceOf = async (config: WalletConfig, signer: WalletSignerStatus | unde
 
 // `wallet status` for a connected wallet: its policy, the guardrail and the signer that bound it, and today's meter.
 const statusOf = async (services: Services, config: WalletConfig) => {
-    await reconciled(services);
+    await paymentsReconciled(services);
     const { guardrails } = await services.guardrails.read();
     const rows = await services.walletLedger.all();
     const spent = spentTodayAtomic(rows, Date.now(), usdToAtomic);
@@ -132,15 +145,7 @@ const paymentDeps = (services: Services, entry: WalletEntry | undefined): Paymen
     guardrails: services.guardrails,
     // Only where people sign in: a loopback daemon's replies carry nobody, and its one person answers.
     ...(services.auth !== undefined ? { ownerEmail: services.ownerEmail } : {}),
-    // The wallet is a capability a conversation's reach may withhold: what everyone it
-    // acts for may spend, read live, as every credential exit reads it.
-    withheld: async (conversationId) => {
-        if (entry === undefined) {
-            return undefined;
-        }
-        const reach = await services.credentialReach(conversationId);
-        return reach.kind === "some" && !reachAllows(reach, "capability", entry.id) ? outOfReachReason(reach, entry.id) : undefined;
-    },
+    withheld: walletWithheld(services, entry),
     audit: (event) => services.audit.record(event),
     reconcile: () => services.walletReconcile.kick(),
     warn: (message, error) => services.logger.warn({ err: error }, message),
@@ -202,7 +207,7 @@ const createWalletRoutes = (services: Services) => ({
         });
     },
     history: async (c: Context<AppEnv>): Promise<Response> => {
-        await reconciled(services);
+        await paymentsReconciled(services);
         const rows = await services.walletLedger.all();
         return c.json({ payments: rows.slice(-50).toReversed() });
     },

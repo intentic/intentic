@@ -139,7 +139,7 @@ const setContextContinues = (event: Event): void => {
         </Row>
 
         <!-- How the held turn continues once its cache is cold: the whole session, a trimmed copy, or a summary. The chat's
-             card asks each time and preselects this; measured in sandbox/bench/handoff-bench.ts. -->
+             card asks each time and preselects this. -->
         <Row
             v-if="advanced"
             data-setting="agent-turn-handoff"

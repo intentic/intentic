@@ -13,25 +13,40 @@ const tree = (files: Record<string, string>): string => {
     return root;
 };
 
-test("the walk finds scripts and Dockerfiles, and leaves the sandbox's own drafts, dependencies and other files out", async () => {
+// The tools `root`'s files install, each with the file named for it.
+const owned = async (root: string, tools: readonly string[]): Promise<Record<string, string>> =>
+    Object.fromEntries(((await findInstallOwners(root, tools)) ?? []).map((owner) => [owner.tool, `${owner.path}${owner.image ? " (image)" : ""}`]));
+
+test("an install command's arguments count, in scripts before Dockerfiles; a comment, a use or a longer name does not", async () => {
     const root = tree({
-        "app/scripts/build.sh": "command -v cargo-zigbuild || cargo install --locked cargo-zigbuild\n",
-        "castd/build.Dockerfile": "RUN apt-get update && apt-get install -y meson\n",
+        "a/Dockerfile": "FROM rust:1\nRUN cargo install --locked cargo-xwin \\\n    cargo-zigbuild \\\n && cargo xwin --version\n",
+        "z/build-ic.sh": "command -v cargo-zigbuild >/dev/null || cargo install --locked cargo-zigbuild\n",
+        "setup.sh": [
+            "# cargo install cargo-ndk once, by hand",
+            "cargo ndk --release && cargo install --locked cargo-ndk-extra",
+            "echo nasm && make install",
+            "rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl",
+            "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends meson ninja-build",
+            "npm install -g @opencode/cli@1.2.3",
+        ].join("\n"),
+    });
+    const tools = ["cargo-xwin", "cargo-zigbuild", "cargo-ndk", "nasm", "aarch64-unknown-linux-musl", "ninja-build", "@opencode/cli"];
+    expect(await owned(root, tools)).toEqual({
+        "cargo-xwin": "a/Dockerfile (image)",
+        "cargo-zigbuild": "z/build-ic.sh",
+        "aarch64-unknown-linux-musl": "setup.sh",
+        "ninja-build": "setup.sh",
+        "@opencode/cli": "setup.sh",
+    });
+});
+
+test("the sandbox's own drafts, dependencies and prose are left out, and a walk that could not run is not nothing found", async () => {
+    const root = tree({
         // An auto-draft names its own tool; counting it would make every draft its own owner.
         [`${STATE_DIR}/config/environment.d/nasm.Dockerfile`]: "RUN apt-get install -y nasm\n",
         "node_modules/pkg/install.sh": "apt-get install -y valgrind\n",
         "docs/setup.md": "apt-get install -y poppler-utils\n",
     });
-    const owners = await findInstallOwners(root, ["cargo-zigbuild", "meson", "nasm", "valgrind", "poppler-utils"]);
-    expect(owners?.toSorted((left, right) => left.tool.localeCompare(right.tool))).toEqual([
-        { tool: "cargo-zigbuild", path: "app/scripts/build.sh", image: false },
-        { tool: "meson", path: "castd/build.Dockerfile", image: true },
-    ]);
-});
-
-test("no tools asks nothing of the walk, and a missing ripgrep answers that nothing is known", async () => {
-    const root = tree({ "build.sh": "apt-get install -y jq\n" });
-    expect(await findInstallOwners(root, [])).toEqual([]);
-    // Not run is not "nothing found": the caller keeps its last look.
-    expect(await findInstallOwners(root, ["jq"], join(root, "no-such-rg"))).toBeUndefined();
+    expect(await owned(root, ["nasm", "valgrind", "poppler-utils"])).toEqual({});
+    expect(await findInstallOwners(root, ["nasm"], join(root, "no-such-rg"))).toBeUndefined();
 });

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { pollUntil } from "@intentic/base/async";
 import { createLogger } from "../logger.js";
-import { adoptTmuxServer, isNoTmuxServer, isNoTmuxTarget, pinTmuxServer, prepareTmuxServer, tmuxServerLeaked, withTerminalPath } from "./tmux-server.js";
+import { adoptTmuxServer, isNoTmuxServer, isNoTmuxTarget, pinTmuxServer, prepareTmuxServer, withTerminalPath } from "./tmux-server.js";
 
 // Runs against a real tmux server (src/testing/tmux-fence.ts's private `-S` shim), exercising the pin and proving the
 // fence: nothing here can reach the daemon's socket even though every call is bare `tmux`.
@@ -68,14 +68,6 @@ test("a running server's answer for a session it does not hold is no target, and
     } finally {
         await tmux("kill-session", "-t", "=intentic-target-probe");
     }
-});
-
-// This process forked the server, so they share a namespace and the check must stay quiet; it only flags a server the
-// daemon did not fork.
-test("a server forked from here reports no namespace leak", async () => {
-    await pinTmuxServer(logger);
-
-    expect(await tmuxServerLeaked()).toBeUndefined();
 });
 
 // 2026-12-07: the pinned server died mid-run and a panel forked the next one with tmux's defaults, so SSH_AUTH_SOCK was

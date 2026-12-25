@@ -19,14 +19,15 @@ const MOUNT_TIMEOUT_MS = 45_000;
 
 export const smbTarget = (raw: SmbNetdiskConfig): string => `//${raw.server}/${raw.share}${raw.path === undefined || raw.path === "" ? "" : `/${raw.path}`}`;
 
+const domainOf = (raw: SmbNetdiskConfig): string[] => (raw.domain === undefined || raw.domain === "" ? [] : [`domain=${raw.domain}`]);
+
 // `soft`: with the server gone (a VPN dropped), I/O returns EIO instead of hanging every shell that touches the mount
 // forever, which is what the default `hard` does to an agent's `ls`.
 // `uid=0,gid=0`: every process in the container is root, so ownership maps to the one user there is.
 // `ip=`/`port=` with a reach: the kernel dials the tunnel instead of resolving the server, whose name the UNC keeps.
 export const smbMountOptions = (raw: SmbNetdiskConfig, credentials: string, reach?: NetdiskReach): string =>
     [
-        raw.password === undefined || raw.password === "" ? "guest" : `credentials=${credentials}`,
-        ...(raw.password === undefined || raw.password === "" ? [`username=${raw.username}`, ...(raw.domain === undefined || raw.domain === "" ? [] : [`domain=${raw.domain}`])] : []),
+        ...(raw.password === undefined || raw.password === "" ? ["guest", `username=${raw.username}`, ...domainOf(raw)] : [`credentials=${credentials}`]),
         raw.access === "read" ? "ro" : "rw",
         "soft",
         "uid=0",
@@ -40,7 +41,7 @@ export const smbMountOptions = (raw: SmbNetdiskConfig, credentials: string, reac
 
 // The file mount.cifs reads; one key per line, its own format. A password holding a newline cannot be expressed in it.
 export const smbCredentialsFile = (raw: SmbNetdiskConfig): string =>
-    `${[`username=${raw.username}`, ...(raw.password === undefined ? [] : [`password=${raw.password}`]), ...(raw.domain === undefined || raw.domain === "" ? [] : [`domain=${raw.domain}`])].join("\n")  }\n`;
+    [`username=${raw.username}`, ...(raw.password === undefined ? [] : [`password=${raw.password}`]), ...domainOf(raw), ""].join("\n");
 
 // mount.cifs reports `mount error(N): <strerror>`; the errno is the one stable thing in it, so the advice keys off that.
 const MOUNT_ADVICE: Readonly<Record<number, string>> = {

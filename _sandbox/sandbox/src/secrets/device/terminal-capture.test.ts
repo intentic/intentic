@@ -70,8 +70,10 @@ describe("a hidden line netd reports", () => {
         h.terminal.entered("web-abc", "Enter your one-time password:", "123456");
         const off = harness([rog(keys.publicKey, false)]);
         off.terminal.entered("web-abc", "Password:", "kept-nowhere-value");
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        expect(h.sent).toEqual([]);
+        // One that is kept, entered last on the same path: once it is sent, whatever came before it had its chance.
+        h.terminal.entered("web-abc", "Password:", "kept-value");
+        await waitFor(() => expect(h.notices).toHaveLength(1));
+        expect(h.sent).toHaveLength(1);
         expect(off.sent).toEqual([]);
     });
 });

@@ -37,9 +37,6 @@ export interface LeaksDeps {
 
 export class LeakRefusal extends Error {}
 
-// One vault source per leak (schemas/privacy-leaks.ts `leakSource`), so dismissing one forgets that value alone.
-export { leakSource };
-
 // How much of each conversation a scan reads, and how much the name model reads in all: it takes seconds per few
 // thousand characters on a CPU.
 const SCAN_CHARS_PER_CONVERSATION = 200_000;
@@ -102,6 +99,7 @@ const controlTexts = async (deps: LeaksDeps): Promise<string[]> => {
     return texts.filter((text) => text !== "");
 };
 
+// One vault source per leak, so dismissing one forgets that value alone.
 const teach = async (deps: LeaksDeps, leak: PrivacyLeak): Promise<void> => {
     await deps.shield.learn(leakSource(leak.id), [{ value: leak.value, class: leak.class }]);
 };

@@ -31,6 +31,10 @@ const PROTOCOLS: ReadonlyMap<string, GatewayProtocol> = new Map([
     ["/chat/completions", "chat"],
 ]);
 
+// What a body says it is, by its content type.
+export const isJsonType = (type: string | null): boolean => type !== null && /^application\/([\w.+-]*\+)?json\b/iu.test(type);
+export const isEventStreamType = (type: string | null): boolean => type !== null && /^text\/event-stream\b/iu.test(type);
+
 export const protocolOf = (path: string): GatewayProtocol | undefined => PROTOCOLS.get(path.split("?", 1)[0] ?? path);
 
 // A new body with every string that carries conversation masked, binaries shown to the shield, and the note appended

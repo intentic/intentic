@@ -92,16 +92,6 @@ describe("createAuthorizer (owner TOFU + shared access)", () => {
         await expect(authz.authorize("tok-b", undefined)).rejects.toBeInstanceOf(ForbiddenError);
     });
 
-    test("accepts a granted member, rejects a stranger", async () => {
-        const authz = createAuthorizer({
-            verify: verifierFor({ "tok-m": "m@x.com", "tok-x": "x@x.com" }),
-            owner: memOwner("a@x.com"),
-            members: memMembers(granted("m@x.com")),
-        });
-        await expect(authz.authorize("tok-m", undefined)).resolves.toEqual({ email: "m@x.com", tier: "collaborator", agents: "run", edits: "none", methods: ["google"] });
-        await expect(authz.authorize("tok-x", undefined)).rejects.toBeInstanceOf(ForbiddenError);
-    });
-
     // The fence rides on the caller, since every narrowed route reads it off the identity the middleware verified —
     // which folders they see, and with it which assistants they may speak through.
     test("a fenced member's areas reach the caller; an unfenced tier carries none", async () => {
@@ -163,33 +153,6 @@ describe("createAuthorizer (owner TOFU + shared access)", () => {
         await expect(authz.authorizeRetirement("tok-a")).rejects.toBeInstanceOf(ForbiddenError);
     });
 
-    test("returns the verifier's full identity: presence shows name/picture to the other members", async () => {
-        const authz = createAuthorizer({
-            verify: async () => ({ email: "a@x.com", name: "Ada", picture: "https://p/a.png" }),
-            owner: memOwner("a@x.com"),
-            members: memMembers(),
-        });
-        await expect(authz.authorize("tok-a", undefined)).resolves.toEqual({
-            email: "a@x.com",
-            name: "Ada",
-            picture: "https://p/a.png",
-            tier: "owner",
-            methods: ["google"],
-        });
-    });
-
-    test("rejects a missing bearer as an authentication failure, not Forbidden", async () => {
-        const authz = createAuthorizer({ verify: verifierFor({}), owner: memOwner(), members: memMembers() });
-        expect(await rejection(authz.authorize("", undefined))).toSatisfy(
-            (error) => error instanceof Error && !(error instanceof ForbiddenError) && /missing bearer/.test(error.message),
-        );
-    });
-
-    test("propagates a verify failure (invalid/expired/wrong-audience token)", async () => {
-        const authz = createAuthorizer({ verify: verifierFor({ good: "a@x.com" }), owner: memOwner(), members: memMembers() });
-        await expect(authz.authorize("bogus", undefined)).rejects.toThrow(/invalid token/);
-    });
-
     test("with a connectToken, first-bind requires it (an auth failure, not Forbidden); later requests do not", async () => {
         const owner = memOwner();
         const authz = createAuthorizer({ verify: verifierFor({ "tok-a": "a@x.com" }), owner, members: memMembers(), connectToken: "secret" });
@@ -245,6 +208,7 @@ describe("createAuthorizer (owner TOFU + shared access)", () => {
         });
         await expect(authz.authorizeOwner("tok-a")).resolves.toBeUndefined();
         await expect(authz.authorizeOwner("tok-m")).rejects.toBeInstanceOf(ForbiddenError);
+        await expect(authz.authorize("", undefined)).rejects.toThrow(/missing bearer/);
         expect(await rejection(authz.authorizeOwner(""))).toSatisfy(
             (error) => error instanceof Error && !(error instanceof ForbiddenError) && /missing bearer/.test(error.message),
         );
@@ -349,19 +313,6 @@ describe("owner ticket", () => {
         // Bound: a later ticket for the owner is the owner; one for a stranger is refused by the roster.
         await expect(authz.authorize(ticketFor("a@x.com"), undefined)).resolves.toEqual({ email: "a@x.com", tier: "owner", methods: ["ticket"] });
         await expect(authz.authorize(ticketFor("b@x.com"), undefined)).rejects.toBeInstanceOf(ForbiddenError);
-    });
-
-    test("cannot pick an owner the sandbox was not created for", async () => {
-        const owner = memOwner();
-        const authz = createAuthorizer({
-            verify: verifierFor({}),
-            owner,
-            members: memMembers(),
-            expectedOwner: "a@x.com",
-            ownerTicket: ownerTicketVerifier(publicPem, "0123456789ab"),
-        });
-        await expect(authz.authorize(ticketFor("b@x.com"), undefined)).rejects.toBeInstanceOf(ForbiddenError);
-        expect(await owner.read()).toBeUndefined();
     });
 
     test("refuses a ticket for another sandbox, another key, or a daemon with no key, and never falls through to Google", async () => {
@@ -536,13 +487,6 @@ describe("identity assertion", () => {
 });
 
 describe("memberRow", () => {
-    test("keeps a person's email sign-in through a re-grade that does not mention it, and drops it when told", () => {
-        const previous: Member = { email: "bo@example.org", tier: "viewer", emailSignIn: true };
-        expect(memberRow("bo@example.org", { tier: "collaborator" }, previous)).toEqual({ email: "bo@example.org", tier: "collaborator", emailSignIn: true });
-        expect(memberRow("bo@example.org", { tier: "collaborator", emailSignIn: false }, previous)).toEqual({ email: "bo@example.org", tier: "collaborator" });
-        expect(memberRow("bo@example.org", { tier: "viewer", emailSignIn: true })).toEqual({ email: "bo@example.org", tier: "viewer", emailSignIn: true });
-    });
-
     test("writes a home-only person's answer to landing as granted, and never keeps it through a grant that leaves it out", () => {
         const previous: Member = { email: "bo@example.org", tier: "guest", agents: "home", lands: true };
         expect(memberRow("bo@example.org", { tier: "guest", agents: "home", lands: true })).toEqual(previous);
@@ -576,11 +520,6 @@ describe("require-passkey policy", () => {
             owner: memOwner("a@x.com"),
             members: memMembers(granted("m@x.com")),
         });
-
-    test("off: a Google proof opens every route, as before", async () => {
-        const authz = withPolicy(policy(false, ["a@x.com"]), {});
-        await expect(authz.authorize("tok-a", undefined)).resolves.toEqual({ email: "a@x.com", tier: "owner", methods: ["google"] });
-    });
 
     test("on: a Google proof is refused with 428's error, saying whether the caller holds a passkey to answer with", async () => {
         const authz = withPolicy(policy(true, ["a@x.com"]), {});

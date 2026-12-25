@@ -15,7 +15,7 @@ import { z } from "zod";
    repository offered Start always has something to start. What the run turns out to be (a server on a port, a window on
    the sandbox desktop, output in its terminal) is observed once it runs, never declared here. */
 
-export type RunSource = "procfile" | "operator" | "dev" | "start" | "cargo";
+type RunSource = "procfile" | "operator" | "dev" | "start" | "cargo";
 
 export interface RunPlan {
     readonly source: RunSource;
@@ -50,14 +50,14 @@ const textOf = async (path: string): Promise<string | undefined> => {
 
 /* ---- Procfile ---------------------------------------------------------------------------------------------- */
 
-export interface ProcfileEntry {
+interface ProcfileEntry {
     readonly name: string;
     readonly command: string;
 }
 
 // `name: command` per line, as Heroku and foreman read it. Blank lines and `#` comments match nothing; a repeated name
 // keeps its first command.
-export const parseProcfile = (text: string): ProcfileEntry[] => {
+const parseProcfile = (text: string): ProcfileEntry[] => {
     const entries: ProcfileEntry[] = [];
     for (const line of text.split(/\r?\n/)) {
         const entry = /^([A-Za-z0-9_-]+):\s*(\S.*)$/.exec(line.trim());
@@ -80,7 +80,7 @@ const portEntry = (entries: readonly [ProcfileEntry, ...ProcfileEntry[]]): Procf
  * the port the preview is routed to. When the foreground one ends, by itself or by Ctrl+C, the trap ends the rest, so the
  * terminal never keeps a worker nobody can see.
  */
-export const procfileCommand = (entries: readonly [ProcfileEntry, ...ProcfileEntry[]]): string => {
+const procfileCommand = (entries: readonly [ProcfileEntry, ...ProcfileEntry[]]): string => {
     const front = portEntry(entries);
     if (entries.length === 1) {
         return front.command;

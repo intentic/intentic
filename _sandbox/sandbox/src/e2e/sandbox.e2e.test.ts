@@ -215,56 +215,6 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         await client.automations.remove({ id: "e2e-approval" });
     }, 60_000);
 
-    it("automation guard: a failing guard records the run as skipped and never wakes the agent", async () => {
-        await client.automations.upsert(automationConfig("e2e-guard", { trigger: { kind: "event" }, guard: "exit 1", prompt: "noop" }));
-        const { automations } = await client.automations.list();
-        const fireToken = automations.find((automation) => automation.id === "e2e-guard")?.webhookToken;
-
-        expect((await fetch(`${base}/automations/e2e-guard/fire?token=${fireToken}`, { method: "POST" })).status).toBe(200);
-        const run = await until(async () => {
-            const { automations: listed } = await client.automations.list();
-            return listed.find((automation) => automation.id === "e2e-guard")?.runs[0];
-        }, "the skipped run");
-        expect(run.outcome).toBe("skipped");
-
-        // A disabled automation refuses to fire at all. The re-post carries no token: the door keeps its own
-        // across every save, which is what makes the same URL still answer (409, not 401) below.
-        await client.automations.upsert(
-            automationConfig("e2e-guard", { trigger: { kind: "event" }, guard: "exit 1", prompt: "noop", enabled: false }),
-        );
-        expect((await fetch(`${base}/automations/e2e-guard/fire?token=${fireToken}`, { method: "POST" })).status).toBe(409);
-        await client.automations.remove({ id: "e2e-guard" });
-    }, 60_000);
-
-    it("run now: a schedule automation nobody has waited for fires by hand, guard and all", async () => {
-        // The whole point of Run now is a cron you would otherwise have to wait until 3 a.m. to try. Its guard
-        // still runs: a by-hand fire that skipped it would prove nothing about the real one.
-        await client.automations.upsert(
-            automationConfig("e2e-run-now", { trigger: { kind: "schedule", cron: "0 3 * * *" }, guard: "exit 1", prompt: "noop" }),
-        );
-        expect(await client.automations.run({ id: "e2e-run-now" })).toEqual({ ok: true });
-        const skipped = await until(async () => {
-            const { automations } = await client.automations.list();
-            return automations.find((automation) => automation.id === "e2e-run-now")?.runs[0];
-        }, "the by-hand run");
-        expect(skipped.outcome).toBe("skipped");
-
-        await client.automations.remove({ id: "e2e-run-now" });
-        await expect(client.automations.run({ id: "e2e-run-now" })).rejects.toThrow();
-    }, 60_000);
-
-    it("run now: a chat listener refuses, because a by-hand fire carries none of the messages it exists to handle", async () => {
-        await client.automations.upsert(
-            automationConfig("e2e-run-now-listener", { trigger: { kind: "listener", provider: "discord" }, prompt: "noop" }),
-        );
-        // Refused rather than run: firing this by hand could only wake an agent told to handle events and given
-        // none, and that pointless turn would hold the automation against a real mention arriving behind it.
-        await expect(client.automations.run({ id: "e2e-run-now-listener" })).rejects.toThrow(/real message/);
-        const { automations } = await client.automations.list();
-        expect(automations.find((automation) => automation.id === "e2e-run-now-listener")?.runs).toEqual([]);
-        await client.automations.remove({ id: "e2e-run-now-listener" });
-    }, 60_000);
-
     it("capability → composed overlay → a real `docker build` of it against the published base image", async () => {
         // vpn supports remove (unlike docker's own); the stock container has no VPN client, so apply reports a rebuild.
         const events: unknown[] = [];

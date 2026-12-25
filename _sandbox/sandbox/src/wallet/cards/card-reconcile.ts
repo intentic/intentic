@@ -1,4 +1,5 @@
 import type { WalletCardRow } from "@intentic/api-contract/ingress";
+import { createReconciler, type Reconciler } from "../wallet-reconcile.js";
 import type { CardAuditKind } from "./card-audit.js";
 import { type IssueDeps, takeCard, toldCard } from "./card-issue.js";
 import { type CardPurchaseRow, type CardPurchaseStatus, purchaseOpen } from "./card-store.js";
@@ -21,7 +22,7 @@ const RECONCILE_EVERY_MS = 30_000;
 // and a margin for a slow platform.
 const UNMADE_AFTER_MS = 15 * 60_000;
 
-export interface CardReconcileResult {
+interface CardReconcileResult {
     readonly closed: number;
     readonly open: number;
 }
@@ -98,48 +99,12 @@ export const reconcileCards = async (deps: IssueDeps): Promise<CardReconcileResu
     return { closed, open: open.length - closed };
 };
 
-export interface CardReconciler {
-    readonly run: () => Promise<CardReconcileResult>;
-    // Arms the timer where it is not armed: a purchase was just left open.
-    readonly kick: () => void;
-    readonly stop: () => void;
-}
+export type CardReconciler = Reconciler<CardReconcileResult>;
 
 // `depsOf` is read per pass: the card details live in the secrets slice, composed beside this one.
-export const createCardReconciler = (depsOf: () => IssueDeps, everyMs = RECONCILE_EVERY_MS): CardReconciler => {
-    let running: Promise<CardReconcileResult> | undefined;
-    let timer: NodeJS.Timeout | undefined;
-    let stopped = false;
-    const arm = (): void => {
-        if (timer !== undefined || stopped) {
-            return;
-        }
-        timer = setTimeout(() => {
-            timer = undefined;
-            void run().catch((error: Error) => depsOf().warn("wallet cards: reconciling open purchases failed; the next pass tries again", error));
-        }, everyMs);
-        timer.unref();
-    };
-    const run = (): Promise<CardReconcileResult> => {
-        running ??= reconcileCards(depsOf())
-            .then((result) => {
-                if (result.open > 0) {
-                    arm();
-                }
-                return result;
-            })
-            .finally(() => {
-                running = undefined;
-            });
-        return running;
-    };
-    return {
-        run,
-        kick: arm,
-        stop: () => {
-            stopped = true;
-            clearTimeout(timer);
-            timer = undefined;
-        },
-    };
-};
+export const createCardReconciler = (depsOf: () => IssueDeps): CardReconciler =>
+    createReconciler(
+        () => reconcileCards(depsOf()),
+        (error) => depsOf().warn("wallet cards: reconciling open purchases failed; the next pass tries again", error),
+        RECONCILE_EVERY_MS,
+    );

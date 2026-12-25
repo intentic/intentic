@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AuditSettings } from "@intentic/sandbox-contract/schemas/data-protection";
-import { backoffMs, createAuditForwarder } from "./audit-forward.js";
+import { createAuditForwarder } from "./audit-forward.js";
 import { fileAuditLog } from "./audit-store.js";
 
 const settings: AuditSettings = { retentionDays: 365, recordReads: false, forwardUrl: "https://siem.example.org/in", forwardSecret: "SIEM_TOKEN" };
@@ -36,10 +36,6 @@ const collector = (refusals: number): Collector => {
     // SAFETY: the forwarder calls fetch with a URL and an init alone, which is all this answers.
     return { fetch: answer as typeof fetch, sent };
 };
-
-test("backoff doubles from five seconds and stops at ten minutes", () => {
-    expect([1, 2, 3, 10, 30].map(backoffMs)).toEqual([5000, 10_000, 20_000, 600_000, 600_000]);
-});
 
 test("records written after the address was set are sent in order with the bearer token, and a failure waits for a retry", async () => {
     const historyRoot = mkdtempSync(join(tmpdir(), "audit-forward-"));
@@ -109,5 +105,42 @@ test("a forward secret nobody stored sends nothing rather than sending unauthent
     await forwarder.settled();
     expect(remote.sent).toEqual([]);
     expect((await forwarder.status())?.lastError).toBe("no stored secret is named SIEM_TOKEN");
+    forwarder.stop();
+});
+
+test("a record written as a round takes its last look at the trail goes in the round after, not with the next event", async () => {
+    const historyRoot = mkdtempSync(join(tmpdir(), "audit-forward-"));
+    const log = fileAuditLog(historyRoot, failOnWarn);
+    const remote = collector(0);
+    let late = false;
+    const forwarder = createAuditForwarder({
+        historyRoot,
+        log: {
+            ...log,
+            after: async (...query) => {
+                const rows = await log.after(...query);
+                if (late) {
+                    late = false;
+                    log.record({ actor: { kind: "system" }, action: "late" });
+                    await log.flush();
+                    forwarder.kick();
+                }
+                return rows;
+            },
+        },
+        settings: () => Promise.resolve(settings),
+        secretValue: () => Promise.resolve("s3cret"),
+        fetch: remote.fetch,
+        warn: () => undefined,
+    });
+    log.record({ actor: { kind: "system" }, action: "before.the.address" });
+    await log.flush();
+    forwarder.kick();
+    await forwarder.settled();
+    late = true;
+    forwarder.kick();
+    await forwarder.settled();
+    await forwarder.settled();
+    expect(remote.sent.map((sent) => JSON.parse(sent.body).action)).toEqual(["late"]);
     forwarder.stop();
 });

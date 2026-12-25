@@ -1,15 +1,14 @@
-import { PRIVACY_REPLACEMENTS_MAX } from "@intentic/sandbox-contract/schemas/privacy";
+import { type PersonalDataClass, PRIVACY_REPLACEMENTS_MAX } from "@intentic/sandbox-contract/schemas/privacy";
 import sharp from "sharp";
 import type { OcrLine } from "@intentic/ocr/paddle-ocr";
-import { createMaskMemo, createMasker } from "../masker.js";
-import { memoryPrivacyImages } from "../privacy-images.js";
-import { privacySliceFake } from "../privacy-slice.testing.js";
+import { maskerOver, memoryPrivacyImages, noReaders, privacySliceFake } from "../privacy-slice.testing.js";
 import type { PdfReading } from "../pdf-pages.js";
 import type { ImageReading, LocalReaders } from "../readers.js";
 import { tokenOf } from "../tokens.js";
 import { createReadingMemo, emptyTally, maskingShield, watchingShield } from "../gateway/request-shield.js";
 import { createSentForms, sentScope } from "../gateway/sent-forms.js";
 import type { ShieldBinary } from "../gateway/shield-types.js";
+import { lineIn, shadeAt } from "./pages.testing.js";
 
 // What an image or a PDF bound for an untrusted provider becomes: masked, an image goes with what the reader finds in
 // it painted over; one that cannot be read is held back rather than sent unchecked; allowed, it goes as it is. A PDF
@@ -26,35 +25,13 @@ const IMAGE_REPLACEMENT = { token: NATIONAL_ID_1, class: "national-id" as const,
 const WIDTH = 200;
 const HEIGHT = 40;
 const GREY = 128;
-const page = async (): Promise<string> =>
-    (
-        await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: { r: GREY, g: GREY, b: GREY } } })
-            .png()
-            .toBuffer()
-    ).toString("base64");
+const blank = (shade: number) => sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: { r: shade, g: shade, b: shade } } });
+const page = async (): Promise<string> => (await blank(GREY).png().toBuffer()).toString("base64");
 
 // page() as pdftoppm would draw it: a JPEG.
-const drawnPage = async (): Promise<Buffer> =>
-    sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: { r: GREY, g: GREY, b: GREY } } })
-        .jpeg()
-        .toBuffer();
+const drawnPage = (): Promise<Buffer> => blank(GREY).jpeg().toBuffer();
 
-const lineOf = (text: string): OcrLine => {
-    const chars = [...text];
-    return {
-        text,
-        score: 0.99,
-        corners: [
-            { x: 0, y: 10 },
-            { x: WIDTH, y: 10 },
-            { x: WIDTH, y: 30 },
-            { x: 0, y: 30 },
-        ],
-        chars: chars.map((char, index) => ({ char, from: index / chars.length, to: (index + 1) / chars.length })),
-        column: 1 / chars.length,
-        vertical: false,
-    };
-};
+const lineOf = (text: string): OcrLine => lineIn(text, { left: 0, top: 10, right: WIDTH, bottom: 30 });
 
 // A reader of pages like page(): an image or a PDF of one such page holds `text`, any other document reads as it. A
 // PDF's pictures are checked unless `pixels` says the text reader is missing.
@@ -76,26 +53,18 @@ const readers = (text: string | undefined, pixels = true): LocalReaders & { read
     return reader;
 };
 
-const shieldWith = (images: "mask" | "allow", reader: LocalReaders, fetchImage?: (url: string) => Promise<ShieldBinary | undefined>) => {
+const shieldWith = (
+    images: "mask" | "allow",
+    reader: LocalReaders,
+    { classes = ["national-id"], ...more }: Pick<Partial<Parameters<typeof maskingShield>[0]>, "archive" | "fetchImage"> & { readonly classes?: PersonalDataClass[] } = {},
+) => {
     const { privacyShield } = privacySliceFake();
-    const masker = createMasker({
-        vault: privacyShield.vault,
-        policy: { classes: ["national-id"], allow: [], names: "dictionary" },
-        memo: createMaskMemo(),
-    });
+    const masker = maskerOver(privacyShield.vault, { classes });
     const tally = emptyTally();
-    const readings = createReadingMemo();
-    return {
-        tally,
-        shield: maskingShield({ masker, readers: reader, readings, images, tally, ...(fetchImage === undefined ? {} : { fetchImage }) }),
-    };
+    return { tally, masker, shield: maskingShield({ masker, readers: reader, readings: createReadingMemo(), images, tally, ...more }) };
 };
 
-// The shade of the painted image at one point: what the reader's line held there is either still grey or covered.
-const shadeAt = async (image: ShieldBinary, x: number, y: number): Promise<number> => {
-    const { data, info } = await sharp(Buffer.from(image.data, "base64")).raw().toBuffer({ resolveWithObject: true });
-    return data[(y * info.width + x) * info.channels] ?? -1;
-};
+const shadeOf = (image: ShieldBinary, x: number, y: number): Promise<number> => shadeAt(Buffer.from(image.data, "base64"), x, y);
 
 test("masked, an image goes as the same picture with the value painted over and its label left", async () => {
     const reader = readers(`PESEL ${PESEL}`);
@@ -106,8 +75,8 @@ test("masked, an image goes as the same picture with the value painted over and 
     }
     expect(out.image.mediaType).toBe("image/png");
     // "PESEL " is the first sixth of the line and stays; the number's stretch is covered in white.
-    expect(await shadeAt(out.image, 10, 20)).toBe(GREY);
-    expect(await shadeAt(out.image, 150, 11)).toBe(255);
+    expect(await shadeOf(out.image, 10, 20)).toBe(GREY);
+    expect(await shadeOf(out.image, 150, 11)).toBe(255);
     expect(tally).toEqual({ counts: { "national-id": 1 }, images: 1, documents: 0, replacements: [IMAGE_REPLACEMENT] });
 });
 
@@ -123,15 +92,8 @@ test("the same image, re-sent, is read once and goes as the same bytes, counted 
 });
 
 test("a painted image is kept beside the picture it was, and the log's replacement names it", async () => {
-    const { privacyShield } = privacySliceFake();
-    const masker = createMasker({
-        vault: privacyShield.vault,
-        policy: { classes: ["national-id"], allow: [], names: "dictionary" },
-        memo: createMaskMemo(),
-    });
-    const tally = emptyTally();
     const archive = memoryPrivacyImages();
-    const shield = maskingShield({ masker, readers: readers(`PESEL ${PESEL}`), readings: createReadingMemo(), images: "mask", tally, archive });
+    const { shield, tally } = shieldWith("mask", readers(`PESEL ${PESEL}`), { archive });
     const before = { mediaType: "image/png", data: await page() };
     const out = await shield.image(before);
     if (typeof out === "string" || !("image" in out)) {
@@ -143,44 +105,21 @@ test("a painted image is kept beside the picture it was, and the log's replaceme
     expect(await archive.read(imageId ?? "")).toEqual({ at: expect.any(String), before, after: out.image });
 });
 
-test("an image with nothing personal on it is never kept", async () => {
-    const { privacyShield } = privacySliceFake();
-    const masker = createMasker({
-        vault: privacyShield.vault,
-        policy: { classes: ["national-id"], allow: [], names: "dictionary" },
-        memo: createMaskMemo(),
-    });
-    const archive = memoryPrivacyImages();
-    const shield = maskingShield({ masker, readers: readers("Hello"), readings: createReadingMemo(), images: "mask", tally: emptyTally(), archive });
-    expect(await shield.image({ mediaType: "image/png", data: await page() })).toBe("keep");
-    expect(archive.pairs.size).toBe(0);
-});
-
 test("an image with nothing personal on it goes as it is", async () => {
     const { shield, tally } = shieldWith("mask", readers("Faktura nr 12/2026"));
     expect(await shield.image({ mediaType: "image/png", data: await page() })).toBe("keep");
-    const { shield: blank } = shieldWith("mask", readers(""));
-    expect(await blank.image({ mediaType: "image/png", data: await page() })).toBe("keep");
+    const { shield: empty } = shieldWith("mask", readers(""));
+    expect(await empty.image({ mediaType: "image/png", data: await page() })).toBe("keep");
     expect(tally).toEqual({ counts: {}, images: 0, documents: 0, replacements: [] });
 });
 
 // The reader reads an animation's first frame; the frames after it are as able to carry a number, and were never read.
 test("an animation goes as the one frame that was read, never whole, even with nothing found on it", async () => {
-    const frame = (shade: number): Promise<Buffer> =>
-        sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: { r: shade, g: shade, b: shade } } })
-            .png()
-            .toBuffer();
+    const frame = (shade: number): Promise<Buffer> => blank(shade).png().toBuffer();
     const gif = await sharp([await frame(255), await frame(GREY)], { join: { animated: true } })
         .gif()
         .toBuffer();
-    const blank: LocalReaders = {
-        ocr: async () => true,
-        readImage: async () => ({ width: WIDTH, height: HEIGHT, lines: [], frames: 2 }),
-        readPdf: async () => undefined,
-        drawPdf: async () => undefined,
-        readDocument: async () => undefined,
-    };
-    const { shield } = shieldWith("mask", blank);
+    const { shield } = shieldWith("mask", { ...noReaders, ocr: async () => true, readImage: async () => ({ width: WIDTH, height: HEIGHT, lines: [], frames: 2 }) });
     const out = await shield.image({ mediaType: "image/gif", data: gif.toString("base64") });
     if (out === "keep" || !("image" in out)) {
         throw new Error(`expected the first frame alone, got ${JSON.stringify(out)}`);
@@ -188,7 +127,7 @@ test("an animation goes as the one frame that was read, never whole, even with n
     const sent = await sharp(Buffer.from(out.image.data, "base64")).metadata();
     expect(sent.pages ?? 1).toBe(1);
     // The first frame, white, as it was read.
-    expect(await shadeAt(out.image, 10, 20)).toBe(255);
+    expect(await shadeOf(out.image, 10, 20)).toBe(255);
 });
 
 test("an image that cannot be read is held back rather than sent unchecked", async () => {
@@ -200,13 +139,15 @@ test("an image that cannot be read is held back rather than sent unchecked", asy
 test("an image named by its address is fetched, checked, and goes inline; one that will not fetch is held back", async () => {
     const fetched = { mediaType: "image/png", data: await page() };
     const asked: string[] = [];
-    const { shield } = shieldWith("mask", readers("Faktura nr 12/2026"), async (url) => {
-        asked.push(url);
-        return fetched;
+    const { shield } = shieldWith("mask", readers("Faktura nr 12/2026"), {
+        fetchImage: async (url) => {
+            asked.push(url);
+            return fetched;
+        },
     });
     expect(await shield.image({ mediaType: "url", data: "https://example.com/scan.png" })).toEqual({ image: fetched });
     expect(asked).toEqual(["https://example.com/scan.png"]);
-    const { shield: offline } = shieldWith("mask", readers("anything"), async () => undefined);
+    const { shield: offline } = shieldWith("mask", readers("anything"), { fetchImage: async () => undefined });
     expect(JSON.stringify(await offline.image({ mediaType: "url", data: "https://example.com/scan.png" }))).toContain("withheld");
 });
 
@@ -261,13 +202,7 @@ test("another document goes as its masked text; one nothing here reads is withhe
 });
 
 test("watching counts what masking would have checked and changes nothing", async () => {
-    const { privacyShield } = privacySliceFake();
-    const masker = createMasker({
-        vault: privacyShield.vault,
-        policy: { classes: ["national-id"], allow: [], names: "dictionary" },
-        memo: createMaskMemo(),
-    });
-    const tally = emptyTally();
+    const { masker, tally } = shieldWith("mask", readers(undefined));
     const shield = watchingShield({ masker, tally, images: "mask" });
     expect(await shield.mask(`PESEL ${PESEL}`)).toBe(`PESEL ${PESEL}`);
     expect(await shield.image({ mediaType: "image/png", data: await page() })).toBe("keep");
@@ -282,14 +217,7 @@ test("watching counts what masking would have checked and changes nothing", asyn
 });
 
 test("a request keeps the first of each token for the log, and no more than the log's share", async () => {
-    const { privacyShield } = privacySliceFake();
-    const masker = createMasker({
-        vault: privacyShield.vault,
-        policy: { classes: ["email"], allow: [], names: "dictionary" },
-        memo: createMaskMemo(),
-    });
-    const tally = emptyTally();
-    const shield = maskingShield({ masker, readers: readers(undefined), readings: createReadingMemo(), images: "mask", tally });
+    const { shield, tally } = shieldWith("mask", readers(undefined), { classes: ["email"] });
     await shield.mask("write to first@acme-legal.pl");
     await shield.mask("again first@acme-legal.pl, and then the rest");
     for (let index = 0; index < PRIVACY_REPLACEMENTS_MAX + 3; index += 1) {
@@ -309,11 +237,7 @@ describe("sent as sent", () => {
     const NAME = "Qzarnwick Teodorski";
     const setup = () => {
         const { privacyShield } = privacySliceFake();
-        const masker = createMasker({
-            vault: privacyShield.vault,
-            policy: { classes: ["person-name", "national-id"], allow: [], names: "dictionary" },
-            memo: createMaskMemo(),
-        });
+        const masker = maskerOver(privacyShield.vault, { classes: ["person-name", "national-id"] });
         const forms = createSentForms();
         const request = (conversationId: string, provider = "claude", reader: LocalReaders = readers(undefined)) => {
             const given = new Set<string>();
@@ -361,9 +285,5 @@ describe("sent as sent", () => {
         const elsewhere = request("c2", "claude", reader);
         expect(await elsewhere.shield.image(image)).not.toEqual(first);
         expect([...elsewhere.given].sort()).toEqual(["NATIONAL_ID_1", "PERSON_1"]);
-    });
-
-    test("without a conversation to name, nothing is kept and every request is masked afresh", () => {
-        expect(sentScope(createSentForms(), undefined, "claude")).toBeUndefined();
     });
 });

@@ -168,20 +168,12 @@ const guestReachRefusal = async (services: RoleReachDeps, grant: MemberGrantRequ
 // A row listing only some AI accounts takes in the ones the person connected themselves (`connected`), which are always
 // theirs, as the turn's planning reads it (access/principal-chain.ts `personLimit`).
 type RosterRow = Awaited<ReturnType<Services["members"]["list"]>>[number];
-const withRowFacts = (self: MemberSelf, row: RosterRow | undefined, connected: readonly string[]): void => {
-    if (row?.aiAccounts !== undefined) {
-        self.aiAccounts = [...new Set([...row.aiAccounts, ...connected])];
-    }
-    if (row?.tools !== undefined) {
-        self.tools = { ...row.tools };
-    }
-    if (row?.assistants !== undefined) {
-        self.assistants = [...row.assistants];
-    }
-    if (row?.profile !== undefined) {
-        self.profile = row.profile;
-    }
-};
+const rowFacts = (row: RosterRow | undefined, connected: readonly string[]): Partial<MemberSelf> => ({
+    ...opt("aiAccounts", row?.aiAccounts === undefined ? undefined : [...new Set([...row.aiAccounts, ...connected])]),
+    ...opt("tools", row?.tools),
+    ...opt("assistants", row?.assistants === undefined ? undefined : [...row.assistants]),
+    ...opt("profile", row?.profile),
+});
 
 // GET /members/self: what the signed-in person may do here, as the request's own identity carries it; the owner, and a
 // caller the sandbox cannot name (loopback, a panel), manage everything. The AI accounts are read off the roster rather
@@ -196,30 +188,25 @@ const selfAccess = async (
         return { tier: identity?.tier ?? "owner", agents: "run", edit: "all", lands: true, manages: [...MANAGE_RIGHTS] };
     }
     const edits = identity.edits ?? "all";
-    const self: MemberSelf = { tier: identity.tier, agents: identity.agents ?? "run", edit: edits === "all" || edits === "none" ? edits : [...edits] };
     // Full access runs every part of the sandbox, so it is said whole rather than left for the editor to infer.
     const manages = identity.tier === "maintainer" ? MANAGE_RIGHTS : identity.manages;
-    if (manages !== undefined && manages.length > 0) {
-        self.manages = [...manages];
-    }
-    if (callerLands(identity)) {
-        self.lands = true;
-    }
-    if (identity.areas !== undefined) {
-        self.areas = [...identity.areas];
-    }
     const email = identity.email.toLowerCase();
     // allow(silent-catch): the list is a picker's courtesy; planning reads the roster again and refuses on its own.
     const row = (await services.members.list().catch(() => [])).find((member) => member.email.toLowerCase() === email);
     // allow(silent-catch): the same courtesy; an unreadable record leaves the picker at the row's own list.
     const connected = row?.aiAccounts === undefined ? [] : ((await services.accountConnectors?.keysOf(email).catch(() => [])) ?? []);
-    withRowFacts(self, row, connected);
     // allow(silent-catch): an unreadable request file costs the person only the "asked" mark, never their access answer.
     const asked = await services.accessRequests?.of(email).catch(() => undefined);
-    if (asked !== undefined) {
-        self.askedAt = asked.at;
-    }
-    return self;
+    return {
+        tier: identity.tier,
+        agents: identity.agents ?? "run",
+        edit: typeof edits === "string" ? edits : [...edits],
+        ...opt("manages", manages === undefined || manages.length === 0 ? undefined : [...manages]),
+        ...opt("lands", callerLands(identity) ? (true as const) : undefined),
+        ...opt("areas", identity.areas === undefined ? undefined : [...identity.areas]),
+        ...rowFacts(row, connected),
+        ...opt("askedAt", asked?.at),
+    };
 };
 
 // Who is changing the roster, as peopleChangeRefusal reads them: the person the request named, or on a daemon nobody

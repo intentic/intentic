@@ -14,22 +14,15 @@ export interface CredentialGatesStore {
     // Upserts by subject: re-gating replaces approvers and scope rather than stacking a second gate.
     readonly set: (gate: CredentialGate) => Promise<void>;
     readonly remove: (subject: string) => Promise<void>;
-    // The gate covering one registry name (`DATABASE_URL`, `reddit/password`), by the subject rule below.
-    readonly forName: (name: string) => Promise<CredentialGate | undefined>;
     readonly forCapability: (id: string) => Promise<CredentialGate | undefined>;
 }
 
 // A name with a `/` is a capability vault entry (`<capabilityId>/<field>`) and answers to its capability; anything else
 // answers to itself. Env keys are SCREAMING_SNAKE and capability ids are not, so the slash alone disambiguates.
-export const gateSubjectOf = (name: string): string => {
+export const gateTargetOf = (name: string): { readonly subject: string; readonly kind: CredentialGateKind } => {
     const slash = name.indexOf("/");
-    return slash === -1 ? name : name.slice(0, slash);
+    return slash === -1 ? { subject: name, kind: "secret" } : { subject: name.slice(0, slash), kind: "capability" };
 };
-
-// Subject and kind together, so callers don't re-derive the slash rule themselves: `reddit/password` asks about the
-// capability `reddit`, `DATABASE_URL` asks about the secret of that name.
-export const gateTargetOf = (name: string): { readonly subject: string; readonly kind: CredentialGateKind } =>
-    name.includes("/") ? { subject: gateSubjectOf(name), kind: "capability" } : { subject: name, kind: "secret" };
 
 // The gate for a name, over a list already in hand; matches kind as well as subject, so a capability cannot answer for
 // a same-named env key.
@@ -37,9 +30,6 @@ export const gateForName = (gates: readonly CredentialGate[], name: string): Cre
     const { subject, kind } = gateTargetOf(name);
     return gates.find((gate) => gate.kind === kind && gate.subject === subject);
 };
-
-export const gateForCapability = (gates: readonly CredentialGate[], id: string): CredentialGate | undefined =>
-    gates.find((gate) => gate.kind === "capability" && gate.subject === id);
 
 export const fileCredentialGates = (path: string): CredentialGatesStore => {
     const file = openDocument(credentialGatesDocument, path, {
@@ -64,7 +54,6 @@ export const fileCredentialGates = (path: string): CredentialGatesStore => {
         list,
         set: (gate) => write((current) => [...current.filter((entry) => entry.subject !== gate.subject), gate]),
         remove: (subject) => write((current) => current.filter((entry) => entry.subject !== subject)),
-        forName: async (name) => gateForName(await list(), name),
-        forCapability: async (id) => gateForCapability(await list(), id),
+        forCapability: async (id) => (await list()).find((gate) => gate.kind === "capability" && gate.subject === id),
     };
 };

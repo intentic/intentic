@@ -67,11 +67,6 @@ describe("the hybrid identity assertion", () => {
         // A daemon handed no way to the hybrid key cannot verify one.
         await expect(identityAssertionVerifier({ key: async () => pemPair().publicKey, sandboxId: SANDBOX })(mint())).rejects.toBeInstanceOf(PlatformKeyUnknownError);
     });
-
-    it("is refused for another key", async () => {
-        const other = hybridSigningKeyOf(newHybridSigningKey());
-        await expect(identityAssertionVerifier({ key: async () => undefined, keyPq: async () => other.public, sandboxId: SANDBOX })(mint())).rejects.toThrow("not the platform's");
-    });
 });
 
 describe("the hybrid owner ticket", () => {

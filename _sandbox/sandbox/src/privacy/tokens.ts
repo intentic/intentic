@@ -6,8 +6,8 @@ import type { PersonalDataClass } from "@intentic/sandbox-contract/schemas/priva
 // real values back can't touch anything that was not a token. A model that rewrites the brackets as `[[PERSON_12]]` is
 // read too, since the tokens are only ever looked up, never trusted for what they say.
 
-export const TOKEN_OPEN = "⟦";
-export const TOKEN_CLOSE = "⟧";
+const TOKEN_OPEN = "⟦";
+const TOKEN_CLOSE = "⟧";
 
 // Each class's label inside the token; uppercase ASCII and underscores, so the label can't itself be read as data.
 export const TOKEN_LABEL: Readonly<Record<PersonalDataClass, string>> = {
@@ -26,8 +26,16 @@ export const tokenOf = (label: string, index: number): string => `${TOKEN_OPEN}$
 
 // Every token in a text, in either spelling; `label` and `index` name it whichever brackets it wore. Global, so callers
 // must not share its lastIndex: each use builds its own from the source.
-export const TOKEN_SOURCE = String.raw`⟦([A-Z][A-Z_]*?)_(\d{1,7})⟧|\[\[([A-Z][A-Z_]*?)_(\d{1,7})\]\]`;
+const TOKEN_SOURCE = String.raw`⟦([A-Z][A-Z_]*?)_(\d{1,7})⟧|\[\[([A-Z][A-Z_]*?)_(\d{1,7})\]\]`;
 export const tokenPattern = (): RegExp => new RegExp(TOKEN_SOURCE, "gu");
+
+// What a string that is one whole token, in either spelling, names; undefined for anything else.
+const WHOLE_TOKEN = new RegExp(`^(?:${TOKEN_SOURCE})$`, "u");
+export const parseToken = (text: string): { readonly label: string; readonly index: string } | undefined => {
+    const [, label, index, looseLabel, looseIndex] = WHOLE_TOKEN.exec(text) ?? [];
+    const named = { label: label ?? looseLabel, index: index ?? looseIndex };
+    return named.label === undefined || named.index === undefined ? undefined : { label: named.label, index: named.index };
+};
 
 // The canonical key a token is stored under, whichever brackets the model wrote it in.
 export const tokenKey = (label: string, index: string | number): string => `${label}_${String(index)}`;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { AuditEvent, AuditStatus } from "@intentic/sandbox-contract/schemas/audit";
 import { type AuditSettings, AuditSettingsSchema } from "@intentic/sandbox-contract/schemas/data-protection";
 import type { Logger } from "pino";
+import { opt } from "../opt.js";
 import type { SecretsSlice } from "../secrets/secrets-slice.js";
 import type { SandboxSettingsStore } from "../settings/settings-store.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -186,14 +187,7 @@ export const createAuditService = (deps: AuditServiceDeps): AuditService => {
         log,
         status: async () => {
             const [forwarding, oldestAt, segments] = await Promise.all([forwarder.status(), log.oldestAt(), log.segments()]);
-            const status: AuditStatus = { segments };
-            if (forwarding !== undefined) {
-                status.forwarding = forwarding;
-            }
-            if (oldestAt !== undefined) {
-                status.oldestAt = oldestAt;
-            }
-            return status;
+            return { segments, ...opt("forwarding", forwarding), ...opt("oldestAt", oldestAt) };
         },
         start: (settingsChanged) => {
             if (started) {

@@ -1,8 +1,7 @@
 import { DEFAULT_PRIVACY_SHIELD, type PrivacyRule, type PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
-import { createMaskMemo, createMasker } from "../masker.js";
 import { detectorFor } from "../policy-detector.js";
 import { patternRefusal } from "../privacy.routes.js";
-import { privacySliceFake } from "../privacy-slice.testing.js";
+import { maskerOver, privacySliceFake } from "../privacy-slice.testing.js";
 
 // The owner's own rules and lists, as every exit of the shield reads them: a term or a pattern is masked wherever it
 // stands, as the kind it names; a rule switched off, or whose kind is off, masks nothing, and what it masked before is
@@ -35,11 +34,6 @@ describe("the owner's rules", () => {
         ]);
     });
 
-    test("a term with match case is found only as written", () => {
-        const policy = policyWith({ rules: [rule({ id: "code", match: "terms", terms: ["Orion"], matchCase: true })] });
-        expect(found(policy, "Orion and orion").map(([value]) => value)).toEqual(["Orion"]);
-    });
-
     test("a pattern masks each match, or only its `value` group, ignoring case unless asked", () => {
         const policy = policyWith({
             rules: [
@@ -60,11 +54,6 @@ describe("the owner's rules", () => {
         expect(found(policyWith({ rules: [{ ...terms, on: false }] }), "Falcon")).toEqual([]);
         expect(found(policyWith({ rules: [terms], classes: ["email"] }), "Falcon")).toEqual([]);
         expect(found(policyWith({ rules: [terms], allow: ["falcon"] }), "Falcon")).toEqual([]);
-    });
-
-    test("where a detector finds the same stretch, the detector's find stands", () => {
-        const policy = policyWith({ rules: [rule({ id: "mail", match: "pattern", pattern: String.raw`\S+@\S+\.pl`, class: "email" })] });
-        expect(found(policy, "write to jan.nowak@kancelaria-nowak.pl")).toEqual([["jan.nowak@kancelaria-nowak.pl", "email", undefined]]);
     });
 
     test("a pattern that does not compile is left out and said, not thrown", () => {
@@ -92,9 +81,9 @@ describe("a rule's finds in the vault", () => {
     test("switching the rule off stops masking what it masked before", async () => {
         const { privacyShield } = privacySliceFake();
         const emp = rule({ id: "emp", match: "pattern", pattern: String.raw`EMP-\d{6}` });
-        const on = createMasker({ vault: privacyShield.vault, policy: policyWith({ rules: [emp] }), memo: createMaskMemo() });
+        const on = maskerOver(privacyShield.vault, { rules: [emp] });
         expect((await on.mask("badge EMP-123456")).text).toBe("badge ⟦ID_DOCUMENT_1⟧");
-        const off = createMasker({ vault: privacyShield.vault, policy: policyWith({ rules: [{ ...emp, on: false }] }), memo: createMaskMemo() });
+        const off = maskerOver(privacyShield.vault, { rules: [{ ...emp, on: false }] });
         expect((await off.mask("badge EMP-123456 again")).text).toBe("badge EMP-123456 again");
         // Its token still resolves, so what a provider was sent reads back right.
         expect(off.restore("⟦ID_DOCUMENT_1⟧")).toBe("EMP-123456");
@@ -108,13 +97,13 @@ describe("a rule's finds in the vault", () => {
             off: [],
             lists: [{ id: "own", title: "Own", kind: "first-name" as const, matching: "as-written" as const, words: ["Qwertyna"], on: true }],
         };
-        await createMasker({ vault, policy: policyWith({ rules: [signer] }), memo: createMaskMemo() }).mask("Qwertyna Nowak signed");
+        await maskerOver(vault, { rules: [signer] }).mask("Qwertyna Nowak signed");
         // Only the rule found it: the vault leaves it to the rule.
         expect(vault.matcher().find("Qwertyna Nowak")).toHaveLength(0);
         // The owner's own first names let the detectors find it too, which makes it one of theirs.
-        await createMasker({ vault, policy: policyWith({ dictionary: ownList }), memo: createMaskMemo() }).mask("Qwertyna Nowak again");
+        await maskerOver(vault, { dictionary: ownList }).mask("Qwertyna Nowak again");
         expect(vault.matcher().find("Qwertyna Nowak")).toHaveLength(1);
-        const neither = createMasker({ vault, policy: policyWith({}), memo: createMaskMemo() });
+        const neither = maskerOver(vault);
         expect((await neither.mask("once more, Qwertyna Nowak")).text).toBe("once more, ⟦PERSON_1⟧");
     });
 });

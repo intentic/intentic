@@ -124,7 +124,7 @@ const RENAMED: Readonly<Record<string, string>> = { stableSystemPrompt: "stableP
  * `toolHotSet=false` switch gave. `outputHoldout` is the share of commands left untrimmed. A holdout of an experiment the
  * engine does not have stays a setting, which pinSettings refuses.
  */
-export const splitSettings = (
+const splitSettings = (
     settings: Readonly<Record<string, SettingValue>>,
 ): { readonly env: string; readonly settings: Record<string, SettingValue> } => {
     const shares = new Map<string, number>();
@@ -176,7 +176,7 @@ const volumesOf = (prefix: string) => ({
  * (conversations/worktrees/isolation.ts). Each conversation then ran in /history/worktrees/<id>, which the code tool's
  * description names, so no two conversations' tools matched and none read another's prompt cache (z440, 2026-12-15).
  */
-export const boxCreateArgs = (options: BoxOptions): string[] => {
+const boxCreateArgs = (options: BoxOptions): string[] => {
     const env = { SANDBOX_NAME: options.name, CLAUDE_CODE_OAUTH_TOKEN: options.token, ...options.env };
     const volumes = Object.entries(volumesOf(options.volumePrefix)).flatMap(([volume, path]) => ["-v", `${volume}:${path}`]);
     const mounts = (options.mounts ?? []).flatMap((spec) => ["-v", spec]);

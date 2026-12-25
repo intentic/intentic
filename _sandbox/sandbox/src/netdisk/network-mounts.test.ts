@@ -1,14 +1,9 @@
 import type { MountEntry } from "./mountinfo.js";
-import { followNetworkMounts, isNetworkMount, netdisksMoved } from "./network-mounts.js";
+import { followNetworkMounts, netdisksMoved } from "./network-mounts.js";
 
 const mount = (fsType: string, mountPoint: string): MountEntry => ({ fsType, mountPoint, source: "x", mountOptions: [], superOptions: [] });
 const LOCAL = [mount("overlay", "/"), mount("ext4", "/srv"), mount("proc", "/proc")];
 const SHARE = mount("cifs", "/mnt/netdisk/nas");
-
-test("SMB, NFS and a host's share are network mounts; the container's own disks are not", () => {
-    expect([SHARE, mount("nfs4", "/data"), mount("9p", "/mnt/c")].every(isNetworkMount)).toBe(true);
-    expect(LOCAL.some(isNetworkMount)).toBe(false);
-});
 
 test("the table is read at the start and again after each mount this daemon makes, and a change is told", async () => {
     let table: readonly MountEntry[] = LOCAL;

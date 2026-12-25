@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
 import { diskLedger } from "../../system/resources/storage/disk-room/disk-ledger.js";
 import type { DiskVerdict } from "../../system/resources/storage/disk-room/disk-room.js";
-import { createNixCatchUp, nixBuildBytes } from "./nix-catch-up.js";
+import { createNixCatchUp } from "./nix-catch-up.js";
 import { nixDeclarationRefusal, type NixDeclarationFile, readNixDeclaration, writeNixDeclaration } from "./nix-declaration.js";
 import { nixPackagesPath } from "./nix-profile.js";
 
@@ -20,7 +20,7 @@ const scratch = (): string => mkdtempSync(join(tmpdir(), "nix-catch-up-"));
 const inFolder = (root: string, path: string): string => join(dirname(nixPackagesPath(root)), path);
 
 describe("a runner's Nix profile catching up with the declaration its parent sent", () => {
-    const setup = (profile: readonly string[] | undefined) => {
+    const setup = (profile: readonly string[] | undefined, profileBytes?: number) => {
         const root = scratch();
         const restores: string[] = [];
         let finish: () => void = () => {};
@@ -32,7 +32,7 @@ describe("a runner's Nix profile catching up with the declaration its parent sen
         const catchUp = createNixCatchUp({
             workspaceRoot: root,
             profile: async () => state.profile,
-            profileBytes: async () => undefined,
+            profileBytes: async () => profileBytes,
             judge: async (bytes) => {
                 state.judged.push(bytes);
                 return state.verdict;
@@ -48,18 +48,15 @@ describe("a runner's Nix profile catching up with the declaration its parent sen
     };
     const nixPromises = () => diskLedger.standing().filter((promise) => promise.what === "Nix profile");
 
-    it("builds a fresh runner's profile from the first declaration it is sent, which it keeps", async () => {
+    it("builds from the first declaration it is sent, which it keeps, and nothing while the profile has every declared package", async () => {
         const { root, restores, catchUp, finish } = setup(undefined);
         expect(await catchUp(declaring("cargo"))).toEqual({ state: "building" });
         expect(restores).toHaveLength(1);
         expect(readFileSync(nixPackagesPath(root), "utf8")).toContain("cargo");
         finish();
-    });
-
-    it("builds nothing while the profile has every declared package", async () => {
-        const { restores, catchUp } = setup(["ripgrep", "fd"]);
-        expect(await catchUp(declaring("ripgrep"))).toEqual({ state: "current" });
-        expect(restores).toEqual([]);
+        const held = setup(["ripgrep", "fd"]);
+        expect(await held.catchUp(declaring("ripgrep"))).toEqual({ state: "current" });
+        expect(held.restores).toEqual([]);
     });
 
     it("never runs two at once, and tries one declaration once, so a build that fails is not retried on every connect", async () => {
@@ -99,11 +96,16 @@ describe("a runner's Nix profile catching up with the declaration its parent sen
         await waitFor(() => expect(nixPromises().map((promise) => promise.bytes)).not.toContain(17 * GIB));
     });
 
-    it("asks the disk for what the parent's profile takes beyond its own, and never less than any job needs", () => {
-        expect(nixBuildBytes(17 * GIB, undefined)).toBe(17 * GIB);
-        expect(nixBuildBytes(17 * GIB, 7 * GIB)).toBe(10 * GIB);
-        expect(nixBuildBytes(17 * GIB, 16 * GIB)).toBe(5 * GIB);
-        expect(nixBuildBytes(undefined, undefined)).toBe(5 * GIB);
+    // What the parent's profile takes beyond the runner's own, and never less than any job needs.
+    it.each([
+        [17, 7, 10],
+        [17, 16, 5],
+        [undefined, undefined, 5],
+    ])("asks the disk for the difference between profiles of %s and %s GB: %s", async (parent, own, asked) => {
+        const { state, catchUp, finish } = setup([], own === undefined ? undefined : own * GIB);
+        await catchUp({ ...declaring("cargo"), ...(parent === undefined ? {} : { profileBytes: parent * GIB }) });
+        expect(state.judged).toEqual([asked * GIB]);
+        finish();
     });
 });
 

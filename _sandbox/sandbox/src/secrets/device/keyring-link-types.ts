@@ -1,5 +1,5 @@
 import type { deviceContract } from "@intentic/sandbox-contract/contracts/device.contract";
-import type { KeyringCaptureItem, KeyringCaptureResult, KeyringDeviceKeys, KeyringGrantTarget, KeyringInboxResult, KeyringNeed, KeyringNeedResult, KeyringPhoneFillResult, KeyringPhoneKeys, KeyringPhonePairResult, KeyringPointer, KeyringRemember, KeyringRefusalCode, KeyringShareMode, KeyringTypeResult, SignedKeyringPhoneFill } from "@intentic/sandbox-contract/schemas/keyring";
+import type { KeyringCaptureItem, KeyringCaptureResult, KeyringGrantTarget, KeyringInboxResult, KeyringNeed, KeyringNeedResult, KeyringPhoneFillResult, KeyringPhoneKeys, KeyringPhonePairResult, KeyringPointer, KeyringRemember, KeyringRefusalCode, KeyringShareMode, KeyringTypeResult, SignedKeyringPhoneFill } from "@intentic/sandbox-contract/schemas/keyring";
 import type { SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { SandboxKeyringKeys } from "./keyring-keys.js";
@@ -77,9 +77,6 @@ export interface KeyringLink {
     readonly pointers: () => Promise<readonly DevicePointer[]>;
     // The entry of that name, from the computer that answers now if several share one.
     readonly pointer: (name: string) => Promise<DevicePointer | undefined>;
-    // The keys pinned for a computer's keyring; undefined before it was heard, while it reports others without having
-    // reconnected, or while it is not set up.
-    readonly deviceKeys: (machine: string) => Promise<KeyringDeviceKeys | undefined>;
     // One value for one use in one lane, asked of that computer's keyring under a fresh grant and opened here; kept
     // after only to mask (never to answer another use), and refused with the keyring's own code and words.
     readonly release: (args: {

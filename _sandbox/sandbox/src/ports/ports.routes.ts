@@ -19,7 +19,7 @@ import type { BridgeHeads } from "../git/remote/bridge-heads.js";
 // ExtensionHost is only for naming a supervised service by its extension (port 40085 becomes "the discord extension's
 // gateway", not `node dist/gateway.js`); narrowed rather than pulling in more of Services.
 // The job an agent's turn left serving a port for the person, as the port's row names it.
-export interface PortJob {
+interface PortJob {
     readonly conversationId: string;
     readonly jobId: string;
     readonly label: string;
@@ -27,7 +27,7 @@ export interface PortJob {
 
 // `jobOn` answers from the background-job registry (agent/tools/jobs/background-jobs.ts), handed in by the router rather than
 // imported, which would tie this subsystem to the agent's in a cycle.
-export type PortsRoutesDeps = Pick<
+type PortsRoutesDeps = Pick<
     Services,
     "auth" | "config" | "deviceTunnels" | "portForwards" | "previewGuards" | "scanPorts" | "serviceProcesses" | "workspace"
 > &
@@ -44,7 +44,7 @@ export type PortsRoutesDeps = Pick<
         readonly bridgeHeads?: BridgeHeads;
     };
 
-export interface PortOwner {
+interface PortOwner {
     readonly conversationId: string;
     readonly jobId?: string;
     readonly label?: string;

@@ -45,8 +45,6 @@ export type { KeyringLogger, KeyringClient, KeyringDevices, DevicePointer, Keyri
 // A grant carries hsig/1 beside Ed25519 (`sigPq`) only to a keyring whose last state listed it in `grantSigs`: an older
 // keyring, or one behind a machine agent that strips the list, refuses the field.
 
-// What a log line carries beside its sentence: the computer, the secret's name, the error, how many items a delivery
-// took. Never a value or a grant.
 // The keyring's own code on an error the machine raised for it: a procedure with no refusal in its answer (copies, the
 // sync ones) fails with SERVICE_UNAVAILABLE carrying the keyring's code, `locked` or `no-keyring`. That is the keyring's
 // state, said again at every read, not news for the log.
@@ -540,7 +538,7 @@ const passwordsCalls = (state: LinkState): KeyringPasswordsCalls => ({
 });
 
 // One choice among the computers sharing a name: one that answers now first, then the most recently changed entry.
-const preferred = (left: DevicePointer, right: DevicePointer): number =>
+export const preferred = (left: DevicePointer, right: DevicePointer): number =>
     Number(right.online) - Number(left.online) || right.pointer.updatedAt - left.pointer.updatedAt;
 
 export const createKeyringLink = (deps: KeyringLinkDeps): KeyringLinkRunner => {
@@ -578,7 +576,6 @@ export const createKeyringLink = (deps: KeyringLinkDeps): KeyringLinkRunner => {
                 .filter((entry) => entry.pointer.name === name)
                 .toSorted(preferred)
                 .at(0),
-        deviceKeys: (machine) => deviceKeysOf(state, machine),
         release: (args) => releaseOne(state, args),
         type: (args) => typeOne(state, args),
         inbox: (args) => inboxOne(state, args),

@@ -18,6 +18,7 @@ import {
     type Approved,
     factsOf,
     isApproved,
+    type OverCap,
     type PaidAnswer,
     type PaidFetchRequest,
     pay,
@@ -73,7 +74,7 @@ export interface PaymentGateDeps extends AskDeps, PayDeps {
 // An allow or deny list as the owner typed it, one entry per line or comma, each read the way a secret's host list
 // reads a pasted entry (normalizeHostPattern): `https://evil.com/x`, `Evil.com.` and `*.evil.com` all mean what they
 // say. `entries` counts what was typed, so a list of nothing but unreadable entries still reads as a list.
-const hostListOf = (list: string | readonly string[] | undefined) => {
+export const hostListOf = (list: string | readonly string[] | undefined) => {
     const typed = typeof list === "string" || list === undefined ? (list ?? "").split(/[\n,]/) : list;
     const entries = typed.map((entry) => entry.trim()).filter((entry) => entry !== "");
     return { entries: entries.length, patterns: entries.flatMap((entry) => normalizeHostPattern(entry) ?? []) };
@@ -347,29 +348,37 @@ export const gatedPaidFetch = async (deps: PaymentGateDeps, request: PaidFetchRe
             `This costs $${amountUsd}, over the $${request.maxUsd} ceiling you passed with --max. Nothing was spent.`,
         );
     }
-    const spentToday = spentTodayAtomic(rows, now(), usdToAtomic);
-    const dailyCap = usdToAtomic(config.dailyCapUsd);
-    if (spentToday + quote.amountAtomic > dailyCap) {
-        return refused(
-            "over_daily_cap",
-            `This costs $${amountUsd}, and $${atomicToUsd(spentToday)} of the $${config.dailyCapUsd} daily cap is already spent or in flight. Nothing was spent; the cap resets at midnight UTC.`,
-        );
+    const conversationCap = (await deps.guardrails.read()).guardrails.paymentConversationCapUsd;
+    // The two caps the ledger's rows hold, read here before anyone is asked and again in the write that opens the
+    // payment's own row (wallet-pay.ts): between the two, another payment may have taken what was left.
+    const overLedgerCaps = (held: readonly PaymentRow[]): OverCap | undefined => {
+        const spent = spentTodayAtomic(held, now(), usdToAtomic);
+        if (spent + quote.amountAtomic > usdToAtomic(config.dailyCapUsd)) {
+            return {
+                type: "over_daily_cap",
+                message: `This costs $${amountUsd}, and $${atomicToUsd(spent)} of the $${config.dailyCapUsd} daily cap is already spent or in flight. Nothing was spent; the cap resets at midnight UTC.`,
+            };
+        }
+        if (conversationCap === undefined || payer === undefined) {
+            return undefined;
+        }
+        const spentHere = spentTodayAtomic(held, now(), usdToAtomic, payer);
+        return spentHere + quote.amountAtomic > usdToAtomic(conversationCap)
+            ? {
+                  type: "over_conversation_cap",
+                  message: `This costs $${amountUsd}, and this conversation has already spent or has in flight $${atomicToUsd(spentHere)} of the $${conversationCap} one conversation may spend in a day. Nothing was spent; the cap resets at midnight UTC, and only the owner can change it, on Sandbox ▸ Guardrails.`,
+              }
+            : undefined;
+    };
+    const over = overLedgerCaps(rows);
+    if (over !== undefined) {
+        return refused(over.type, over.message);
     }
     if (signer !== undefined && usdToAtomic(signer.spentTodayUsd) + quote.amountAtomic > usdToAtomic(signer.dailyCapUsd)) {
         return refused(
             "over_daily_cap",
             `This costs $${amountUsd}, and $${signer.spentTodayUsd} of the wallet's $${signer.dailyCapUsd} daily cap is already spent or in flight, as its signer counts it. Nothing was spent; the cap resets at midnight UTC.`,
         );
-    }
-    const conversationCap = (await deps.guardrails.read()).guardrails.paymentConversationCapUsd;
-    if (conversationCap !== undefined && payer !== undefined) {
-        const spentHere = spentTodayAtomic(rows, now(), usdToAtomic, payer);
-        if (spentHere + quote.amountAtomic > usdToAtomic(conversationCap)) {
-            return refused(
-                "over_conversation_cap",
-                `This costs $${amountUsd}, and this conversation has already spent or has in flight $${atomicToUsd(spentHere)} of the $${conversationCap} one conversation may spend in a day. Nothing was spent; the cap resets at midnight UTC, and only the owner can change it, on Sandbox ▸ Guardrails.`,
-            );
-        }
     }
 
     // Allowed by the owner's guardrail (within their cap and the signer's, and the allow lists if any), the spend goes
@@ -383,7 +392,7 @@ export const gatedPaidFetch = async (deps: PaymentGateDeps, request: PaidFetchRe
         onSignerAllowList: signerAllow.entries === 0 || covers(signerAllow.patterns, listedHost),
         signerMaxUsd: signer?.unaskedMaxUsd,
     });
-    const priced: Priced = { url, quote, config, address, opened, spentToday, host, decision };
+    const priced: Priced = { url, quote, config, address, opened, spentToday: spentTodayAtomic(rows, now(), usdToAtomic), overLedgerCaps, host, decision };
     const askOwner = (held: Priced): Promise<Approved | PaidAnswer> => approvalOf(deps, request, held);
     const approval = await askOwner(priced);
     return isApproved(approval) ? pay(deps, request, priced, approval, askOwner) : approval;

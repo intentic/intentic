@@ -1,4 +1,4 @@
-import { type CacheUsage, usageIn, usageTap } from "./response-usage.js";
+import { type CacheUsage, usageTap } from "./response-usage.js";
 
 // The cache usage read off a Messages answer as it passes: from a stream's opening event, as soon as it is through, or
 // from a whole body's end; the bytes themselves go on untouched.
@@ -55,9 +55,4 @@ test("a whole answer's usage is read off its end", async () => {
 test("an answer with no usage (a refusal) tells nothing, once", async () => {
     const { told } = await tapped(['{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}']);
     expect(told).toEqual([undefined]);
-});
-
-test("usageIn reads only the counts it names", () => {
-    expect(usageIn('"usage":{"cache_read_input_tokens":12}')).toEqual({ read: 12, written: 0, input: 0 });
-    expect(usageIn("nothing here")).toBeUndefined();
 });

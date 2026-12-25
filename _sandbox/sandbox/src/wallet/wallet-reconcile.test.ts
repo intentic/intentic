@@ -1,7 +1,7 @@
 import type { WalletPaymentRow } from "@intentic/api-contract/ingress";
-import { waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
-import { CHAIN_GRACE_S, createWalletReconciler, reconcilePayments, type ReconcileDeps } from "./wallet-reconcile.js";
+import { CHAIN_GRACE_S, createReconciler, reconcilePayments, type ReconcileDeps } from "./wallet-reconcile.js";
 import { type PaymentRow, settledRow, type WalletLedgerStore } from "./wallet-ledger.js";
 
 // What a signature became is the platform's record or the chain's to say, never the endpoint's: a row closes only on
@@ -159,39 +159,41 @@ it("leaves alone rows nothing can ever answer for, and closed rows", async () =>
     expect(h.chainAsked).toEqual([]);
 });
 
-it("the timer runs while a row stays open, and stops once none is", async () => {
-    let platform: WalletPaymentRow[] = [platformRow("pay_1", "signed")];
-    const ledger = ledgerOf([row("1", "uncertain", { paymentId: "pay_1" })]);
-    let passes = 0;
-    const reconciler = createWalletReconciler(
-        {
-            ledger,
-            payments: async () => {
-                passes += 1;
-                return platform;
-            },
-            authorizationUsed: async () => false,
-            audit: () => undefined,
-            warn: (error) => {
-                throw error;
-            },
-            now: () => NOW_S * 1000,
-        },
-        5,
-    );
-    try {
+describe("the timer", () => {
+    beforeEach(() => void jest.useFakeTimers());
+    afterEach(() => void jest.useRealTimers());
+
+    it("comes round while a pass leaves a row open, stops once none is, and never after a stop", async () => {
+        let open = 1;
+        const pass = jest.fn(async () => ({ open }));
+        const reconciler = createReconciler(pass, () => undefined, 1_000);
         reconciler.kick();
-        // Still open after each pass, so it comes round again.
-        await waitFor(() => expect(passes).toBeGreaterThanOrEqual(2), { interval: 2 });
-        platform = [platformRow("pay_1", "settled")];
-        await waitFor(() => expect(ledger.rows[0]?.outcome).toBe("paid"), { interval: 2 });
-        const settledAt = passes;
-        await new Promise((resolve) => setTimeout(resolve, 40));
-        // Nothing open, so no pass ran since.
-        expect(passes).toBe(settledAt);
-    } finally {
+        await advanceTimersByTimeAsync(1_000);
+        await advanceTimersByTimeAsync(1_000);
+        expect(pass).toHaveBeenCalledTimes(2);
+        open = 0;
+        await advanceTimersByTimeAsync(10_000);
+        expect(pass).toHaveBeenCalledTimes(3);
+        reconciler.kick();
         reconciler.stop();
-    }
+        await advanceTimersByTimeAsync(10_000);
+        expect(pass).toHaveBeenCalledTimes(3);
+    });
+
+    it("runs one pass at a time, and says one that failed", async () => {
+        const failed: string[] = [];
+        const pass = jest.fn(async (): Promise<{ readonly open: number }> => {
+            throw new Error("the ledger could not be read");
+        });
+        const reconciler = createReconciler(pass, (error) => void failed.push(error.message), 1_000);
+        const [first, second] = [reconciler.run(), reconciler.run()];
+        await expect(first).rejects.toThrow("the ledger could not be read");
+        await expect(second).rejects.toThrow("the ledger could not be read");
+        expect(pass).toHaveBeenCalledTimes(1);
+        reconciler.kick();
+        await advanceTimersByTimeAsync(1_000);
+        expect(failed).toEqual(["the ledger could not be read"]);
+    });
 });
 
 // (2026-12-21) A Solana payment has no nonce a contract burns: the chain's ledger is asked for its message, once its

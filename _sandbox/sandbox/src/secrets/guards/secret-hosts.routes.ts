@@ -5,9 +5,9 @@ import { secretsContract } from "@intentic/sandbox-contract/contracts/secrets.co
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import { holdsRightBearer } from "../../auth/owner-gates.js";
-import { provenTurnOrRefuse } from "../../auth/scope/proven-turn.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
+import { approveLoosening } from "../gates/loosen-guard.js";
 
 // Each secret's host guard: the read every exit's check answers from, and the one edit. Who may make an edit turns on
 // what it does rather than on a role: anybody this route admits (a person who runs secrets, the agent's CLI) may turn a
@@ -63,36 +63,6 @@ export const createSecretHostRoutes = (services: SecretHostRoutesDeps) => {
             await services.secretHostGuards.set({ ...target, ...next });
         }
     };
-    // A loosening from somebody who does not run secrets: the agent's CLI asks the owner on a card and waits; anybody else
-    // is told it is not theirs. Answers who approved it.
-    const approveLoosening = async (
-        context: OrpcContext,
-        change: {
-            readonly target: HostSubject;
-            readonly from: HostGuardSetting;
-            readonly to: HostGuardSetting;
-            readonly conversationId?: string | undefined;
-        },
-        signal: AbortSignal | undefined,
-    ): Promise<string | undefined> => {
-        if (context.headers.get("x-intentic-agent") === null) {
-            throw new ORPCError("FORBIDDEN", {
-                message: `Only someone who runs secrets can loosen "${change.target.subject}"'s host guard: turn it off, or add a host to it.`,
-            });
-        }
-        const verdict = await services.hostGuardGate.widen({
-            subject: change.target.subject,
-            from: change.from,
-            to: change.to,
-            // The card goes to the turn that proves it asks; a name without its proof is refused, never carded.
-            conversationId: provenTurnOrRefuse(context.headers, change.conversationId),
-            signal: signal ?? new AbortController().signal,
-        });
-        if ("refusal" in verdict) {
-            throw new ORPCError("FORBIDDEN", { message: verdict.refusal });
-        }
-        return verdict.approvedBy;
-    };
     return {
         // Unreadable is an error here, not an empty list: empty would say every guard is off.
         hosts: i.hosts.handler(async () => {
@@ -110,7 +80,15 @@ export const createSecretHostRoutes = (services: SecretHostRoutesDeps) => {
             const approvedBy =
                 tightensHostGuard(current, next) || (await holdsRightBearer(services, context.headers, "secrets"))
                     ? undefined
-                    : await approveLoosening(context, { target, from, to: next, conversationId: input.conversationId }, signal);
+                    : await approveLoosening(
+                          context,
+                          {
+                              conversationId: input.conversationId,
+                              signal,
+                              notTheirs: `Only someone who runs secrets can loosen "${target.subject}"'s host guard: turn it off, or add a host to it.`,
+                          },
+                          (asked) => services.hostGuardGate.widen({ subject: target.subject, from, to: next, ...asked }),
+                      );
             await store(target, next);
             return { guard: next.guard, hosts: [...next.hosts], ...opt("approvedBy", approvedBy) };
         }),

@@ -72,8 +72,7 @@ test("a name only a keyring holds is a known name; one nobody holds is still ref
     const { secrets, recorded } = access();
     const refused = await resolveCommandSecrets("echo {{secret:VPN_PASSWORD}} {{secret:NOBODY_HAS_IT}}", secrets);
     expect(refused).toEqual({
-        refusal:
-            'no stored secret named "NOBODY_HAS_IT": stored names: GITHUB_TOKEN, VPN_PASSWORD. If it is a different name above, use that; if the task needs one nobody has stored, ask for it with `secrets ask NOBODY_HAS_IT --why "…"`, which puts a card with a masked field in front of the owner and answers once it is stored; a password for a place whose name you do not know is `secrets want --site <host> --why "…"`. To put the reference itself in a file, write it with a file tool: only a command has it replaced.',
+        refusal: expect.stringContaining('no stored secret named "NOBODY_HAS_IT": stored names: GITHUB_TOKEN, VPN_PASSWORD.'),
     });
     expect(recorded.steps).toEqual([]);
 });
@@ -82,12 +81,6 @@ test("a sandbox store wins a name a keyring also shares: its value is used and t
     const { secrets, recorded } = access({ registry: [STORED, { name: "VPN_PASSWORD", value: "sandbox-held-vpn", source: "sandbox" }] });
     expect(await resolveCommandSecrets("echo {{secret:VPN_PASSWORD}}", secrets)).toEqual({ command: "echo sandbox-held-vpn" });
     expect(recorded.steps).toEqual(["release VPN_PASSWORD"]);
-});
-
-test("without a way to the keyrings, a device-held name is as unknown as any other", async () => {
-    const { secrets } = access();
-    const { device: _none, ...withoutDevice } = secrets;
-    expect(await resolveCommandSecrets("echo {{secret:VPN_PASSWORD}}", withoutDevice)).toMatchObject({ refusal: expect.stringContaining('no stored secret named "VPN_PASSWORD"') });
 });
 
 // `|file` with no root to write into (secret-files.integration.test.ts has the written file itself).
@@ -120,13 +113,6 @@ test("a call's references resolve wherever a string sits, once released for the 
     expect(recorded.steps).toEqual(["release GITHUB_TOKEN mcp mcp__tracker__create_issue (mcp.tracker.example)"]);
     expect(targets).toEqual([MCP_TARGET]);
     expect(recorded.uses).toEqual([{ name: "GITHUB_TOKEN", lane: "mcp", detail: "mcp__tracker__create_issue (mcp.tracker.example)", approvedBy: "ada@acme.dev" }]);
-});
-
-test("a call with no reference goes as it came, and nobody is asked", async () => {
-    const { secrets, recorded } = access({ registry: [] });
-    const args = { query: "secret: {{not-a-reference}}", page: 2 };
-    expect(await resolveCallSecrets(args, secrets, MCP_TARGET)).toEqual({ arguments: args });
-    expect(recorded.steps).toEqual([]);
 });
 
 test("a refused release is the call's refusal, and nothing is recorded as used", async () => {

@@ -2,7 +2,7 @@ import type { RestoreText } from "../shield-types.js";
 import { createHoldback, type Holdback } from "./holdback.js";
 import { restoreJsonText } from "./json-text.js";
 import { jsonEvent, type SseEvent, type SseHandler } from "./sse.js";
-import { isCount, isList, isRecord, isText, type Json, type JsonObject, mapSame, parseJson, patch, restoreField, typeOf } from "./walk.js";
+import { isCount, isList, isRecord, isText, type Json, type JsonObject, mapSame, parseJson, patch, pick, restoreField, typeOf } from "./walk.js";
 
 // Tokens back to values in what the model wrote, for OpenCode to act on: the message text and its tool calls'
 // arguments. Reasoning a provider returns stays as it came, since some providers want it sent back unchanged.
@@ -60,9 +60,6 @@ interface Held {
     readonly text: Holdback;
     readonly args: Map<number, string>;
 }
-
-const pick = (payload: JsonObject, keys: readonly string[]): JsonObject =>
-    Object.fromEntries(keys.flatMap((key) => (payload[key] === undefined ? [] : [[key, payload[key]] as const])));
 
 const omit = (payload: JsonObject, key: string): JsonObject => Object.fromEntries(Object.entries(payload).filter(([name]) => name !== key));
 

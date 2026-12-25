@@ -16,6 +16,7 @@ import { nixStoreHere } from "./nix/nix-store-volume.js";
 import { approveEnvironment, decideRuntimeInstall, readEnvironment, rejectEnvironment, removeFromEnvironment } from "./environment.js";
 import { checkoutFreshnessNow } from "./checkout-freshness.js";
 import { clearVersionCache } from "./version-probe.js";
+import { opt } from "../opt.js";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
 import { quietHoldsNow } from "../bootstrap/restart/quiet-now.js";
 import { heldSandboxes, manageDeviceSandbox } from "../hosts/device-reports.js";
@@ -38,35 +39,20 @@ import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices"
 const environmentReader =
     (services: Services, waiter: RebuildWhenIdle, swapWaiter: DevSwapWhenIdle) =>
     async (): Promise<Environment> => {
-        const environment: Environment = { ...(await readEnvironment(services)), waitsForAgents: true };
-        // Whether the approved overlay waiting for a rebuild could go in without a restart (live/live-apply.ts).
-        const live = await liveApplyAgainst(services, environment.approved);
-        if (live !== undefined) {
-            environment.liveApply = live;
-        }
-        const wait = waiter.state();
-        if (wait !== undefined) {
-            environment.rebuildWhenIdle = wait;
-        }
-        const swap = swapWaiter.state();
-        if (swap !== undefined) {
-            environment.devSwapWhenIdle = swap;
-        }
+        const environment = await readEnvironment(services);
         const nix = await nixProfileState();
-        if (nix !== undefined) {
-            environment.nixProfile = nix;
-        }
-        const movable = await nixMigrationOf(services, environment.custom?.content, nix !== undefined);
-        if (movable !== undefined) {
-            environment.nixMigration = movable;
-        }
-        if (environment.localImage !== undefined) {
-            const checkout = await checkoutFreshnessNow();
-            if (checkout !== undefined) {
-                environment.localImage = { ...environment.localImage, checkout };
-            }
-        }
-        return environment;
+        const { localImage } = environment;
+        return {
+            ...environment,
+            waitsForAgents: true,
+            // Whether the approved overlay waiting for a rebuild could go in without a restart (live/live-apply.ts).
+            ...opt("liveApply", await liveApplyAgainst(services, environment.approved)),
+            ...opt("nixProfile", nix),
+            ...opt("nixMigration", await nixMigrationOf(services, environment.custom?.content, nix !== undefined)),
+            ...opt("rebuildWhenIdle", waiter.state()),
+            ...opt("devSwapWhenIdle", swapWaiter.state()),
+            ...(localImage === undefined ? {} : { localImage: { ...localImage, ...opt("checkout", await checkoutFreshnessNow()) } }),
+        };
     };
 
 // The card's "Move to Nix" offer: the approved blocks that could leave the image, where there is a store to take them.

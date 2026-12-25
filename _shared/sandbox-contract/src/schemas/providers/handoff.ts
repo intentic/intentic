@@ -4,7 +4,7 @@ import type { SandboxNotice } from "../../events/sandbox-notice.js";
 
 // What a conversation hands the session that continues it after a spent usage allowance, when the prompt cache is cold
 // and continuing means reading the conversation again from scratch. Measured on real sessions before it was built
-// (sandbox/bench/handoff-bench.ts, 2026-10-09): context is ~94% tool output, and every call of the next turn re-reads
+// (2026-10-09): context is ~94% tool output, and every call of the next turn re-reads
 // whatever the session starts from, so the starting size sets the cost of the whole turn, not just of its first call.
 //
 //   carry    resume the session as it is: the model keeps everything, and re-reads all of it
@@ -62,7 +62,7 @@ export type ChooseHandoff = z.infer<typeof ChooseHandoffSchema>;
 
 export const handoffAvailable = (offer: HandoffOffer, mode: HandoffMode): boolean => offer[mode] !== undefined;
 
-// The two lines the suggestion draws, in tokens of context. Measured on real sessions (handoff-bench.ts): under the first a
+// The two lines the suggestion draws, in tokens of context. Measured on real sessions: under the first a
 // trim saves little, and past the second a trimmed copy still holds every message and tool call, which is itself large.
 export const HANDOFF_CARRY_UNDER = 150_000;
 export const HANDOFF_SUMMARY_OVER = 700_000;

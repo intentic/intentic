@@ -56,7 +56,7 @@ const restoreBlock = (block: Json, restore: RestoreText, coined?: CoinedCall): J
         : block;
 };
 
-const restoreMessage = (message: Json, restore: RestoreText, coined?: CoinedCall): Json => {
+export const restoreAnthropicResponse = (message: Json, restore: RestoreText, coined?: CoinedCall): Json => {
     if (!isRecord(message)) {
         return message;
     }
@@ -69,8 +69,6 @@ const restoreMessage = (message: Json, restore: RestoreText, coined?: CoinedCall
           )
         : message;
 };
-
-export const restoreAnthropicResponse = (message: Json, restore: RestoreText, coined?: CoinedCall): Json => restoreMessage(message, restore, coined);
 
 // Rewritten when restoring changed it, else forwarded as the very text it came in as.
 const reissue = (event: SseEvent, payload: JsonObject, next: JsonObject): SseEvent => (next === payload ? event : jsonEvent(event.event, next));
@@ -158,7 +156,7 @@ export const anthropicStreamRestorer = (restore: RestoreText, coined?: CoinedCal
                 case "message_start":
                     return message === undefined
                         ? [event]
-                        : [reissue(event, payload, patch(payload, "message", restoreMessage(message, restore, coined)))];
+                        : [reissue(event, payload, patch(payload, "message", restoreAnthropicResponse(message, restore, coined)))];
                 case "content_block_start":
                     return isCount(index) ? start(event, payload, index) : [event];
                 case "content_block_delta":

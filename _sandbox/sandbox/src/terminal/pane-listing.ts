@@ -21,7 +21,7 @@ interface Listing {
 
 type ListPanes = () => Promise<{ readonly stdout: string }>;
 
-export interface PaneListing {
+interface PaneListing {
     /** Every pane in PANE_FORMAT, listed after this call: what a reader acting on the answer takes. Rejects as tmux did. */
     readonly fresh: () => Promise<{ readonly stdout: string }>;
     /** A listing begun at most `maxAgeMs` ago, the one in flight or the last one read, else a fresh one. */

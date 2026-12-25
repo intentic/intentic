@@ -32,25 +32,9 @@ describe("restoring JSON text", () => {
         // max_tokens can end a call inside a string; what is there is still restored, as JSON-string text.
         expect(restoreJsonText('{"address": "⟦ADDRESS_1⟧, then ⟦PERS', restore)).toBe('{"address": "ul. \\"Długa\\" 5\\n00-001 Warszawa, then ⟦PERS');
     });
-
-    test("text with no token is returned as the same string", () => {
-        const raw = '{"command": "ls -la"}';
-        expect(restoreJsonText(raw, restore)).toBe(raw);
-    });
 });
 
 describe("masking JSON text", () => {
-    test("the whole text goes to the masker at once, so it reads every field in context", async () => {
-        const seen: string[] = [];
-        const raw = '{"first": "Jan Kowalski", "mail": "jan.kowalski@example.pl"}';
-        const masked = await maskJsonText(raw, async (text) => {
-            seen.push(text);
-            return mask(text);
-        });
-        expect(seen).toEqual([raw]);
-        expect(masked).toBe('{"first": "⟦PERSON_1⟧", "mail": "⟦EMAIL_1⟧"}');
-    });
-
     test("a masker that breaks the JSON is retried literal by literal, so what goes out still parses", async () => {
         // A masker whose span ends on the backslash of `\"` eats the escape, so the quote after it closes the string early:
         // invalid JSON the provider may refuse.

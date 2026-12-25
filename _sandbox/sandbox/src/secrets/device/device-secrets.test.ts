@@ -59,12 +59,6 @@ test("a name a sandbox store holds is the sandbox's: the keyring's entry is neit
     expect(warned).toEqual(["keyring: a sandbox secret has the same name as an entry a keyring shares; the sandbox's own is the one used"]);
 });
 
-test("each device-held name carries its keyring's hosts as a host guard that is on, less any the sandbox would not read as a host", async () => {
-    const { device, link } = setup({ rog: fakeKeyring([VPN]) });
-    await link.refresh();
-    expect(await device.guards()).toEqual([{ subject: "VPN_PASSWORD", kind: "secret", guard: true, hosts: ["vpn.example.com", "*.corp.example.com"], source: "keyring" }]);
-});
-
 // A copy resolves from the copy kept here rather than by asking its computer, and its row shows the keyring's list:
 // that list is the one its every use is held to.
 test("a copy carries its keyring's hosts as a host guard too, and one with no hosts carries none", async () => {

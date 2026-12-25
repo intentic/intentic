@@ -72,7 +72,7 @@ const addVersion = (closure: Map<string, Set<string>>, name: string, version: st
 };
 
 /** Third-party production dependencies of `@intentic/sandbox` in the checkout's root lockfile. */
-export const checkoutDepClosure = (lock: LockDocument): Map<string, Set<string>> => {
+const checkoutDepClosure = (lock: LockDocument): Map<string, Set<string>> => {
     const closure = new Map<string, Set<string>>();
     const seen = new Set<string>();
     const walk = (importer: string): void => {
@@ -93,7 +93,7 @@ export const checkoutDepClosure = (lock: LockDocument): Map<string, Set<string>>
 };
 
 /** Third-party production dependencies baked into the image's deploy lockfile (`/opt/sandbox/pnpm-lock.yaml`). */
-export const imageDepClosure = (lock: LockDocument): Map<string, Set<string>> => {
+const imageDepClosure = (lock: LockDocument): Map<string, Set<string>> => {
     const closure = new Map<string, Set<string>>();
     const seen = new Set<string>();
     const visit = (entries: readonly [string, string][]): void => {
@@ -400,7 +400,7 @@ const readGitHead = async (checkoutDir: string): Promise<string | undefined> => 
     return undefined;
 };
 
-export interface CheckoutFreshnessOptions {
+interface CheckoutFreshnessOptions {
     readonly sandboxRoot?: string;
     readonly checkoutDir?: string;
     readonly localBinDir?: string;

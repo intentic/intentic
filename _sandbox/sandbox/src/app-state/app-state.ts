@@ -13,7 +13,7 @@ import type { Logger } from "pino";
 import { opt } from "../opt.js";
 import { type AppStateRootSpec, takenBy } from "./app-state-roots.js";
 import { holdersOf, type ProcessFiles, readOpenFiles } from "./open-files.js";
-import { DEFAULT_RETENTION, planRetention, type RetainedSnapshot, type RetentionPolicy, uniqueBytes } from "./retention.js";
+import { DEFAULT_RETENTION, type RetainedSnapshot, type RetentionPolicy, snapshotsToKeep, uniqueBytes } from "./retention.js";
 import {
     applyRestore,
     captureSnapshot,
@@ -199,7 +199,7 @@ const pruneStore = async (
     now: number,
     policy: RetentionPolicy,
 ): Promise<SnapshotManifest[]> => {
-    const kept = new Set(planRetention(held.map(retained), now, policy).keep);
+    const kept = new Set(snapshotsToKeep(held.map(retained), now, policy));
     const keep = held.filter((manifest) => kept.has(manifest.id));
     const drop = held.filter((manifest) => !kept.has(manifest.id));
     try {

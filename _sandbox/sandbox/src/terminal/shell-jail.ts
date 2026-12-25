@@ -31,7 +31,7 @@ const NOTICE =
     "Conversations here can be private, so this shell runs as node in a sandbox and /history is hidden.\\n" +
     "For a root shell, use the host (docker exec -u 0 -it <container> bash) or the container terminal of your orchestrator.\\n";
 
-export interface ShellJailFiles {
+interface ShellJailFiles {
     readonly dir: string;
     readonly args: string;
     // The default-command the server had before the jail, put back once it is no longer wanted.
@@ -64,7 +64,7 @@ export const jailedDefaultCommand = (original: string, files: Pick<ShellJailFile
     ].join(" ");
 };
 
-export const isJailedDefaultCommand = (command: string): boolean => command.trimStart().startsWith(LINE_MARK);
+const isJailedDefaultCommand = (command: string): boolean => command.trimStart().startsWith(LINE_MARK);
 
 const daemonSession = (name: string): boolean =>
     name === HOLDER_SESSION || [PANEL_SESSION_PREFIX, JOB_SESSION_PREFIX, AGENT_SESSION_PREFIX, SERVICE_SESSION_PREFIX].some((prefix) => name.startsWith(prefix));
@@ -74,7 +74,7 @@ const daemonSession = (name: string): boolean =>
  * seconds) and the pane's mark: made before the line was armed and holding a shell it did not start. Pure, so the rule
  * is pinned without a server.
  */
-export const unjailedSessions = (listing: string, armedAt: number): string[] => {
+const unjailedSessions = (listing: string, armedAt: number): string[] => {
     const found = new Set<string>();
     for (const row of listing.split("\n")) {
         const [name, created, mark] = row.split("\t");

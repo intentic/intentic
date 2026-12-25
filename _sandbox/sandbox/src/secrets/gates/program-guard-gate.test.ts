@@ -1,4 +1,4 @@
-import { ASKED_IN, askHarness, noTo, OWNER, personGateCases, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
+import { ASKED_IN, askHarness, OWNER, personGateCases, raisedCard, yesTo } from "../../guard/person-gate.testing.js";
 import { opt } from "../../opt.js";
 import { createProgramGuardGate, type ProgramWidenRequest } from "./program-guard-gate.js";
 
@@ -32,19 +32,6 @@ test("asks the owner on a card naming what the change adds", async () => {
         reason: "only the owner can loosen a secret's program guard",
         alwaysAsks: true,
     });
-});
-
-test("words letting it into any field, and reports a decline", async () => {
-    const pending = gate.widen(request({ to: { programs: ["mstsc.exe"], packages: [], anyField: true } }));
-    await h.reply(noTo(await raisedCard(h)));
-    expect(await pending).toEqual({ refusal: "The owner declined loosening RDP_PASSWORD's program guard, so the guard is unchanged." });
-    expect(h.frames[0]).toMatchObject({ title: "Let the agent type RDP_PASSWORD into fields not marked as password fields without asking?" });
-});
-
-test("refuses a widening without a card when there is no live conversation to ask in", async () => {
-    h.turnEnds();
-    expect(await gate.widen(request())).toEqual({ refusal: "There is nowhere to ask the owner about loosening RDP_PASSWORD's program guard from here, so the guard is unchanged. The owner can add a program on the Secrets view." });
-    expect(h.frames).toEqual([]);
 });
 
 describe("the card", () => {

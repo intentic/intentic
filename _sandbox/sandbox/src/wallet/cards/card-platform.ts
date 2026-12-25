@@ -8,10 +8,11 @@ import {
     WalletCardsSchema,
 } from "@intentic/api-contract/ingress";
 import { parseJsonOr } from "@intentic/base/json";
-import { z } from "zod";
+import type { z } from "zod";
 import type { Config } from "../../env.config.js";
 import type { CliAnswer } from "../../http/cli-answer.js";
 import { callPlatform } from "../../system/platform-relay.js";
+import { platformRefusal } from "../wallet-signer.js";
 
 /* THE PLATFORM'S CARD DOOR (2026-12-21), under this sandbox's connect token (api-contract ingress `walletCard*`). The
  * platform makes a card only against the owner's approval of exactly the purchase (protocol/wallet/wallet-approval.ts subject
@@ -34,19 +35,15 @@ export interface CardPlatform {
     readonly cancel: (cardId: string) => Promise<PlatformAnswer<WalletCardRow>>;
 }
 
-// The platform's refusal in its own words: `{error: "..."}`, `{error: {message}}` or the body as it came, cut short.
-const RefusalSchema = z.object({ error: z.union([z.string(), z.object({ message: z.string() }).transform((error) => error.message)]) });
-const messageOf = (body: string): string => RefusalSchema.safeParse(parseJsonOr(body, undefined)).data?.error ?? body.slice(0, 300);
-
 // A 5xx is a platform that did not answer for what it did (callPlatform words an unreachable one as 502; the platform
 // answers 503 when a purchase's transaction kept conflicting): for an issue call, whether a card exists is not known.
 // Anything below is the platform's own answer.
 export const answerOf = <T>(answer: CliAnswer, schema: z.ZodType<T>): PlatformAnswer<T> => {
     if (answer.status >= 500) {
-        return { kind: "unreached", message: messageOf(answer.body) };
+        return { kind: "unreached", message: platformRefusal(answer.body) };
     }
     if (answer.status !== 200) {
-        return { kind: "refused", status: answer.status, message: messageOf(answer.body) };
+        return { kind: "refused", status: answer.status, message: platformRefusal(answer.body) };
     }
     const parsed = schema.safeParse(parseJsonOr(answer.body, undefined));
     return parsed.success ? { kind: "ok", value: parsed.data } : { kind: "unreached", message: "the platform's answer could not be read" };

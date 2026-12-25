@@ -128,7 +128,7 @@ export const sessionOfShell =
     async (): Promise<string | undefined> =>
         shell.sessionId === undefined ? undefined : agentSessionName(shell.sessionId);
 
-export interface TerminalHelpDeps {
+interface TerminalHelpDeps {
     // The tmux session the turn's commands run in, read at call time, not captured: a fresh session only learns its id
     // from the init frame.
     readonly session: () => Promise<string | undefined>;

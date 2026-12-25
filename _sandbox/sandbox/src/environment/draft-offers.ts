@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { EnvironmentOffer } from "@intentic/sandbox-contract/schemas/environment";
-import { draftFileName } from "./auto-drafts.js";
+import { customPathOf, draftFileName, draftsDirOf, draftTool } from "./auto-drafts.js";
 import { renderBlocks, splitBlocks, uniqueBlocks } from "./overlay-blocks.js";
-import type { RuntimeInstallsStore } from "./runtime-installs.js";
+import { draftKey, type RuntimeInstallsStore } from "./runtime-installs.js";
+import { opt } from "../opt.js";
 import { statePath } from "../state-paths.js";
 
 // Drafts the daemon writes on its own (a recurring runtime install, a cache-rule revision of an approved block) are
@@ -22,8 +23,6 @@ interface OfferDeps {
     readonly runtimeInstalls: Pick<RuntimeInstallsStore, "read" | "offer" | "withdrawOffers" | "settle" | "decline">;
 }
 
-const draftsDirOf = (root: string): string => statePath(root, ".intentic/config/environment.d/");
-const customPathOf = (root: string): string => statePath(root, ".intentic/config/environment.custom.Dockerfile");
 const proposalPathOf = (root: string): string => statePath(root, ".intentic/config/environment.Dockerfile");
 
 // Remembers the drafts just written under these names; `install` names the ledger entry an auto-draft came from.
@@ -35,7 +34,7 @@ export const offerDrafts = async (deps: OfferDeps, written: readonly { readonly 
         if (file === undefined || body === undefined || body === "") {
             continue;
         }
-        offers.push({ tool: file.slice(0, -".Dockerfile".length), hash: sha256Hex(body), at, ...(entry.install === undefined ? {} : { install: entry.install }) });
+        offers.push({ tool: draftTool(file), hash: sha256Hex(body), at, ...opt("install", entry.install) });
     }
     await deps.runtimeInstalls.offer(offers);
 };
@@ -76,10 +75,10 @@ export const reconcileOffers = async (deps: OfferDeps, at: number): Promise<stri
     if (offered.length === 0) {
         return [];
     }
-    const settled = new Set((ledger.settled ?? []).map((entry) => `${entry.tool}\u0000${entry.hash}`));
+    const settled = new Set((ledger.settled ?? []).map(draftKey));
     const declinedInstalls = new Set(ledger.installs.filter((entry) => entry.declinedAt !== undefined).map((entry) => entry.tool));
     const approved = new Set(
-        splitBlocks(((await deps.files.read(customPathOf(deps.workspace.root))) ?? "").trim()).map((block) => `${block.name}\u0000${sha256Hex(block.body.trim())}`),
+        splitBlocks(((await deps.files.read(customPathOf(deps.workspace.root))) ?? "").trim()).map((block) => draftKey({ tool: block.name, hash: sha256Hex(block.body.trim()) })),
     );
     const done: { tool: string; hash: string }[] = [];
     const discarded: EnvironmentOffer[] = [];
@@ -91,7 +90,7 @@ export const reconcileOffers = async (deps: OfferDeps, at: number): Promise<stri
             }
             continue;
         }
-        const key = `${offer.tool}\u0000${offer.hash}`;
+        const key = draftKey(offer);
         if (settled.has(key) || approved.has(key) || (offer.install !== undefined && declinedInstalls.has(offer.install))) {
             done.push(offer);
             continue;

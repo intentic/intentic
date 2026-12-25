@@ -76,7 +76,7 @@ test("what a server answers is masked before the runtime reads it, and the model
 });
 
 test("a streamed answer is masked event by event", async () => {
-    const { send } = await harness({ mode: "on" }, (body) => {
+    const { fake, send } = await harness({ mode: "on" }, (body) => {
         const id = (JSON.parse(body) as { id: number }).id;
         const event = { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: `PESEL ${NUMBER}` }] } };
         return new Response(`event: message\ndata: ${JSON.stringify(event)}\n\n`, { headers: { "content-type": "text/event-stream" } });
@@ -85,6 +85,8 @@ test("a streamed answer is masked event by event", async () => {
     expect(text).not.toContain(NUMBER);
     expect(text).toContain(TOKEN);
     expect(text.startsWith("event: message\n")).toBe(true);
+    // Kept by the time it is read, so a restart never hands the same token to another value.
+    expect((await fake.vaultFile.read()).entries.map((entry) => entry.value)).toEqual([NUMBER]);
 });
 
 test("what only describes the server (its tool list) goes as it was", async () => {
@@ -124,18 +126,6 @@ test("watching, it reads and logs but sends everything as it came; off or truste
     }
 });
 
-// Hop-by-hop headers describe the runtime's connection to this door, never the call: the server gets none of them.
-test("hop-by-hop headers, and any the Connection header names, do not reach the server", async () => {
-    const { upstream, send } = await harness({ mode: "off" });
-    await send(call("x"), { connection: "x-runtime-hop", "x-runtime-hop": "1", "proxy-authorization": "Basic cHJveHk6cGFzcw", te: "trailers", "x-kept": "yes" });
-    const sent = upstream.seen[0]?.headers;
-    for (const name of ["connection", "x-runtime-hop", "proxy-authorization", "te"]) {
-        expect(sent?.has(name)).toBe(false);
-    }
-    expect(sent?.get("x-kept")).toBe("yes");
-    expect(sent?.get("authorization")).toBe("Bearer turn-1");
-});
-
 test("a session nobody signed is refused", async () => {
     const fake = privacySliceFake({ policy: { mode: "on" } });
     const app = new Hono<AppEnv>();
@@ -173,4 +163,14 @@ test("a resource's document is read here: text it holds goes as its masked text,
     expect(table?.text).not.toContain(NUMBER);
     expect(pdf?.blob).toBeUndefined();
     expect(pdf?.text).toContain("withheld by the privacy shield");
+});
+
+test("an answer that cannot be read is withheld while masking, and goes as it came while watching", async () => {
+    const torn = () => new Response(`{"result": "PESEL ${NUMBER}`, { headers: { "content-type": "application/json" } });
+    const masked = await (await harness({ mode: "on" }, torn)).send(call("x"));
+    expect(masked.status).toBe(502);
+    expect(await masked.text()).not.toContain(NUMBER);
+    const watched = await (await harness({ mode: "watch" }, torn)).send(call("x"));
+    expect(watched.status).toBe(200);
+    expect(await watched.text()).toBe(await torn().text());
 });

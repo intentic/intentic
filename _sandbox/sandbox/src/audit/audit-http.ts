@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { AuditActor, AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
+import type { AuditActor } from "@intentic/sandbox-contract/schemas/audit";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
 import type { Context, Next } from "hono";
 import type { AppEnv } from "../app-env.js";
+import { opt } from "../opt.js";
 import { actorOfCaller } from "./audit-actor.js";
 import type { AuditService } from "./audit-service.js";
 
@@ -156,25 +157,13 @@ const notes = new AsyncLocalStorage<AuditNote>();
 // without knowing whether its route is audited.
 export const noteAudit = (note: AuditNote): void => {
     const current = notes.getStore();
-    if (current === undefined) {
-        return;
-    }
-    if (note.details !== undefined) {
-        current.details = { ...current.details, ...note.details };
-    }
-    if (note.actor !== undefined) {
-        current.actor = note.actor;
-    }
-    if (note.target !== undefined) {
-        current.target = note.target;
-    }
-    if (note.skip === true) {
-        current.skip = true;
+    if (current !== undefined) {
+        Object.assign(current, note, opt("details", note.details && { ...current.details, ...note.details }));
     }
 };
 
 // The `{param}`s of a route template filled from the request path, joined: `/agents/{id}/discard` → the id.
-export const pathTarget = (template: string, path: string): string | undefined => {
+const pathTarget = (template: string, path: string): string | undefined => {
     const wanted = template.split("/");
     const got = path.split("/");
     const values = wanted.flatMap((part, index) => (part.startsWith("{") ? [decodeURIComponent(got[index] ?? "")] : []));
@@ -214,16 +203,11 @@ export const auditRequests =
         if (note.skip === true || outcome === undefined || (outcome === "refused" && anonymous)) {
             return;
         }
-        const event: AuditEvent = { actor: note.actor ?? actorOfCaller(identity, principal), action };
-        const target = note.target ?? targetOf(c, route.path);
-        if (target !== undefined) {
-            event.target = target;
-        }
-        if (outcome !== "ok") {
-            event.outcome = outcome;
-        }
-        if (note.details !== undefined) {
-            event.details = note.details;
-        }
-        audit.record(event);
+        audit.record({
+            actor: note.actor ?? actorOfCaller(identity, principal),
+            action,
+            ...opt("target", note.target ?? targetOf(c, route.path)),
+            ...(outcome === "refused" ? { outcome } : {}),
+            ...opt("details", note.details),
+        });
     };

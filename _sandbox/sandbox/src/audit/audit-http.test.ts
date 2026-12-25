@@ -3,7 +3,7 @@ import { SANDBOX_ROUTES } from "@intentic/sandbox-contract";
 import { RAW_ROUTE_LIST } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
-import { AUDITED_CHANGES, AUDITED_READS, auditRequests, noteAudit, pathTarget } from "./audit-http.js";
+import { AUDITED_CHANGES, AUDITED_READS, auditRequests, noteAudit } from "./audit-http.js";
 
 const routeNames = new Set([...SANDBOX_ROUTES, ...RAW_ROUTE_LIST].map((route) => route.name));
 
@@ -11,12 +11,6 @@ const routeNames = new Set([...SANDBOX_ROUTES, ...RAW_ROUTE_LIST].map((route) =>
 test("every audited route name is a route this build serves", () => {
     const unknown = [...AUDITED_CHANGES.keys(), ...AUDITED_READS.keys()].filter((name) => !routeNames.has(name));
     expect(unknown).toEqual([]);
-});
-
-test("a template's parameters are read off the path", () => {
-    expect(pathTarget("/agents/{id}/discard", "/agents/c-1/discard")).toBe("c-1");
-    expect(pathTarget("/secrets/gates/{subject}", "/secrets/gates/GITHUB%2FTOKEN")).toBe("GITHUB/TOKEN");
-    expect(pathTarget("/settings", "/settings")).toBeUndefined();
 });
 
 // A tiny app standing in for the daemon's: an identity set the way the bearer middleware sets it, the audit middleware
@@ -46,14 +40,14 @@ test("a change is recorded with its actor, target and the details its handler no
     const recorded: AuditEvent[] = [];
     const app = appWith(false, recorded);
     await app.request("/settings", { method: "POST" });
-    await app.request("/secrets/gates/GITHUB_TOKEN", { method: "DELETE" });
+    await app.request("/secrets/gates/GITHUB%2FTOKEN", { method: "DELETE" });
     expect(recorded).toEqual([
         {
             actor: { kind: "member", email: "ann@example.com", role: "owner" },
             action: "settings.change",
             details: { changed: [{ key: "chatPages", from: true, to: false }] },
         },
-        { actor: { kind: "member", email: "ann@example.com", role: "owner" }, action: "secret.gate.remove", target: "GITHUB_TOKEN" },
+        { actor: { kind: "member", email: "ann@example.com", role: "owner" }, action: "secret.gate.remove", target: "GITHUB/TOKEN" },
     ]);
 });
 

@@ -1,6 +1,8 @@
 import { brotliCompressSync, brotliDecompressSync, constants, createZstdDecompress, gunzipSync, zstdDecompressSync } from "node:zlib";
+import { waitFor } from "@intentic/testing/bun";
 import { Hono } from "hono";
-import { codingFor, compressResponses, MIN_COMPRESSED_BYTES, staticEncodesSettled } from "./compress-responses.js";
+import { compressResponses } from "./compress-responses.js";
+import { codingFor, MIN_COMPRESSED_BYTES } from "./compression.js";
 
 // Pins what leaves compressed and what never does: text over the floor, encoded as the browser asked, a stream frame
 // by frame; file bytes, ranges, no-transform answers, loopback streams and anything the browser did not ask for, byte
@@ -54,44 +56,32 @@ const get = async (path: string, acceptEncoding?: string): Promise<Response> =>
 
 const zstdText = async (response: Response): Promise<string> => zstdDecompressSync(Buffer.from(await response.arrayBuffer())).toString("utf8");
 
-describe("codingFor", () => {
-    test("prefers zstd, then brotli, then gzip, among what the request names", () => {
-        expect(codingFor("gzip, deflate, br, zstd")).toBe("zstd");
-        expect(codingFor("gzip, deflate, br")).toBe("br");
-        expect(codingFor("gzip")).toBe("gzip");
-        expect(codingFor("identity")).toBeUndefined();
-        expect(codingFor(undefined)).toBeUndefined();
-    });
-
-    test("a coding refused with q=0 is never chosen", () => {
-        expect(codingFor("zstd;q=0, br;q=0.5, gzip")).toBe("br");
-        expect(codingFor("zstd; q=0.0, br;q=0")).toBeUndefined();
-    });
+test.each([
+    ["gzip, deflate, br, zstd", "zstd"],
+    ["gzip, deflate, br", "br"],
+    ["identity", undefined],
+    [undefined, undefined],
+    // A coding refused with q=0 is never chosen.
+    ["zstd;q=0, br;q=0.5, gzip", "br"],
+    ["zstd; q=0.0, br;q=0", undefined],
+] as const)("a request accepting %p is answered in %p", (accepted, coding) => {
+    expect(codingFor(accepted)).toBe(coding);
 });
 
 describe("compressResponses", () => {
-    test("a JSON answer over the floor leaves in the coding asked for, and decodes to what the route wrote", async () => {
-        for (const [asked, decode] of [
-            ["zstd", zstdDecompressSync],
-            ["br", brotliDecompressSync],
-            ["gzip", gunzipSync],
-        ] as const) {
-            const response = await get("/big", asked);
-            expect(response.headers.get("content-encoding")).toBe(asked);
-            expect(response.headers.get("vary")?.toLowerCase()).toContain("accept-encoding");
-            const bytes = Buffer.from(await response.arrayBuffer());
-            expect(Number(response.headers.get("content-length"))).toBe(bytes.length);
-            expect(JSON.parse(decode(bytes).toString("utf8"))).toEqual(big);
-        }
-    });
-
-    test("an answer carrying its own Content-Length leaves with the encoded length, not the one it came with", async () => {
-        const response = await get("/proxied", "zstd");
-        expect(response.headers.get("content-encoding")).toBe("zstd");
+    // /proxied came with its own Content-Length, which once overwrote the encoded one and left the browser waiting.
+    test.each([
+        ["/big", "zstd", zstdDecompressSync],
+        ["/big", "br", brotliDecompressSync],
+        ["/big", "gzip", gunzipSync],
+        ["/proxied", "zstd", zstdDecompressSync],
+    ] as const)("%s leaves in %s with the encoded length, and decodes to what the route wrote", async (path, asked, decode) => {
+        const response = await get(path, asked);
+        expect(response.headers.get("content-encoding")).toBe(asked);
         expect(response.headers.get("vary")?.toLowerCase()).toContain("accept-encoding");
         const bytes = Buffer.from(await response.arrayBuffer());
         expect(Number(response.headers.get("content-length"))).toBe(bytes.length);
-        expect(JSON.parse(zstdDecompressSync(bytes).toString("utf8"))).toEqual(big);
+        expect(JSON.parse(decode(bytes).toString("utf8"))).toEqual(big);
     });
 
     test("a JSON answer under the floor, or one the browser accepts no coding for, leaves as written", async () => {
@@ -159,17 +149,16 @@ describe("compressResponses", () => {
         expect(first.headers.get("etag")).toBe('"v1"');
         // Ranges name offsets in the unencoded bytes.
         expect(first.headers.get("accept-ranges")).toBeNull();
-        const firstBytes = Buffer.from(await first.arrayBuffer());
-        expect(brotliDecompressSync(firstBytes).toString("utf8")).toBe(script);
+        expect(brotliDecompressSync(Buffer.from(await first.arrayBuffer())).toString("utf8")).toBe(script);
 
-        await staticEncodesSettled();
-        const later = await get("/widget.js", "br");
-        const laterBytes = Buffer.from(await later.arrayBuffer());
-        expect(Number(later.headers.get("content-length"))).toBe(laterBytes.length);
-        // Byte for byte brotli 11's encoding, which the dynamic level never produces.
+        // Byte for byte brotli 11's encoding, which the dynamic level never produces, once the static encode has landed.
         const params = { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: Buffer.byteLength(script) };
-        expect(laterBytes.equals(brotliCompressSync(script, { params }))).toBe(true);
-        expect(brotliDecompressSync(laterBytes).toString("utf8")).toBe(script);
+        const expected = brotliCompressSync(script, { params });
+        await waitFor(async () => {
+            const later = await get("/widget.js", "br");
+            expect(Number(later.headers.get("content-length"))).toBe(expected.length);
+            expect(Buffer.from(await later.arrayBuffer()).equals(expected)).toBe(true);
+        });
     });
 
     test("a JSON answer marked no-transform leaves as written, since reading it whole would hold a streamed verdict", async () => {

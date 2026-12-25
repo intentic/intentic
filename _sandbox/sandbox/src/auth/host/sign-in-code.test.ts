@@ -1,14 +1,19 @@
-import { createSignInCodes, normalizeCode } from "./sign-in-code.js";
+import { createSignInCodes } from "./sign-in-code.js";
 
 // A code read off the machine's terminal and typed on another device: once, within ten minutes, for the owner it names,
 // with every try counted against whoever makes it.
 describe("one-time sign-in codes", () => {
-    const at = (start: number) => {
+    const clockFrom = (start: number) => {
         let clock = start;
         return { now: () => clock, advance: (ms: number) => (clock += ms) };
     };
 
     it("opens one session for the owner it was made for, however it is typed", () => {
+        // Every character a 1 or a 0, so the letters people mistake for them are read back as the digits.
+        let at = 0;
+        const picked = createSignInCodes(Date.now, () => at++ % 2);
+        expect(picked.mint("o@x.dev").code).toBe("01010-10101");
+        expect(picked.redeem("oiolo-1oLoI")).toEqual({ kind: "signed-in", email: "o@x.dev" });
         const codes = createSignInCodes();
         const minted = codes.mint("o@x.dev");
         expect(minted.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/u);
@@ -16,12 +21,8 @@ describe("one-time sign-in codes", () => {
         expect(codes.redeem(minted.code)).toEqual({ kind: "refused" });
     });
 
-    it("reads the letters people mistake for digits as the digits", () => {
-        expect(normalizeCode("o1l2i-3abc")).toBe("011213ABC");
-    });
-
     it("stops working after ten minutes", () => {
-        const clock = at(1_000);
+        const clock = clockFrom(1_000);
         const codes = createSignInCodes(clock.now);
         const minted = codes.mint("o@x.dev");
         expect(minted.expiresAt).toBe(1_000 + 10 * 60 * 1000);
@@ -37,7 +38,7 @@ describe("one-time sign-in codes", () => {
     });
 
     it("lets a caller ten tries at once, then one every six seconds, and holds nobody else to that", () => {
-        const clock = at(0);
+        const clock = clockFrom(0);
         const codes = createSignInCodes(clock.now);
         const minted = codes.mint("o@x.dev");
         for (let n = 0; n < 10; n++) {
@@ -52,7 +53,7 @@ describe("one-time sign-in codes", () => {
 
     // Before 2026-12-24 ten wrong tries a minute from anywhere kept the owner's own code from ever being read.
     it("reads the owner's code beside a stranger who never stops guessing, seen or not by address", () => {
-        const clock = at(0);
+        const clock = clockFrom(0);
         const codes = createSignInCodes(clock.now);
         const minted = codes.mint("o@x.dev");
         for (let second = 0; second < 60; second++) {
@@ -65,7 +66,7 @@ describe("one-time sign-in codes", () => {
     });
 
     it("holds everybody together to a rate nobody guesses a code at", () => {
-        const codes = createSignInCodes(at(0).now);
+        const codes = createSignInCodes(clockFrom(0).now);
         codes.mint("o@x.dev");
         const kinds = Array.from({ length: 1001 }, (_, n) => codes.redeem("AAAAA-AAAAA", `10.0.${String(n >> 8)}.${String(n & 255)}`).kind);
         expect(kinds.filter((kind) => kind === "refused").length).toBe(1000);
@@ -73,7 +74,7 @@ describe("one-time sign-in codes", () => {
     });
 
     it("counts nothing while no code waits to be typed", () => {
-        const codes = createSignInCodes(at(0).now);
+        const codes = createSignInCodes(clockFrom(0).now);
         for (let n = 0; n < 2000; n++) {
             expect(codes.redeem("AAAAA-AAAAA", "203.0.113.7").kind).toBe("refused");
         }

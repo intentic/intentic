@@ -7,8 +7,8 @@ import { answerResponse, cliBody, jsonAnswer, refusalAnswer } from "../../http/c
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { askDepsOf } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
-import { outOfReachReason, reachAllows } from "../../secrets/credential-reach.js";
 import { turnClaimOf, unprovenTurnWords } from "../../seams/workload-stamp.js";
+import { reconciled, type WalletEntry, walletEntry, walletWithheld } from "../wallet.routes.js";
 import { type CardGateDeps, gatedCard } from "./card-gate.js";
 import { type IssueDeps, toldCard } from "./card-issue.js";
 import { cardNamesOf } from "../../secrets/cards/card-secrets.js";
@@ -17,11 +17,6 @@ import { type CardPurchaseRow, platformPatch, purchaseOpen } from "./card-store.
 /* `wallet card`, `wallet cards`, `wallet card cancel` (2026-12-21), on the agent token. `card` asks for one card for one
  * purchase (card-gate.ts); `cards` lists this sandbox's purchases after asking the platform what became of the open
  * ones, with the names to type for a card that is live here; `cancel` gives a card up unused. */
-
-const walletEntry = async (services: Services) => {
-    const entry = (await services.capabilities.list()).find((capability) => capability.kind === "wallet");
-    return entry?.kind === "wallet" ? { id: entry.id, config: entry.config } : undefined;
-};
 
 // What a CLI's `card` and `card cancel` send, its optional fields read loosely (one of the wrong type is one not given).
 const CardBodySchema = z.object({
@@ -33,9 +28,6 @@ const CardBodySchema = z.object({
 });
 const CancelBodySchema = z.object({ purchase: z.string() });
 
-// How long a read waits on the platform before it answers from the record as it stands: the pass goes on.
-const RECONCILE_WAIT_MS = 8_000;
-
 const issueDeps = (services: Services): IssueDeps => ({
     platform: services.cardPlatform,
     store: services.cardStore,
@@ -45,36 +37,14 @@ const issueDeps = (services: Services): IssueDeps => ({
     warn: (message, error) => services.logger.warn({ err: error }, message),
 });
 
-const gateDeps = (services: Services, entry: Awaited<ReturnType<typeof walletEntry>>): CardGateDeps => ({
+const gateDeps = (services: Services, entry: WalletEntry | undefined): CardGateDeps => ({
     ...issueDeps(services),
     ...askDepsOf(() => services),
     wallet: async () => entry?.config,
     guardrails: services.guardrails,
     payments: () => services.walletLedger.all(),
-    withheld: async (conversationId) => {
-        if (entry === undefined) {
-            return undefined;
-        }
-        const reach = await services.credentialReach(conversationId);
-        return reach.kind === "some" && !reachAllows(reach, "capability", entry.id) ? outOfReachReason(reach, entry.id) : undefined;
-    },
+    withheld: walletWithheld(services, entry),
 });
-
-const reconciled = async (services: Services): Promise<void> => {
-    let timer: NodeJS.Timeout | undefined;
-    const waited = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, RECONCILE_WAIT_MS);
-    });
-    const pass = services.cardReconcile.run().then(
-        () => undefined,
-        (error: Error) => services.logger.warn({ err: error }, "wallet cards: reconciling open purchases failed; the read answers from the record as it stands"),
-    );
-    try {
-        await Promise.race([pass, waited]);
-    } finally {
-        clearTimeout(timer);
-    }
-};
 
 // One purchase as `wallet cards` prints it: the names to type only while this sandbox holds the card's details.
 const listed = (services: Services, row: CardPurchaseRow) => {
@@ -127,7 +97,9 @@ const createCardRoutes = (services: Services) => ({
         return answerResponse(c, answer);
     },
     cards: async (c: Context<AppEnv>): Promise<Response> => {
-        await reconciled(services);
+        await reconciled(services.cardReconcile.run, (error) =>
+            services.logger.warn({ err: error }, "wallet cards: reconciling open purchases failed; the read answers from the record as it stands"),
+        );
         const rows = await services.cardStore.all();
         return c.json({ cards: rows.slice(-50).toReversed().map((row) => listed(services, row)) });
     },

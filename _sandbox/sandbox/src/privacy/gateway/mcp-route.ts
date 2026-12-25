@@ -3,7 +3,8 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/forward-headers.js";
 import type { PrivacyShield, ShieldDecision } from "../privacy-shield.js";
-import { type Json, type JsonObject, isList, isRecord, isText, restoreStrings, toJson } from "./protocols/walk.js";
+import { type Json, type JsonObject, isList, isRecord, isText, parseJson, restoreStrings, toJson } from "./protocols/walk.js";
+import { isEventStreamType, isJsonType } from "./protocols/index.js";
 import { type SseEvent, sseAsyncTransform } from "./protocols/sse.js";
 import { emptyTally, maskingShield, watchingShield } from "./request-shield.js";
 import type { RequestShield, RestoreText, ShieldTally } from "./shield-types.js";
@@ -21,9 +22,6 @@ export interface McpRouteDeps {
     readonly warn: (message: string, error?: unknown) => void;
     readonly fetch?: typeof fetch;
 }
-
-const isJson = (type: string | null): boolean => type !== null && /^application\/([\w.+-]*\+)?json\b/iu.test(type);
-const isEventStream = (type: string | null): boolean => type !== null && /^text\/event-stream\b/iu.test(type);
 
 // Answers that describe the server rather than carry what it read: its own name and version, and the lists of what it
 // offers. Left as the server wrote them, so a tool's name and schema still match the call the model makes.
@@ -175,7 +173,7 @@ export const createMcpRoute = ({ shield, warn, fetch: send = fetch }: McpRouteDe
         let methods = new Map<string, string>();
         if (c.req.method !== "GET" && c.req.method !== "HEAD") {
             body = await c.req.text();
-            if (reading && body !== "" && isJson(c.req.header("content-type") ?? null)) {
+            if (reading && body !== "" && isJsonType(c.req.header("content-type") ?? null)) {
                 try {
                     const parsed = toJson(JSON.parse(body));
                     methods = methodsOf(parsed);
@@ -208,59 +206,41 @@ export const createMcpRoute = ({ shield, warn, fetch: send = fetch }: McpRouteDe
         if (!reading || masker === undefined || upstream.body === null) {
             return new Response(upstream.body, status);
         }
-        const tally = emptyTally();
-        const walker = masking
-            ? maskingShield({ masker, readers: shield.readers, readings: shield.readings, images: policy.images, tally, archive: shield.images })
-            : watchingShield({ masker, tally, images: policy.images });
-
-        if (isEventStream(type)) {
-            const change = async (event: SseEvent): Promise<SseEvent> => {
-                const parsed =
-                    event.data === undefined
-                        ? undefined
-                        : (() => {
-                              try {
-                                  return toJson(JSON.parse(event.data));
-                              } catch {
-                                  // allow(silent-catch): an event whose data is not JSON is masked below as plain text.
-                                  return undefined;
-                              }
-                          })();
-                const data =
-                    parsed === undefined
-                        ? await walker.mask(event.data ?? "")
-                        : JSON.stringify(await shieldMessage(parsed, methods, walker, masking));
+        // What the server wrote as the model may read it: JSON-RPC message by message, anything else as text. Each answer, and
+        // each event of a stream, is logged for what it alone held, so a stream that runs for a turn does not repeat itself.
+        // While watching nothing changes, an answer that could not be read included.
+        const read = async (text: string, parse: (text: string) => Json | undefined): Promise<string> => {
+            const tally = emptyTally();
+            const walker = masking
+                ? maskingShield({ masker, readers: shield.readers, readings: shield.readings, images: policy.images, tally, archive: shield.images })
+                : watchingShield({ masker, tally, images: policy.images });
+            try {
+                const message = parse(text);
+                const changed = message === undefined ? await walker.mask(text) : JSON.stringify(await shieldMessage(message, methods, walker, masking));
                 await shield.vault.commit();
-                record(session, verdict, { ...tally, counts: { ...tally.counts }, replacements: [...tally.replacements] });
-                // Each event logged for what it alone added, so a stream that runs for a turn does not repeat itself.
-                for (const kind of Object.keys(tally.counts)) {
-                    delete (tally.counts as Record<string, number>)[kind];
+                record(session, verdict, tally);
+                return masking ? changed : text;
+            } catch (error) {
+                warn("privacy shield: an MCP answer could not be masked", error);
+                if (masking) {
+                    throw error;
                 }
-                tally.replacements.length = 0;
-                tally.images = 0;
+                return text;
+            }
+        };
+
+        if (isEventStreamType(type)) {
+            const change = async (event: SseEvent): Promise<SseEvent> => {
+                const data = await read(event.data ?? "", parseJson);
                 return masking ? { event: event.event, data, raw: undefined } : event;
             };
             return new Response(upstream.body.pipeThrough(sseAsyncTransform(change)), status);
         }
-        const text = await upstream.text();
-        let answer = text;
         try {
-            if (isJson(type)) {
-                answer = JSON.stringify(await shieldMessage(toJson(JSON.parse(text)), methods, walker, masking));
-            } else if (text !== "") {
-                answer = await walker.mask(text);
-            }
-            await shield.vault.commit();
+            const answer = await read(await upstream.text(), isJsonType(type) ? (text) => toJson(JSON.parse(text)) : () => undefined);
+            return new Response(answer, status);
         } catch (error) {
-            warn("privacy shield: an MCP answer could not be masked", error);
-            if (masking) {
-                return rpcError(
-                    502,
-                    `The privacy shield could not mask this tool's answer, so it was withheld. ${error instanceof Error ? error.message : ""}`.trim(),
-                );
-            }
+            return rpcError(502, `The privacy shield could not mask this tool's answer, so it was withheld. ${error instanceof Error ? error.message : ""}`.trim());
         }
-        record(session, verdict, tally);
-        return new Response(masking ? answer : text, status);
     };
 };

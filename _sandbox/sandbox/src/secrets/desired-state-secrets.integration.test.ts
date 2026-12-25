@@ -49,12 +49,6 @@ test("it runs once: a secret the owner deleted afterwards is not brought back", 
     expect(await store.all()).toEqual({});
 });
 
-test("a workspace without the repo's secret files has nothing to copy and leaves no marker", async () => {
-    const { workspace, history, store } = await roots();
-    expect(await moveDesiredStateSecrets(workspace, history, store)).toBeUndefined();
-    expect(await readdir(history)).toEqual([]);
-});
-
 test("an unreadable generated file stops the copy without quoting it, and leaves no marker so the next boot tries again", async () => {
     const { workspace, history, repo, store } = await roots();
     await writeFile(join(repo, ".env"), "API_TOKEN=abc123\n");

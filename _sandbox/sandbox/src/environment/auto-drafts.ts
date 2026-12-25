@@ -5,7 +5,7 @@ import { escapeRegExp } from "@intentic/base/escape";
 import type { EnvironmentDrift, RuntimeInstall, RuntimeInstallsFile } from "@intentic/sandbox-contract/schemas/environment";
 import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { installLive } from "./drift.js";
-import { nixProvided } from "./nix/nix-profile.js";
+import { createNixProvisionReader } from "./nix/nix-profile.js";
 import { statePath } from "../state-paths.js";
 
 // Writes an overlay draft for a runtime install once it earns one; the pipeline downstream (environment.d/, review,
@@ -20,6 +20,8 @@ import { statePath } from "../state-paths.js";
 // calling a cargo or rustup only the profile has would fail in an overlay built FROM the image.
 
 export const AUTO_MARKER = "# intentic:auto";
+
+const DRAFT_SUFFIX = ".Dockerfile";
 
 // Second distinct session is the earning line; the first install alone might be a one-off.
 const MIN_SESSIONS = 2;
@@ -72,18 +74,26 @@ export const draftFileName = (tool: string): string | undefined => {
         .replace(/[^a-z0-9._@+-]+/g, "-")
         .replace(/^[^a-z0-9]+/, "")
         .replace(/-+$/, "");
-    return name === "" ? undefined : `${name}.Dockerfile`;
+    return name === "" ? undefined : `${name}${DRAFT_SUFFIX}`;
 };
 
-// UTC day, the same bucket the rest of the daemon files things under; a draft is stamped, not scheduled.
-const utcDate = utcDayOf;
+// The tool a draft file is named after, which is also the name of its block once composed.
+export const draftTool = (file: string): string => file.slice(0, -DRAFT_SUFFIX.length);
+
+// The folder of pending drafts and the owner-approved custom section, for the passes that hold a workspace root alone.
+export const draftsDirOf = (root: string): string => statePath(root, ".intentic/config/environment.d/");
+export const customPathOf = (root: string): string => statePath(root, ".intentic/config/environment.custom.Dockerfile");
+
+/** The draft files of a workspace, in name order. A listing that failed throws: read as "none", it would drop the standing proposal. */
+export const draftFiles = async (root: string): Promise<string[]> =>
+    ((await readdir(draftsDirOf(root)).catch(undefinedIfMissing)) ?? []).filter((name) => name.endsWith(DRAFT_SUFFIX)).toSorted();
 
 export const draftContent = (entry: RuntimeInstall, step: string): string => {
     const times = entry.sessions.length === 2 ? "twice" : `in ${entry.sessions.length} sessions`;
     const command = entry.commands.at(-1);
     return (
         `${AUTO_MARKER} ${entry.tool}\n` +
-        `# ${entry.tool} — installed at runtime ${times} (first ${utcDate(entry.firstAt)}, last ${utcDate(entry.lastAt)}) and\n` +
+        `# ${entry.tool} — installed at runtime ${times} (first ${utcDayOf(entry.firstAt)}, last ${utcDayOf(entry.lastAt)}) and\n` +
         `# lost on every container recreate. Drafted by the daemon from the runtime-install ledger; last installed by:\n${
             command === undefined ? "" : `#   ${command.replaceAll("\n", " ")}\n`
         }# Approve to bake it into the image; reject to stop it being proposed.\n${step}\n`
@@ -95,14 +105,13 @@ export const draftContent = (entry: RuntimeInstall, step: string): string => {
 export const named = (content: string, tool: string): boolean =>
     new RegExp(`(?:^|[^\\w.@+-])${escapeRegExp(tool)}(?:@\\w|[^\\w.@+-]|$)`).test(content);
 
-const draftsDirPath = (root: string): string => statePath(root, ".intentic/config/environment.d/");
-
 // Writes a draft for every ledger entry that has earned one; returns the tools drafted, for the sweep's log line.
 // Spawn-free (corroboration is just stat calls), so it can run right after the drift probe.
 export const synthesizeAutoDrafts = async (deps: WorkspaceFiles, ledger: RuntimeInstallsFile, drift: EnvironmentDrift): Promise<string[]> => {
     // Already-baked or already-approved tools need no draft; both live in these two files.
-    const custom = (await deps.files.read(statePath(deps.workspace.root, ".intentic/config/environment.custom.Dockerfile"))) ?? "";
+    const custom = (await deps.files.read(customPathOf(deps.workspace.root))) ?? "";
     const approved = (await deps.files.read(statePath(deps.workspace.root, ".intentic/local/environment.approved.Dockerfile"))) ?? "";
+    const isNixProvided = await createNixProvisionReader();
     const drafted: string[] = [];
     for (const entry of ledger.installs) {
         const file = draftFileName(entry.tool);
@@ -110,10 +119,10 @@ export const synthesizeAutoDrafts = async (deps: WorkspaceFiles, ledger: Runtime
         if (file === undefined || step === undefined || entry.sessions.length < MIN_SESSIONS || entry.declinedAt !== undefined || entry.explicitAt !== undefined) {
             continue;
         }
-        if (named(custom, entry.tool) || named(approved, entry.tool) || (await nixProvided(entry))) {
+        if (named(custom, entry.tool) || named(approved, entry.tool) || (await isNixProvided(entry))) {
             continue;
         }
-        const path = join(draftsDirPath(deps.workspace.root), file);
+        const path = join(draftsDirOf(deps.workspace.root), file);
         // An existing draft, this module's or an agent's, is left untouched so the proposal hash stays stable.
         if ((await deps.files.read(path)) !== undefined) {
             continue;
@@ -130,11 +139,9 @@ export const synthesizeAutoDrafts = async (deps: WorkspaceFiles, ledger: Runtime
 // Tools named by auto-written drafts on disk, what rejectEnvironment tombstones; agent-written drafts carry no marker
 // and are excluded, so only the machine is told to stop repeating itself.
 export const autoDraftedTools = async (deps: WorkspaceFiles): Promise<string[]> => {
-    const dir = draftsDirPath(deps.workspace.root);
-    const names = ((await readdir(dir).catch(undefinedIfMissing)) ?? []).filter((name) => name.endsWith(".Dockerfile"));
     const tools = await Promise.all(
-        names.map(async (name) => {
-            const content = (await deps.files.read(join(dir, name))) ?? "";
+        (await draftFiles(deps.workspace.root)).map(async (name) => {
+            const content = (await deps.files.read(join(draftsDirOf(deps.workspace.root), name))) ?? "";
             const first = content.split("\n", 1)[0] ?? "";
             return first.startsWith(AUTO_MARKER) ? first.slice(AUTO_MARKER.length).trim() : undefined;
         }),

@@ -8,10 +8,10 @@ import { SANDBOX_INSTALL_DIR } from "../system/boot/exec-bits.js";
 // Evidence-ordered, not source-ordered: unmatched says so rather than guessing.
 
 // workspace = something the user or their agent runs and might preview; system = the sandbox's own machinery.
-export type PortKind = "workspace" | "system";
+type PortKind = "workspace" | "system";
 
 // Who put the port there; drives the row's icon and chip wording ("mine", "my agent's", "the box's").
-export type PortOrigin =
+type PortOrigin =
     // A terminal the user opened (a web-* session).
     | "terminal"
     // An agent's terminal (agent-*) or a job the app ran on their behalf (job-*).
@@ -27,7 +27,7 @@ export type PortOrigin =
     // Nothing in procfs claims it: served from outside this container's process namespace.
     | "unknown";
 
-export interface PortIdentity {
+interface PortIdentity {
     // Two or three words a person would call it ("Vite dev server", "Container port").
     readonly title: string;
     // One UI sentence: what it does and, where known, who started it.
@@ -171,7 +171,7 @@ const extensionTitle = (extensionId: string, processName: string): string => {
 // The container-side port from docker-proxy's argv; the host-side number is already the row's own port.
 const containerPort = (command: string): string | undefined => /-container-port\s+(\d+)/.exec(command)?.[1];
 
-export interface PortAttribution {
+interface PortAttribution {
     readonly workspaceRoot: string;
     // Service key to its extension process; without it a key's dashes can't be split back into id and process.
     readonly extensionProcesses: ReadonlyMap<string, { readonly extensionId: string; readonly processName: string }>;

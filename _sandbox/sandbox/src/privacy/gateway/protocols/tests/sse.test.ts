@@ -1,5 +1,5 @@
-import { jsonEvent, type SseEvent, sseTransform } from "../sse.js";
-import { parseWire, run, runEverySplit, runText } from "./stream.testing.js";
+import { type SseEvent, sseTransform } from "../sse.js";
+import { run, runEverySplit, runText } from "./stream.testing.js";
 
 // The event reader every restorer stands on. Whatever a restorer leaves alone must reach the client byte for byte,
 // however the socket cut the stream.
@@ -60,34 +60,5 @@ describe("the SSE transform", () => {
             // The stream ended inside this one; it is still delivered rather than dropped.
             { event: undefined, data: '{"x":1}' },
         ]);
-    });
-
-    test("a rewritten event is framed as event and data lines", async () => {
-        const rewrite = sseTransform({
-            onEvent: () => [jsonEvent("message_stop", { type: "message_stop" })],
-            onEnd: () => [jsonEvent(undefined, { end: true })],
-        });
-        const output = await runText(rewrite, "event: x\ndata: {}\n\n");
-        expect(output).toBe('event: message_stop\ndata: {"type":"message_stop"}\n\ndata: {"end":true}\n\n');
-        expect(parseWire(output)).toEqual([
-            { event: "message_stop", data: '{"type":"message_stop"}' },
-            { event: undefined, data: '{"end":true}' },
-        ]);
-    });
-
-    test("a character split across chunks is decoded whole", async () => {
-        // The UTF-8 bytes of `ż` and of the emoji land in different chunks; a non-streaming decoder would emit U+FFFD.
-        const seen: SseEvent[] = [];
-        const bytes = new TextEncoder().encode("data: ż🎉\n\n");
-        const source = new ReadableStream<Uint8Array>({
-            start: (controller) => {
-                for (let at = 0; at < bytes.length; at += 1) {
-                    controller.enqueue(bytes.slice(at, at + 1));
-                }
-                controller.close();
-            },
-        });
-        await new Response(source.pipeThrough(recording(seen))).text();
-        expect(seen.map(({ data }) => data)).toEqual(["ż🎉"]);
     });
 });

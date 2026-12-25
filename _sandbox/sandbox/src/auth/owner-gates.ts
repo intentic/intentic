@@ -62,12 +62,7 @@ export const ownershipDenied = (services: AuthDeps, c: Context): Promise<Respons
 
 // Throws the refusal an oRPC handler sends to anyone below the maintainer tier.
 export const requireMaintainer = async (services: AuthDeps, headers: Headers, refusal: string): Promise<void> => {
-    if (services.auth === undefined) {
-        return;
-    }
-    try {
-        await authorizeMaintainer(services.auth, bearerOf(headers), presentedAgain(headers));
-    } catch {
+    if (!(await isMaintainerBearer(services, headers))) {
         throw new ORPCError("FORBIDDEN", { message: refusal, data: { floor: maintainer.floor } });
     }
 };
@@ -103,43 +98,20 @@ export const callerEmail = async (services: AuthDeps, headers: Headers): Promise
         () => undefined,
     );
 
-// Whether this bearer runs this part of the sandbox, refusing nobody: for a route where only some changes turn on the
-// answer (loosening a secret's guard). A loopback daemon has one person, who is the owner. A machine credential never
-// passes, whoever's session it rides.
-export const holdsRightBearer = async (services: AuthDeps, headers: Headers, right: ManageRight): Promise<boolean> => {
-    if (services.auth === undefined) {
-        return true;
-    }
-    return services.auth.authorize(bearerOf(headers), undefined, presentedAgain(headers)).then(
-        (caller: Caller) => holdsRight(caller, right),
-        () => false,
-    );
-};
-
-// Whether this bearer clears the maintainer floor on its own, refusing nobody: `requireMaintainer`'s question for a route
-// where only some answers turn on it (a host-power need's, needs.routes.ts). A loopback daemon has one person, who is
-// the owner. A machine credential never passes, whoever's session it rides.
-export const isMaintainerBearer = async (services: AuthDeps, headers: Headers): Promise<boolean> => {
-    if (services.auth === undefined) {
-        return true;
-    }
-    return authorizeMaintainer(services.auth, bearerOf(headers), presentedAgain(headers)).then(
+// Whether this bearer passes a check, refusing nobody, for a route where only some changes or answers turn on it. A
+// loopback daemon has one person, who is the owner. A machine credential never passes, whoever's session it rides.
+const passes = async (services: AuthDeps, headers: Headers, check: Check): Promise<boolean> =>
+    services.auth === undefined ||
+    check.run(services.auth, bearerOf(headers), presentedAgain(headers)).then(
         () => true,
         () => false,
     );
-};
 
-// Whether this bearer is the owner, refusing nobody: for a route where only some changes turn on the answer. A
-// loopback daemon has one person, who is the owner.
-export const isOwnerBearer = async (services: AuthDeps, headers: Headers): Promise<boolean> => {
-    if (services.auth === undefined) {
-        return true;
-    }
-    return services.auth.authorizeOwner(bearerOf(headers), presentedAgain(headers)).then(
-        () => true,
-        () => false,
-    );
-};
+export const holdsRightBearer = (services: AuthDeps, headers: Headers, right: ManageRight): Promise<boolean> => passes(services, headers, given(right));
+
+export const isMaintainerBearer = (services: AuthDeps, headers: Headers): Promise<boolean> => passes(services, headers, maintainer);
+
+export const isOwnerBearer = (services: AuthDeps, headers: Headers): Promise<boolean> => passes(services, headers, owner);
 
 // A credential store this build cannot read refuses a write rather than replacing what it holds (`onUnreadable:
 // "refuse"`, store/json-file.ts). That is this sandbox's to fix, not the caller's: 503 naming the file, the answer the

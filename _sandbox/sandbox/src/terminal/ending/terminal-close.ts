@@ -30,7 +30,7 @@ export interface CloseMarks {
     readonly marked: () => Promise<ReadonlyMap<string, number>>;
 }
 
-export interface TerminalClosesDeps {
+interface TerminalClosesDeps {
     /** Ends a terminal the way `system.killTerminal` does (terminal-end.ts). */
     readonly end: (session: string) => Promise<void>;
     readonly logger: Pick<Logger, "warn" | "info">;

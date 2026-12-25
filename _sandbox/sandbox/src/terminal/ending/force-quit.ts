@@ -81,7 +81,7 @@ const kill = (target: number): void => {
     }
 };
 
-export type ForceQuit = { readonly killed: false } | { readonly killed: true; readonly command?: string };
+type ForceQuit = { readonly killed: false } | { readonly killed: true; readonly command?: string };
 
 /** Force quits what the session's active pane runs in front; undefined when tmux holds no such session. */
 export const forceQuitSession = async (session: string, procRoot = "/proc"): Promise<ForceQuit | undefined> => {

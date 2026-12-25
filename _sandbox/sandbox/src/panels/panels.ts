@@ -10,7 +10,7 @@ import { type RunPlan, runPlanOf } from "./run-plan.js";
 // `operator/` or root `dev` script, a root `start`, a Cargo binary); discovery is pure. The daemon runs that command and
 // the preview proxy fronts what it serves at preview-<panelKey>-<sandboxId>.<zone>.
 
-export interface DiscoveredPanel {
+interface DiscoveredPanel {
     readonly repo: string;
     // What Start runs; undefined for a repo with nothing it can tell how to start.
     readonly plan: RunPlan | undefined;
@@ -34,50 +34,39 @@ export const discoverPanels = async (workspace: WorkspacePaths): Promise<Discove
     return rootPlan !== undefined || sandboxTargetsAt(workspace.root).length > 0 ? [{ repo: ROOT_REPO, plan: rootPlan }, ...found] : found;
 };
 
-// The repo a directory belongs to: the most specific one holding it, so a repo nested in another claims its own files.
-// Undefined outside every repo.
-const repoOfDir = (workspaceRoot: string, repos: readonly string[]): ((cwd: string) => string | undefined) => {
+// Groups what runs in the workspace by the repo its directory belongs to: the most specific one holding it, so a repo
+// nested in another claims its own. An item with no directory, or one outside every repo, belongs to nobody.
+const byRepo = <T extends { readonly cwd?: string | undefined }>(
+    items: readonly T[],
+    workspaceRoot: string,
+    repos: readonly string[],
+): Map<string, readonly T[]> => {
     // Longest dir first, so the first match is the most specific repo rather than whichever came back first.
     const dirs = repos.map((repo) => ({ repo, dir: repoDirOf(workspaceRoot, repo) })).toSorted((a, b) => b.dir.length - a.dir.length);
-    return (cwd) => dirs.find(({ dir }) => cwd === dir || cwd.startsWith(`${dir}/`))?.repo;
-};
-
-// Maps each repo to the sockets its own directory serves, using listening sockets as evidence, not the assigned port. A
-// socket with no readable cwd, outside the workspace, or not forwardable belongs to nobody.
-export const listenersByRepo = (
-    listeners: readonly ListeningPort[],
-    workspaceRoot: string,
-    repos: readonly string[],
-): Map<string, readonly ListeningPort[]> => {
-    const ownerOf = repoOfDir(workspaceRoot, repos);
-    const byRepo = new Map<string, ListeningPort[]>();
-    for (const listener of listeners) {
-        const owner = listener.forwardable && listener.cwd !== undefined ? ownerOf(listener.cwd) : undefined;
+    const grouped = new Map<string, T[]>();
+    for (const item of items) {
+        const { cwd } = item;
+        const owner = cwd === undefined ? undefined : dirs.find(({ dir }) => cwd === dir || cwd.startsWith(`${dir}/`))?.repo;
         if (owner !== undefined) {
-            byRepo.set(owner, [...(byRepo.get(owner) ?? []), listener]);
+            grouped.set(owner, [...(grouped.get(owner) ?? []), item]);
         }
     }
-    return byRepo;
+    return grouped;
 };
+
+// Maps each repo to the sockets its own directory serves, using listening sockets as evidence, not the assigned port; a
+// socket that is not forwardable belongs to nobody.
+export const listenersByRepo = (listeners: readonly ListeningPort[], workspaceRoot: string, repos: readonly string[]): Map<string, readonly ListeningPort[]> =>
+    byRepo(
+        listeners.filter((listener) => listener.forwardable),
+        workspaceRoot,
+        repos,
+    );
 
 // Maps each repo to the windows its programs opened on the sandbox desktop, by the same evidence as its sockets: the
-// directory the program that owns the window runs in. A window whose program says nothing of where it runs belongs to
-// nobody.
-export const windowsByRepo = (
-    windows: readonly ProgramWindow[],
-    workspaceRoot: string,
-    repos: readonly string[],
-): Map<string, readonly ProgramWindow[]> => {
-    const ownerOf = repoOfDir(workspaceRoot, repos);
-    const byRepo = new Map<string, ProgramWindow[]>();
-    for (const window of windows) {
-        const owner = window.cwd === undefined ? undefined : ownerOf(window.cwd);
-        if (owner !== undefined) {
-            byRepo.set(owner, [...(byRepo.get(owner) ?? []), window]);
-        }
-    }
-    return byRepo;
-};
+// directory the program that owns the window runs in.
+export const windowsByRepo = (windows: readonly ProgramWindow[], workspaceRoot: string, repos: readonly string[]): Map<string, readonly ProgramWindow[]> =>
+    byRepo(windows, workspaceRoot, repos);
 
 // Which package inside the repo bound a listener (e.g. `_editor/web`), the one thing telling several dev servers apart;
 // undefined at the repo root or with no readable cwd.

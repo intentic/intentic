@@ -4,6 +4,7 @@ import type { Seal, SealAsk, SealGrant, SealOpen, SealPerson, SealVia, SealView 
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
 import { opt } from "../opt.js";
 import type { Caller } from "./auth.js";
+import { sameEmail as same } from "./members/member-caller.js";
 
 /* WHO READS A PRIVATE CONVERSATION (schemas/seal.ts), as one rule for every door: the board, every route that hands out a
  * conversation's words, the event stream, and a turn reading the fleet (scope/turn-reader.ts). Its readers, someone its
@@ -22,8 +23,6 @@ export interface SealHold {
     readonly opens?: readonly SealOpen[] | undefined;
     readonly asks?: readonly SealAsk[] | undefined;
 }
-
-const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 // An opening that lets its opener read: agreed to (or needing nobody's agreement), not refused, and still in its day.
 const openFor = (email: string, seal: SealHold, now: number) =>

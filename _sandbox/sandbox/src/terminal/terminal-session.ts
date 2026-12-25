@@ -59,19 +59,15 @@ export interface ReapPolicy {
     readonly finishedRunAt: (session: string) => number | undefined;
 }
 
-// Pure so the reap policy is testable without a tmux server; an unparseable activity stamp reads as now, so the session
+// Pure so the reap policy is testable without a tmux server; an unreadable activity stamp reads as now, so the session
 // is kept.
-export const reapableSessions = (stdout: string, now: number, policy: ReapPolicy): string[] => {
+export const reapableSessions = (panes: readonly TmuxPane[], now: number, policy: ReapPolicy): string[] => {
     const states = new Map<string, { attached: boolean; live: boolean; activityAt: number }>();
-    for (const line of stdout.split("\n")) {
-        const [name, attached, activity, dead] = line.split(" ");
-        if (name === undefined || name === "" || dead === undefined) {
-            continue;
-        }
+    for (const { session, attached, activity, dead } of panes) {
         const activitySeconds = Number(activity);
-        states.set(name, {
-            attached: attached !== "0",
-            live: dead !== "1" || states.get(name)?.live === true,
+        states.set(session, {
+            attached,
+            live: !dead || states.get(session)?.live === true,
             activityAt: Number.isFinite(activitySeconds) && activitySeconds > 0 ? activitySeconds * 1000 : now,
         });
     }
@@ -99,21 +95,6 @@ export const reapableSessions = (stdout: string, now: number, policy: ReapPolicy
         .map(([name]) => name);
 };
 
-// Maps each pane's root pid to its session; everything in a pane descends from that pid (ports/port-scan.ts walks it
-// up). Skips an unparseable pid rather than guessing wrong session.
-export const panePidSessions = (stdout: string): Map<number, string> => {
-    const panes = new Map<number, string>();
-    for (const line of stdout.split("\n")) {
-        const [name, pid] = line.split(" ");
-        const paneProcess = Number(pid);
-        if (name === undefined || name === "" || !Number.isInteger(paneProcess) || paneProcess <= 0) {
-            continue;
-        }
-        panes.set(paneProcess, name);
-    }
-    return panes;
-};
-
 // Which listing a reader takes (terminal/tmux-watch.ts): one begun after it asked, or the kept one while tmux has said
 // nothing changed since.
 export type TmuxRead = "fresh" | "current";
@@ -126,15 +107,11 @@ export const panePids = async (read: TmuxRead = "fresh", listing: TmuxListing = 
     return new Map(panes.flatMap((pane) => (pane.pid === undefined ? [] : [[pane.pid, pane.session] as const])));
 };
 
-// The listing as reapableSessions reads it: session, attached, activity stamp, the pane's own liveness.
-const sweepRows = (panes: readonly TmuxPane[]): string =>
-    panes.map((pane) => `${pane.session} ${pane.attached ? "1" : "0"} ${pane.activity} ${pane.dead ? "1" : "0"}`).join("\n");
-
 // Candidates from the kept listing, which an idle server answers without a process; a kill only on a fresh one, whose
 // stamps and liveness are tmux's now. No tmux server, or a listing that failed, reaps nothing.
 export const reapFinishedSessions = async (policy: ReapPolicy, listing: TmuxListing = tmuxListing): Promise<void> => {
     const reapable = async (listed: Promise<{ readonly panes: readonly TmuxPane[] }>): Promise<string[]> =>
-        reapableSessions(sweepRows((await listed).panes), Date.now(), policy);
+        reapableSessions((await listed).panes, Date.now(), policy);
     const candidates = await reapable(listing.current()).catch((): string[] => []);
     if (candidates.length === 0) {
         return;

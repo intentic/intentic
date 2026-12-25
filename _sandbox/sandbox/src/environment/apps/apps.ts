@@ -1,9 +1,7 @@
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { undefinedIfMissing } from "@intentic/base/errors";
 import type { AppManager } from "@intentic/sandbox-contract/schemas/environment";
 import type { Services } from "../../composition.js";
-import { draftFileName, stepFor } from "../auto-drafts.js";
+import { draftFileName, draftFiles, draftTool, stepFor } from "../auto-drafts.js";
 import { draftsDir, removeFromEnvironment } from "../environment.js";
 import { customPath } from "../overlay.js";
 import { splitBlocks } from "../overlay-blocks.js";
@@ -56,7 +54,7 @@ export const appDeclaration = async (services: Services, name: string): Promise<
     if (file === undefined) {
         return undefined;
     }
-    const block = file.slice(0, -".Dockerfile".length);
+    const block = draftTool(file);
     const approved = splitBlocks(((await services.files.read(customPath(services))) ?? "").trim()).findLast((entry) => entry.name === block);
     if (approved !== undefined) {
         return { standing: "approved", steps: approved.body, app: appOf(approved.body)?.name === name };
@@ -70,7 +68,7 @@ export const appDeclaration = async (services: Services, name: string): Promise<
 export const removeApp = async (services: Services, name: string): Promise<void> => {
     const file = draftFileName(name);
     if (file !== undefined) {
-        await removeFromEnvironment(services, file.slice(0, -".Dockerfile".length));
+        await removeFromEnvironment(services, draftTool(file));
     }
     await services.runtimeInstalls.undeclare(name);
 };
@@ -91,8 +89,7 @@ export const declaredAppNames = async (services: Services): Promise<ReadonlySet<
             names.add(app.name);
         }
     }
-    const drafts = ((await readdir(draftsDir(services)).catch(undefinedIfMissing)) ?? []).filter((file) => file.endsWith(".Dockerfile"));
-    for (const file of drafts) {
+    for (const file of await draftFiles(services.workspace.root)) {
         const app = appOf((await services.files.read(join(draftsDir(services), file))) ?? "");
         if (app !== undefined) {
             names.add(app.name);

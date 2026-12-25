@@ -24,145 +24,84 @@ const V2_CHALLENGE = {
     ],
 };
 
-it("reads a v2 challenge off the response header", () => {
-    const parsed = parseChallenge("https://api.example.com/premium", new Headers({ "payment-required": base64(V2_CHALLENGE) }), "");
-    expect(parsed.kind).toBe("quotes");
+const WALLET = "0x857b06519E91e3A54538791bDbb0E22373e36b66";
+const NOW = 1_800_000_000_000;
+
+const v2 = (accepts: readonly unknown[]) => new Headers({ "payment-required": base64({ ...V2_CHALLENGE, accepts }) });
+
+// The prices a 402 states, where it states any.
+const quotesIn = (headers: Headers, body = "") => {
+    const parsed = parseChallenge("https://api.example.com/premium", headers, body);
     if (parsed.kind !== "quotes") {
-        return;
+        throw new Error(`expected quotes, not ${parsed.kind}`);
     }
-    expect(parsed.quotes).toHaveLength(1);
-    expect(parsed.quotes[0]).toMatchObject({
-        x402Version: 2,
-        url: "https://api.example.com/premium",
-        network: "eip155:8453",
-        amountAtomic: 100_000n,
-        payTo: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C",
-        domainName: "USD Coin",
-    });
+    return parsed.quotes;
+};
+
+it("reads a v2 challenge off the response header, and a v1 one off the 402's body with its network by CAIP-2", () => {
+    expect(quotesIn(v2(V2_CHALLENGE.accepts))).toEqual([
+        expect.objectContaining({
+            x402Version: 2,
+            url: "https://api.example.com/premium",
+            network: "eip155:8453",
+            amountAtomic: 100_000n,
+            payTo: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C",
+            domainName: "USD Coin",
+        }),
+    ]);
+    const { scheme, asset, payTo } = V2_CHALLENGE.accepts[0]!;
+    const v1 = JSON.stringify({ x402Version: 1, accepts: [{ scheme, network: "base", maxAmountRequired: "50000", asset, payTo, resource: "https://api.example.com/v1" }] });
+    expect(quotesIn(new Headers(), v1)).toEqual([expect.objectContaining({ x402Version: 1, network: "eip155:8453", v1Network: "base", amountAtomic: 50_000n })]);
 });
 
-it("reads a v1 challenge off the 402 body, and normalizes its network name to CAIP-2", () => {
-    const body = JSON.stringify({
-        x402Version: 1,
-        accepts: [
-            {
-                scheme: "exact",
-                network: "base",
-                maxAmountRequired: "50000",
-                asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-                payTo: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C",
-                resource: "https://api.example.com/v1",
-                description: "One lookup",
-            },
-        ],
-    });
-    const parsed = parseChallenge("https://api.example.com/v1", new Headers(), body);
-    expect(parsed.kind).toBe("quotes");
-    if (parsed.kind !== "quotes") {
-        return;
-    }
-    // The whole point of the adapter: a v1 wire lands in the same vocabulary the policy check reads.
-    expect(parsed.quotes[0]).toMatchObject({ x402Version: 1, network: "eip155:8453", v1Network: "base", amountAtomic: 50_000n });
-});
-
-it("refuses the MPP dialect by name rather than misreading it as an x402 price", () => {
-    const parsed = parseChallenge(
-        "https://mpp.example.com/plan",
-        new Headers({ "www-authenticate": `Payment id="abc", realm="mpp.example.com", method="stripe", intent="charge"` }),
-        `{"type":"https://paymentauth.org/problems/payment-required","status":402}`,
-    );
-    expect(parsed.kind).toBe("unsupported");
-    if (parsed.kind !== "unsupported") {
-        return;
-    }
-    expect(parsed.reason).toContain("MPP");
-});
-
-it("treats a 402 with no machine-readable challenge as no challenge at all", () => {
+it("states no price for a 402 with no challenge on it, nor for one with no exact-scheme price", () => {
     expect(parseChallenge("https://api.example.com/x", new Headers(), "please subscribe").kind).toBe("none");
+    expect(parseChallenge("https://api.example.com/premium", v2([{ ...V2_CHALLENGE.accepts[0], scheme: "upto" }]), "").kind).toBe("unsupported");
 });
 
-it("refuses a challenge that offers no exact-scheme price", () => {
-    const parsed = parseChallenge(
-        "https://api.example.com/premium",
-        new Headers({ "payment-required": base64({ ...V2_CHALLENGE, accepts: [{ ...V2_CHALLENGE.accepts[0], scheme: "upto" }] }) }),
-        "",
-    );
-    expect(parsed.kind).toBe("unsupported");
+// What the ledger keeps of a signature (its payer, nonce and expiry) is what the platform's sign route checks, so a
+// minted authorization must be one the signer's schema takes: reconciling reads the same nonce back off the chain.
+it("mints an authorization the signer takes, for the challenge's own timeout and five minutes at most, each with its own nonce", () => {
+    const [quote] = quotesIn(v2(V2_CHALLENGE.accepts));
+    const authorization = mintAuthorization(quote!, WALLET, NOW);
+    expect(authorization).toEqual({
+        from: WALLET,
+        to: "0x209693Bc6afc0C5328bA36FaF03C514EF312287C",
+        value: "100000",
+        // The window opens a minute early to tolerate a merchant's slow clock.
+        validAfter: String(NOW / 1000 - 60),
+        validBefore: String(NOW / 1000 + 60),
+        nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+    });
+    expect(mintAuthorization(quote!, WALLET, NOW).nonce).not.toBe(authorization.nonce);
+    const { network, asset, domainName, domainVersion } = quote!;
+    const body = { network, asset, domainName, domainVersion, amountUsd: "0.10", host: "api.example.com", authorization, approvalId: "appr_1", conversationId: "conv-1" };
+    expect(WalletSignBodySchema.parse(body)).toEqual(body);
+    // An endpoint asking for a day is given five minutes.
+    const [greedy] = quotesIn(v2([{ ...V2_CHALLENGE.accepts[0], maxTimeoutSeconds: 86_400 }]));
+    expect(mintAuthorization(greedy!, WALLET, NOW).validBefore).toBe(String(NOW / 1000 + 300));
 });
 
-it("mints an authorization bounded by the challenge's own timeout, capped at five minutes", () => {
-    const now = 1_800_000_000_000;
-    const quotes = parseChallenge("https://api.example.com/premium", new Headers({ "payment-required": base64(V2_CHALLENGE) }), "");
-    if (quotes.kind !== "quotes") {
-        throw new Error("expected quotes");
-    }
-    const authorization = mintAuthorization(quotes.quotes[0]!, "0x857b06519E91e3A54538791bDbb0E22373e36b66", now);
-    expect(authorization.value).toBe("100000");
-    expect(authorization.to).toBe("0x209693Bc6afc0C5328bA36FaF03C514EF312287C");
-    // 60s from the challenge, and the window opens a minute early to tolerate a merchant's slow clock.
-    expect(Number(authorization.validBefore) - Math.floor(now / 1000)).toBe(60);
-    expect(Number(authorization.validAfter)).toBe(Math.floor(now / 1000) - 60);
-    // 32 bytes of randomness, the standard's replay guard.
-    expect(authorization.nonce).toMatch(/^0x[0-9a-f]{64}$/);
-});
-
-it("caps an over-long validity window rather than signing what the endpoint asked for", () => {
-    const greedy = { ...V2_CHALLENGE, accepts: [{ ...V2_CHALLENGE.accepts[0], maxTimeoutSeconds: 86_400 }] };
-    const parsed = parseChallenge("https://api.example.com/premium", new Headers({ "payment-required": base64(greedy) }), "");
-    if (parsed.kind !== "quotes") {
-        throw new Error("expected quotes");
-    }
-    const now = 1_800_000_000_000;
-    const authorization = mintAuthorization(parsed.quotes[0]!, "0x857b06519E91e3A54538791bDbb0E22373e36b66", now);
-    expect(Number(authorization.validBefore) - Math.floor(now / 1000)).toBe(300);
-});
-
-it("builds the retry header in the challenge's own wire version", () => {
-    const v2 = parseChallenge("https://api.example.com/premium", new Headers({ "payment-required": base64(V2_CHALLENGE) }), "");
-    if (v2.kind !== "quotes") {
-        throw new Error("expected quotes");
-    }
-    const authorization = mintAuthorization(v2.quotes[0]!, "0x857b06519E91e3A54538791bDbb0E22373e36b66", 1_800_000_000_000);
-    const header = paymentHeader(v2.quotes[0]!, authorization, `0x${"ab".repeat(65)}`);
+it("answers in the challenge's own wire version, echoing the requirement it was offered", () => {
+    const [quote] = quotesIn(v2(V2_CHALLENGE.accepts));
+    const authorization = mintAuthorization(quote!, WALLET, NOW);
+    const header = paymentHeader(quote!, authorization, `0x${"ab".repeat(65)}`);
     expect(header.name).toBe("PAYMENT-SIGNATURE");
-    const decoded = JSON.parse(Buffer.from(header.value, "base64").toString("utf8")) as Record<string, unknown>;
-    expect(decoded["x402Version"]).toBe(2);
-    // The server matches the retry against the requirement it offered, so it rides back verbatim.
-    expect(decoded["accepted"]).toEqual(V2_CHALLENGE.accepts[0]);
+    expect(JSON.parse(Buffer.from(header.value, "base64").toString("utf8"))).toEqual({
+        x402Version: 2,
+        resource: V2_CHALLENGE.resource,
+        accepted: V2_CHALLENGE.accepts[0],
+        payload: { signature: `0x${"ab".repeat(65)}`, authorization },
+    });
 });
 
 it("reads the settlement the server reports, in either header spelling", () => {
-    const settled = { success: true, transaction: "0xdeadbeef", network: "eip155:8453", payer: "0x857b" };
-    expect(parseSettlement(new Headers({ "payment-response": base64(settled) }))).toMatchObject({ success: true, transaction: "0xdeadbeef" });
+    expect(parseSettlement(new Headers({ "payment-response": base64({ success: true, transaction: "0xdeadbeef" }) }))).toMatchObject({ success: true, transaction: "0xdeadbeef" });
     expect(parseSettlement(new Headers({ "x-payment-response": base64({ success: false, errorReason: "insufficient_funds" }) }))).toMatchObject({
         success: false,
         errorReason: "insufficient_funds",
     });
     expect(parseSettlement(new Headers())).toBeUndefined();
-});
-
-// What the ledger keeps of a signature (its payer, nonce and expiry) is what the platform's sign route checks, so a
-// minted authorization must be one the signer's schema takes: reconciling reads the same nonce back off the chain.
-it("mints an authorization the signer's own schema accepts, with an approval and the conversation beside it", () => {
-    const parsed = parseChallenge("https://api.example.com/premium", new Headers({ "payment-required": base64(V2_CHALLENGE) }), "");
-    if (parsed.kind !== "quotes") {
-        throw new Error("expected quotes");
-    }
-    const quote = parsed.quotes[0]!;
-    const authorization = mintAuthorization(quote, "0x857b06519E91e3A54538791bDbb0E22373e36b66", 1_800_000_000_000);
-    const body = {
-        network: quote.network,
-        asset: quote.asset,
-        domainName: quote.domainName,
-        domainVersion: quote.domainVersion,
-        amountUsd: "0.10",
-        host: "api.example.com",
-        authorization,
-        approvalId: "appr_1",
-        conversationId: "conv-1",
-    };
-    expect(WalletSignBodySchema.parse(body)).toEqual(body);
 });
 
 // (2026-12-21) The SVM exact scheme (specs/schemes/exact/scheme_exact_svm.md): the same requirement fields, with the
@@ -230,24 +169,16 @@ describe("a Solana price", () => {
         if (!Array.isArray(v2Quote)) {
             throw new Error("expected quotes");
         }
-        const v2 = svmPaymentHeader(v2Quote[0]!, "AQID");
-        expect(v2.name).toBe("PAYMENT-SIGNATURE");
-        const sent = z.object({ x402Version: z.number(), resource: z.unknown(), accepted: z.unknown(), payload: z.unknown() }).parse(JSON.parse(Buffer.from(v2.value, "base64").toString("utf8")));
+        const header = svmPaymentHeader(v2Quote[0]!, "AQID");
+        expect(header.name).toBe("PAYMENT-SIGNATURE");
+        const sent = z.object({ x402Version: z.number(), resource: z.unknown(), accepted: z.unknown(), payload: z.unknown() }).parse(JSON.parse(Buffer.from(header.value, "base64").toString("utf8")));
         expect(sent).toEqual({ x402Version: 2, resource: { url: "https://api.example.com/premium" }, accepted: requirement({ feePayer: FEE_PAYER }), payload: { transaction: "AQID" } });
     });
 });
 
-describe("the balance off the chain", () => {
-    const base = USDC_NETWORKS[0]!;
-    const rpc = (answer: () => Response): typeof fetch => (async () => answer()) as unknown as typeof fetch;
-
-    it("reads balanceOf as atomic units", async () => {
-        const balance = await usdcBalance(base, "0x857b06519E91e3A54538791bDbb0E22373e36b66", rpc(() => Response.json({ jsonrpc: "2.0", id: 1, result: "0x0f4240" })));
-        expect(balance).toBe(1_000_000n);
-    });
-
-    it("answers nothing, never a zero, where the chain could not be read", async () => {
-        expect(await usdcBalance(base, "0x857b06519E91e3A54538791bDbb0E22373e36b66", rpc(() => new Response("bad gateway", { status: 502 })))).toBeUndefined();
-        expect(await usdcBalance(base, "0x857b06519E91e3A54538791bDbb0E22373e36b66", rpc(() => Response.json({ jsonrpc: "2.0", id: 1, error: { message: "rate limited" } })))).toBeUndefined();
-    });
+it("reads the balance off the chain as atomic units, and answers nothing, never a zero, where it could not be read", async () => {
+    const read = (answer: Response) => usdcBalance(USDC_NETWORKS[0]!, WALLET, (async () => answer) as unknown as typeof fetch);
+    expect(await read(Response.json({ jsonrpc: "2.0", id: 1, result: "0x0f4240" }))).toBe(1_000_000n);
+    expect(await read(new Response("bad gateway", { status: 502 }))).toBeUndefined();
+    expect(await read(Response.json({ jsonrpc: "2.0", id: 1, error: { message: "rate limited" } }))).toBeUndefined();
 });

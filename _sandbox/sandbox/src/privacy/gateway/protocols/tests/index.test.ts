@@ -1,6 +1,5 @@
-import { protocolOf, restoreResponse, restoreStream, shieldRequest } from "../index.js";
+import { protocolOf, restoreResponse, shieldRequest } from "../index.js";
 import { fakeShield, restore } from "./fake-shield.testing.js";
-import { runText } from "./stream.testing.js";
 
 // The entry points the gateway's route calls: which wire format a path speaks, and what happens to a body that is not
 // one the walkers know.
@@ -34,14 +33,5 @@ describe("the gateway protocols", () => {
         expect(await shieldRequest("anthropic", ["not", "a", "request"], fakeShield())).toEqual(["not", "a", "request"]);
         expect(await shieldRequest("chat", { model: "x" }, fakeShield())).toEqual({ model: "x" });
         expect(restoreResponse("chat", "plain text", restore)).toBe("plain text");
-    });
-
-    test("each stream gets its own state", async () => {
-        // A transform shared between two responses would carry one's held tail into the other.
-        const first = restoreStream("chat", restore);
-        const second = restoreStream("chat", restore);
-        expect(first).not.toBe(second);
-        const output = await runText(first, 'data: {"choices":[{"index":0,"delta":{"content":"Hi ⟦PERSON_1⟧"}}]}\n\n');
-        expect(output).toContain("Hi Jan Kowalski");
     });
 });

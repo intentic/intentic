@@ -31,7 +31,7 @@ export const canonicalJson = (value: Json): string => {
 };
 
 // The hash a record should carry: over every field it holds but `hash`.
-export const recordHash = (record: JsonObject): string => {
+const recordHash = (record: JsonObject): string => {
     const { hash: _hash, ...body } = record;
     return createHash("sha256").update(canonicalJson(body)).digest("hex");
 };

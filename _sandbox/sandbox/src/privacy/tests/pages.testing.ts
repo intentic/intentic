@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import type { OcrLine } from "@intentic/ocr/paddle-ocr";
+import sharp from "sharp";
 
 // Pages for the readers' suites to read: a PDF drawn by hand, and whether the binary that draws or reads it is here.
 
@@ -36,4 +38,29 @@ export const installed = (binary: string): boolean => {
         // allow(silent-catch): `command -v` failing is the answer: the binary is not on PATH.
         return false;
     }
+};
+
+// One line of text as the reader reports it, over the given box, each character an equal share of its width.
+export const lineIn = (text: string, box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }): OcrLine => {
+    const chars = [...text];
+    const { left, top, right, bottom } = box;
+    return {
+        text,
+        score: 0.99,
+        corners: [
+            { x: left, y: top },
+            { x: right, y: top },
+            { x: right, y: bottom },
+            { x: left, y: bottom },
+        ],
+        chars: chars.map((char, index) => ({ char, from: index / chars.length, to: (index + 1) / chars.length })),
+        column: 1 / chars.length,
+        vertical: false,
+    };
+};
+
+// The shade of a picture at one point: what stood there is either as it was or painted over.
+export const shadeAt = async (image: Buffer, x: number, y: number): Promise<number> => {
+    const { data, info } = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+    return data[(y * info.width + x) * info.channels] ?? -1;
 };

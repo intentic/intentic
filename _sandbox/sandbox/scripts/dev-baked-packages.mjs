@@ -1,6 +1,5 @@
-// Which workspace packages the sandbox image bakes beside the daemon, and where each lives. Single source of truth
-// shared by dev-mounts.mjs (binds compiled output over the baked copy) and dev-manifest-drift.mjs (checks the baked
-// manifest matches).
+// Which workspace packages the sandbox image bakes beside the daemon, and where each lives: dev-mounts.mjs binds their
+// compiled output over the baked copies, dev-heal-manifests.mjs their manifests, and dev-sandbox.mjs watches them.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
@@ -24,9 +23,6 @@ export const workspacePackages = () => {
         .map((entry) => entry.name);
     for (const group of groups) {
         const groupDir = join(REPO_ROOT, group);
-        if (!existsSync(groupDir)) {
-            continue;
-        }
         for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
             if (!entry.isDirectory()) {
                 continue;

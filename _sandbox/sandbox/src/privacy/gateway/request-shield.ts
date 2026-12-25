@@ -74,9 +74,7 @@ const createMemo = <T>(limit: number): Memo<T> => {
     const entries = new BoundedMap<string, T | undefined>(limit);
     return {
         get: (key) => (entries.has(key) ? entries.get(key) : null),
-        set: (key, value) => {
-            entries.set(key, value);
-        },
+        set: (key, value) => void entries.set(key, value),
     };
 };
 
@@ -109,11 +107,11 @@ export interface ReadingMemo {
 }
 
 // Few and small, except the painted images and PDFs: those are whole pictures, kept while they fit a budget of bytes.
-export const createReadingMemo = (limit = 256): ReadingMemo => ({
-    texts: createMemo(limit),
-    images: createMemo(limit),
+export const createReadingMemo = (): ReadingMemo => ({
+    texts: createMemo(256),
+    images: createMemo(256),
     painted: createPictureMemo(PAINTED_IMAGES_BYTES, (image) => image.data),
-    pdfs: createMemo(Math.max(1, Math.floor(limit / 8))),
+    pdfs: createMemo(32),
     paintedPdfs: createPictureMemo(PAINTED_PDFS_BYTES, (data) => data),
 });
 

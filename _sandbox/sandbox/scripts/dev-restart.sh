@@ -4,8 +4,6 @@
 # Without dev mounts, report the need for dev-sandbox.sh rather than restarting stale code as though the edit had applied.
 set -eu
 
-# Siblings only ($SCRIPT_DIR/dev-manifest-drift.mjs), so same-directory-relative like dev-sandbox.sh: no path
-# here depends on how deep this script sits.
 SCRIPT_DIR="$(dirname "$0")"
 ORIGIN_HOST_PREFIX="intentic-sandbox-"
 
@@ -38,24 +36,17 @@ if ! docker inspect "$CONTAINER" >/dev/null 2>&1; then
 fi
 
 # Does this container actually read the working tree? Without the dist mount a restart would just re-run the
-# baked code, which reads as "my change did nothing" — the exact confusion this whole path exists to remove.
-if ! docker inspect --format '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' "$CONTAINER" | grep -qx '/opt/sandbox/dist'; then
-    echo "error: ${CONTAINER} was created without the dev mounts, so a restart would re-run the baked daemon." >&2
-    echo "       Recreate it once with 'sh _sandbox/sandbox/scripts/dev-sandbox.sh' to enable fast restarts." >&2
-    exit 1
-fi
-
-# Do the baked manifests still describe the dists mounted over them? Only compiled output is mounted, never
-# node_modules, so a package.json that gained an export subpath since the image was built leaves the container
-# resolving the new dist against the old manifest — Node refuses a subpath whose file is sitting right there.
-# A container with the checkout mounted heals that itself (dev-heal-manifests.mjs, below and at every start); one
-# created before that mount can only be told to rebuild, which is checked before the build: nothing compiled fixes it.
-HEALS_MANIFESTS=0
-if docker inspect --format '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' "$CONTAINER" | grep -qx '/opt/sandbox/dev-checkout'; then
-    HEALS_MANIFESTS=1
-elif ! node "$SCRIPT_DIR/dev-manifest-drift.mjs" "$CONTAINER"; then
-    exit 1
-fi
+# baked code, which reads as "my change did nothing" — the exact confusion this whole path exists to remove. The
+# checkout itself is mounted too, so a start lays its manifests over the image's (dev-heal-manifests.mjs): the dists
+# are mounted and node_modules never is, and Node refuses an export subpath the baked manifest does not name.
+mounts="$(docker inspect --format '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' "$CONTAINER")"
+for mount in /opt/sandbox/dist /opt/sandbox/dev-checkout; do
+    if ! printf '%s\n' "$mounts" | grep -qx "$mount"; then
+        echo "error: ${CONTAINER} was created without the dev mounts, so a restart would re-run the baked daemon." >&2
+        echo "       Recreate it once with 'sh _sandbox/sandbox/scripts/dev-sandbox.sh' to enable fast restarts." >&2
+        exit 1
+    fi
+done
 
 # The daemon serves only behind netd its image bakes and its entrypoint execs. An image from before netd
 # would restart into a daemon that refuses to start, so that one is rebuilt, never restarted.
@@ -85,9 +76,7 @@ if ! bash "$ROOT/_tools/scripts/image/build-netd.sh"; then
 fi
 
 # The restart's entrypoint lays the checkout's manifests over the image's; the check below has to read them the same way.
-if [ "$HEALS_MANIFESTS" = 1 ]; then
-    docker exec -u 0 "$CONTAINER" node /opt/sandbox/dev-checkout/_sandbox/sandbox/scripts/dev-heal-manifests.mjs
-fi
+docker exec -u 0 "$CONTAINER" node /opt/sandbox/dev-checkout/_sandbox/sandbox/scripts/dev-heal-manifests.mjs
 
 # Will the compiled daemon load in this container? Only compiled output is mounted, never node_modules, so code that
 # imports a package the image never installed compiles here and then crashes on every start, in the one container there

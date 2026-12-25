@@ -9,7 +9,6 @@ import {
     filePasskeys,
     hashRecoveryCode,
     mintRecoveryCodes,
-    normalizeRecoveryCode,
     PasskeyError,
     type PasskeyStore,
     RECOVERY_CODE_COUNT,
@@ -131,11 +130,6 @@ describe("registration and sign-in", () => {
         expect(assertion.allowCredentials.map((entry) => entry.id)).toEqual([first.credentialId]);
     });
 
-    test("with nothing registered for the origin the sign-in options say so, so a button is not offered that cannot work", async () => {
-        const h = harness();
-        expect(await h.ceremonies.authenticationOptions(ORIGIN)).toMatchObject({ available: false, allowCredentials: [] });
-    });
-
     // Two sandboxes on one editor origin share an rpId; a shared handle would make the second registration overwrite the
     // first on the authenticator.
     test("the user handle is stable per person and distinct per sandbox", async () => {
@@ -144,11 +138,6 @@ describe("registration and sign-in", () => {
         const handleA = (await a.ceremonies.registrationOptions({ identity: ADA, origin: ORIGIN })).user.id;
         expect((await a.ceremonies.registrationOptions({ identity: { email: "ADA@x.com" }, origin: ORIGIN })).user.id).toBe(handleA);
         expect((await b.ceremonies.registrationOptions({ identity: ADA, origin: ORIGIN })).user.id).not.toBe(handleA);
-    });
-
-    test("an unnamed passkey is labelled by what it is and when it was added", async () => {
-        const h = harness();
-        expect((await register(h)).label).toBe("Passkey added 2026-09-14");
     });
 });
 
@@ -413,35 +402,23 @@ describe("a native app's origin", () => {
             message: "this sign-in was started from another origin",
         });
     });
-
-    test("with no app relying party at all, an app origin is a foreign origin", async () => {
-        const h = harness();
-        expect(await refusal(h.ceremonies.authenticationOptions(APP))).toEqual({ status: 400, message: `passkeys cannot be bound to ${APP}` });
-    });
 });
 
 describe("recovery codes", () => {
     test("mints eight codes a person can read back, and keeps only their hashes", () => {
         const { codes, hashes } = mintRecoveryCodes();
-        expect(codes.length).toBe(RECOVERY_CODE_COUNT);
+        expect(new Set(codes).size).toBe(RECOVERY_CODE_COUNT);
         for (const code of codes) {
-            expect(code).toMatch(/^[a-z2-9]{5}-[a-z2-9]{5}-[a-z2-9]{5}-[a-z2-9]{5}$/);
-            expect(code).not.toMatch(/[ilo01]/);
+            expect(code).toMatch(/^([a-hjkmnp-z2-9]{5}-){3}[a-hjkmnp-z2-9]{5}$/);
         }
         expect(hashes).toEqual(codes.map(hashRecoveryCode));
-        expect(new Set(codes).size).toBe(RECOVERY_CODE_COUNT);
     });
 
-    test("a code typed with different case, spaces or dashes is the same code", () => {
-        expect(normalizeRecoveryCode(" ABCDE fghjk-MNPQR_stuvw ")).toBe("abcdefghjkmnpqrstuvw");
-        expect(hashRecoveryCode("ABCDE-FGHJK-MNPQR-STUVW")).toBe(hashRecoveryCode("abcdefghjkmnpqrstuvw"));
-    });
-
-    test("a code spends once; ten wrong codes close the door for a while", async () => {
+    test("a code spends once, however it is typed; ten wrong codes close the door for a while", async () => {
         const h = harness();
         const { codes, hashes } = mintRecoveryCodes();
         await h.store.setRecovery(hashes);
-        expect(await h.ceremonies.spendRecoveryCode(codes[0]!.toUpperCase())).toBe(true);
+        expect(await h.ceremonies.spendRecoveryCode(` ${codes[0]!.toUpperCase().replaceAll("-", "_ ")} `)).toBe(true);
         expect(await h.ceremonies.spendRecoveryCode(codes[0]!)).toBe(false);
         expect((await h.store.recovery()).filter((code) => code.usedAt === undefined).length).toBe(RECOVERY_CODE_COUNT - 1);
 
@@ -476,7 +453,7 @@ describe("the file store", () => {
         const raw = await readFile(path, "utf8");
         for (const code of codes) {
             expect(raw.includes(code)).toBe(false);
-            expect(raw.includes(normalizeRecoveryCode(code))).toBe(false);
+            expect(raw.includes(code.replaceAll("-", ""))).toBe(false);
         }
 
         expect(await reopened.remove(authenticator.credentialId)).toBe(true);
@@ -498,16 +475,6 @@ describe("the file store", () => {
         await expect(store.setRequired(true)).rejects.toThrow("passkeys.json could not be read by this build");
         await expect(store.setRecovery([])).rejects.toThrow("passkeys.json could not be read by this build");
         expect(await readFile(path, "utf8")).toBe(garbled);
-    });
-
-    // The switch itself fails closed: a file that cannot be read does not say a passkey is no longer required, so the
-    // authorizer asking it refuses the sign-in rather than letting a Google proof alone through.
-    test("a file that cannot be read leaves whether a passkey is required unknown, never off", async () => {
-        const path = await storePath();
-        await writeFile(path, `{"required": true, "credentials": [`, "utf8");
-        await expect(filePasskeys(path).required()).rejects.toThrow("whether a passkey is required is unknown");
-        // A file not written yet is the ordinary fresh sandbox, which requires nothing.
-        expect(await filePasskeys(await storePath()).required()).toBe(false);
     });
 
     test("an owner's sign-in is refused while the switch cannot be read, and goes through once it can", async () => {

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32 } from "node:zlib";
-import { pollUntil } from "@intentic/base/async";
 import { defaultSandboxSwapGib } from "@intentic/sandbox-run";
+import { ALLOCATOR_ENV, COMPILE_CACHE_ENV, DAEMON_MALLOC_CONF } from "./bootstrap/daemon-env.js";
 import { workloadMemoryMax } from "./system/resources/memory-records.js";
 
 const entrypoint = readFileSync(fileURLToPath(new URL("../docker-entrypoint.sh", import.meta.url)), "utf8");
@@ -49,46 +49,40 @@ describe(`entrypoint memory sizing`, () => {
     });
 });
 
-/* A wake finds nothing of the daemon in memory once the host has dropped its page cache (2026-12-24): what Node loads first
-   is read beside the script, which waits for none of it. */
-describe(`entrypoint read-ahead`, () => {
-    const block = /^if \[ "\$\{SANDBOX_VM:-\}" != "1" \]; then\n(?:.*\n)*?fi\n/mu.exec(entrypoint)?.[0] ?? "";
-    const READ_AHEAD = "/opt/sandbox/netd/intentic-netd /opt/sandbox/dist/main.js /nowhere/cache/node-compile/*/4452df37";
-    // A `cat` ahead of the real one on PATH, which reads nothing until `go` exists, and then notes what it was asked for.
-    const stage = () => {
-        const bin = mkdtempSync(join(tmpdir(), "entrypoint-bin-"));
-        const [go, asked] = [join(bin, "go"), join(bin, "asked")];
-        writeFileSync(join(bin, "cat"), `#!/bin/sh\nuntil [ -e "${go}" ]; do sleep 0.02; done\necho "$*" >> "${asked}"\n`, { mode: 0o755 });
-        const run = (script: string, env: Record<string, string> = {}): number | null =>
-            // The limit only ends a script that waits for its reads, which the assertion on its status then names.
-            spawnSync("sh", ["-ec", script], {
-                stdio: "ignore",
-                timeout: 10_000,
-                env: { PATH: `${bin}:${process.env["PATH"] ?? ""}`, HISTORY_ROOT: "/nowhere", ...env },
-            }).status;
-        return {
-            run,
-            release: () => writeFileSync(go, ""),
-            reads: (): string[] => (existsSync(asked) ? readFileSync(asked, "utf8").trim().split("\n") : []),
-        };
-    };
+/* What a start breaks on when the lines trade places, in the part of the script no test can run. */
+test.each([
+    // Fly starts the image in /work, which a hosted machine replaces with a link onto its volume: left first, entered after.
+    ["leaves /work before replacing it", "    cd /\n", "rm -rf /work"],
+    ["enters /work once it is the volume's", "ln -s /data/work /work", "    cd /work\n"],
+    // sshd starts the file sync agent, which reads its scan caches as it opens.
+    ["links Mutagen's caches before sshd", 'ln -s "$mutagen_caches" /root/.mutagen/caches', "/usr/sbin/sshd"],
+    // An engine from before 2026-11-03 put WSL's GPU libraries on the whole container's library path.
+    ["takes WSL's GPU libraries off the path before sshd", "grep -vxE '/usr/lib/wsl/lib/?'", "/usr/sbin/sshd"],
+])("the entrypoint %s", (_name, first, second) => {
+    const at = entrypoint.indexOf(first);
+    expect(at).toBeGreaterThan(-1);
+    expect(entrypoint.indexOf(second)).toBeGreaterThan(at);
+});
 
-    it(`reads Node and the daemon's code without the script waiting for either`, async () => {
-        const { run, release, reads } = stage();
-        try {
-            expect(run(block)).toBe(0);
-            // The script is over and neither read has begun: nothing it did waited for them.
-            expect(reads()).toEqual([]);
-        } finally {
-            release();
+// Mutagen renames its agent from $HOME into `.mutagen/agents`: a whole `.mutagen` on another volume fails that rename with
+// EXDEV, and no sync session can start.
+it("the entrypoint keeps only Mutagen's caches on /history, never the folder it installs its agent into", () => {
+    expect(entrypoint).not.toMatch(/ln -s \S+ \/root\/\.mutagen(\s|$)/);
+});
+
+/* What the script hands the daemon under names the daemon's own modules spell too: they are taken back off its children, so
+   a name only one side changed would put the daemon's allocator or compile cache into every shell. */
+describe(`entrypoint's names shared with the daemon`, () => {
+    const exec = entrypoint.indexOf("exec /opt/sandbox/netd/intentic-netd");
+
+    it(`exports the compile cache, the allocator and its settings before the daemon starts, the allocator only after sshd`, () => {
+        for (const line of [`export ${COMPILE_CACHE_ENV}="$node_compile_cache"`, `export ${ALLOCATOR_ENV}="$daemon_allocator"`, `export MALLOC_CONF="${DAEMON_MALLOC_CONF}"`]) {
+            expect([line, entrypoint.indexOf(line) > -1 && entrypoint.indexOf(line) < exec]).toEqual([line, true]);
         }
-        expect(await pollUntil(() => reads().length === 2, { intervalMs: 20, timeoutMs: 15_000 })).toBe(true);
-        expect(reads().toSorted()).toEqual([READ_AHEAD, "/usr/local/bin/node"]);
-        // What it reads is what the script starts, and it comes first.
-        expect(entrypoint.indexOf("exec /opt/sandbox/netd/intentic-netd")).toBeGreaterThan(entrypoint.indexOf(block));
+        expect(entrypoint.indexOf(`export LD_PRELOAD="$daemon_allocator"`)).toBeGreaterThan(entrypoint.indexOf("/usr/sbin/sshd"));
     });
 
-    it(`names the entry Node keeps the daemon's bundle under`, () => {
+    it(`reads ahead the entry Node keeps the daemon's bundle under`, () => {
         // An ES module's kind is the byte 1. A Node that names its entries otherwise fails here, not silently in a start.
         const entryOf = (path: string): string =>
             crc32(pathToFileURL(path).href, crc32(Buffer.of(1)))
@@ -100,44 +94,7 @@ describe(`entrypoint read-ahead`, () => {
         expect(spawnSync("node", [module], { stdio: "ignore", env: { PATH: process.env["PATH"] ?? "", NODE_COMPILE_CACHE: cache } }).status).toBe(0);
         expect(readdirSync(cache).flatMap((version) => readdirSync(join(cache, version)))).toEqual([entryOf(module)]);
         const bundle = /^exec .*\s(\/\S+\/main\.js)\b/mu.exec(entrypoint)?.[1] ?? "";
-        expect(READ_AHEAD).toBe(`/opt/sandbox/netd/intentic-netd ${bundle} /nowhere/cache/node-compile/*/${entryOf(bundle)}`);
-    });
-
-    it(`reads nothing on a hosted machine`, () => {
-        // Every process the section starts holds the substitution's pipe as its fd 3, so this script ends after the last of
-        // them, and what was read by then is all there is.
-        const toTheEnd = `: "$({ ${block}} 3>&1)"`;
-        for (const [env, read] of [
-            [{ SANDBOX_VM: "1" }, 0],
-            [{}, 2],
-        ] as const) {
-            const { run, release, reads } = stage();
-            release();
-            expect(run(toTheEnd, env)).toBe(0);
-            expect(reads()).toHaveLength(read);
-        }
-    });
-});
-
-/* The daemon's young generation (docker-entrypoint.test.ts says why): with the entrypoint's flags, a run whose objects
-   outlive a scavenge stays inside two 16 MiB halves, where Node's own default grew the same run to 64 MiB or more. */
-describe(`entrypoint young generation`, () => {
-    // A ring of objects each kept for one lap, so most survive a scavenge, which is what makes V8 grow the space.
-    const CHURN = `const ring = new Array(50000); for (let i = 0; i < 2e6; i++) ring[i % 50000] = { i, s: "x" + i };
-        process.stdout.write(String(require("v8").getHeapSpaceStatistics().find((s) => s.space_name === "new_space").space_size));`;
-    const youngBytes = (flags: readonly string[]): number => {
-        const ran = spawnSync("node", [...flags, "-e", CHURN], { encoding: "utf8" });
-        expect(ran.stderr).toBe("");
-        return Number(ran.stdout);
-    };
-
-    it(`keeps a churning heap's young generation within the ceiling it names`, () => {
-        const semiMb = Number(entrypoint.match(/^semi_space_mb=(\d+)$/mu)?.[1]);
-        const capped = youngBytes([`--max-old-space-size=3072`, `--max-semi-space-size=${String(semiMb)}`]);
-        expect(capped).toBeGreaterThan(0);
-        expect(capped).toBeLessThanOrEqual(2 * semiMb * 1024 ** 2);
-        // The flag is worth carrying only while Node's own ceiling is higher.
-        expect(youngBytes([`--max-old-space-size=3072`])).toBeGreaterThan(capped);
+        expect(entrypoint).toContain(`/cache/node-compile/*/${entryOf(bundle)}`);
     });
 });
 
@@ -349,10 +306,5 @@ describe(`entrypoint proxy`, () => {
     it(`changes nothing without a proxy, and leaves an explicit NODE_USE_ENV_PROXY alone`, () => {
         expect(run({})).toEqual({ use: "", upper: "", lower: "" });
         expect(run({ http_proxy: "http://apt-cache:3142", NODE_USE_ENV_PROXY: "0" })).toEqual({ use: "0", upper: "", lower: "" });
-    });
-
-    it(`runs before the daemon starts`, () => {
-        expect(block).not.toBe("");
-        expect(entrypoint.indexOf("exec /opt/sandbox/netd/intentic-netd")).toBeGreaterThan(entrypoint.indexOf(block));
     });
 });

@@ -11,11 +11,10 @@ export interface SandboxCapture {
     readonly origin: KeyringOrigin;
     readonly value: string;
     readonly title?: string | undefined;
-    readonly username?: string | undefined;
 }
 
 export type SandboxCaptureResult =
-    | { readonly ok: true; readonly machine: string; readonly outcome: KeyringCaptureOutcome; readonly title?: string | undefined; readonly name?: string | undefined }
+    | { readonly ok: true; readonly machine: string; readonly outcome: KeyringCaptureOutcome; readonly title?: string | undefined }
     | { readonly ok: false; readonly reason: string };
 
 // How the sandbox names itself to a keyring's title line ("saved from intentic-dev"): its address's first label.
@@ -32,16 +31,15 @@ const viaOf = (sandboxUrl: string): string => {
 export const captureTarget = (computers: readonly KeyringComputer[]): KeyringComputer | undefined =>
     computers.find((computer) => computer.online && computer.setUp && computer.inbox !== undefined && computer.remember?.sandbox === true);
 
-export const sendSandboxCapture = async (link: Pick<KeyringLink, "computers" | "passwords" | "sandboxUrl">, capture: SandboxCapture, now: () => number = Date.now): Promise<SandboxCaptureResult> => {
+export const sendSandboxCapture = async (link: Pick<KeyringLink, "computers" | "passwords" | "sandboxUrl">, capture: SandboxCapture): Promise<SandboxCaptureResult> => {
     const target = captureTarget(await link.computers());
     if (target?.inbox === undefined) {
         return { ok: false, reason: "no computer of the owner's remembers passwords from sandboxes right now" };
     }
     const via = viaOf(await link.sandboxUrl());
-    const at = now();
+    const at = Date.now();
     const answer = await link.passwords.capture(target.machine, {
         origin: capture.origin,
-        ...opt("username", capture.username),
         sealed: seal({ key: target.inbox, pq: target.inboxPq }, capture.value, { kind: "capture", via, at }),
         source: "terminal",
         via,
@@ -49,5 +47,5 @@ export const sendSandboxCapture = async (link: Pick<KeyringLink, "computers" | "
         ...opt("title", capture.title),
         at,
     });
-    return answer.ok ? { ok: true, machine: target.machine, outcome: answer.outcome, ...opt("title", answer.title), ...opt("name", answer.name) } : { ok: false, reason: answer.refusal };
+    return answer.ok ? { ok: true, machine: target.machine, outcome: answer.outcome, ...opt("title", answer.title) } : { ok: false, reason: answer.refusal };
 };

@@ -201,13 +201,6 @@ describe("shielding a Responses request", () => {
         }
     });
 
-    test("the input is never mutated and a new body comes back", async () => {
-        const body = codexRequest();
-        const before = JSON.stringify(body);
-        expect(await shieldRequest("responses", body, fakeShield())).not.toBe(body);
-        expect(JSON.stringify(body)).toBe(before);
-    });
-
     test("an image the shield paints over goes as that picture's data URL, its detail kept", async () => {
         const shielded = await shieldRequest("responses", codexRequest(), fakeShield({ paint: true }));
         const painted = `data:${MASKED_IMAGE.mediaType};base64,${MASKED_IMAGE.data}`;

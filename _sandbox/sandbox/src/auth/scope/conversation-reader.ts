@@ -21,21 +21,6 @@ export const readsEverything = (caller: Caller | undefined): boolean => caller =
 export const seesWholeFleet = (caller: Caller | undefined): boolean =>
     readsEverything(caller) || (caller !== undefined && caller.tier !== "guest" && caller.areas === undefined);
 
-// A private conversation is read by its readers alone (seal-scope.ts), so reading everything stops at a seal: the owner, a
-// maintainer and the owner's own tools read every conversation that has none.
-export const conversationReader = (caller: Caller | undefined, agentOf: (id: string) => Provenance | undefined): ConversationReader => {
-    if (readsEverything(caller)) {
-        return (conversationId) => {
-            const agent = conversationId === undefined ? undefined : agentOf(conversationId);
-            return agent === undefined || !sealedFrom(caller, agent.seal);
-        };
-    }
-    return (conversationId) => {
-        const agent = conversationId === undefined ? undefined : agentOf(conversationId);
-        return agent !== undefined && visibleTo(caller, agent);
-    };
-};
-
 // What one person may read, whatever their tier: a conversation the registry knows and they may see (visibleTo), a private
 // one only as its reader. Never `readsEverything`'s shortcut, which also reads conversations the registry does not know and
 // other members' homes: for a read made as a person from another sandbox (a person-scoped contact's
@@ -46,6 +31,18 @@ export const personReader =
         const agent = conversationId === undefined ? undefined : agentOf(conversationId);
         return agent !== undefined && visibleTo(person, agent);
     };
+
+// A private conversation is read by its readers alone (seal-scope.ts), so reading everything stops at a seal: the owner, a
+// maintainer and the owner's own tools read every conversation that has none.
+export const conversationReader = (caller: Caller | undefined, agentOf: (id: string) => Provenance | undefined): ConversationReader => {
+    if (caller === undefined || readsEverything(caller)) {
+        return (conversationId) => {
+            const agent = conversationId === undefined ? undefined : agentOf(conversationId);
+            return agent === undefined || !sealedFrom(caller, agent.seal);
+        };
+    }
+    return personReader(caller, agentOf);
+};
 
 // The registry's answer to whose a conversation is, live and archived alike.
 export const registryProvenance =

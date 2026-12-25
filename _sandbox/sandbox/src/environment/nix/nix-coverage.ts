@@ -62,7 +62,7 @@ const withoutComments = (text: string): string =>
 const instructions = (body: string): string => withoutComments(blockCommands(body).replace(/\\\n\s*/g, " "));
 
 /** Why a block reads as one the image must keep, or undefined for one that could move to the profile. Pure. */
-export const staysInImage = (body: string): string | undefined => {
+const staysInImage = (body: string): string | undefined => {
     if (body.trimStart().startsWith(APP_MARKER)) {
         return "an app installed by name (`environment install`): a desktop app from Nix cannot see the image's graphics drivers";
     }
@@ -75,7 +75,7 @@ const ENV_PAIR = /([A-Za-z_][A-Za-z0-9_]*)=("(?:[^"\\]|\\.)*"|'[^']*'|\S*)/g;
 const unquote = (value: string): string => (/^(["']).*\1$/s.test(value) ? value.slice(1, -1) : value);
 
 /** The variables a block's ENV lines set, in both spellings (`ENV A=1 B=2`, the legacy `ENV A 1`), the last set winning. Pure. */
-export const blockEnv = (body: string): Map<string, string> => {
+const blockEnv = (body: string): Map<string, string> => {
     const env = new Map<string, string>();
     for (const line of body.replace(/\\\n\s*/g, " ").split("\n")) {
         const rest = /^\s*ENV\s+(.+)$/i.exec(line)?.[1]?.trim();
@@ -97,11 +97,11 @@ export const blockEnv = (body: string): Map<string, string> => {
 };
 
 /** The directories a block's `ENV PATH` adds, the image's own and `$PATH` itself aside. Pure. */
-export const blockPathDirs = (env: ReadonlyMap<string, string>): string[] =>
+const blockPathDirs = (env: ReadonlyMap<string, string>): string[] =>
     (env.get("PATH") ?? "").split(":").filter((dir) => dir.startsWith("/") && !IMAGE_DIRS.includes(dir));
 
 // What the coverage is read from; every path a parameter so a suite reads folders of its own.
-export interface CoverageInput {
+interface CoverageInput {
     // The approved custom section, and the blocks an agent recorded as staying (block name to why).
     readonly custom: string;
     readonly kept: Readonly<Record<string, string>>;

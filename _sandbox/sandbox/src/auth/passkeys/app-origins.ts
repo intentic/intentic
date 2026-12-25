@@ -126,5 +126,3 @@ export const createAppPasskeys = ({ webOrigin, logger, fetcher = fetch, now = Da
         admitted: async () => ({ rpId, origins: [...(await admitted())].toSorted() }),
     };
 };
-
-export const createAppRelyingParty = (deps: AppRelyingPartyDeps): AppRelyingParty => createAppPasskeys(deps).relyingParty;

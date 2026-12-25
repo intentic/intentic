@@ -7,6 +7,7 @@ import { opt } from "../../opt.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openEntries } from "../../store/open-document.js";
 import { stateRelPath } from "../../state-paths.js";
+import { trimRows } from "../wallet-ledger.js";
 
 /* THE SANDBOX'S RECORD OF ITS CARD PURCHASES (2026-12-21). One row per `wallet card` that reached the owner's policy: what
  * was asked (merchant, amount, currency, rail, why), what the owner and the platform answered, and what became of the card.
@@ -114,10 +115,7 @@ const holdsSpend = (status: CardPurchaseStatus): boolean => purchaseOpen(status)
 // Where a row may go from where it is: open rows anywhere (a Link card goes pending to live; an uncertain issue to
 // whatever the platform made), final rows nowhere.
 export const purchaseMoves = (from: CardPurchaseStatus, to: CardPurchaseStatus): boolean => {
-    if (from === to) {
-        return true;
-    }
-    if (from === "issuing" || from === "uncertain") {
+    if (from === to || from === "issuing" || from === "uncertain") {
         return true;
     }
     if (from === "pending") {
@@ -146,7 +144,7 @@ export const platformPatch = (card: WalletCardRow): PurchasePatch => ({
 
 /** One row moved on by a patch, where its status may move; otherwise only its facts are filled. Pure. */
 export const patchedRow = (row: CardPurchaseRow, patch: PurchasePatch): CardPurchaseRow => {
-    const status = patch.status === undefined || purchaseMoves(row.status, patch.status) ? (patch.status ?? row.status) : row.status;
+    const status = patch.status !== undefined && purchaseMoves(row.status, patch.status) ? patch.status : row.status;
     return { ...row, ...patch, status };
 };
 
@@ -162,25 +160,10 @@ export const usdCardCentsToday = (rows: readonly CardPurchaseRow[], nowMs: numbe
     return total;
 };
 
-// The rows kept past the cap: the oldest closed ones go first, never one still open.
-const trimRows = (rows: readonly CardPurchaseRow[], cap: number): CardPurchaseRow[] => {
-    let excess = rows.length - cap;
-    if (excess <= 0) {
-        return [...rows];
-    }
-    return rows.filter((row) => {
-        if (excess > 0 && !purchaseOpen(row.status)) {
-            excess -= 1;
-            return false;
-        }
-        return true;
-    });
-};
-
 // A fresh purchase id: twelve hex digits, which the platform's purchaseId (8..64) and the secret names both take.
-export const newPurchaseId = (): string => randomBytes(6).toString("hex");
+const newPurchaseId = (): string => randomBytes(6).toString("hex");
 
-const rowOf = (purchase: OpenedPurchase, at: number, status: CardPurchaseStatus): CardPurchaseRow => ({
+export const rowOf = (purchase: OpenedPurchase, at: number, status: CardPurchaseStatus): CardPurchaseRow => ({
     id: newPurchaseId(),
     at,
     rail: purchase.rail,
@@ -202,7 +185,7 @@ export const fileCardStore = (path: string, now: () => number = Date.now, cap = 
         onUnreadable: "refuse",
     });
     const append = async (row: CardPurchaseRow): Promise<void> => {
-        await file.update((rows) => trimRows([...rows, row], cap));
+        await file.update((rows) => trimRows([...rows, row], cap, now(), (kept) => purchaseOpen(kept.status)));
     };
     return {
         open: async (purchase, approval) => {

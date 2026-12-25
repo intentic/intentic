@@ -4,17 +4,19 @@
 //    tunnel/auth.
 // 2. `pnpm dev:sandbox` runs this script; leave it running.
 import { spawn } from "node:child_process";
-import { join, resolve, sep } from "node:path";
+import { join, sep } from "node:path";
 import { watch } from "chokidar";
 
+import { bakedPackageNames, REPO_ROOT, workspacePackages } from "./dev-baked-packages.mjs";
+
 const SCRIPT_DIR = import.meta.dirname;
-const REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
 const DEBOUNCE_MS = 500;
 // Which sandbox this loop drives, forwarded verbatim; empty means the one machine-local sandbox (auto-detected).
 const SLUG_ARGS = process.argv.slice(2);
 
-// Groups holding the daemon and its workspace deps; @intentic/constants lives in _tools, unlike the others.
-const WATCH_PATHS = [join(REPO_ROOT, "_sandbox"), join(REPO_ROOT, "_agent-tools"), join(REPO_ROOT, "_tools/constants")];
+// The daemon's own group (netd and the image's inputs too), and every workspace package baked beside it wherever it lives.
+const packages = workspacePackages();
+const WATCH_PATHS = [join(REPO_ROOT, "_sandbox"), ...bakedPackageNames().flatMap((name) => packages.get(name) ?? [])];
 
 // chokidar v4 dropped glob support; build artifacts and vcs dirs are filtered by path segment instead.
 const IGNORED_SEGMENTS = new Set(["node_modules", "dist", ".turbo", ".cache", "generated", ".astro", ".git", "target"]);

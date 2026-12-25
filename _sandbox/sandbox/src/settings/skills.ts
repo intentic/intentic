@@ -57,7 +57,7 @@ const SKILLS: Record<string, string> = {
 // Baked tools this image can teach, on or off; what the Skills list draws its `builtin` rows from.
 export const bakedSkillNames = (): readonly string[] => Object.keys(SKILLS);
 
-export const isBakedSkill = (name: string): boolean => name in SKILLS;
+export const isBakedSkill = (name: string): boolean => Object.hasOwn(SKILLS, name);
 
 // A baked tool's skill text as shipped; the Skills list reads a switched-off tool's description from this same string.
 export const bakedSkillText = (name: string): string | undefined => SKILLS[name];

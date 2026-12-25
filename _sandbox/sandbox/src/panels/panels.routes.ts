@@ -2,16 +2,15 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { panelsContract } from "@intentic/sandbox-contract/contracts/panels.contract";
-import type { PanelLaunch, PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
 import { previewUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
 import type { OrpcContext } from "../app-env.js";
 import { startedForEnv } from "../auth/scope/proven-turn.js";
 import { resolvePanelUpstream } from "./panel-upstream.js";
 import { discoverPanels, listenerDir, listenersByRepo, oneServerPerDir, panelKey, windowsByRepo } from "./panels.js";
 import { type ProgramWindow, programWindows } from "../desktop/program-windows.js";
-import type { RunPlan } from "./run-plan.js";
 import { cachedScheme } from "../ports/port-probe.js";
 import type { ListeningPort } from "../ports/port-scan.js";
 import { panelSession } from "@intentic/sandbox-contract/session-names";
@@ -30,9 +29,9 @@ const USER_STORIES_DIR = join("docs", "user-stories");
 // Architecture docs directory; same evidence shape as USER_STORIES_DIR, the documents themselves are the fact.
 const ARCHITECTURE_DIR = join("docs", "architecture");
 
-export type PanelsRoutesDeps = Pick<Services, "config" | "panelToken" | "processes" | "scanPorts" | "workspace">;
+type PanelsRoutesDeps = Pick<Services, "config" | "panelToken" | "processes" | "scanPorts" | "workspace">;
 
-export interface PanelsRoutesOptions {
+interface PanelsRoutesOptions {
     // The windows open on the sandbox desktop with where each program runs; the real desktop's unless a test says.
     readonly windows?: () => Promise<readonly ProgramWindow[]>;
 }
@@ -62,14 +61,7 @@ const detectServers = async (
                 // address.
                 const url = `${scheme}://localhost:${listener.port}`;
                 const dir = listenerDir(listener, workspaceRoot, repo);
-                const server: { port: number; url: string; dir?: string; session?: string } = { port: listener.port, url };
-                if (dir !== undefined) {
-                    server.dir = dir;
-                }
-                if (listener.session !== undefined) {
-                    server.session = listener.session;
-                }
-                return server;
+                return { port: listener.port, url, ...opt("dir", dir), ...opt("session", listener.session) };
             }),
     );
     return oneServerPerDir(probed.filter((server) => server !== undefined));
@@ -90,33 +82,6 @@ const NO_CONTENT: ReturnType<typeof contentFacts> = {
     tests: false,
     userStories: false,
     docs: false,
-};
-
-// The summary's fields that apply only sometimes, each one there only when it does; optional on the wire.
-const presentFacts = (facts: {
-    readonly plan: RunPlan | undefined;
-    readonly opened: readonly { readonly id: string; readonly title: string }[];
-    readonly launch: PanelLaunch | undefined;
-    readonly port: number | undefined;
-    readonly url: string | undefined;
-}): Partial<PanelSummary> => {
-    const present: Partial<PanelSummary> = {};
-    if (facts.launch !== undefined) {
-        present.launch = facts.launch;
-    }
-    if (facts.plan !== undefined) {
-        present.start = { from: facts.plan.source, command: facts.plan.shown };
-    }
-    if (facts.opened.length > 0) {
-        present.windows = [...facts.opened];
-    }
-    if (facts.port !== undefined) {
-        present.port = facts.port;
-    }
-    if (facts.url !== undefined) {
-        present.previewUrl = facts.url;
-    }
-    return present;
 };
 
 export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWindows = programWindows }: PanelsRoutesOptions = {}) => {
@@ -158,25 +123,28 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
                     // state after that, so no lingering "starting".
                     const launch =
                         key !== undefined && upstream.state !== "serving" && opened.length === 0 ? services.processes.launchOf(key) : undefined;
-                    return Object.assign(
-                        {
-                            repo,
-                            hasPanel: plan !== undefined,
-                            running: port !== undefined,
-                            // True whenever the repo answers, including a hand-started server (acceptance just needs an
-                            // address) and a program whose window is open.
-                            healthy: servers.length > 0 || opened.length > 0,
-                            servers,
-                            // Nothing runnable means nothing to install for.
-                            installed: plan?.installed ?? true,
-                            // The workspace root is listed to be run, never as a folder extensions act on: their routes
-                            // name a repository's folder, which the root has none of.
-                            ...(repo === ROOT_REPO ? NO_CONTENT : contentFacts(dir)),
-                        },
-                        presentFacts({ plan, opened, launch, port, url }),
+                    return {
+                        repo,
+                        hasPanel: plan !== undefined,
+                        running: port !== undefined,
+                        // True whenever the repo answers, including a hand-started server (acceptance just needs an
+                        // address) and a program whose window is open.
+                        healthy: servers.length > 0 || opened.length > 0,
+                        servers,
+                        // Nothing runnable means nothing to install for.
+                        installed: plan?.installed ?? true,
+                        // The workspace root is listed to be run, never as a folder extensions act on: their routes
+                        // name a repository's folder, which the root has none of.
+                        ...(repo === ROOT_REPO ? NO_CONTENT : contentFacts(dir)),
+                        // Each of these is there only when it applies.
+                        ...opt("launch", launch),
+                        ...opt("start", plan === undefined ? undefined : { from: plan.source, command: plan.shown }),
+                        ...opt("windows", opened.length === 0 ? undefined : opened),
+                        ...opt("port", port),
+                        ...opt("previewUrl", url),
                         // Its run.json's sandbox targets are its apps; said only when it has some.
-                        sandboxTargetsAt(dir).length > 0 ? { sandboxTargets: true } : {},
-                    );
+                        ...opt("sandboxTargets", sandboxTargetsAt(dir).length === 0 ? undefined : (true as const)),
+                    };
                 }),
             );
             return { panels };

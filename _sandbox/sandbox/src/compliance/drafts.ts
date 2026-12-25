@@ -123,44 +123,41 @@ const retentionTable = (context: Context): string => {
     ]);
 };
 
-type Detail = (measure: Measure, context: Context) => string;
-
 const count = (measure: Measure, key: string): string => String(measure.facts[key] ?? 0);
 const PRIVACY_MODE_PL = { off: "wyłączona", watch: "obserwacja", on: "maskowanie" } as const;
 const JUDGE_MODE_PL = { off: "wyłączona", watch: "obserwacja", on: "rozstrzyga" } as const;
-const heldDetail = (pl: boolean): Detail => (measure) =>
-    pl ? `zatwierdzane: ${count(measure, "held")} z ${count(measure, "of")}` : `held: ${count(measure, "held")} of ${count(measure, "of")}`;
-const retentionDetail: Detail = (_measure, { facts }) =>
-    RETENTION_KEYS.map((key) => (facts.settings.retention[key] === 0 ? "∞" : String(facts.settings.retention[key]))).join(" / ");
-const auditDetail: Detail = (_measure, { facts, w }) => w.days(facts.settings.audit.retentionDays);
 
 // The configured values behind a measure, in words; only where a number or a mode says more than the status does.
-const DETAILS_PL = new Map<Measure["id"], Detail>([
-    ["privacy-shield", (_measure, { facts }) => `tryb: ${PRIVACY_MODE_PL[facts.privacy.mode]}`],
-    ["trusted-providers", (_measure, { facts }) => `zaufanych dostawców: ${facts.privacy.trusted.length}`],
-    ["local-models", (measure) => `modele lokalne: ${count(measure, "local")}`],
-    ["member-roles", (_measure, { facts }) => `osób z dostępem: ${facts.members.total}, w tym gości: ${facts.members.guests}`],
-    ["action-rules", heldDetail(true)],
-    ["admission", heldDetail(true)],
-    ["command-judge", (_measure, { facts }) => `tryb: ${JUDGE_MODE_PL[judgeModeIn(facts)]}`],
-    ["audit", auditDetail],
-    ["retention", retentionDetail],
-    ["agent-domain", (_measure, { facts }) => (facts.agentDomain === "unprivileged" ? "konto bez uprawnień" : "konto administratora (root)")],
-]);
-const DETAILS_EN = new Map<Measure["id"], Detail>([
-    ["privacy-shield", (_measure, { facts }) => `mode: ${facts.privacy.mode}`],
-    ["trusted-providers", (_measure, { facts }) => `trusted providers: ${facts.privacy.trusted.length}`],
-    ["local-models", (measure) => `local models: ${count(measure, "local")}`],
-    ["member-roles", (_measure, { facts }) => `members: ${facts.members.total}, guests: ${facts.members.guests}`],
-    ["action-rules", heldDetail(false)],
-    ["admission", heldDetail(false)],
-    ["command-judge", (_measure, { facts }) => `mode: ${judgeModeIn(facts)}`],
-    ["audit", auditDetail],
-    ["retention", retentionDetail],
-    ["agent-domain", (_measure, { facts }) => (facts.agentDomain === "unprivileged" ? "unprivileged account" : "root")],
-]);
-
-const measureDetail = (measure: Measure, context: Context): string => (context.pl ? DETAILS_PL : DETAILS_EN).get(measure.id)?.(measure, context) ?? "";
+const measureDetail = (measure: Measure, { facts, pl, w }: Context): string => {
+    switch (measure.id) {
+        case "privacy-shield":
+            return pl ? `tryb: ${PRIVACY_MODE_PL[facts.privacy.mode]}` : `mode: ${facts.privacy.mode}`;
+        case "trusted-providers":
+            return `${pl ? "zaufanych dostawców" : "trusted providers"}: ${facts.privacy.trusted.length}`;
+        case "local-models":
+            return `${pl ? "modele lokalne" : "local models"}: ${count(measure, "local")}`;
+        case "member-roles":
+            return pl
+                ? `osób z dostępem: ${facts.members.total}, w tym gości: ${facts.members.guests}`
+                : `members: ${facts.members.total}, guests: ${facts.members.guests}`;
+        case "action-rules":
+        case "admission":
+            return pl ? `zatwierdzane: ${count(measure, "held")} z ${count(measure, "of")}` : `held: ${count(measure, "held")} of ${count(measure, "of")}`;
+        case "command-judge":
+            return pl ? `tryb: ${JUDGE_MODE_PL[judgeModeIn(facts)]}` : `mode: ${judgeModeIn(facts)}`;
+        case "audit":
+            return w.days(facts.settings.audit.retentionDays);
+        case "retention":
+            return RETENTION_KEYS.map((key) => (facts.settings.retention[key] === 0 ? "∞" : String(facts.settings.retention[key]))).join(" / ");
+        case "agent-domain":
+            if (facts.agentDomain === "unprivileged") {
+                return pl ? "konto bez uprawnień" : "unprivileged account";
+            }
+            return pl ? "konto administratora (root)" : "root";
+        default:
+            return "";
+    }
+};
 
 const measuresTable = (context: Context, measures: readonly Measure[]): string =>
     table(
@@ -388,13 +385,15 @@ const dpia = (context: Context): string => {
             return [name, description, blankCell, mitigations(context, risk.measures), blankCell];
         }),
     );
+    const shield = measureById(context, "privacy-shield");
+    const shieldMode = shield === undefined ? "" : measureDetail(shield, context);
     const providers = facts.providers.filter((provider) => provider.connected).map((provider) => provider.label);
     const system = pl
         ? [
               "Intentic to środowisko pracy z agentami AI: pracownik zleca zadanie w rozmowie, a agent (model językowy) czyta i tworzy dokumenty w przestrzeni roboczej, korzysta z połączonych usług i odpowiada. System działa w kontenerze na serwerze wskazanym przez urząd.",
               "",
               `- Modele AI połączone obecnie: ${providers.length === 0 ? w.none : providers.join(", ")}.`,
-              `- Osłona prywatności: ${measureDetail(measureById(context, "privacy-shield") ?? context.report.measures[0]!, context)}.`,
+              `- Osłona prywatności: ${shieldMode}.`,
               `- Osoby z dostępem: ${facts.members.total}.`,
               "",
               "### Przepływy danych",
@@ -404,7 +403,7 @@ const dpia = (context: Context): string => {
               "Intentic is a workspace for AI agents: a member asks for something in a conversation, and the agent (a language model) reads and writes documents in the workspace, uses the connected services, and answers. It runs in a container on a server the office chooses.",
               "",
               `- AI models connected now: ${providers.length === 0 ? w.none : providers.join(", ")}.`,
-              `- Privacy shield: ${measureDetail(measureById(context, "privacy-shield") ?? context.report.measures[0]!, context)}.`,
+              `- Privacy shield: ${shieldMode}.`,
               `- People with access: ${facts.members.total}.`,
               "",
               "### Data flows",

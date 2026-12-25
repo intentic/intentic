@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
-
+import { readTextIfExists } from "@intentic/base/fs";
 import { cachedAsync } from "@intentic/base/held";
 
 // Versions are read from the binaries themselves, not recipe pins: a pin describes what the next rebuild installs, not
@@ -22,18 +21,16 @@ const CACHE_TTL_MS = 5 * 60 * 1_000;
 interface Probe {
     readonly version: string | undefined;
     readonly found: boolean;
-    readonly at: number;
 }
 
 type BinaryProbe = Probe & { readonly timedOut: boolean };
 
 // Timeouts are not cached, or one busy moment holds a present tool at 'unknown' for the rest of the window.
 const cache = cachedAsync<string, BinaryProbe>({ ttlMs: CACHE_TTL_MS, keep: (probe) => !probe.timedOut });
-const moduleCache = cachedAsync<string, Probe>({ ttlMs: CACHE_TTL_MS });
 // Filled by hand rather than through `get`: one dpkg query answers a whole batch of names.
 const packageCache = cachedAsync<string, Probe>({ ttlMs: CACHE_TTL_MS });
 
-export interface ModuleProbeTarget {
+interface ModuleProbeTarget {
     readonly name: string;
     readonly manifest: string;
 }
@@ -41,7 +38,6 @@ export interface ModuleProbeTarget {
 // Cleared by the card's refresh button, so a fresh install doesn't need a restart to show up.
 export const clearVersionCache = (): void => {
     cache.clear();
-    moduleCache.clear();
     packageCache.clear();
 };
 
@@ -59,31 +55,31 @@ const probeOnce = async (bin: string): Promise<BinaryProbe> => {
             const { stdout, stderr } = await execFileAsync(bin, [flag], { timeout: PROBE_TIMEOUT_MS, maxBuffer: MAX_BUFFER });
             const version = parseVersion(stdout) ?? parseVersion(stderr);
             if (version !== undefined) {
-                return { version, found: true, at: Date.now(), timedOut: false };
+                return { version, found: true, timedOut: false };
             }
             found = true;
         } catch (error) {
             // ENOENT/EACCES is the only case that means no such command; other errors still came from a real binary.
             const code = (error as { code?: unknown }).code;
             if (code === "ENOENT" || code === "EACCES") {
-                return { version: undefined, found: false, at: Date.now(), timedOut: false };
+                return { version: undefined, found: false, timedOut: false };
             }
             const output = `${(error as { stdout?: string }).stdout ?? ""}\n${(error as { stderr?: string }).stderr ?? ""}`;
             const version = parseVersion(output);
             if (version !== undefined) {
-                return { version, found: true, at: Date.now(), timedOut: false };
+                return { version, found: true, timedOut: false };
             }
             // A killed process answered nothing because we stopped asking, not because it had nothing to say.
             timedOut = timedOut || (error as { killed?: boolean }).killed === true || code === "ETIMEDOUT";
             found = true;
         }
     }
-    return { version: undefined, found, at: Date.now(), timedOut };
+    return { version: undefined, found, timedOut };
 };
 
 const probeVersion = async (bin: string): Promise<Probe> => {
-    const { version, found, at } = await cache.get(bin, async () => probeOnce(bin));
-    return { version, found, at };
+    const { version, found } = await cache.get(bin, async () => probeOnce(bin));
+    return { version, found };
 };
 
 // Deduplicates candidates (callers' lists overlap) so cost scales with distinct binaries, not the recipe.
@@ -93,21 +89,20 @@ export const probeAll = async (bins: Iterable<string>): Promise<Map<string, Prob
     return new Map(probes);
 };
 
-const probeModuleOnce = async (manifest: string): Promise<Probe> => {
+// A manifest that is there but does not parse (an install writing it right now) is a module without a version, not a
+// reason to answer the whole card with an error.
+const probeModule = async (manifest: string): Promise<Probe> => {
+    const text = await readTextIfExists(manifest);
+    if (text === undefined) {
+        return { version: undefined, found: false };
+    }
     try {
-        const version = (JSON.parse(await readFile(manifest, "utf8")) as { version?: unknown }).version;
-        return typeof version === "string" && version !== ""
-            ? { version, found: true, at: Date.now() }
-            : { version: undefined, found: true, at: Date.now() };
-    } catch (error) {
-        if ((error as { code?: unknown }).code === "ENOENT") {
-            return { version: undefined, found: false, at: Date.now() };
-        }
-        throw error;
+        const { version } = JSON.parse(text) as { version?: unknown };
+        return { version: typeof version === "string" && version !== "" ? version : undefined, found: true };
+    } catch {
+        return { version: undefined, found: true };
     }
 };
-
-const probeModule = async (target: ModuleProbeTarget): Promise<Probe> => moduleCache.get(target.manifest, async () => probeModuleOnce(target.manifest));
 
 // `ii` is dpkg's installed-and-configured; anything else (removed, config-only, half-installed) is not on disk.
 const DPKG_FORMAT = "${Package}|${db:Status-Abbrev}|${Version}\\n";
@@ -132,7 +127,6 @@ export const queryDpkg = async (
 // Like probeVersion, a query that did not answer is never cached: one busy moment must not hold an installed package at
 // "not installed" for the rest of the window.
 export const probePackages = async (packages: Iterable<string>, query: typeof queryDpkg = queryDpkg): Promise<Map<string, Probe>> => {
-    const now = Date.now();
     const result = new Map<string, Probe>();
     const stale: string[] = [];
     for (const name of new Set(packages)) {
@@ -156,7 +150,7 @@ export const probePackages = async (packages: Iterable<string>, query: typeof qu
     }
     for (const name of stale) {
         const version = installed.get(name);
-        const probe: Probe = { version: version === undefined ? undefined : parseVersion(version.replace(/^\d+:/, "")), found: version !== undefined, at: now };
+        const probe: Probe = { version: version === undefined ? undefined : parseVersion(version.replace(/^\d+:/, "")), found: version !== undefined };
         if (answer.answered) {
             packageCache.set(name, probe);
         }
@@ -167,10 +161,6 @@ export const probePackages = async (packages: Iterable<string>, query: typeof qu
 
 // Prefix-installed npm modules have no binary on PATH; their manifest is the probe target.
 export const probeModules = async (targets: Iterable<ModuleProbeTarget>): Promise<Map<string, Probe>> => {
-    const unique = new Map<string, ModuleProbeTarget>();
-    for (const target of targets) {
-        unique.set(target.name, target);
-    }
-    const probes = await Promise.all([...unique.values()].map(async (target) => [target.name, await probeModule(target)] as const));
-    return new Map(probes);
+    const manifests = new Map([...targets].map((target) => [target.name, target.manifest]));
+    return new Map(await Promise.all([...manifests].map(async ([name, manifest]) => [name, await probeModule(manifest)] as const)));
 };

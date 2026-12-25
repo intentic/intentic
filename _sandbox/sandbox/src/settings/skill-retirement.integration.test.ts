@@ -46,89 +46,39 @@ const present = async (root: string, name: string): Promise<boolean> =>
 
 const trashNames = async (history: string): Promise<string[]> => (await readdir(join(history, "trash")).catch(() => [])).toSorted();
 
-test("a stamped skill no current writer claims goes to the history trash, never erased", async () => {
+test("a stamped skill no current writer claims, and the drafts skill intentic shipped, go to the history trash, never erased", async () => {
     const { root, history, services } = setup();
     // A baked tool a later release dropped from its registry, and a static writer's name it no longer writes.
     await place(root, "old-tool", skill("old-tool"), "baked-tool");
     await place(root, "old-approvals", skill("old-approvals"), "approvals");
-
-    const pass = await retireSkills(services, history, () => 1_760_000_000_000);
-
-    expect(pass.trashed.map((entry) => entry.name)).toEqual(["old-approvals", "old-tool"]);
-    expect(pass.skipped).toEqual([]);
-    expect(await present(root, "old-tool")).toBe(false);
-    expect(await trashNames(history)).toEqual(["skill-old-approvals-1760000000000", "skill-old-tool-1760000000000"]);
-    expect(await readFile(join(history, "trash", "skill-old-tool-1760000000000", SKILL_FILE), "utf8")).toBe(stampSkill(skill("old-tool"), "baked-tool"));
-});
-
-test("stamped skills their writer still claims stay, including every self-converging writer's", async () => {
-    const { root, history, services } = setup();
-    await place(root, "approvals", skill("approvals"), "approvals");
-    await place(root, "lsp", skill("lsp"), "baked-tool");
-    await place(root, "fileq", skill("fileq"), "baked-tool");
-    await place(root, "ssh", skill("ssh"), "ssh");
-    await place(root, "github", skill("github"), "cli");
-    await place(root, "omen", skill("omen"), "peer");
-    await place(root, "reddit", skill("reddit"), "account");
-    await place(root, "tailscale", skill("tailscale"), "tunnel");
-
-    const pass = await retireSkills(services, history);
-
-    expect(pass).toEqual({ trashed: [], kept: 8, skipped: [] });
-    expect(await trashNames(history)).toEqual([]);
-});
-
-test("an unstamped skill is the owner's and stays, whatever its name", async () => {
-    const { root, history, services } = setup();
-    await place(root, "my-writing-style", skill("my-writing-style"));
-    await place(root, "old-tool", skill("old-tool"));
-
-    expect(await retireSkills(services, history)).toEqual({ trashed: [], kept: 2, skipped: [] });
-    expect(await present(root, "old-tool")).toBe(true);
-});
-
-test("the retired drafts skill goes to the trash when its text is the one intentic shipped", async () => {
-    const { root, history, services } = setup();
     await place(root, "drafts", SHIPPED_DRAFTS);
 
     const pass = await retireSkills(services, history, () => 1_760_000_000_000);
 
-    expect(pass.trashed).toEqual([
-        {
-            name: "drafts",
-            to: join(history, "trash", "skill-drafts-1760000000000"),
-            why: "the drafts queue became approvals on 2026-09-02 (approvals/approvals-store.ts); its skill is the approvals skill",
-        },
-    ]);
-    expect(await present(root, "drafts")).toBe(false);
+    expect(pass.trashed.map((entry) => entry.name)).toEqual(["drafts", "old-approvals", "old-tool"]);
+    expect(pass.skipped).toEqual([]);
+    expect(await present(root, "old-tool")).toBe(false);
+    expect(await trashNames(history)).toEqual(["skill-drafts-1760000000000", "skill-old-approvals-1760000000000", "skill-old-tool-1760000000000"]);
     expect(await readFile(join(history, "trash", "skill-drafts-1760000000000", SKILL_FILE), "utf8")).toBe(SHIPPED_DRAFTS);
 });
 
-test("an owner's own drafts skill, with text of its own, stays", async () => {
+const UNKNOWN_STAMP = "<!-- intentic:skill-writer=future-writer · written by the sandbox; edits here are overwritten -->";
+
+test("what a writer still claims, what the owner wrote, and any doubt about whose it is, stays", async () => {
     const { root, history, services } = setup();
+    const claimed: [string, SkillWriter][] = [["approvals", "approvals"], ["lsp", "baked-tool"], ["ssh", "ssh"], ["github", "cli"], ["omen", "peer"], ["reddit", "account"], ["tailscale", "tunnel"]];
+    for (const [name, writer] of claimed) {
+        await place(root, name, skill(name), writer);
+    }
+    // Unstamped is the owner's, whatever its name.
+    await place(root, "old-tool", skill("old-tool"));
     await place(root, "drafts", "---\nname: drafts\ndescription: My blog drafts live in ~/blog; use when I say draft.\n---\n\nMine.\n");
+    // What a newer release's writer leaves behind, seen after a rollback, and the stamp account skills carried first.
+    await place(root, "future", skill("future").replace("---\n\n", `---\n\n${UNKNOWN_STAMP}\n\n`));
+    await place(root, "x", skill("x").replace("---\n\n", `---\n\n${LEGACY_ACCOUNT_SKILL_MARKER}\n\n`));
 
-    expect(await retireSkills(services, history)).toEqual({ trashed: [], kept: 1, skipped: [] });
-    expect(await present(root, "drafts")).toBe(true);
-});
-
-test("a stamp naming a writer this release does not know is doubt, and stays", async () => {
-    const { root, history, services } = setup();
-    // What a newer release's writer leaves behind, seen after a rollback.
-    await mkdir(loadedSkillDir(root, "future"), { recursive: true });
-    await writeFile(
-        loadedSkillFile(root, "future"),
-        skill("future").replace("---\n\n", "---\n\n<!-- intentic:skill-writer=future-writer · written by the sandbox; edits here are overwritten -->\n\n"),
-    );
-
-    expect(await retireSkills(services, history)).toEqual({ trashed: [], kept: 1, skipped: [] });
-});
-
-test("an account skill under the stamp it carried before every writer had one is still the account writer's, and stays", async () => {
-    const { root, history, services } = setup();
-    await place(root, "reddit", skill("reddit").replace("---\n\n", `---\n\n${LEGACY_ACCOUNT_SKILL_MARKER}\n\n`));
-
-    expect(await retireSkills(services, history)).toEqual({ trashed: [], kept: 1, skipped: [] });
+    expect(await retireSkills(services, history)).toEqual({ trashed: [], kept: claimed.length + 4, skipped: [] });
+    expect(await trashNames(history)).toEqual([]);
 });
 
 test("a skill folder whose file does not read is skipped and reported, never removed", async () => {

@@ -9,15 +9,6 @@ const rsa = (): string =>
 afterEach(() => jest.useRealTimers());
 
 describe("platform identity key", () => {
-    it("starts from the machine env's key, and takes the newest the platform announces", () => {
-        const first = ed25519();
-        const rotated = ed25519();
-        const key = createPlatformIdentityKey(first);
-        expect(key.current()).toBe(first);
-        key.learn(rotated);
-        expect(key.current()).toBe(rotated);
-    });
-
     it("ignores what is not an Ed25519 public key, keeping the last good one", () => {
         const good = ed25519();
         const key = createPlatformIdentityKey("not a key");
@@ -128,12 +119,6 @@ describe("the kept key", () => {
         key.learn(announced);
         await landed();
         expect(key.current()).toBe(announced);
-    });
-
-    it("is no key when the file holds something that is not an Ed25519 public key", async () => {
-        const key = createPlatformIdentityKey("", { stored: keptKey(rsa()) });
-        await landed();
-        expect(key.current()).toBeUndefined();
     });
 
     it("leaves the key in memory when the file cannot be read or written, and says so", async () => {

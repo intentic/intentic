@@ -2,7 +2,7 @@ import { createAuthConnections } from "./connections.js";
 import { createPlatformHybridKey } from "./platform/platform-hybrid-key.js";
 import { createPasskeyCeremonies, type PasskeyStore, type StoredCredential, type StoredRecoveryCode } from "./passkeys/passkey-store.js";
 import type { ControlScope } from "./tokens/control-tokens.js";
-import { memoryDoorTokens } from "./tokens/door-tokens.js";
+import { memoryDoorTokens } from "./tokens/door-tokens.testing.js";
 import { createMediaTickets } from "./tokens/media-tickets.js";
 import { createWsTickets } from "./tokens/ws-tickets.js";
 import type { AuthSlice } from "./auth-slice.js";

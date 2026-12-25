@@ -1,6 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { SECRET_REFERENCE } from "@intentic/sandbox-contract/schemas/needs";
 import { hasSecretReferences, type NamedSecret, referencedNames, resolveSecretReferences } from "./secret-registry.js";
+import { opt } from "../opt.js";
 import { writeSecretFile } from "./secret-files.js";
 import { isList, isRecord, isText, type Json, restoreStrings } from "../privacy/gateway/protocols/walk.js";
 import { DETAIL_MAX } from "./secret-uses.js";
@@ -63,12 +64,11 @@ export interface SecretAccess {
     readonly device?: DeviceSecrets;
 }
 
+const clipped = (detail: string): string => (detail.length <= DETAIL_MAX ? detail : `${detail.slice(0, DETAIL_MAX)}…`);
+
 // The audit row's "used where", from the agent's own reference-form command line; one head, not the whole line, avoids
 // archiving shell history twice.
-const commandDetail = (command: string): string => {
-    const head = command.trim().replaceAll(/\s+/g, " ");
-    return head.length <= DETAIL_MAX ? head : `${head.slice(0, DETAIL_MAX)}…`;
-};
+const commandDetail = (command: string): string => clipped(command.trim().replaceAll(/\s+/g, " "));
 
 // Why a use was not let through, in the sentence the agent reads.
 export interface SecretRefusal {
@@ -115,6 +115,20 @@ const holdingsOf = async (secrets: SecretAccess): Promise<Holdings | undefined> 
     return { held, onDevice: new Set(device.map((entry) => entry.name).filter((name) => !names.has(name))) };
 };
 
+// The refusal for references naming something nobody holds, or undefined where every name is known.
+const refuseUnknown = (names: readonly string[], holdings: Holdings): SecretRefusal | undefined => {
+    const known = new Set([...holdings.held.map((secret) => secret.name), ...holdings.onDevice]);
+    const unknown = names.filter((name) => !known.has(name));
+    return unknown.length === 0 ? undefined : unknownRefusal(unknown, [...known]);
+};
+
+// One audit row per name that left, with who released it.
+const recordUses = (secrets: SecretAccess, names: readonly string[], lane: SecretLane, detail: string, approvedBy: Readonly<Record<string, string>> | undefined): void => {
+    for (const name of names) {
+        secrets.used({ name, lane, detail, ...opt("approvedBy", approvedBy?.[name]) });
+    }
+};
+
 // Each device-held value, asked of its computer once every gate let the use go; the first refusal is the command's.
 const fetchDeviceValues = async (
     device: DeviceSecrets,
@@ -157,10 +171,9 @@ export const resolveCommandSecrets = async (
         return { refusal: "the secret store could not be read, the reference cannot be resolved; retry, or run the command without it" };
     }
     const names = referencedNames(command);
-    const known = new Set([...holdings.held.map((secret) => secret.name), ...holdings.onDevice]);
-    const unknown = names.filter((name) => !known.has(name));
-    if (unknown.length > 0) {
-        return { refusal: `${unknownRefusal(unknown, [...known]).refusal} ${LITERAL_REFERENCE}` };
+    const unknown = refuseUnknown(names, holdings);
+    if (unknown !== undefined) {
+        return { refusal: `${unknown.refusal} ${LITERAL_REFERENCE}` };
     }
     // After the all-names-known check: a command with one gated and one nonexistent name shouldn't spend anyone's
     // attention. Before the audit rows: a refused resolution never left, so recording it would corrupt last-used.
@@ -189,10 +202,7 @@ export const resolveCommandSecrets = async (
     } catch (error) {
         return { refusal: `a secret's file could not be written, so the command was not run: ${errorMessage(error)}` };
     }
-    for (const name of names) {
-        const approvedBy = released.approvedBy?.[name];
-        secrets.used({ name, lane, detail, ...(approvedBy !== undefined ? { approvedBy } : {}) });
-    }
+    recordUses(secrets, names, lane, detail, released.approvedBy);
     return { command: text };
 };
 
@@ -216,8 +226,7 @@ const callDetail = (target: Extract<SecretTarget, { readonly kind: "mcp" }>): st
     } catch {
         // allow(silent-catch): an address that does not parse is shown as it is written.
     }
-    const detail = `${target.tool} (${host})`;
-    return detail.length <= DETAIL_MAX ? detail : `${detail.slice(0, DETAIL_MAX)}…`;
+    return clipped(`${target.tool} (${host})`);
 };
 
 const MCP_FILELESS_REFUSAL =
@@ -252,10 +261,9 @@ export const resolveCallSecrets = async (args: Json, secrets: SecretAccess, targ
         return { refusal: "the secret store could not be read, the reference cannot be resolved; retry, or make the call without it" };
     }
     const names = referencedNames(text);
-    const known = new Set([...holdings.held.map((secret) => secret.name), ...holdings.onDevice]);
-    const unknown = names.filter((name) => !known.has(name));
-    if (unknown.length > 0) {
-        return unknownRefusal(unknown, [...known]);
+    const unknown = refuseUnknown(names, holdings);
+    if (unknown !== undefined) {
+        return unknown;
     }
     const onDevice = names.filter((name) => holdings.onDevice.has(name));
     if (onDevice.length > 0) {
@@ -268,9 +276,6 @@ export const resolveCallSecrets = async (args: Json, secrets: SecretAccess, targ
     }
     // The same walk the privacy shield turns its tokens back with: every string value, keys as written.
     const resolved = restoreStrings(args, (value) => resolveSecretReferences(value, holdings.held).text);
-    for (const name of names) {
-        const approvedBy = released.approvedBy?.[name];
-        secrets.used(approvedBy === undefined ? { name, lane: "mcp", detail } : { name, lane: "mcp", detail, approvedBy });
-    }
+    recordUses(secrets, names, "mcp", detail, released.approvedBy);
     return { arguments: resolved };
 };

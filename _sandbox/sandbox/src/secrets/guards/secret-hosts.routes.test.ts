@@ -162,14 +162,6 @@ test("the owner turns a connector's default guard off and back on, and a vault n
     });
 });
 
-test("taking a host off a connector's default is a tightening anybody may make, and becomes the owner's setting", async () => {
-    const { routes } = setup({ owner: false, defaults: new Map([["github", ["api.github.com", "github.com"]]]) });
-    await call(routes.setHosts, { subject: "github", guard: true, hosts: ["api.github.com"] }, { context: signedIn });
-    expect(await call(routes.hosts, undefined, { context: signedIn })).toEqual({
-        guards: [{ subject: "github", kind: "capability", guard: true, hosts: ["api.github.com"], source: "owner" }],
-    });
-});
-
 // What a turn that took in nothing from outside meets: under Comfort a guard reads as off, its list kept for Secure and for
 // a turn that took in outside content; an item for the one secret beats the posture.
 test("the guards in force are the stored ones with the owner's guardrails laid over them", () => {

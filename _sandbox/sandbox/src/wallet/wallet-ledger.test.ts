@@ -1,5 +1,5 @@
 import { usdToAtomic } from "@intentic/sandbox-contract/x402";
-import { type PaymentRow, settledRow, spentTodayAtomic, trimRows } from "./wallet-ledger.js";
+import { isOpen, type PaymentRow, settledRow, spentTodayAtomic, trimRows } from "./wallet-ledger.js";
 
 // The ledger's rules as pure functions: what holds against a cap, how a row moves on, and what the 500-row cap may drop.
 
@@ -62,11 +62,11 @@ describe("how a row moves on", () => {
 describe("the ledger's cap", () => {
     it("drops the oldest closed rows of earlier days first", () => {
         const rows = [row("old-1", YESTERDAY, "paid"), row("old-2", YESTERDAY, "refused"), row("today", NOON, "paid")];
-        expect(trimRows(rows, 2, NOON).map((kept) => kept.id)).toEqual(["old-2", "today"]);
+        expect(trimRows(rows, 2, NOON, (kept) => isOpen(kept.outcome)).map((kept) => kept.id)).toEqual(["old-2", "today"]);
     });
 
     it("never drops a row of today, nor one still open, even past the cap", () => {
         const rows = [row("old-open", YESTERDAY, "uncertain"), row("old-pending", YESTERDAY, "pending"), row("today-1", NOON, "refused"), row("today-2", NOON, "paid")];
-        expect(trimRows(rows, 2, NOON).map((kept) => kept.id)).toEqual(["old-open", "old-pending", "today-1", "today-2"]);
+        expect(trimRows(rows, 2, NOON, (kept) => isOpen(kept.outcome)).map((kept) => kept.id)).toEqual(["old-open", "old-pending", "today-1", "today-2"]);
     });
 });

@@ -72,11 +72,6 @@ test("a person's no is final and nobody else is asked", async () => {
     expect(needsOf(rog)).toHaveLength(1);
 });
 
-test("no computer to ask answers unknown without calling anything", async () => {
-    const { needs } = await setup({});
-    expect((await needs.request({ origin: GITHUB, detail: "sign in" })).state).toBe("unknown");
-});
-
 test("a second ask for the same place and conversation reuses the pending need", async () => {
     const rog = fakeKeyring();
     rog.need = async () => ({ ok: false, code: "pending", refusal: "waits" });
@@ -98,23 +93,11 @@ test("a parked need turning allowed wakes its conversation", async () => {
         woken.push({ conversationId, name });
     });
     await needs.request({ origin: GITHUB, detail: "sign in", conversationId: "c-wake" });
-    rog.shares = (keys) => ({ keyring: { version: "1", locked: false, unlock: ["hello"], keys, pendingInbox: 0 }, pointers: [pointerOf("GH", { hosts: ["github.com"] })] });
-    await slice.keyringLink.refresh("rog");
-    await needs.recheck("rog");
-    stop();
-    expect(woken).toEqual([{ conversationId: "c-wake", name: "GH" }]);
-});
-
-test("a parked need turns allowed when a later read of its computer lists an entry for its place", async () => {
-    const rog = fakeKeyring();
-    rog.need = async () => ({ ok: false, code: "pending", refusal: "waits" });
-    const { needs, slice } = await setup({ rog });
-    const stop = needs.start();
-    await needs.request({ origin: GITHUB, detail: "sign in" });
     rog.shares = (keys) => ({ keyring: { version: "1", locked: false, unlock: ["hello"], keys, pendingInbox: 0 }, pointers: [pointerOf("GH", { hosts: ["*.github.com"] })] });
     await slice.keyringLink.refresh("rog");
     await needs.recheck("rog");
     stop();
+    expect(woken).toEqual([{ conversationId: "c-wake", name: "GH" }]);
     expect(await needs.pending()).toEqual([]);
     expect(await needs.all()).toMatchObject([{ state: "allowed", name: "GH" }]);
 });

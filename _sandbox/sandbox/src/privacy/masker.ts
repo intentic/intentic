@@ -11,7 +11,7 @@ import { byteBudgeted, stringBytes } from "./byte-budget.js";
 import { detectorFor, type PolicyDetector, type PolicySpan } from "./policy-detector.js";
 import { opt } from "../opt.js";
 import type { PrivacyVault, VaultHit } from "./privacy-vault.js";
-import { LITERAL_PREFIX, TOKEN_LABEL, TOKEN_SOURCE, tokenKey, tokenPattern } from "./tokens.js";
+import { LITERAL_PREFIX, parseToken, TOKEN_LABEL, tokenKey, tokenPattern } from "./tokens.js";
 
 // One string bound for an untrusted provider, masked: what the vault already holds, the detectors and the owner's rules
 // find, and the local name model (where installed) reads, each proposed to the one gate (@intentic/privacy-detect
@@ -111,11 +111,9 @@ const restorable = (label: string): boolean => RESTORABLE_LABELS.has(label) || l
 
 // A token-shaped literal in what a request carries, as the provider is sent it: escaped (tokens.ts, LITERAL_PREFIX) when
 // restoring could otherwise read it, else exactly as it was, since nothing would ever resolve it.
-const WHOLE_TOKEN = new RegExp(`^(?:${TOKEN_SOURCE})$`, "u");
 const escapedLiteral = (token: string): string => {
-    const [, label, , looseLabel] = WHOLE_TOKEN.exec(token) ?? [];
-    const open = label === undefined ? "[[" : "⟦";
-    return restorable(label ?? looseLabel ?? "") ? `${open}${LITERAL_PREFIX}${token.slice(open.length)}` : token;
+    const open = token.startsWith("[[") ? "[[" : "⟦";
+    return restorable(parseToken(token)?.label ?? "") ? `${open}${LITERAL_PREFIX}${token.slice(open.length)}` : token;
 };
 
 // Token-shaped text already in a string is data: a runtime holds only what the gateway restored, so it was never given
@@ -149,7 +147,7 @@ const WHITESPACE = /\s/u;
 
 // The masked text around one token, on one line: cut at whitespace where there is some within reach, so neither a word
 // nor another token is cut in half, and marked with an ellipsis where the string goes on.
-export const excerptAround = (text: string, start: number, end: number, reach = PRIVACY_EXCERPT_REACH): string => {
+const excerptAround = (text: string, start: number, end: number, reach = PRIVACY_EXCERPT_REACH): string => {
     let from = Math.max(0, start - reach);
     let to = Math.min(text.length, end + reach);
     // Mid-word on the left: start after the next whitespace instead.
@@ -173,7 +171,7 @@ const replacementsIn = (masked: string, placed: readonly Placed[]): Replacement[
 // The text with each span replaced by its token, and where each token landed, offset by `base`.
 const placeTokens = (
     text: string,
-    spans: readonly { readonly start: number; readonly end: number; readonly class: PersonalDataClass; readonly token: string }[],
+    spans: readonly FoundSpan[],
     placed: Placed[],
     base: number,
 ): string => {
@@ -196,8 +194,7 @@ const parseSpans = (text: string): FoundSpan[] => {
 
 export interface MaskerDeps {
     readonly vault: PrivacyVault;
-    // The owner's lists and rules are optional for a caller with none (restoring reads the vault alone).
-    readonly policy: Pick<PrivacyShieldPolicy, "classes" | "allow" | "names"> & Partial<Pick<PrivacyShieldPolicy, "dictionary" | "rules">>;
+    readonly policy: Pick<PrivacyShieldPolicy, "classes" | "allow" | "names" | "dictionary" | "rules">;
     readonly memo: MaskMemo;
     readonly recognizer?: EntityRecognizer | undefined;
     // Where a rule that cannot run is said.
@@ -228,24 +225,6 @@ const knownIn = (vault: PrivacyVault, gate: Gate, text: string, noting: boolean)
             return { ...knownSpan(text, start, end, payload), token: payload.token };
         });
 
-// Masker.known: the vault's values in a string around the tokens already in it, settled as the gate settles them.
-const knownSpans = async (vault: PrivacyVault, gate: Gate, text: string): Promise<FoundSpan[]> => {
-    await vault.load();
-    const out: FoundSpan[] = [];
-    let offset = 0;
-    for (const part of segmentsAroundTokens(text)) {
-        if (!part.token && HAS_WORD.test(part.text)) {
-            for (const span of gate.settle(part.text, knownIn(vault, gate, part.text, false))) {
-                if (span.token !== undefined) {
-                    out.push({ start: offset + span.start, end: offset + span.end, class: span.class, token: span.token });
-                }
-            }
-        }
-        offset += part.text.length;
-    }
-    return out;
-};
-
 // One token back to its value: an escaped literal one prefix off, a token the scope did not give out as written.
 const restoreToken = (vault: PrivacyVault, whole: string, label: string, index: string, scope: RestoreScope | undefined): string => {
     if (label.startsWith(LITERAL_PREFIX)) {
@@ -258,16 +237,18 @@ const restoreToken = (vault: PrivacyVault, whole: string, label: string, index: 
     return vault.resolve(label, index) ?? whole;
 };
 
-// Tokens back to the values they stand for, read from the vault alone; with a scope, only the tokens it gave out.
-const restoreFrom = (vault: PrivacyVault, text: string, scope?: RestoreScope): string =>
+// Tokens back to the values they stand for, read from the vault alone, which must be loaded; with a scope, only the tokens
+// it gave out.
+export const restoreFrom = (vault: PrivacyVault, text: string, scope?: RestoreScope): string =>
     text.includes("⟦") || text.includes("[[")
         ? text.replace(tokenPattern(), (whole, label?: string, index?: string, looseLabel?: string, looseIndex?: string) =>
               restoreToken(vault, whole, label ?? looseLabel ?? "", index ?? looseIndex ?? "", scope),
           )
         : text;
 
-const tally = (spans: readonly { readonly class: PersonalDataClass }[]) => {
-    const counts: Partial<Record<PersonalDataClass, number>> = {};
+// How many of each kind some finds are.
+export const tallyOf = (spans: readonly { readonly class: PersonalDataClass }[]): ClassCounts => {
+    const counts: ClassCounts = {};
     for (const span of spans) {
         counts[span.class] = (counts[span.class] ?? 0) + 1;
     }
@@ -312,49 +293,54 @@ const ownProposedIn = async ({ vault, gate, detector, recognizer }: Sources, tex
     return gate.settle(text, [...knownIn(vault, gate, text, true), ...found]);
 };
 
-// Every find in a string around the tokens already in it, with where its stretch starts in the string.
-const spansAround = async (sources: Sources, text: string, noting: boolean): Promise<{ readonly span: Proposed; readonly offset: number }[]> => {
-    const out: { span: Proposed; offset: number }[] = [];
+// Every find in a string around the tokens already in it, `proposing` for one stretch between them; offsets in the string.
+const spansAround = async (text: string, proposing: (stretch: string) => Promise<Proposed[]> | Proposed[]): Promise<Proposed[]> => {
+    const out: Proposed[] = [];
     let offset = 0;
     for (const part of segmentsAroundTokens(text)) {
         if (!part.token) {
-            out.push(...(await proposedIn(sources, part.text, noting)).map((span) => ({ span, offset })));
+            out.push(...(await proposing(part.text)).map((span) => ({ ...span, start: offset + span.start, end: offset + span.end })));
         }
         offset += part.text.length;
     }
     return out;
 };
 
+// One pass over a string: what it counted, where its tokens landed, and how far its own finds moved the vault's generation.
+interface Pass {
+    readonly counts: ClassCounts;
+    readonly placed: Placed[];
+    added: number;
+}
+
 export const createMasker = ({ vault, policy, memo, recognizer, warn }: MaskerDeps): Masker => {
-    const detector = detectorFor(
-        { classes: policy.classes, allow: policy.allow, dictionary: policy.dictionary ?? { off: [], lists: [] }, rules: policy.rules ?? [] },
-        warn,
-    );
+    const detector = detectorFor(policy, warn);
     const { gate } = detector;
     const policyKey = JSON.stringify([detector.key, recognizer === undefined ? "dictionary" : policy.names]);
-    // A rule's find is handed out as one, so the vault leaves it to the rule (privacy-vault.ts).
-    const tokenOfSpan = (span: Proposed): string => span.token ?? vault.tokenFor(span.value, span.class, span.by === "rule" ? "rule" : undefined);
+    const sources: Sources = { vault, gate, detector, recognizer };
+    const keyOf = (tag: string, text: string): string => createHash("sha1").update(tag).update(policyKey).update("\0").update(text).digest("base64url");
+
+    // Each find with its token, a new one where the vault has none. A rule's find is handed out as one, so the vault leaves
+    // it to the rule (privacy-vault.ts).
+    const withTokens = (spans: readonly Proposed[], pass: Pick<Pass, "added">): FoundSpan[] => {
+        const before = vault.generation();
+        const out = spans.map(({ start, end, class: kind, value, token, by }) => ({
+            start,
+            end,
+            class: kind,
+            token: token ?? vault.tokenFor(value, kind, by === "rule" ? "rule" : undefined),
+        }));
+        pass.added += vault.generation() - before;
+        return out;
+    };
 
     // Replaces the chosen spans; tallies what it replaced, and where each token landed in the whole string (`base` is
     // where this stretch starts in it).
-    const apply = (text: string, spans: readonly Proposed[], counts: Record<string, number>, placed: Placed[], base: number): string => {
+    const apply = (text: string, spans: readonly Proposed[], pass: Pass, base: number): string => {
         for (const span of spans) {
-            counts[span.class] = (counts[span.class] ?? 0) + 1;
+            pass.counts[span.class] = (pass.counts[span.class] ?? 0) + 1;
         }
-        return placeTokens(text, spans.map((span) => ({ ...span, token: tokenOfSpan(span) })), placed, base);
-    };
-
-    const sources: Sources = { vault, gate, detector, recognizer };
-
-
-    // Only the vault's values can have changed since a remembered masking; looking for those alone is a fraction of the
-    // full pass.
-    const remaskKnown = (text: string, counts: Record<string, number>, placed: Placed[]): string => {
-        let out = "";
-        for (const part of segmentsAroundTokens(text)) {
-            out += part.token ? part.text : apply(part.text, gate.settle(part.text, knownIn(vault, gate, part.text, true)), counts, placed, out.length);
-        }
-        return out;
+        return placeTokens(text, withTokens(spans, pass), pass.placed, base);
     };
 
     // A masking pass: `spansFor` proposes what a stretch with no token in it holds, `tag` keeps its memo apart.
@@ -363,24 +349,28 @@ export const createMasker = ({ vault, policy, memo, recognizer, warn }: MaskerDe
             return { text, counts: {}, found: [] };
         }
         await vault.load();
-        const key = createHash("sha1").update(tag).update(policyKey).update("\0").update(text).digest("base64url");
+        const key = keyOf(tag, text);
         const remembered = memo.get(key);
-        if (remembered !== undefined && remembered.generation === vault.generation()) {
+        const read = vault.generation();
+        if (remembered?.generation === read) {
             return { text: remembered.text ?? text, counts: {}, found: [] };
         }
-        const counts: Record<string, number> = {};
-        const placed: Placed[] = [];
+        const pass: Pass = { counts: {}, placed: [], added: 0 };
         let masked = "";
-        if (remembered === undefined) {
-            for (const part of segmentsAroundTokens(text)) {
-                masked += part.token ? escapedLiteral(part.text) : apply(part.text, await spansFor(part.text), counts, placed, masked.length);
+        // Only the vault's values can have changed since a remembered masking; looking for those alone is a fraction of the
+        // full pass.
+        for (const part of segmentsAroundTokens(remembered === undefined ? text : (remembered.text ?? text))) {
+            if (part.token) {
+                masked += remembered === undefined ? escapedLiteral(part.text) : part.text;
+            } else {
+                const spans = remembered === undefined ? await spansFor(part.text) : gate.settle(part.text, knownIn(vault, gate, part.text, true));
+                masked += apply(part.text, spans, pass, masked.length);
             }
-        } else {
-            masked = remaskKnown(remembered.text ?? text, counts, placed);
         }
-        // The generation after this masking's own additions: they are in `masked` already.
-        memo.set(key, { ...(masked === text ? {} : { text: masked }), generation: vault.generation() });
-        return { text: masked, counts, found: replacementsIn(masked, placed) };
+        // The generation it read, and its own additions, which are in `masked` already. Not the vault's by now: another string
+        // masked meanwhile may have added a value this one holds and never looked for.
+        memo.set(key, { ...(masked === text ? {} : { text: masked }), generation: read + pass.added });
+        return { text: masked, counts: pass.counts, found: replacementsIn(masked, pass.placed) };
     };
 
     return {
@@ -394,18 +384,15 @@ export const createMasker = ({ vault, policy, memo, recognizer, warn }: MaskerDe
             // Remembered as the masked strings are, under a key of its own: an image's words are re-sent with every
             // request of a conversation, and only the vault's values can change what they hold. Every find is kept, and
             // `keep` asked again on the way out.
-            const key = createHash("sha1").update("find\0").update(policyKey).update("\0").update(text).digest("base64url");
+            const key = keyOf("find\0", text);
             const remembered = memo.get(key);
-            if (remembered?.text !== undefined && remembered.generation === vault.generation()) {
+            const read = vault.generation();
+            if (remembered?.text !== undefined && remembered.generation === read) {
                 return { spans: keep(parseSpans(remembered.text)), counts: {}, found: [] };
             }
-            const all: FoundSpan[] = (await spansAround(sources, text, true)).map(({ span, offset }) => ({
-                start: offset + span.start,
-                end: offset + span.end,
-                class: span.class,
-                token: tokenOfSpan(span),
-            }));
-            memo.set(key, { text: JSON.stringify(all), generation: vault.generation() });
+            const pass = { added: 0 };
+            const all = withTokens(await spansAround(text, (stretch) => proposedIn(sources, stretch, true)), pass);
+            memo.set(key, { text: JSON.stringify(all), generation: read + pass.added });
             const spans = keep(all);
             // A string seen before counts nothing again, as with `mask`.
             if (remembered !== undefined) {
@@ -414,21 +401,25 @@ export const createMasker = ({ vault, policy, memo, recognizer, warn }: MaskerDe
             // The words as the picture reads once painted over: the same spans, each written as its token.
             const placed: Placed[] = [];
             const masked = placeTokens(text, spans, placed, 0);
-            return { spans, counts: tally(spans), found: replacementsIn(masked, placed) };
+            return { spans, counts: tallyOf(spans), found: replacementsIn(masked, placed) };
         },
         restore: (text) => restoreFrom(vault, text),
         restoreGiven: (text, scope) => restoreFrom(vault, text, scope),
         inspect: async (text) => {
             await vault.load();
-            return (await spansAround(sources, text, false)).map(({ span, offset }) => ({
-                start: offset + span.start,
-                end: offset + span.end,
-                class: span.class,
+            return (await spansAround(text, (stretch) => proposedIn(sources, stretch, false))).map(({ start, end, class: kind, by, rule }) => ({
+                start,
+                end,
+                class: kind,
                 // The preview names a value the vault holds alike, taught or learned.
-                by: span.by === "taught" ? "learned" : span.by,
-                ...opt("rule", span.rule),
+                by: by === "taught" ? "learned" : by,
+                ...opt("rule", rule),
             }));
         },
-        known: (text) => knownSpans(vault, gate, text),
+        known: async (text) => {
+            await vault.load();
+            const spans = await spansAround(text, (stretch) => gate.settle(stretch, knownIn(vault, gate, stretch, false)));
+            return spans.flatMap(({ start, end, class: kind, token }) => (token === undefined ? [] : [{ start, end, class: kind, token }]));
+        },
     };
 };

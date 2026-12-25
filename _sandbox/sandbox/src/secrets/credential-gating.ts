@@ -31,9 +31,6 @@ export const gatedCapabilities = (
     grants: CredentialGrants,
     conversationId: string | undefined,
 ): GatedCapabilities => {
-    if (gates.length === 0) {
-        return { capabilities: [...capabilities], withheld: [] };
-    }
     const withheld: CredentialGate[] = [];
     const kept = capabilities.filter((capability) => {
         if (!MOUNTED_KINDS.has(capability.kind)) {
@@ -64,9 +61,6 @@ export const gatedCliEnv = (
     // caller (capabilities/cli-env.ts gatewayHeld), so this layer never reaches up to read the marker itself.
     heldByGateway: (env: Readonly<Record<string, string>>, capability: string) => boolean = () => false,
 ): { readonly cliEnv: Record<string, string>; readonly withheld: readonly CredentialGate[] } => {
-    if (gates.length === 0) {
-        return { cliEnv, withheld: [] };
-    }
     const withheld: CredentialGate[] = [];
     const denied: string[] = [];
     for (const capability of capabilities) {
@@ -79,9 +73,6 @@ export const gatedCliEnv = (
         }
         withheld.push(gate);
         denied.push(`_${envSuffix(capability.id)}`);
-    }
-    if (denied.length === 0) {
-        return { cliEnv, withheld: [] };
     }
     return {
         cliEnv: Object.fromEntries(Object.entries(cliEnv).filter(([key]) => !denied.some((suffix) => key.endsWith(suffix)))),
@@ -103,10 +94,7 @@ export const gatedCredentialsNote = (withheld: readonly CredentialGate[]): TurnN
         return undefined;
     }
     // Deduplicated by subject: the mount and environment filters are independent and could both report one.
-    const bySubject = new Map<string, CredentialGate>();
-    for (const gate of withheld) {
-        bySubject.set(gate.subject, gate);
-    }
+    const bySubject = new Map(withheld.map((gate) => [gate.subject, gate]));
     const lines = [...bySubject.values()].map(
         (gate) => `- \`${gate.subject}\` needs approval from ${gate.approvers.join(" or ")}: \`secrets request ${gate.subject} --why "…"\``,
     );

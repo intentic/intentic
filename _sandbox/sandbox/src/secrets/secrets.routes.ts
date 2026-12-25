@@ -18,6 +18,7 @@ import { sandboxSecretsDocument } from "./sandbox-secrets.js";
 import { unmaskableSecrets } from "../agent/tools/agent-redaction.js";
 import { guardForEntry } from "./guards/host-guards.js";
 import { createSecretGenerateRoutes } from "./generate/secret-generate.routes.js";
+import { opt } from "../opt.js";
 import { marksOf } from "./marks/secret-marks.js";
 import { createSecretHostRoutes } from "./guards/secret-hosts.routes.js";
 import { createSecretProgramRoutes } from "./guards/secret-programs.routes.js";
@@ -232,25 +233,16 @@ export const createSecretsRoutes = (services: SecretsRoutesDeps, providerAccount
                 const use = lastUseFor(entry, lastByName);
                 const gate = gateFor(entry);
                 const hostGuard = guardForEntry(hostGuards, entry);
-                const withHosts =
-                    hostGuard === undefined ? entry : { ...entry, hosts: { guard: hostGuard.guard, list: hostGuard.hosts, source: hostGuard.source } };
-                const withGate = gate === undefined ? withHosts : { ...withHosts, gate: { approvers: gate.approvers, scope: gate.scope } };
                 const policy = entry.kind === "capability" ? policies.get(entry.key) : undefined;
-                const withPolicy =
-                    policy === undefined ? withGate : { ...withGate, credential: { delivery: policy.delivery, rules: policy.rules, rulesFrom: policy.rulesFrom } };
-                // Revealable says what this caller's Reveal would get: a gated row is only its approvers'.
-                const readable = withPolicy.revealable && !mayReveal(context.identity, gate) ? { ...withPolicy, revealable: false } : withPolicy;
-                return use === undefined
-                    ? readable
-                    : {
-                          ...readable,
-                          lastUse: {
-                              at: use.at,
-                              lane: use.lane,
-                              ...(use.detail !== undefined ? { detail: use.detail } : {}),
-                              ...(use.approvedBy !== undefined ? { approvedBy: use.approvedBy } : {}),
-                          },
-                      };
+                return {
+                    ...entry,
+                    // Revealable says what this caller's Reveal would get: a gated row is only its approvers'.
+                    revealable: entry.revealable && mayReveal(context.identity, gate),
+                    ...opt("hosts", hostGuard && { guard: hostGuard.guard, list: hostGuard.hosts, source: hostGuard.source }),
+                    ...opt("gate", gate && { approvers: gate.approvers, scope: gate.scope }),
+                    ...opt("credential", policy && { delivery: policy.delivery, rules: policy.rules, rulesFrom: policy.rulesFrom }),
+                    ...opt("lastUse", use && { at: use.at, lane: use.lane, ...opt("detail", use.detail), ...opt("approvedBy", use.approvedBy) }),
+                };
             };
             // A person's own, set here or generated.
             const keptEntries: SecretInventoryEntry[] = Object.keys(kept).map((key) => ({
@@ -294,9 +286,7 @@ export const createSecretsRoutes = (services: SecretsRoutesDeps, providerAccount
             try {
                 return { gates: [...(await services.credentialGates.list())] };
             } catch (error) {
-                throw new ORPCError("INTERNAL_SERVER_ERROR", {
-                    message: error instanceof Error ? error.message : "the credential gate policy could not be read",
-                });
+                throw new ORPCError("INTERNAL_SERVER_ERROR", { message: errorMessage(error), cause: error });
             }
         }),
         // A person's own request only, in-route as well as by the route's floor: the owner, Full access, or a member given
@@ -359,7 +349,7 @@ export const createSecretsRoutes = (services: SecretsRoutesDeps, providerAccount
                 kind: gate.kind,
                 lane: "session",
                 detail: gate.subject,
-                ...(input.why !== undefined && input.why !== "" ? { why: input.why } : {}),
+                ...opt("why", input.why === "" ? undefined : input.why),
                 // The turn the header proves, which a body field may repeat but never replace: the release is that
                 // conversation's for the rest of it, so a name without its proof is refused. The gate re-derives the
                 // live conversation anyway.

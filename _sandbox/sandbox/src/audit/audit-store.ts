@@ -13,6 +13,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/audit";
 import { z } from "zod";
 import { defineDocument } from "../store/evolution/documents.js";
+import { opt } from "../opt.js";
 import type { JsonFile } from "../store/json-file.js";
 import { openDocument } from "../store/open-document.js";
 import { checkChain, GENESIS_HASH, sealRecord, type SegmentText } from "./audit-chain.js";
@@ -25,9 +26,8 @@ import { parseJsonWith } from "@intentic/base/json";
 // Records are never converted the way other stored documents are: a converted record would no longer match its hash.
 // A later build that needs more adds fields under a new `v`, and the verifier hashes whatever a line holds.
 
-export const AUDIT_DIR = "audit";
+const AUDIT_DIR = "audit";
 const SEGMENTS_DIR = "segments";
-const SEGMENT_SUFFIX = ".jsonl";
 const DAY_MS = 86_400_000;
 
 const AuditCheckpointSchema = z.object({
@@ -63,12 +63,11 @@ export interface AuditLog {
     readonly segments: () => Promise<string[]>;
     // Deletes every month file wholly older than `days`, except the current month's; answers the files deleted.
     readonly prune: (days: number, now?: number) => Promise<string[]>;
-    // Called after each record reaches the disk (the forwarder's kick).
-    readonly onAppend: (listener: (record: AuditRecord) => void) => void;
+    // Called once an event is on the disk (the forwarder's kick).
+    readonly onAppend: (listener: () => void) => void;
 }
 
-const monthOf = (at: number): string => new Date(at).toISOString().slice(0, 7);
-const segmentFile = (month: string): string => `${month}${SEGMENT_SUFFIX}`;
+const segmentFile = (at: number): string => `${new Date(at).toISOString().slice(0, 7)}.jsonl`;
 
 interface Span {
     readonly start: number;
@@ -84,20 +83,16 @@ const monthSpan = (segment: string): Span => {
 /** The instant `prune(days)` first deletes a month file: once the whole month lies more than `days` behind. */
 export const segmentPrunableAt = (segment: string, days: number): number => monthSpan(segment).end + days * DAY_MS;
 
-const parseRecord = (line: string): AuditRecord | undefined => {
-    // A line that is not a record is listed as nothing; /audit/verify is where it is reported.
-    return parseJsonWith(line, AuditRecordSchema);
-};
-
 interface StoredRecord {
     readonly record: AuditRecord;
     // The line exactly as stored, which is what an export and the forwarder send, so the hash still checks out.
     readonly line: string;
 }
 
+// A line that is not a record is listed as nothing; /audit/verify is where it is reported.
 const recordsOf = (text: string): StoredRecord[] =>
     text.split("\n").flatMap((line) => {
-        const record = line === "" ? undefined : parseRecord(line);
+        const record = line === "" ? undefined : parseJsonWith(line, AuditRecordSchema);
         return record === undefined ? [] : [{ record, line }];
     });
 
@@ -196,7 +191,7 @@ const findHead = async (disk: Disk): Promise<Head> => {
 
 const appendLine = async (disk: Disk, record: AuditRecord): Promise<void> => {
     await mkdir(disk.dir, { recursive: true });
-    const handle = await open(join(disk.dir, segmentFile(monthOf(record.at))), "a", 0o600);
+    const handle = await open(join(disk.dir, segmentFile(record.at)), "a", 0o600);
     try {
         await handle.write(`${JSON.stringify(record)}\n`);
         await handle.datasync();
@@ -205,15 +200,14 @@ const appendLine = async (disk: Disk, record: AuditRecord): Promise<void> => {
     }
 };
 
-// Appends `event` after `head`, preceded by a note of a torn line cut off, and answers what was written.
-const writeEvent = async (disk: Disk, head: Head, event: AuditEvent): Promise<AuditRecord[]> => {
+// Appends `event` after `head`, preceded by a note of a torn line cut off.
+const writeEvent = async (disk: Disk, head: Head, event: AuditEvent): Promise<void> => {
     const events: AuditEvent[] = [];
     if (head.torn > 0) {
         events.push({ actor: { kind: "system", reason: "audit" }, action: "audit.torn_write_dropped", details: { bytes: head.torn } });
         head.torn = 0;
     }
     events.push(event);
-    const written: AuditRecord[] = [];
     for (const next of events) {
         // Strictly increasing, so `at` alone orders the trail and pages it.
         const at = Math.max(Date.now(), head.at + 1);
@@ -221,9 +215,7 @@ const writeEvent = async (disk: Disk, head: Head, event: AuditEvent): Promise<Au
         await appendLine(disk, record);
         head.hash = record.hash;
         head.at = at;
-        written.push(record);
     }
-    return written;
 };
 
 const listRecords = async (disk: Disk, query: AuditQuery): Promise<AuditList> => {
@@ -252,14 +244,14 @@ const verifyChain = async (disk: Disk): Promise<AuditVerify> => {
     const { names, start, checkpoint } = await keptOf(disk);
     const texts: SegmentText[] = await Promise.all(names.map(async (name) => ({ name, text: await readSegment(disk, name) })));
     const chain = checkChain(texts, start);
-    const verdict: AuditVerify = { ok: chain.broken === undefined, checked: chain.checked, segments: names.length, torn: chain.torn };
-    if (checkpoint !== undefined) {
-        verdict.prunedThrough = { at: checkpoint.at, hash: checkpoint.hash };
-    }
-    if (chain.broken !== undefined) {
-        verdict.broken = chain.broken;
-    }
-    return verdict;
+    return {
+        ok: chain.broken === undefined,
+        checked: chain.checked,
+        segments: names.length,
+        torn: chain.torn,
+        ...opt("prunedThrough", checkpoint && { at: checkpoint.at, hash: checkpoint.hash }),
+        ...opt("broken", chain.broken),
+    };
 };
 
 // Stored records in [from, to), oldest first, from the month files that overlap it.
@@ -313,7 +305,7 @@ const oldestAt = async (disk: Disk): Promise<number | undefined> => {
 // has moved past its last record.
 const pruneSegments = async (disk: Disk, days: number, now: number): Promise<string[]> => {
     const cutoff = now - days * DAY_MS;
-    const current = segmentFile(monthOf(now));
+    const current = segmentFile(now);
     const deleted: string[] = [];
     for (const name of (await keptOf(disk)).names) {
         if (name >= current || monthSpan(name).end > cutoff) {
@@ -338,7 +330,7 @@ export const fileAuditLog = (historyRoot: string, warn: (message: string, error:
             { fallback: () => undefined, read: (value) => value },
         ),
     };
-    const listeners: ((record: AuditRecord) => void)[] = [];
+    const listeners: (() => void)[] = [];
     let head: Promise<Head> | undefined;
     // Every write and every prune queue here, one at a time: a hash is computed on the head the previous write left.
     let queue: Promise<void> = Promise.resolve();
@@ -352,10 +344,9 @@ export const fileAuditLog = (historyRoot: string, warn: (message: string, error:
     };
     const write = async (event: AuditEvent): Promise<void> => {
         head ??= findHead(disk);
-        for (const record of await writeEvent(disk, await head, event)) {
-            for (const listener of listeners) {
-                listener(record);
-            }
+        await writeEvent(disk, await head, event);
+        for (const listener of listeners) {
+            listener();
         }
     };
     return {

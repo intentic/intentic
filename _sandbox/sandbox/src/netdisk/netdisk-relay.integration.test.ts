@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeviceTunnel } from "@intentic/sandbox-contract/schemas/device-artifacts";
 import type { TunnelReach } from "../hosts/device-tunnels.js";
-import { type NetdiskRelay, openRelay, relayTunnel, releaseRelay, SMB_PORT } from "./netdisk-relay.js";
+import { type NetdiskRelay, openRelay, relayTunnel, releaseRelay } from "./netdisk-relay.js";
 
 // A disk reached through a computer: its tunnel is written down with the port the kernel mounted, reopened on that same
 // port (standing when the kernel already holds the mount), shared by two disks on one server, and closed with the last.
@@ -52,7 +52,7 @@ test("a disk's tunnel takes any free port, is written down, and is found open", 
     const port = await openRelay("team", { device: "rog", host: "files.corp" }, relay, false);
     expect(relay.opened).toEqual([{ device: "rog", localPort: 0, reach: { host: "files.corp", standing: false } }]);
     const record = JSON.parse(readFileSync(join(process.env["HOME"] ?? "", ".intentic-netdisk", "team.relay"), "utf8"));
-    expect(record).toEqual({ device: "rog", host: "files.corp", port: SMB_PORT, localPort: port });
+    expect(record).toEqual({ device: "rog", host: "files.corp", port: 445, localPort: port });
     expect(await relayTunnel("team", relay)).toEqual({ open: true, failure: undefined });
 });
 
@@ -80,7 +80,7 @@ test("two disks on one server through one computer share a tunnel, which closes 
     await releaseRelay("team", relay);
     expect(relay.closed).toEqual([]);
     await releaseRelay("archive", relay);
-    expect(relay.closed).toEqual([`rog|files.corp|${SMB_PORT}`]);
+    expect(relay.closed).toEqual([`rog|files.corp|445`]);
     // A disk that never went through one has nothing to let go of.
     await releaseRelay("direct", relay);
     expect(relay.closed).toHaveLength(1);
